@@ -81,7 +81,7 @@
 		"ssim.js": "^3.5.0",
 		"subset-font": "^2.9.0",
 		"typescript": "^7.0.2",
-		"vite": "^8.0.0",
+		"vite": "^8.4.0",
 		"y-websocket": "^2.1.0",
 		"yjs": "^13.6.33"
 	}
