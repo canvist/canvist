@@ -147,6 +147,8 @@
 
 mod binding;
 mod claims;
+#[cfg(feature = "scene")]
+pub(crate) mod crdt_doc;
 mod depth;
 mod error;
 mod history;

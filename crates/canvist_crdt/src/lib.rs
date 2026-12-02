@@ -124,6 +124,48 @@ pub struct ApplySummary {
 	pub changed: bool,
 }
 
+/// Exact incremental plain-text insertion recorded on an unsplit, unmarked
+/// [`TextStream`], allowing mirrors to splice in `O(log runs)` without diffing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextInsertEvent {
+	/// Target text stream id.
+	pub stream: NodeId,
+	/// Live UTF-8 byte offset where `text` was inserted.
+	pub offset: usize,
+	/// UTF-8 bytes inserted.
+	pub text: String,
+}
+
+/// Incremental log of remote or undo/redo mutations applied to a [`CrdtDoc`].
+///
+/// Opt in with [`CrdtDoc::set_track_changes`] and drain after
+/// [`CrdtDoc::apply_update`], [`CrdtDoc::undo`], or [`CrdtDoc::redo`] via
+/// [`CrdtDoc::take_changes`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChangeSet {
+	/// Nodes created, moved, deleted/restored, or retyped.
+	pub nodes: Vec<NodeId>,
+	/// Specific `(node_id, prop_key)` pairs whose LWW value changed.
+	pub props: Vec<(NodeId, PropKey)>,
+	/// Text streams requiring full slice reconciliation (deletes, marks, embeds, splits).
+	pub streams: Vec<NodeId>,
+	/// Fast-path plain-text insertions at exact UTF-8 byte offsets.
+	pub text_inserts: Vec<TextInsertEvent>,
+	/// Set when a full columnar snapshot (`CVSN`) was merged.
+	pub full_sync: bool,
+}
+
+impl ChangeSet {
+	/// Whether no remote or undo/redo changes have been recorded.
+	pub fn is_empty(&self) -> bool {
+		!self.full_sync
+			&& self.nodes.is_empty()
+			&& self.props.is_empty()
+			&& self.streams.is_empty()
+			&& self.text_inserts.is_empty()
+	}
+}
+
 /// Unified collaborative CRDT document backing both `canvist` rich-text documents
 /// and `canvist` canvas scenes.
 #[derive(Clone, Debug)]
@@ -144,6 +186,8 @@ pub struct CrdtDoc {
 	recent_log_truncated: bool,
 	undo: UndoHistory,
 	limits: DecodeLimits,
+	pub(crate) track_changes: bool,
+	pub(crate) changes: ChangeSet,
 }
 
 impl CrdtDoc {
@@ -169,6 +213,8 @@ impl CrdtDoc {
 			recent_log_truncated: false,
 			undo: UndoHistory::default(),
 			limits: DecodeLimits::default(),
+			track_changes: false,
+			changes: ChangeSet::default(),
 		}
 	}
 
@@ -209,7 +255,29 @@ impl CrdtDoc {
 			recent_log_truncated: true,
 			undo: UndoHistory::default(),
 			limits: DecodeLimits::default(),
+			track_changes: false,
+			changes: ChangeSet::default(),
 		}
+	}
+
+	/// Enable or disable incremental [`ChangeSet`] recording on remote updates
+	/// and undo/redo operations.
+	pub fn set_track_changes(&mut self, enabled: bool) {
+		self.track_changes = enabled;
+
+		if !enabled {
+			self.changes = ChangeSet::default();
+		}
+	}
+
+	/// Drain all recorded remote and undo/redo changes since the previous call.
+	pub fn take_changes(&mut self) -> ChangeSet {
+		std::mem::take(&mut self.changes)
+	}
+
+	/// Whether any recorded changes are waiting to be drained.
+	pub fn has_changes(&self) -> bool {
+		!self.changes.is_empty()
 	}
 
 	/// Configure decode limits used by [`CrdtDoc::apply_update`].

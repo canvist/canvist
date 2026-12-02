@@ -78,12 +78,6 @@ impl Mirror {
 		}
 	}
 
-	/// Queue records an owner's observer took from a nested array.
-	#[cfg(feature = "scene")]
-	pub(crate) fn receive(&self, records: Vec<Record>) {
-		lock(&self.inbox).extend(records);
-	}
-
 	/// The inbox, for an observer that outlives a borrow of the mirror.
 	pub(crate) fn inbox(&self) -> Arc<Mutex<Vec<Record>>> {
 		self.inbox.clone()
@@ -102,12 +96,6 @@ impl Mirror {
 	/// How many block maps the model hides because they break the schema.
 	pub(crate) fn rejected_blocks(&self) -> u32 {
 		self.registry.unmirrored_total()
-	}
-
-	/// Whether remote changes are waiting to be mirrored.
-	#[cfg(feature = "scene")]
-	pub(crate) fn has_changes(&self) -> bool {
-		!lock(&self.inbox).is_empty()
 	}
 
 	/// Write every block of `doc` into the empty array.
