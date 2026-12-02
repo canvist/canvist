@@ -341,6 +341,14 @@ impl Session {
 	/// Type `text` over the selection. Line breaks press Enter, so lists and
 	/// code blocks continue the way a keyboard's Return does.
 	pub(crate) fn type_text(&mut self, text: &str) -> Result<bool> {
+		if !text.as_bytes().iter().any(|&b| b == b'\n' || b == b'\r') {
+			if text.is_empty() {
+				return Ok(false);
+			}
+
+			return self.edit(|editor, env| editor.insert_text(text, env));
+		}
+
 		let mut changed = false;
 		let text = text.replace("\r\n", "\n");
 

@@ -92,11 +92,14 @@ impl Reorder {
 	/// its client's later updates keep waiting instead of overtaking it.
 	#[must_use]
 	pub fn take_next(&mut self, state: &StateVector) -> Option<Update> {
-		let reach = clocks(state);
+		if self.held.is_empty() {
+			return None;
+		}
+
 		let index = self
 			.held
 			.iter()
-			.position(|update| is_ready(update, &reach))?;
+			.position(|update| is_ready(update, state))?;
 		Some(self.held.swap_remove(index))
 	}
 
@@ -107,27 +110,26 @@ impl Reorder {
 	}
 }
 
-fn clocks(state: &StateVector) -> FxHashMap<ClientID, u32> {
-	state
-		.iter()
-		.map(|(&client, &clock)| (client, clock))
-		.collect()
-}
-
 /// Whether every item `update` adds continues its client's history, and
 /// every item it deletes exists or arrives with it.
-fn is_ready(update: &Update, reach: &FxHashMap<ClientID, u32>) -> bool {
-	let known = |client: &ClientID| reach.get(client).copied().unwrap_or(0);
+fn is_ready(update: &Update, state: &StateVector) -> bool {
 	let continues = update
 		.state_vector_lower()
 		.iter()
-		.all(|(client, &clock)| clock <= known(client));
+		.all(|(client, &clock)| clock <= state.get(client));
 
 	if !continues {
 		return false;
 	}
 
-	let mut after = reach.clone();
+	if update.delete_set().is_empty() {
+		return true;
+	}
+
+	let mut after: FxHashMap<ClientID, u32> = state
+		.iter()
+		.map(|(&client, &clock)| (client, clock))
+		.collect();
 	extend(&mut after, update);
 	update.delete_set().iter().all(|(client, ranges)| {
 		let known = after.get(client).copied().unwrap_or(0);

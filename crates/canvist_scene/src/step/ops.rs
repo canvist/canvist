@@ -321,6 +321,31 @@ pub(super) fn text(
 	})
 }
 
+pub(super) fn text_ref(
+	scene: &mut Scene,
+	id: NodeId,
+	step: &canvist_model::Step,
+) -> Result<Applied, SceneError> {
+	check_editable(scene, id)?;
+	let doc = match scene.texts.get_mut(&id) {
+		Some(TextSlot::Owned(doc)) => doc,
+		Some(TextSlot::Lent) => return Err(SceneError::TextLent(id)),
+		None => return Err(SceneError::NotText(id)),
+	};
+	let applied = step
+		.apply_ref(doc)
+		.map_err(|source| SceneError::Text { node: id, source })?;
+
+	Ok(Applied {
+		inverse: Step::Text {
+			node: id,
+			step: applied.inverse,
+		},
+		touched: vec![id],
+		structural: false,
+	})
+}
+
 fn check_editable(scene: &Scene, id: NodeId) -> Result<(), SceneError> {
 	if id.is_root() {
 		return Err(SceneError::Root);

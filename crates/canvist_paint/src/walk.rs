@@ -213,7 +213,7 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 		}
 
 		let transform = self.to_screen * world;
-		let kind = scene.kind(id).unwrap_or(NodeKind::Group);
+		let kind = scene.schema().spec(node.kind()).kind();
 		let leaf = scene.children(id).is_empty();
 
 		if pixels < LOD_PIXELS && leaf {

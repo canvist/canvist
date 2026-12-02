@@ -68,15 +68,14 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 	/// rasterised on the CPU: screenshots, thumbnails, and pixel tests.
 	pub fn render_rgba8(&self) -> DesktopResult<(u32, u32, Vec<u8>)> {
 		let (width, height) = self.pixel_size();
-		let mut painter = self.cpu_painter(width, height)?;
-		Ok((width, height, painter.render_rgba8()))
+		let rgba = self.with_cpu_painter(width, height, |painter| Ok(painter.render_rgba8()))?;
+		Ok((width, height, rgba))
 	}
 
 	/// The last frame as a PNG file, at the viewport's scale.
 	pub fn render_png(&self) -> DesktopResult<Vec<u8>> {
 		let (width, height) = self.pixel_size();
-		let mut painter = self.cpu_painter(width, height)?;
-		Ok(painter.render_png()?)
+		self.with_cpu_painter(width, height, |painter| Ok(painter.render_png()?))
 	}
 
 	/// The viewport in physical pixels.
@@ -88,11 +87,28 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		)
 	}
 
-	fn cpu_painter(&self, width: u32, height: u32) -> DesktopResult<CpuPainter> {
+	fn with_cpu_painter<T>(
+		&self,
+		width: u32,
+		height: u32,
+		finish: impl FnOnce(&mut CpuPainter) -> DesktopResult<T>,
+	) -> DesktopResult<T> {
 		let mut painter = CpuPainter::new(width, height)?;
-		*painter.shaper_mut() = self.fonts.shaper();
+		let generation = self.fonts.generation();
+		let mut slot = self
+			.cpu_shaper
+			.lock()
+			.unwrap_or_else(std::sync::PoisonError::into_inner);
+		let mut cached = slot
+			.take()
+			.filter(|(saved_gen, _)| *saved_gen == generation)
+			.map_or_else(|| self.fonts.shaper(), |(_, shaper)| shaper);
+		std::mem::swap(painter.shaper_mut(), &mut cached);
 		self.paint(&mut painter, Affine::scale(f64::from(self.viewport.scale)));
-		Ok(painter)
+		let result = finish(&mut painter);
+		std::mem::swap(painter.shaper_mut(), &mut cached);
+		*slot = Some((generation, cached));
+		result
 	}
 
 	/// Draw the views the display list reserves slots for: task checkboxes.

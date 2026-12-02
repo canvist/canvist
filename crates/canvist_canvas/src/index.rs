@@ -73,7 +73,10 @@ pub struct SceneIndex {
 impl SceneIndex {
 	/// Index every node of `scene`, laying out its text frames.
 	pub fn build(scene: &Scene, texts: &mut TextLayouts) -> Result<Self, LayoutError> {
-		let mut index = Self::default();
+		let mut index = Self {
+			nodes: FxHashMap::with_capacity_and_hasher(scene.len(), Default::default()),
+			tree: RTree::default(),
+		};
 		let mut entries = Vec::with_capacity(scene.len());
 		let mut builder = Builder {
 			scene,
@@ -233,10 +236,11 @@ fn removed(commit: &SceneCommit) -> impl Iterator<Item = NodeId> + '_ {
 		.filter(|(step, _)| matches!(step, Step::RemoveNodes { .. }))
 		.flat_map(|(_, inverse)| {
 			match inverse {
-				Step::InsertNodes { nodes } => nodes.iter().map(|record| record.id).collect(),
-				_ => Vec::new(),
+				Step::InsertNodes { nodes } => nodes.as_slice(),
+				_ => &[],
 			}
 		})
+		.map(|record| record.id)
 }
 
 /// The nodes a commit changed directly, plus the old parents of moved and
@@ -396,6 +400,14 @@ impl Builder<'_> {
 	}
 
 	fn place_children(&mut self, id: NodeId, world: Affine, size: Vec2) -> Result<(), LayoutError> {
+		if self.layout_of(id).is_none() {
+			for &child in self.scene.children(id) {
+				self.place(child, world, None)?;
+			}
+
+			return Ok(());
+		}
+
 		let children = self.scene.children(id).to_vec();
 		let slots = self.layout_slots(id, size, &children)?;
 

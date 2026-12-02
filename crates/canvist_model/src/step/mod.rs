@@ -247,7 +247,7 @@ impl Step {
 
 	/// Apply this step by reference so [`Transaction::step`] does not clone
 	/// payloads (like `InlineText` on every keystroke) before recording them.
-	pub(crate) fn apply_ref(&self, doc: &mut Document) -> Result<Applied, StepError> {
+	pub fn apply_ref(&self, doc: &mut Document) -> Result<Applied, StepError> {
 		doc.record_before(self);
 
 		let applied = match self {

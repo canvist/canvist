@@ -30,17 +30,28 @@ struct Entry {
 	block: BlockId,
 	/// The block's revision when `length` was counted.
 	rev: u32,
-	/// Where the block's text starts in the editor's text.
-	start: u32,
 	/// The block's text length in UTF-16 code units.
 	length: u32,
 }
 
 /// Offsets of every text block in the editor's text.
+///
+/// Each entry contributes `length + 1` (its text plus the trailing `\n`
+/// separator) to a one-based Fenwick tree, so typing updates cost `O(log N)`
+/// instead of shifting `O(N)` starts on every keystroke.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextIndex {
 	entries: Vec<Entry>,
 	positions: FxHashMap<BlockId, usize>,
+	/// One-based Fenwick tree over `entry.length + 1` in UTF-16 code units.
+	tree: Vec<i64>,
+	/// Sum of `(entry.length + 1)` across all entries.
+	total_with_seps: u64,
+}
+
+#[inline]
+fn lowest_bit(node: usize) -> usize {
+	node & node.wrapping_neg()
 }
 
 impl TextIndex {
@@ -52,9 +63,11 @@ impl TextIndex {
 
 	/// The editor's text length in UTF-16 code units.
 	pub(crate) fn len(&self) -> u32 {
-		self.entries
-			.last()
-			.map_or(0, |entry| entry.start + entry.length)
+		if self.entries.is_empty() {
+			0
+		} else {
+			(self.total_with_seps - 1) as u32
+		}
 	}
 
 	/// Account for `commit`, which `doc` already reflects.
@@ -65,8 +78,6 @@ impl TextIndex {
 			return;
 		}
 
-		let mut first = None;
-
 		for block in &commit.touched {
 			let Some(&index) = self.positions.get(block) else {
 				continue;
@@ -74,14 +85,15 @@ impl TextIndex {
 
 			if let Some((rev, length)) = measure(doc, *block) {
 				let entry = &mut self.entries[index];
+				let delta = i64::from(length) - i64::from(entry.length);
 				entry.rev = rev;
 				entry.length = length;
-				first = Some(first.map_or(index, |first: usize| first.min(index)));
-			}
-		}
 
-		if let Some(first) = first {
-			self.restart_from(first);
+				if delta != 0 {
+					self.fenwick_add(index, delta);
+					self.total_with_seps = self.total_with_seps.wrapping_add_signed(delta);
+				}
+			}
 		}
 	}
 
@@ -93,6 +105,12 @@ impl TextIndex {
 			.map(|entry| (entry.block, entry))
 			.collect();
 		self.positions.clear();
+
+		let expected = doc.block_count();
+		self.entries
+			.reserve(expected.saturating_sub(self.entries.capacity()));
+		self.positions
+			.reserve(expected.saturating_sub(self.positions.capacity()));
 
 		for block in doc.text_blocks() {
 			let id = block.id();
@@ -107,63 +125,93 @@ impl TextIndex {
 			self.entries.push(Entry {
 				block: id,
 				rev,
-				start: 0,
 				length,
 			});
 		}
 
-		self.restart_from(0);
+		self.rebuild_fenwick();
 	}
 
-	fn restart_from(&mut self, first: usize) {
-		let mut start = match first.checked_sub(1) {
-			Some(previous) => {
-				let entry = &self.entries[previous];
-				entry.start + entry.length + 1
-			}
-			None => 0,
-		};
+	fn rebuild_fenwick(&mut self) {
+		let tree_len = self.entries.len() + 1;
+		self.tree.clear();
+		self.tree.resize(tree_len, 0);
+		let mut total = 0u64;
 
-		for entry in &mut self.entries[first..] {
-			entry.start = start;
-			start += entry.length + 1;
+		for (index, entry) in self.entries.iter().enumerate() {
+			let span = i64::from(entry.length) + 1;
+			total += span as u64;
+			let node = index + 1;
+			self.tree[node] += span;
+			let parent = node + lowest_bit(node);
+
+			if parent < tree_len {
+				self.tree[parent] += self.tree[node];
+			}
 		}
+
+		self.total_with_seps = total;
+	}
+
+	fn fenwick_add(&mut self, index: usize, delta: i64) {
+		let mut node = index + 1;
+
+		while node < self.tree.len() {
+			self.tree[node] += delta;
+			node += lowest_bit(node);
+		}
+	}
+
+	/// The UTF-16 start offset of `self.entries[index]`.
+	fn start_of(&self, index: usize) -> u32 {
+		let mut node = index.min(self.entries.len());
+		let mut sum = 0i64;
+
+		while node > 0 {
+			sum += self.tree[node];
+			node -= lowest_bit(node);
+		}
+
+		sum as u32
 	}
 
 	/// The offset of model `point`, or `None` when its block is not a text
 	/// block of the document. Offsets inside a character snap back to its
 	/// start.
 	pub(crate) fn offset(&self, doc: &Document, point: Point) -> Option<u32> {
-		let entry = self.entries[*self.positions.get(&point.block)?];
+		let index = *self.positions.get(&point.block)?;
 		let text = doc.inline(point.block)?.as_str();
-		Some(entry.start + utf16_len(prefix(text, point.offset)))
+		Some(self.start_of(index) + utf16_len(prefix(text, point.offset)))
 	}
 
 	/// The model point at `offset`, clamped into the text. The line feed
 	/// after a block is the end of that block.
 	pub(crate) fn point(&self, doc: &Document, offset: u32) -> Option<Point> {
-		let entry = self.entry_at(offset)?;
+		let (index, start) = self.entry_index_and_start_at(offset)?;
+		let entry = self.entries[index];
 		let text = doc.inline(entry.block)?.as_str();
-		let local = offset.saturating_sub(entry.start).min(entry.length);
+		let local = offset.saturating_sub(start).min(entry.length);
 		Some(Point::new(entry.block, utf8_offset(text, local)))
 	}
 
 	/// The range of the text block holding `offset`.
 	pub(crate) fn block_range(&self, offset: u32) -> Option<OffsetRange> {
-		self.entry_at(offset).map(|entry| {
-			OffsetRange {
-				start: entry.start,
-				end: entry.start + entry.length,
-			}
+		let (index, start) = self.entry_index_and_start_at(offset)?;
+		let entry = self.entries[index];
+		Some(OffsetRange {
+			start,
+			end: start + entry.length,
 		})
 	}
 
 	/// The range of `block`'s text, if it is a text block.
 	pub(crate) fn range_of(&self, block: BlockId) -> Option<OffsetRange> {
-		let entry = self.entries[*self.positions.get(&block)?];
+		let index = *self.positions.get(&block)?;
+		let start = self.start_of(index);
+		let entry = self.entries[index];
 		Some(OffsetRange {
-			start: entry.start,
-			end: entry.start + entry.length,
+			start,
+			end: start + entry.length,
 		})
 	}
 
@@ -177,44 +225,65 @@ impl TextIndex {
 			return out;
 		}
 
-		let Some(first) = self.entry_index_at(range.start) else {
+		let Some((first, mut start)) = self.entry_index_and_start_at(range.start) else {
 			return out;
 		};
 
 		for entry in &self.entries[first..] {
-			if entry.start > end {
+			if start > end {
 				break;
 			}
 
 			let Some(text) = doc.inline(entry.block).map(InlineText::as_str) else {
+				start += entry.length + 1;
 				continue;
 			};
-			let from = range.start.saturating_sub(entry.start).min(entry.length);
-			let to = end.saturating_sub(entry.start).min(entry.length);
+			let from = range.start.saturating_sub(start).min(entry.length);
+			let to = end.saturating_sub(start).min(entry.length);
 			out.push_str(&text[utf8_offset(text, from) as usize..utf8_offset(text, to) as usize]);
 
-			if end > entry.start + entry.length {
+			if end > start + entry.length {
 				out.push(BLOCK_SEPARATOR);
 			}
+
+			start += entry.length + 1;
 		}
 
 		out
 	}
 
-	fn entry_at(&self, offset: u32) -> Option<&Entry> {
-		self.entry_index_at(offset)
-			.map(|index| &self.entries[index])
-	}
-
-	/// The index of the entry whose text, or the line feed after it, holds
-	/// `offset`; the last block for offsets past the end.
-	fn entry_index_at(&self, offset: u32) -> Option<usize> {
+	/// The index and start offset of the entry whose text (or trailing line
+	/// feed) holds `offset`; the last block for offsets past the end.
+	fn entry_index_and_start_at(&self, offset: u32) -> Option<(usize, u32)> {
 		if self.entries.is_empty() {
 			return None;
 		}
 
-		let after = self.entries.partition_point(|entry| entry.start <= offset);
-		Some(after.saturating_sub(1))
+		// Binary lifting over the Fenwick tree: largest `pos` with
+		// `prefix(pos) <= offset`.
+		let mut pos = 0usize;
+		let mut sum = 0i64;
+		let target = i64::from(offset);
+		let mut step = self.tree.len().next_power_of_two() / 2;
+
+		while step > 0 {
+			let next = pos + step;
+
+			if next < self.tree.len() && sum + self.tree[next] <= target {
+				pos = next;
+				sum += self.tree[next];
+			}
+
+			step /= 2;
+		}
+
+		if pos >= self.entries.len() {
+			let last = self.entries.len() - 1;
+			let start = self.start_of(last);
+			return Some((last, start));
+		}
+
+		Some((pos, sum as u32))
 	}
 }
 
@@ -226,6 +295,10 @@ fn measure(doc: &Document, block: BlockId) -> Option<(u32, u32)> {
 }
 
 fn utf16_len(text: &str) -> u32 {
+	if text.is_ascii() {
+		return text.len() as u32;
+	}
+
 	text.chars().map(|c| c.len_utf16() as u32).sum()
 }
 
@@ -243,6 +316,10 @@ fn prefix(text: &str, offset: u32) -> &str {
 /// The byte offset of UTF-16 offset `units` in `text`. An offset inside a
 /// surrogate pair snaps back to the pair's start.
 pub(crate) fn utf8_offset(text: &str, units: u32) -> u32 {
+	if text.is_ascii() {
+		return units.min(text.len() as u32);
+	}
+
 	let mut counted = 0;
 
 	for (byte, character) in text.char_indices() {

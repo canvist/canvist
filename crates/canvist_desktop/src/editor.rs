@@ -134,6 +134,7 @@ pub struct DesktopEditor<Handles = StarterKitHandles> {
 	pub(crate) now: Duration,
 	pub(crate) pointer: PointerState,
 	pub(crate) a11y: Accessibility,
+	pub(crate) cpu_shaper: std::sync::Mutex<Option<(u64, canvist_paint::Shaper)>>,
 	#[cfg(feature = "collab")]
 	pub(crate) joining: crate::collab::Joining,
 }
@@ -186,6 +187,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 			now: Duration::ZERO,
 			pointer: PointerState::default(),
 			a11y: Accessibility::default(),
+			cpu_shaper: std::sync::Mutex::new(None),
 			#[cfg(feature = "collab")]
 			joining: crate::collab::Joining::default(),
 		}

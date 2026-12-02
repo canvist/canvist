@@ -176,6 +176,16 @@ pub fn order_key(scene: &Scene, id: NodeId) -> Vec<usize> {
 /// before later ones.
 #[must_use]
 pub fn paint_order(scene: &Scene, a: NodeId, b: NodeId) -> Ordering {
+	if a == b {
+		return Ordering::Equal;
+	}
+
+	if let (Some(node_a), Some(node_b)) = (scene.node(a), scene.node(b))
+		&& node_a.parent() == node_b.parent()
+	{
+		return scene.index_in_parent(a).cmp(&scene.index_in_parent(b));
+	}
+
 	let chain = |id: NodeId| {
 		let mut chain: Vec<NodeId> = scene.ancestors(id).collect();
 		chain.reverse();
