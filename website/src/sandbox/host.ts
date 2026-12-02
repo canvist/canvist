@@ -1,4 +1,5 @@
 import { type Dialer, sandboxFetch } from "./client.ts";
+import { importsOf } from "./modules.ts";
 import type {
 	Dial,
 	FrameCommand,
@@ -111,9 +112,12 @@ export class Sandbox {
 	/** Runs browser code in a new frame inside `container`. */
 	addBrowser(container: HTMLElement, run: BrowserRun): BrowserPeer {
 		const frame = document.createElement("iframe");
-		frame.src = run.params
+		const preload = importsOf(run.source).includes("@canvist/web")
+			? "#preload=web"
+			: "";
+		frame.src = (run.params
 			? `${FRAME_URL}?${new URLSearchParams(run.params)}`
-			: FRAME_URL;
+			: FRAME_URL) + preload;
 		frame.title = run.title;
 		frame.className = "sandbox-frame";
 		const number = this.#nextPeer++;

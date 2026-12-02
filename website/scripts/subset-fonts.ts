@@ -24,8 +24,9 @@ const FONTS = [
 		from:
 			"node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2",
 		to: "src/fonts/bricolage-grotesque-subset.woff2",
-		// The lightest weight the site sets is 400 (`grep -r font-weight src`).
-		axes: { wght: { min: 400, max: 800 } },
+		// The lightest weight the site sets is 400 (`grep -r font-weight src`),
+		// and pinning `opsz` to display optical size drops half the glyph deltas.
+		axes: { wght: { min: 400, max: 800 }, opsz: 36 },
 	},
 	{
 		from:

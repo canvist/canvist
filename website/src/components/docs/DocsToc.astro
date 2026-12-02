@@ -55,15 +55,23 @@ const titleId = `docs-toc-title-${variant}`;
 
 	let current: string | undefined;
 	let queued = false;
+	let tops: number[] = [];
+	let maxScroll = 0;
+
+	function measure(): void {
+		const scroll = scrollY;
+		tops = headings.map((heading) => heading.getBoundingClientRect().top + scroll);
+		maxScroll = document.documentElement.scrollHeight - innerHeight - 2;
+	}
 
 	function activeId(): string | undefined {
-		const line = Math.min(innerHeight * 0.3, 160);
-		const atBottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
-		if (atBottom) return headings.at(-1)?.id;
+		const y = scrollY;
+		if (y >= maxScroll) return headings.at(-1)?.id;
+		const threshold = y + Math.min(innerHeight * 0.3, 160);
 		let active: string | undefined;
-		for (const heading of headings) {
-			if (heading.getBoundingClientRect().top > line) break;
-			active = heading.id;
+		for (let i = 0; i < headings.length; i++) {
+			if (tops[i]! > threshold) break;
+			active = headings[i]!.id;
 		}
 		return active;
 	}
@@ -86,8 +94,14 @@ const titleId = `docs-toc-title-${variant}`;
 	}
 
 	if (headings.length > 0) {
+		const remeasure = () => {
+			measure();
+			schedule();
+		};
+		measure();
 		addEventListener("scroll", schedule, { passive: true });
-		addEventListener("resize", schedule, { passive: true });
+		addEventListener("resize", remeasure, { passive: true });
+		void document.fonts.ready.then(remeasure);
 		update();
 	}
 </script>

@@ -5,7 +5,6 @@ import {
 	historyKeymap,
 	indentWithTab,
 } from "@codemirror/commands";
-import { html } from "@codemirror/lang-html";
 import { javascript } from "@codemirror/lang-javascript";
 import {
 	bracketMatching,
@@ -15,6 +14,7 @@ import {
 	syntaxHighlighting,
 } from "@codemirror/language";
 import {
+	Compartment,
 	EditorState,
 	type Extension,
 	StateEffect,
@@ -172,6 +172,8 @@ export function createCodeEditor(
 	parent: HTMLElement,
 	options: CodeEditorOptions,
 ): CodeEditor {
+	const language = new Compartment();
+	let destroyed = false;
 	const extensions: Extension[] = [
 		lineNumbers(),
 		history(),
@@ -185,7 +187,9 @@ export function createCodeEditor(
 		syntaxHighlighting(highlight),
 		theme,
 		errorLine,
-		options.language === "ts" ? javascript({ typescript: true }) : html(),
+		language.of(
+			options.language === "ts" ? javascript({ typescript: true }) : [],
+		),
 		keymap.of([
 			{
 				key: "Mod-Enter",
@@ -209,6 +213,12 @@ export function createCodeEditor(
 		parent,
 		state: EditorState.create({ doc: options.doc, extensions }),
 	});
+	if (options.language === "html") {
+		void import("@codemirror/lang-html").then(({ html }) => {
+			if (destroyed) return;
+			view.dispatch({ effects: language.reconfigure(html()) });
+		});
+	}
 	return {
 		view,
 		get value() {
@@ -239,6 +249,7 @@ export function createCodeEditor(
 			view.dispatch({ effects: setErrorLine.of(line) });
 		},
 		destroy() {
+			destroyed = true;
 			view.destroy();
 		},
 	};

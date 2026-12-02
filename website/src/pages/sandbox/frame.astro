@@ -1,4 +1,6 @@
 ---
+import webWasm from "@canvist/web/wasm/canvist_web_bg.wasm?url";
+
 /**
  * A browser realm for the sandbox: the docs' live samples and the
  * playground run browser code in a frame of this page. It waits for code
@@ -14,6 +16,16 @@
 		<meta name="robots" content="noindex" />
 		<meta name="color-scheme" content="light dark" />
 		<title>canvist sandbox</title>
+		<script is:inline define:vars={{ webWasm }}>
+			if (location.hash === "#preload=web") {
+				const link = document.createElement("link");
+				link.rel = "preload";
+				link.as = "fetch";
+				link.crossOrigin = "anonymous";
+				link.href = webWasm;
+				document.head.append(link);
+			}
+		</script>
 		<style is:global>
 			:root {
 				color-scheme: light dark;

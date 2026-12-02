@@ -75,15 +75,33 @@ const toggles = editor.extensions
 			button,
 			command: command.name,
 			query: queries.has(`is${label}`) ? `is${label}` : undefined,
+			disabled: false,
+			pressed: "",
 		};
 	});
 toolbar.replaceChildren(...toggles.map(({ button }) => button));
 
+let pending = false;
 function refresh() {
-	for (const { button, command, query } of toggles) {
-		button.disabled = !editor.can[command]();
-		if (query) button.setAttribute("aria-pressed", String(editor.ask(query)));
+	pending = false;
+	for (const toggle of toggles) {
+		const disabled = !editor.can[toggle.command]();
+		if (toggle.disabled !== disabled) {
+			toggle.disabled = disabled;
+			toggle.button.disabled = disabled;
+		}
+		if (toggle.query) {
+			const pressed = String(editor.ask(toggle.query));
+			if (toggle.pressed !== pressed) {
+				toggle.pressed = pressed;
+				toggle.button.setAttribute("aria-pressed", pressed);
+			}
+		}
 	}
 }
-editor.subscribe(refresh);
+editor.subscribe(() => {
+	if (pending) return;
+	pending = true;
+	requestAnimationFrame(refresh);
+});
 refresh();

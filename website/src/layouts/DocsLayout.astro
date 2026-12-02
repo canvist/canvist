@@ -1,7 +1,6 @@
 ---
 import type { MarkdownHeading } from "astro";
 import "../styles/docs.css";
-import "../styles/sandbox.css";
 import DocsPager from "../components/docs/DocsPager.astro";
 import DocsSearch from "../components/docs/DocsSearch.astro";
 import DocsSidebar from "../components/docs/DocsSidebar.astro";
@@ -77,7 +76,6 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 					<span class="visually-hidden">Close menu</span>
 				</button>
 			</div>
-			<DocsSidebar groups={nav} currentRoute={current.route} idPrefix="drawer" />
 		</dialog>
 
 		<p class="visually-hidden" role="status" data-docs-announce></p>
@@ -91,7 +89,25 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 	const menu = document.querySelector<HTMLButtonElement>("[data-docs-menu]");
 	const drawer = document.querySelector<HTMLDialogElement>("#docs-drawer");
 	if (menu && drawer) {
+		let populated = false;
 		menu.addEventListener("click", () => {
+			if (!populated) {
+				const nav = document.querySelector<HTMLElement>(".docs-sidebar .docs-nav");
+				if (nav) {
+					const clone = nav.cloneNode(true) as HTMLElement;
+					for (const node of clone.querySelectorAll("[id]")) {
+						node.id = node.id.replace(/^side-/, "drawer-");
+					}
+					for (const node of clone.querySelectorAll("[aria-labelledby]")) {
+						const labelledBy = node.getAttribute("aria-labelledby");
+						if (labelledBy) {
+							node.setAttribute("aria-labelledby", labelledBy.replace(/^side-/, "drawer-"));
+						}
+					}
+					drawer.append(clone);
+				}
+				populated = true;
+			}
 			drawer.showModal();
 			menu.setAttribute("aria-expanded", "true");
 			drawer.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" });

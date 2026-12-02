@@ -107,15 +107,17 @@ export function mountHero(stage: HTMLElement): void {
 			if (visible) rive.play();
 			else rive.pause();
 		});
-		new ResizeObserver(() => rive.resizeDrawingSurfaceToCanvas()).observe(
-			surface,
+		const observer = new ResizeObserver(() =>
+			rive.resizeDrawingSurfaceToCanvas()
 		);
+		observer.observe(surface);
 		// The painted artboard is per theme. After a switch, the static master
 		// (already themed by CSS) is the honest, instant answer.
 		document.addEventListener("canvist:theme", () => {
+			observer.disconnect();
 			rive.cleanup();
 			setState("static");
-		});
+		}, { once: true });
 	};
 
 	const begin = () => idle(() => void start().catch(() => setState("css")));

@@ -36,8 +36,9 @@ interface StoredSession {
 	last: number;
 }
 
-/** Ids for this page, used when storage is blocked or holds nothing yet. */
-const pageIds = { visitor: crypto.randomUUID(), session: crypto.randomUUID() };
+/** Ids for this page, generated lazily if storage is blocked or empty. */
+let fallbackVisitor: string | undefined;
+let fallbackSession: string | undefined;
 
 function optedOut(): boolean {
 	return navigator.globalPrivacyControl === true ||
@@ -65,9 +66,10 @@ function visitor(): string {
 	const stored = read(VISITOR_KEY);
 	if (stored) return stored;
 
-	write(VISITOR_KEY, pageIds.visitor);
+	fallbackVisitor ??= crypto.randomUUID();
+	write(VISITOR_KEY, fallbackVisitor);
 
-	return pageIds.visitor;
+	return fallbackVisitor;
 }
 
 function isSession(value: unknown): value is StoredSession {
@@ -92,7 +94,7 @@ function session(now: number): string {
 	const stored = storedSession();
 	const id = stored && now - stored.last < SESSION_IDLE_MS
 		? stored.id
-		: pageIds.session;
+		: (fallbackSession ??= crypto.randomUUID());
 	write(SESSION_KEY, JSON.stringify({ id, last: now } satisfies StoredSession));
 
 	return id;
@@ -171,7 +173,12 @@ function captureClick(event: MouseEvent): void {
 }
 
 if (!optedOut() && !location.pathname.startsWith("/admin")) {
-	send("$pageview", {});
+	const sendPageview = () => send("$pageview", {});
+	if ("requestIdleCallback" in window) {
+		requestIdleCallback(sendPageview, { timeout: 2000 });
+	} else {
+		setTimeout(sendPageview, 0);
+	}
 	document.addEventListener("click", captureClick, { capture: true });
 }
 

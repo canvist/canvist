@@ -1,4 +1,5 @@
 import {
+	onColorSchemeChange,
 	prefersReducedMotion,
 	resolveColor,
 	trackVisibility,
@@ -150,8 +151,21 @@ export function mountTogether(root: HTMLElement): void {
 	}
 	const ctx = context;
 
+	const LINES = [...FILLER_BEFORE, "", ...FILLER_AFTER];
+	const SHARED_INDEX = FILLER_BEFORE.length;
+	const FINISHED_AT = Math.max(
+		...ACTORS.map((actor) =>
+			actor.delayMs + actor.msPerChar * actor.insert.length
+		),
+	);
+
 	let width = 0;
 	let height = 0;
+	let ink = "";
+	let muted = "";
+	let cachedSize = 16;
+	let cachedPad = 18;
+	let cachedFlagWidths = new Map<string, number>();
 	let room = prefersReducedMotion() ? finishedRoom() : freshRoom();
 	let approach = prefersReducedMotion() ? 1 : 0;
 	let approachStartedAt: number | undefined;
@@ -160,6 +174,34 @@ export function mountTogether(root: HTMLElement): void {
 	let visible = false;
 	let frame = 0;
 	let lastLog = "";
+
+	function refreshColors(): void {
+		const scope = canvas?.parentElement ?? canvas;
+		if (!scope) return;
+		ink = resolveColor(scope, "var(--text)");
+		muted = resolveColor(scope, "var(--text-muted)");
+	}
+
+	/** The largest size at which every line, title included, fits the canvas. */
+	function computeMetrics(): void {
+		cachedPad = Math.max(18, width * 0.06);
+		if (width === 0) return;
+		ctx.font = "560 100px Bricolage, system-ui, sans-serif";
+		const widest = Math.max(
+			...[FINAL, ...FILLER_AFTER, ...FILLER_BEFORE.slice(1)].map((line) =>
+				ctx.measureText(line).width
+			),
+			ctx.measureText(FILLER_BEFORE[0] ?? "").width * 1.25,
+		);
+		const fit = ((width - 2 * cachedPad) / widest) * 100;
+		cachedSize = Math.max(10, Math.min(26, fit));
+		ctx.font = `600 ${
+			Math.max(10, cachedSize * 0.52)
+		}px Bricolage, system-ui, sans-serif`;
+		cachedFlagWidths = new Map(
+			ACTORS.map((actor) => [actor.name, ctx.measureText(actor.name).width + 10]),
+		);
+	}
 
 	function resize(): void {
 		if (!canvas) return;
@@ -170,45 +212,23 @@ export function mountTogether(root: HTMLElement): void {
 		canvas.width = Math.round(width * dpr);
 		canvas.height = Math.round(height * dpr);
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		computeMetrics();
 		draw();
-	}
-
-	/** The largest size at which every line, title included, fits the canvas. */
-	function fontSize(): number {
-		ctx.font = "560 100px Bricolage, system-ui, sans-serif";
-		const widest = Math.max(
-			...[FINAL, ...FILLER_AFTER, ...FILLER_BEFORE.slice(1)].map((line) =>
-				ctx.measureText(line).width
-			),
-			ctx.measureText(FILLER_BEFORE[0] ?? "").width * 1.25,
-		);
-		const fit = ((width - 2 * pad()) / widest) * 100;
-		return Math.max(10, Math.min(26, fit));
-	}
-
-	function pad(): number {
-		return Math.max(18, width * 0.06);
 	}
 
 	function draw(): void {
 		if (!canvas || width === 0) return;
-		const ink = resolveColor(canvas.parentElement ?? canvas, "var(--text)");
-		const muted = resolveColor(
-			canvas.parentElement ?? canvas,
-			"var(--text-muted)",
-		);
-		const size = fontSize();
+		if (!ink) refreshColors();
+		const size = cachedSize;
 		const lineHeight = size * 1.9;
-		const left = pad();
-		const lines = [...FILLER_BEFORE, "", ...FILLER_AFTER];
-		const sharedIndex = FILLER_BEFORE.length;
-		const top = (height - lines.length * lineHeight) / 2 + size;
+		const left = cachedPad;
+		const top = (height - LINES.length * lineHeight) / 2 + size;
 
 		ctx.clearRect(0, 0, width, height);
 		ctx.textBaseline = "alphabetic";
 
-		for (const [index, line] of lines.entries()) {
-			if (index === sharedIndex) continue;
+		for (const [index, line] of LINES.entries()) {
+			if (index === SHARED_INDEX) continue;
 			const isTitle = index === 0;
 			ctx.font = `${isTitle ? 750 : 450} ${
 				isTitle ? size * 1.25 : size
@@ -217,19 +237,25 @@ export function mountTogether(root: HTMLElement): void {
 			ctx.fillText(line, left, top + index * lineHeight);
 		}
 
-		const baseline = top + sharedIndex * lineHeight;
-		ctx.font = `560 ${size}px Bricolage, system-ui, sans-serif`;
+		const baseline = top + SHARED_INDEX * lineHeight;
+		const sharedFont = `560 ${size}px Bricolage, system-ui, sans-serif`;
+		const flagFont = `600 ${
+			Math.max(10, size * 0.52)
+		}px Bricolage, system-ui, sans-serif`;
+		ctx.font = sharedFont;
 		ctx.fillStyle = ink;
 		ctx.fillText(room.text, left, baseline);
 
 		// Carets fly in from their starting spots to their place in the line.
 		const t = ease(Math.min(1, Math.max(0, approach)));
-		for (const caret of room.carets) {
-			const targetX = left +
-				ctx.measureText(room.text.slice(0, caret.offset)).width;
+		const targetXs = room.carets.map((caret) =>
+			left + ctx.measureText(room.text.slice(0, caret.offset)).width
+		);
+		ctx.font = flagFont;
+		for (const [index, caret] of room.carets.entries()) {
 			const startX = caret.actor.from.x * width;
 			const startY = caret.actor.from.y * height;
-			const x = startX + (targetX - startX) * t;
+			const x = startX + ((targetXs[index] ?? left) - startX) * t;
 			const y = startY + (baseline - startY) * t;
 			drawCaret(caret.actor, x, y, size);
 		}
@@ -245,12 +271,10 @@ export function mountTogether(root: HTMLElement): void {
 		const caretHeight = size * 1.25;
 		ctx.fillStyle = actor.color;
 		ctx.fillRect(Math.round(x) - 1, caretTop, 2, caretHeight);
-		// Name flag.
-		ctx.font = `600 ${
-			Math.max(10, size * 0.52)
-		}px Bricolage, system-ui, sans-serif`;
+		// Name flag (`ctx.font` is already set to `flagFont` by `draw`).
 		const label = actor.name;
-		const labelWidth = ctx.measureText(label).width + 10;
+		const labelWidth = cachedFlagWidths.get(label) ??
+			(ctx.measureText(label).width + 10);
 		const flagHeight = Math.max(14, size * 0.78);
 		const flagX = Math.min(Math.round(x) - 1, width - labelWidth - 2);
 		ctx.beginPath();
@@ -300,12 +324,7 @@ export function mountTogether(root: HTMLElement): void {
 					? "All four edits merged. Same text for everyone."
 					: "4 people in this document",
 			);
-			const finishedAt = Math.max(
-				...ACTORS.map((actor) =>
-					actor.delayMs + actor.msPerChar * actor.insert.length
-				),
-			);
-			if (elapsed > finishedAt + HOLD_MS) {
+			if (elapsed > FINISHED_AT + HOLD_MS) {
 				room = freshRoom();
 				typingStartedAt = undefined;
 			}
@@ -329,9 +348,16 @@ export function mountTogether(root: HTMLElement): void {
 		if (frame === 0) frame = requestAnimationFrame(tick);
 	}
 
+	refreshColors();
 	new ResizeObserver(resize).observe(canvas);
-	document.addEventListener("canvist:theme", () => requestAnimationFrame(draw));
-	void document.fonts.load("560 20px Bricolage").then(draw);
+	onColorSchemeChange(() => {
+		refreshColors();
+		requestAnimationFrame(draw);
+	});
+	void document.fonts.load("560 20px Bricolage").then(() => {
+		computeMetrics();
+		draw();
+	});
 
 	if (prefersReducedMotion()) {
 		writeLog("All four edits merged. Same text for everyone.");
