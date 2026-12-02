@@ -494,3 +494,243 @@ fn stress_hundred_thousand_block_doc() -> (Duration, usize, Duration, Duration) 
 
 	(snap_elapsed, snap.len(), lazy_elapsed, drag_elapsed)
 }
+
+#[test]
+fn compact_epoch_prunes_ephemeral_agent_peers_and_keeps_convergence() {
+	let mut doc = CrdtDoc::new(peer(1));
+	let para = doc.insert_node(NodeId::ROOT, 0, KIND_PARAGRAPH, Some("x"), Track::Untracked);
+	let _ = doc.take_delta();
+
+	const EPHEMERAL_AGENTS: u64 = 1_000;
+	let mut ops = Vec::with_capacity(EPHEMERAL_AGENTS as usize);
+
+	for raw in 2..=EPHEMERAL_AGENTS + 1 {
+		ops.push(Op::InsertText {
+			stream: para,
+			op_id: WireOpId::new(peer(raw), 1),
+			origin_left: WireOpId::ROOT,
+			origin_right: WireOpId::ROOT,
+			text: "a".to_owned(),
+		});
+	}
+
+	let batch = codec::delta::encode_delta(&ops);
+	doc.apply_update(&batch).expect("apply ephemeral agents");
+	assert_eq!(doc.peer_count(), (EPHEMERAL_AGENTS + 1) as usize);
+
+	let vv_before = doc.encode_version_vector();
+
+	// Delete all ephemeral agent characters (PeerId(1) sorts first, so 'x' is at offset 0).
+	doc.delete_text(para, 1, EPHEMERAL_AGENTS as usize, Track::Untracked);
+	assert_eq!(doc.block_text(para).as_deref(), Some("x"));
+
+	let reclaimed = doc.compact_epoch();
+	assert_eq!(reclaimed, EPHEMERAL_AGENTS as usize);
+	assert_eq!(doc.epoch(), 1);
+	assert_eq!(doc.peer_count(), 1);
+	assert!(doc.encode_version_vector().len() < vv_before.len() / 50);
+
+	// Subsequent edits and full snapshot decode converge cleanly on the compacted epoch.
+	let snap = doc.encode_snapshot();
+	let mut peer_a = CrdtDoc::decode_snapshot(peer(50), &snap).expect("decode A");
+	let mut peer_b = CrdtDoc::decode_snapshot(peer(60), &snap).expect("decode B");
+	peer_a.insert_text(para, 1, " alpha", Track::Step);
+	peer_b.insert_text(para, 1, " beta", Track::Step);
+
+	let delta_a = peer_a.take_delta();
+	let delta_b = peer_b.take_delta();
+	peer_a.apply_update(&delta_b).expect("merge B into A");
+	peer_b.apply_update(&delta_a).expect("merge A into B");
+
+	assert_eq!(peer_a.block_text(para), peer_b.block_text(para));
+	assert_eq!(peer_a.encode_snapshot(), peer_b.encode_snapshot());
+}
+
+/// Verify `FugueMax` keeps every concurrent AI agent's token-streamed phrase
+/// 100% contiguous when 50 agents stream into the exact same cursor offset.
+#[test]
+fn multi_agent_same_paragraph_token_streaming_stays_contiguous() {
+	const AGENTS: usize = 50;
+	const TOKENS: usize = 10;
+
+	let mut seed = CrdtDoc::new(peer(1));
+	let para = seed.insert_node(
+		NodeId::ROOT,
+		0,
+		KIND_PARAGRAPH,
+		Some("HEAD|TAIL"),
+		Track::Untracked,
+	);
+	let snap = seed.encode_snapshot();
+
+	let mut deltas: Vec<Vec<u8>> = Vec::with_capacity(AGENTS * TOKENS);
+	let mut expected_phrases: Vec<String> = Vec::with_capacity(AGENTS);
+
+	for agent_idx in 0..AGENTS {
+		let phrase = stream_agent_tokens(&snap, para, agent_idx, TOKENS, &mut deltas);
+		expected_phrases.push(phrase);
+	}
+
+	let text_a = merge_round_robin(&snap, para, &deltas, TOKENS, false);
+	let text_b = merge_round_robin(&snap, para, &deltas, TOKENS, true);
+	assert_eq!(text_a, text_b);
+
+	for phrase in &expected_phrases {
+		assert!(
+			text_a.contains(phrase.as_str()),
+			"FugueMax must keep streamed agent phrase contiguous: missing {phrase:?}"
+		);
+	}
+}
+
+fn stream_agent_tokens(
+	snap: &[u8],
+	para: NodeId,
+	agent_idx: usize,
+	tokens: usize,
+	deltas: &mut Vec<Vec<u8>>,
+) -> String {
+	const AGENT_PEER_BASE: u64 = 100;
+	const INSERT_OFFSET: usize = 5;
+
+	let mut agent =
+		CrdtDoc::decode_snapshot(peer(AGENT_PEER_BASE + agent_idx as u64), snap).expect("decode");
+	let mut offset = INSERT_OFFSET;
+	let mut phrase = String::new();
+
+	for tok_idx in 0..tokens {
+		let token = format!("A{agent_idx:02}_t{tok_idx} ");
+		agent.insert_text(para, offset, &token, Track::Untracked);
+		offset += token.len();
+		phrase.push_str(&token);
+		deltas.push(agent.take_delta());
+	}
+
+	phrase
+}
+
+fn merge_round_robin(
+	snap: &[u8],
+	para: NodeId,
+	deltas: &[Vec<u8>],
+	tokens: usize,
+	reverse: bool,
+) -> String {
+	const REPLICA_FWD: u64 = 9_001;
+	const REPLICA_REV: u64 = 9_002;
+
+	let mut order: Vec<usize> = (0..deltas.len()).collect();
+	order.sort_by_key(|&idx| {
+		let agent = idx / tokens;
+		let key = if reverse { usize::MAX - agent } else { agent };
+
+		(idx % tokens, key)
+	});
+
+	let replica_id = if reverse { REPLICA_REV } else { REPLICA_FWD };
+	let mut replica = CrdtDoc::decode_snapshot(peer(replica_id), snap).expect("replica");
+
+	for &idx in &order {
+		replica.apply_update(&deltas[idx]).expect("apply token");
+	}
+
+	replica.block_text(para).expect("merged text")
+}
+
+/// Verify concurrent edits, lossless `SplitMarker` splits with simultaneous tail edits,
+/// `MovableTree` moves, and overlapping Peritext review marks converge byte-identically.
+#[test]
+fn multi_agent_parallel_edits_splits_moves_and_overlapping_marks() {
+	const AGENTS: usize = 64;
+	const SPLIT_STRIDE: usize = 4;
+
+	let mut seed = CrdtDoc::new(peer(1));
+	let blocks: Vec<NodeId> = (0..AGENTS)
+		.map(|idx| {
+			seed.insert_node(
+				NodeId::ROOT,
+				idx,
+				KIND_PARAGRAPH,
+				Some(&format!("Section {idx:02}: original text.")),
+				Track::Untracked,
+			)
+		})
+		.collect();
+
+	let snap = seed.encode_snapshot();
+	let deltas: Vec<Vec<u8>> = (0..AGENTS)
+		.map(|agent_idx| run_parallel_agent(&snap, &blocks, agent_idx))
+		.collect();
+
+	let mut rep_a = CrdtDoc::decode_snapshot(peer(9101), &snap).expect("rep A");
+	let mut rep_b = CrdtDoc::decode_snapshot(peer(9102), &snap).expect("rep B");
+
+	for delta in &deltas {
+		rep_a.apply_update(delta).expect("apply fwd");
+	}
+
+	for delta in deltas.iter().rev() {
+		rep_b.apply_update(delta).expect("apply rev");
+	}
+
+	assert_eq!(rep_a.encode_snapshot(), rep_b.encode_snapshot());
+
+	let tails_preserved = rep_a
+		.tree()
+		.children(NodeId::ROOT)
+		.filter(|&child| {
+			rep_a
+				.block_text(child)
+				.is_some_and(|text| text.contains("[tail-kept]"))
+		})
+		.count();
+	assert_eq!(tails_preserved, AGENTS / SPLIT_STRIDE);
+}
+
+fn run_parallel_agent(snap: &[u8], blocks: &[NodeId], agent_idx: usize) -> Vec<u8> {
+	const AGENT_PEER_BASE: u64 = 1_000;
+	const SPLIT_STRIDE: usize = 4;
+	const SPLIT_OFFSET: usize = 12;
+	const MOVE_STRIDE: usize = 5;
+	const MOVE_STEP: usize = 3;
+	const MARK_STRIDE: usize = 3;
+	const MARK_END: usize = 10;
+	const REVIEW_MARK: u16 = 99;
+
+	let mut agent =
+		CrdtDoc::decode_snapshot(peer(AGENT_PEER_BASE + agent_idx as u64), snap).expect("decode");
+	let target = blocks[agent_idx];
+	let end = agent.block_text(target).expect("text").len();
+	agent.insert_text(target, end, &format!(" [AI-{agent_idx}]"), Track::Untracked);
+
+	if agent_idx.is_multiple_of(SPLIT_STRIDE) {
+		let _ = agent.split_block(target, SPLIT_OFFSET, KIND_PARAGRAPH, Track::Untracked);
+	}
+
+	if agent_idx % SPLIT_STRIDE == 1 && agent_idx > 0 {
+		let prev = blocks[agent_idx - 1];
+		let prev_end = agent.block_text(prev).expect("prev").len();
+		agent.insert_text(prev, prev_end, " [tail-kept]", Track::Untracked);
+	}
+
+	if agent_idx.is_multiple_of(MOVE_STRIDE) {
+		let dest = (agent_idx * MOVE_STEP) % blocks.len();
+		agent.move_node(target, NodeId::ROOT, dest, Track::Untracked);
+	}
+
+	if agent_idx.is_multiple_of(MARK_STRIDE) {
+		agent.apply_mark(
+			target,
+			0,
+			MARK_END,
+			REVIEW_MARK,
+			Value::Str(format!("review-{agent_idx}")),
+			canvist_crdt::Expand::None,
+			true,
+			true,
+			Track::Untracked,
+		);
+	}
+
+	agent.take_delta()
+}

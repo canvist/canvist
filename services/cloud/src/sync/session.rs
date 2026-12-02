@@ -140,8 +140,8 @@ impl Session {
 	}
 
 	/// What the server sends when a direct peer connects: its version vector
-	/// and everyone's presence.
-	pub fn greeting(&self) -> Vec<Vec<u8>> {
+	/// and everyone's presence, shared zero-copy across concurrent joiners.
+	pub fn greeting(&self) -> Vec<Arc<[u8]>> {
 		std::iter::once(self.room.step1())
 			.chain(self.room.awareness())
 			.collect()
@@ -180,10 +180,10 @@ impl Session {
 			SyncMessage::SyncStep1(vector_bytes) => {
 				let vector = decode_version_vector(&vector_bytes, DecodeLimits::relay_default())
 					.map_err(|_| Malformed)?;
-				replies.push(Reply::Message(self.room.step2(&vector)));
+				replies.push(Reply::Message(self.room.step2(&vector).to_vec()));
 
 				if include_step1 {
-					replies.push(Reply::Step1(self.room.step1()));
+					replies.push(Reply::Step1(self.room.step1().to_vec()));
 				}
 			}
 			SyncMessage::SyncStep2(update) | SyncMessage::Update(update) => {
@@ -191,7 +191,11 @@ impl Session {
 			}
 			SyncMessage::Awareness(update) => self.room.apply_awareness(self.peer, update),
 			SyncMessage::QueryAwareness => {
-				replies.extend(self.room.awareness().map(Reply::Message));
+				replies.extend(
+					self.room
+						.awareness()
+						.map(|bytes| Reply::Message(bytes.to_vec())),
+				);
 			}
 			SyncMessage::AuthToken(_)
 			| SyncMessage::AuthOk(_)
@@ -420,7 +424,9 @@ mod tests {
 		let replies = session.handle_with_step1(&step1, false).expect("accepted");
 		assert_eq!(
 			replies,
-			vec![Reply::Message(room.step2(&VersionVector::default()))]
+			vec![Reply::Message(
+				room.step2(&VersionVector::default()).to_vec()
+			)]
 		);
 
 		assert!(matches!(

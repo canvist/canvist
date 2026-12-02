@@ -5,6 +5,7 @@ use rustc_hash::FxHashSet;
 
 use crate::peer::NONE_INDEX;
 use crate::peer::OpId;
+use crate::peer::PeerIdx;
 use crate::peer::PeerTable;
 use crate::text::Anchor;
 use crate::text::Bias;
@@ -17,6 +18,7 @@ use crate::text::Run;
 use crate::text::RunKind;
 use crate::text::RunPos;
 use crate::text::TextStream;
+use crate::text::btree::BTreeNode;
 
 /// Resolve a live UTF-8 byte offset to a stable relative [`Anchor`].
 pub(crate) fn anchor_at_offset(stream: &TextStream, byte_offset: usize, bias: Bias) -> Anchor {
@@ -664,6 +666,10 @@ pub(crate) fn compact_gc(stream: &mut TextStream) -> usize {
 /// Epoch-level compaction: permanently drops tombstoned runs not pinned by
 /// active marks (called by [`CrdtDoc::compact_epoch`](crate::CrdtDoc::compact_epoch)
 /// when bumping the compaction epoch).
+///
+/// Surviving runs whose `origin_left` or `origin_right` pointed to a purged
+/// tombstone are re-anchored to their immediate surviving predecessor (or
+/// `OpId::ROOT`), allowing dead ephemeral peers to be pruned cleanly.
 pub(crate) fn purge_tombstones(stream: &mut TextStream) -> usize {
 	let pinned: FxHashSet<OpId> = stream
 		.marks
@@ -687,6 +693,7 @@ pub(crate) fn purge_tombstones(stream: &mut TextStream) -> usize {
 	if reclaimed > 0 {
 		let marks = std::mem::take(&mut stream.marks);
 		stream.rebuild_from_runs(new_buf, kept_runs, marks);
+		reanchor_purged_origins(stream);
 	}
 
 	reclaimed
@@ -696,4 +703,106 @@ fn should_keep_during_purge(run: &Run, pinned: &FxHashSet<OpId>) -> bool {
 	!run.deleted
 		|| matches!(run.kind, RunKind::SplitMarker { .. })
 		|| pinned.iter().any(|&op| run.contains_op(op))
+}
+
+fn reanchor_purged_origins(stream: &mut TextStream) {
+	let mut fixes: Vec<(u32, usize, OpId, OpId)> = Vec::new();
+	let mut prev_end = OpId::ROOT;
+	let mut leaf = stream.first_leaf;
+
+	while leaf != NONE_INDEX {
+		prev_end = collect_leaf_origin_fixes(stream, leaf, prev_end, &mut fixes);
+		leaf = stream.nodes[leaf as usize].as_leaf().next;
+	}
+
+	for (leaf_idx, run_idx, new_left, new_right) in fixes {
+		let run = &mut stream.nodes[leaf_idx as usize].as_leaf_mut().runs[run_idx];
+		run.origin_left = new_left;
+		run.origin_right = new_right;
+	}
+}
+
+fn collect_leaf_origin_fixes(
+	stream: &TextStream,
+	leaf_idx: u32,
+	mut prev_end: OpId,
+	fixes: &mut Vec<(u32, usize, OpId, OpId)>,
+) -> OpId {
+	let leaf_node = stream.nodes[leaf_idx as usize].as_leaf();
+
+	for (index, run) in leaf_node.runs.iter().enumerate() {
+		let new_left = resolve_surviving_origin(stream, run.origin_left, prev_end);
+		let new_right = resolve_surviving_origin(stream, run.origin_right, OpId::ROOT);
+
+		if new_left != run.origin_left || new_right != run.origin_right {
+			fixes.push((leaf_idx, index, new_left, new_right));
+		}
+
+		prev_end = run.end_op_id();
+	}
+
+	prev_end
+}
+
+fn resolve_surviving_origin(stream: &TextStream, origin: OpId, fallback: OpId) -> OpId {
+	if origin.is_root() || stream.find_op(origin).is_some() {
+		return origin;
+	}
+
+	fallback
+}
+
+/// Mark every [`PeerIdx`] still referenced by runs or marks in `stream`.
+pub(crate) fn collect_referenced_peers(stream: &TextStream, used: &mut [bool]) {
+	for run in stream.iter_runs() {
+		mark_op_peer(run.op_id, used);
+		mark_op_peer(run.origin_left, used);
+		mark_op_peer(run.origin_right, used);
+	}
+
+	for mark in &stream.marks {
+		mark_op_peer(mark.id, used);
+		mark_op_peer(mark.start.op_id, used);
+		mark_op_peer(mark.end.op_id, used);
+	}
+}
+
+/// Rewrite every internal [`PeerIdx`] in `stream` through `remap` and rebuild `op_index`.
+pub(crate) fn remap_peers(stream: &mut TextStream, remap: &[PeerIdx]) {
+	stream.op_index.clear();
+
+	for (node_idx, node) in stream.nodes.iter_mut().enumerate() {
+		let BTreeNode::Leaf(leaf) = node else {
+			continue;
+		};
+
+		for run in &mut leaf.runs {
+			run.op_id = remap_op_id(run.op_id, remap);
+			run.origin_left = remap_op_id(run.origin_left, remap);
+			run.origin_right = remap_op_id(run.origin_right, remap);
+			stream.op_index.insert(run.op_id, node_idx as u32);
+		}
+	}
+
+	for mark in &mut stream.marks {
+		mark.id = remap_op_id(mark.id, remap);
+		mark.start.op_id = remap_op_id(mark.start.op_id, remap);
+		mark.end.op_id = remap_op_id(mark.end.op_id, remap);
+	}
+}
+
+fn mark_op_peer(op_id: OpId, used: &mut [bool]) {
+	if !op_id.is_root()
+		&& let Some(slot) = used.get_mut(op_id.peer.as_usize())
+	{
+		*slot = true;
+	}
+}
+
+fn remap_op_id(op_id: OpId, remap: &[PeerIdx]) -> OpId {
+	if op_id.is_root() {
+		return OpId::ROOT;
+	}
+
+	OpId::new(remap[op_id.peer.as_usize()], op_id.clock)
 }

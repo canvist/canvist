@@ -1282,11 +1282,11 @@ impl CrdtDoc {
 	}
 
 	/// Perform shallow epoch compaction: reclaim tombstoned text runs, purge
-	/// deleted tree nodes, bump `epoch`, and reset the peer table to only active
-	/// peers still referenced by live nodes or streams.
+	/// deleted tree nodes, bump `epoch`, and reset the peer table and version
+	/// vector to only peers still referenced by live nodes, runs, or marks.
 	///
 	/// Prevents unbounded peer-table and version-vector growth after millions of
-	/// ephemeral peers have joined and left a long-lived room.
+	/// ephemeral peers or short-lived AI agents have edited a long-lived room.
 	pub fn compact_epoch(&mut self) -> usize {
 		let mut reclaimed_runs = 0usize;
 
@@ -1306,11 +1306,93 @@ impl CrdtDoc {
 		self.streams
 			.retain(|stream_id, _| active_streams.contains(stream_id));
 
+		self.compact_peers();
 		self.epoch = self.epoch.saturating_add(1);
 		self.recent_log.clear();
 		self.recent_log_truncated = true;
 
 		reclaimed_runs + purged_nodes
+	}
+
+	fn compact_peers(&mut self) {
+		let used = self.collect_used_peers();
+		let retained_count = used.iter().filter(|&&active| active).count();
+
+		if retained_count == self.peers.len() {
+			return;
+		}
+
+		let (remap, new_peers, new_frontier) = self.rebuild_peer_tables(&used, retained_count);
+
+		for stream in self.streams.values_mut() {
+			stream.remap_peers(&remap);
+		}
+
+		self.local_idx = remap[self.local_idx.as_usize()];
+		self.peers = new_peers;
+		self.frontier = new_frontier;
+	}
+
+	fn collect_used_peers(&self) -> Vec<bool> {
+		let mut used = vec![false; self.peers.len()];
+
+		if let Some(slot) = used.get_mut(self.local_idx.as_usize()) {
+			*slot = true;
+		}
+
+		for stream in self.streams.values() {
+			stream.collect_referenced_peers(&mut used);
+		}
+
+		for node in self.tree.nodes.values() {
+			self.mark_slice_peer(node.slice_start, &mut used);
+		}
+
+		used
+	}
+
+	fn mark_slice_peer(&self, slice_start: Option<WireOpId>, used: &mut [bool]) {
+		let Some(wire) = slice_start else {
+			return;
+		};
+
+		if wire.is_root() {
+			return;
+		}
+
+		if let Some(idx) = self.peers.get_index(wire.peer)
+			&& let Some(slot) = used.get_mut(idx.as_usize())
+		{
+			*slot = true;
+		}
+	}
+
+	fn rebuild_peer_tables(
+		&self,
+		used: &[bool],
+		retained_count: usize,
+	) -> (Vec<PeerIdx>, PeerTable, DenseVersionVector) {
+		let mut remap = vec![PeerIdx(peer::NONE_INDEX); used.len()];
+		let mut new_peers = PeerTable::with_capacity(retained_count);
+		let mut new_frontier = DenseVersionVector::new();
+
+		for (old_raw, &active) in used.iter().enumerate() {
+			if !active {
+				continue;
+			}
+
+			let old_idx = PeerIdx(old_raw as u32);
+			let new_idx = new_peers.intern(self.peers.peer_id(old_idx));
+			remap[old_raw] = new_idx;
+
+			let clock = self.frontier.clock(old_idx);
+
+			if clock > 0 {
+				new_frontier.observe(new_idx, clock);
+			}
+		}
+
+		(remap, new_peers, new_frontier)
 	}
 
 	// -------------------------------------------------------------------------
