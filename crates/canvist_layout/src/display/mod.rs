@@ -71,7 +71,7 @@ pub enum SlotKind {
 }
 
 /// A run of text in one font and direction.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct TextRun {
 	/// The block the text belongs to.
 	pub block: BlockId,
@@ -96,6 +96,22 @@ pub struct TextRun {
 	pub rtl: bool,
 	/// The line box the run sits in.
 	pub bounds: Rect,
+}
+
+impl PartialEq for TextRun {
+	fn eq(&self, other: &Self) -> bool {
+		self.block == other.block
+			&& self.range == other.range
+			&& self.font == other.font
+			&& self.x == other.x
+			&& self.baseline == other.baseline
+			&& self.width == other.width
+			&& self.color == other.color
+			&& self.letter_spacing == other.letter_spacing
+			&& self.rtl == other.rtl
+			&& self.bounds == other.bounds
+			&& (Arc::ptr_eq(&self.source, &other.source) || self.source == other.source)
+	}
 }
 
 impl TextRun {
@@ -322,6 +338,16 @@ impl DisplayList {
 	/// `self` exactly.
 	#[must_use]
 	pub fn damage(&self, previous: &Self) -> Vec<Rect> {
+		if self.items.len() == previous.items.len()
+			&& self
+				.items
+				.iter()
+				.zip(&previous.items)
+				.all(|(new, old)| same_item(previous, old, self, new))
+		{
+			return Vec::new();
+		}
+
 		let now = groups(self);
 		let before = groups(previous);
 		let mut rects = Vec::new();
@@ -347,6 +373,38 @@ impl DisplayList {
 	}
 }
 
+/// Whether two items paint identically, comparing strokes by their points
+/// rather than their ranges, which differ from list to list.
+fn same_item(
+	previous: &DisplayList,
+	old: &DisplayItem,
+	list: &DisplayList,
+	new: &DisplayItem,
+) -> bool {
+	match (old, new) {
+		(
+			DisplayItem::Stroke {
+				points: old_points,
+				width: old_width,
+				color: old_color,
+				bounds: old_bounds,
+				block: old_block,
+			},
+			DisplayItem::Stroke {
+				points,
+				width,
+				color,
+				bounds,
+				block,
+			},
+		) => {
+			(old_width, old_color, old_bounds, old_block) == (width, color, bounds, block)
+				&& previous.stroke_points(old_points) == list.stroke_points(points)
+		}
+		_ => old == new,
+	}
+}
+
 /// Whether two groups paint the same, comparing strokes by their points
 /// rather than their ranges, which differ from list to list.
 fn same_items(
@@ -356,30 +414,10 @@ fn same_items(
 	new: &[&DisplayItem],
 ) -> bool {
 	old.len() == new.len()
-		&& old.iter().zip(new).all(|(old, new)| {
-			match (old, new) {
-				(
-					DisplayItem::Stroke {
-						points: old_points,
-						width: old_width,
-						color: old_color,
-						bounds: old_bounds,
-						block: old_block,
-					},
-					DisplayItem::Stroke {
-						points,
-						width,
-						color,
-						bounds,
-						block,
-					},
-				) => {
-					(old_width, old_color, old_bounds, old_block) == (width, color, bounds, block)
-						&& previous.stroke_points(old_points) == list.stroke_points(points)
-				}
-				_ => old == new,
-			}
-		})
+		&& old
+			.iter()
+			.zip(new)
+			.all(|(old, new)| same_item(previous, old, list, new))
 }
 
 struct Group<'a> {
@@ -388,7 +426,8 @@ struct Group<'a> {
 }
 
 fn groups(list: &DisplayList) -> FxHashMap<Option<BlockId>, Group<'_>> {
-	let mut groups: FxHashMap<Option<BlockId>, Group<'_>> = FxHashMap::default();
+	let mut groups: FxHashMap<Option<BlockId>, Group<'_>> =
+		FxHashMap::with_capacity_and_hasher(list.items.len() / 4 + 4, rustc_hash::FxBuildHasher);
 
 	for item in &list.items {
 		let group = groups.entry(item.block()).or_insert(Group {

@@ -144,6 +144,8 @@ pub(crate) struct TextLayout {
 	pub(crate) rtl: bool,
 	/// Whether lines were reordered for bidi.
 	pub(crate) bidi: bool,
+	/// Whether any item is a tab, avoiding full-paragraph scans on keystrokes.
+	pub(crate) has_tabs: bool,
 	/// How lines sit in the content box.
 	pub(crate) align: Align,
 	/// Text laid out with the block that is not part of the document:
@@ -247,7 +249,12 @@ pub(crate) fn finish(
 	let mut items = items::measure_items(&text, drafts, &mut styles, cache)?;
 	let count = items.len();
 	kerning::apply(&text, &mut items, 0..count, cache)?;
-	let space = tab_space(&text, &styles[0], cache)?;
+	let has_tabs = items.iter().any(|item| item.kind == ItemKind::Tab);
+	let space = if has_tabs {
+		tab_space_for_style(&styles[0], cache)?
+	} else {
+		0.0
+	};
 	let tabs = breaking::TabStops {
 		interval: space * tab_size as f32,
 		space,
@@ -262,6 +269,7 @@ pub(crate) fn finish(
 		height: 0.0,
 		rtl,
 		bidi,
+		has_tabs,
 		align,
 		inserted: Vec::new(),
 	};
@@ -282,7 +290,11 @@ fn line_settings(
 	cache: &MeasureCache,
 	tab_size: u32,
 ) -> Result<breaking::Lines, LayoutError> {
-	let space = tab_space(&layout.text, &layout.styles[0], cache)?;
+	let space = if layout.has_tabs {
+		tab_space_for_style(&layout.styles[0], cache)?
+	} else {
+		0.0
+	};
 
 	Ok(breaking::Lines {
 		available: layout.width,
@@ -293,13 +305,8 @@ fn line_settings(
 	})
 }
 
-/// The advance of a space in the base style, which spaces tab stops. Text
-/// without tabs never queued that measurement, so it gets zero.
-fn tab_space(text: &str, base: &RunStyle, cache: &MeasureCache) -> Result<f32, LayoutError> {
-	if !text.contains('\t') {
-		return Ok(0.0);
-	}
-
+/// The advance of a space in the base style, which spaces tab stops.
+fn tab_space_for_style(base: &RunStyle, cache: &MeasureCache) -> Result<f32, LayoutError> {
 	let space = cache
 		.get(base.font, " ")
 		.ok_or(LayoutError::MissingMeasurement)?;
@@ -332,6 +339,7 @@ impl TextLayout {
 	) -> Vec<Line> {
 		let strut = self.styles[0].line_box();
 		let mut top = top;
+		let bidi = info.is_some();
 
 		raw.into_iter()
 			.map(|raw| {
@@ -346,7 +354,7 @@ impl TextLayout {
 					width: 0.0,
 				};
 
-				self.place(strut, &mut line);
+				self.place(strut, &mut line, bidi);
 				top += line.height;
 				line
 			})
@@ -366,11 +374,15 @@ impl TextLayout {
 
 	/// Position `line`'s pieces and compute its line box, which is at least
 	/// as tall as `strut`.
-	fn place(&self, strut: (f32, f32), line: &mut Line) {
+	fn place(&self, strut: (f32, f32), line: &mut Line, bidi: bool) {
 		let total: f32 = line.pieces.iter().map(|piece| piece.width).sum();
-		let hang = hanging_width(&self.text, &self.items, line);
+		let hang = hanging_width(&self.text, &self.items, line, bidi);
 		let (mut x, gap) = self.alignment(line, total, hang);
-		let content_end = content_end(&self.text, &line.range);
+		let content_end = if gap > 0.0 {
+			content_end(&self.text, &line.range)
+		} else {
+			0
+		};
 		let (mut above, mut below) = strut;
 
 		for piece in &mut line.pieces {
@@ -537,21 +549,18 @@ fn visual_pieces(
 }
 
 /// The width of white space hanging at the logical end of `line`.
-fn hanging_width(text: &str, items: &[Item], line: &Line) -> f32 {
-	let mut ordered: Vec<&Piece> = line.pieces.iter().collect();
-	ordered.sort_by_key(|piece| piece.range.start);
+fn hanging_width(text: &str, items: &[Item], line: &Line, bidi: bool) -> f32 {
 	let mut hang = 0.0;
-
-	for piece in ordered.into_iter().rev() {
+	let mut visit = |piece: &Piece| -> bool {
 		let item = &items[piece.item as usize];
 
 		if item.kind == ItemKind::Break {
-			continue;
+			return true;
 		}
 
 		if item.is_space(text) {
 			hang += piece.width;
-			continue;
+			return true;
 		}
 
 		let trailing = item.trailing_space(text, piece.range.start);
@@ -563,7 +572,26 @@ fn hanging_width(text: &str, items: &[Item], line: &Line) -> f32 {
 			hang += (trailing - beyond).max(0.0);
 		}
 
-		break;
+		false
+	};
+
+	if !bidi {
+		for piece in line.pieces.iter().rev() {
+			if !visit(piece) {
+				break;
+			}
+		}
+
+		return hang;
+	}
+
+	let mut ordered: Vec<&Piece> = line.pieces.iter().collect();
+	ordered.sort_by_key(|piece| piece.range.start);
+
+	for piece in ordered.into_iter().rev() {
+		if !visit(piece) {
+			break;
+		}
 	}
 
 	hang

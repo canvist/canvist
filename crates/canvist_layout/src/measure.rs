@@ -97,13 +97,98 @@ impl<T: TextMeasurer + ?Sized> TextMeasurer for &mut T {
 	}
 }
 
+/// Threshold above which [`Measured`] appends prefix sums to its `advances`
+/// buffer so partial-span widths are `O(1)` instead of `O(L)`. Short words
+/// keep only the raw advances so segment cache memory is unchanged.
+const PREFIX_THRESHOLD: usize = 64;
+
 /// A measured segment.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Measured {
-	/// Advance of each `char`.
+	/// Advance of each `char`, followed by `char_count + 1` prefix sums when
+	/// `char_count > PREFIX_THRESHOLD`.
 	pub(crate) advances: Box<[f32]>,
 	/// Sum of `advances`.
 	pub(crate) width: f32,
+	/// Bit 31: `is_ascii`; bits 0..31: number of `char`s. Lives in the 4 bytes
+	/// of padding after `width`, adding zero bytes to `size_of::<Measured>()`.
+	flags_and_chars: u32,
+}
+
+impl Measured {
+	const ASCII_BIT: u32 = 1 << 31;
+	const COUNT_MASK: u32 = !Self::ASCII_BIT;
+
+	pub(crate) fn new(text: &str, raw_advances: Vec<f32>) -> Self {
+		let is_ascii = text.is_ascii();
+		let count = raw_advances.len();
+		let mut width = 0.0f32;
+		let advances = if count > PREFIX_THRESHOLD {
+			let mut buf = Vec::with_capacity(count * 2 + 1);
+			buf.extend_from_slice(&raw_advances);
+			buf.push(0.0);
+
+			for &adv in &raw_advances {
+				width += adv;
+				buf.push(width);
+			}
+
+			buf.into_boxed_slice()
+		} else {
+			for &adv in &raw_advances {
+				width += adv;
+			}
+
+			raw_advances.into_boxed_slice()
+		};
+
+		let flags_and_chars =
+			(count as u32 & Self::COUNT_MASK) | if is_ascii { Self::ASCII_BIT } else { 0 };
+
+		Self {
+			advances,
+			width,
+			flags_and_chars,
+		}
+	}
+
+	#[inline]
+	pub(crate) fn is_ascii(&self) -> bool {
+		(self.flags_and_chars & Self::ASCII_BIT) != 0
+	}
+
+	#[inline]
+	pub(crate) fn char_count(&self) -> usize {
+		(self.flags_and_chars & Self::COUNT_MASK) as usize
+	}
+
+	/// The slice of per-char advances (excluding any trailing prefix-sum table).
+	#[inline]
+	pub(crate) fn char_advances(&self) -> &[f32] {
+		&self.advances[..self.char_count()]
+	}
+
+	/// Sum of advances in `first..first + count`, in `O(1)` when prefix sums
+	/// are present and `O(count)` otherwise.
+	#[inline]
+	pub(crate) fn sum_range(&self, first: usize, count: usize) -> f32 {
+		let n = self.char_count();
+
+		if count == 0 || first >= n {
+			return 0.0;
+		}
+
+		let end = (first + count).min(n);
+
+		if self.advances.len() > n {
+			let prefix = &self.advances[n..];
+			return prefix[end] - prefix[first];
+		}
+
+		self.advances[first..end]
+			.iter()
+			.fold(0.0, |acc, &adv| acc + adv)
+	}
 }
 
 /// Measurements cached by (font, segment text), plus the queue of misses
@@ -331,7 +416,10 @@ impl MeasureCache {
 		);
 		self.round_trips += 1;
 
-		let expected: usize = pending.iter().map(|(_, text)| text.chars().count()).sum();
+		let expected: usize = pending
+			.iter()
+			.map(|(_, text)| if text.is_ascii() { text.len() } else { text.chars().count() })
+			.sum();
 
 		if !out.line_boxes.is_empty() && out.line_boxes.len() != pending_line_boxes.len() {
 			return Err(LayoutError::LineBoxContract {
@@ -366,9 +454,14 @@ impl MeasureCache {
 		let mut advances = out.advances.into_iter();
 
 		for (font, text) in pending {
-			let advances: Box<[f32]> = advances.by_ref().take(text.chars().count()).collect();
-			let width = advances.iter().sum();
-			self.segments[font.index()].insert(text, Arc::new(Measured { advances, width }));
+			let count = if text.is_ascii() {
+				text.len()
+			} else {
+				text.chars().count()
+			};
+			let raw: Vec<f32> = advances.by_ref().take(count).collect();
+			let measured = Measured::new(&text, raw);
+			self.segments[font.index()].insert(text, Arc::new(measured));
 		}
 
 		Ok(())

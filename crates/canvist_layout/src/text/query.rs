@@ -2,12 +2,9 @@
 //! and selection spans. Coordinates are relative to the block's content box.
 
 use super::Inserted;
-use super::Line;
 use super::Piece;
 use super::TextLayout;
 use super::items::ItemKind;
-use super::items::grapheme_boundaries;
-use super::items::slice;
 use crate::Affinity;
 
 /// Spans whose edges are closer than this many pixels touch, so float
@@ -163,25 +160,66 @@ impl TextLayout {
 		let Some(line) = self.lines.get(line) else {
 			return (0, Affinity::Downstream);
 		};
-		let pieces: Vec<&Piece> = line
-			.pieces
-			.iter()
-			.filter(|piece| self.items[piece.item as usize].kind != ItemKind::Break)
-			.collect();
-		let Some(piece) = pieces
-			.iter()
-			.find(|piece| x < piece.x + piece.width)
-			.or_else(|| pieces.last())
-		else {
+		let mut piece: Option<&Piece> = None;
+
+		for candidate in &line.pieces {
+			if self.items[candidate.item as usize].kind == ItemKind::Break {
+				continue;
+			}
+
+			piece = Some(candidate);
+
+			if x < candidate.x + candidate.width {
+				break;
+			}
+		}
+
+		let Some(piece) = piece else {
 			return (line.range.start, Affinity::Downstream);
 		};
-		let mut best = (piece.range.start, f32::INFINITY);
 
-		for boundary in self.boundaries(line, piece) {
-			let distance = (self.piece_x(piece, boundary) - x).abs();
+		let item = &self.items[piece.item as usize];
+		let edge_x = |advance: f32| {
+			if piece.rtl {
+				piece.x + piece.width - advance
+			} else {
+				piece.x + advance
+			}
+		};
 
-			if distance < best.1 {
-				best = (boundary, distance);
+		let mut best = (piece.range.start, (edge_x(0.0) - x).abs());
+
+		if !matches!(item.kind, ItemKind::Text { .. }) {
+			let end_dist = (edge_x(piece.width) - x).abs();
+
+			if end_dist < best.1 {
+				best = (piece.range.end, end_dist);
+			}
+		} else {
+			let mut advance = 0.0f32;
+
+			for (end, step) in item.grapheme_spans(&self.text, piece.range.start) {
+				if end > piece.range.end {
+					let clamped = item.span(&self.text, piece.range.start, piece.range.end);
+					let distance = (edge_x(clamped) - x).abs();
+
+					if distance < best.1 {
+						best = (piece.range.end, distance);
+					}
+
+					break;
+				}
+
+				advance += step;
+				let distance = (edge_x(advance) - x).abs();
+
+				if distance < best.1 {
+					best = (end, distance);
+				}
+
+				if end == piece.range.end {
+					break;
+				}
 			}
 		}
 
@@ -230,20 +268,6 @@ impl TextLayout {
 		} else {
 			piece.x + advance
 		}
-	}
-
-	/// Caret stops inside `piece`: grapheme boundaries for text, both ends
-	/// for atomic items.
-	fn boundaries(&self, line: &Line, piece: &Piece) -> Vec<u32> {
-		if !matches!(self.items[piece.item as usize].kind, ItemKind::Text { .. }) {
-			return vec![piece.range.start, piece.range.end];
-		}
-
-		grapheme_boundaries(slice(&self.text, &line.range))
-			.into_iter()
-			.map(|offset| line.range.start + offset)
-			.filter(|offset| piece.range.contains(offset) || *offset == piece.range.end)
-			.collect()
 	}
 }
 

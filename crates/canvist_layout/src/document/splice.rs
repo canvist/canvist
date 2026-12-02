@@ -73,6 +73,44 @@ impl DocumentLayout {
 	fn window(&self, doc: &Document, commit: &Commit, anchors: &[BlockId]) -> Option<Window> {
 		let new_roots = doc.children(None);
 		let old_roots = &self.flat.roots;
+
+		// Fast path for a single top-level Split or Join with no extra anchors:
+		// locate the changed root in O(1) via `row_of` instead of scanning all
+		// 100k roots twice and running `doc.index_in_parent`.
+		if anchors.is_empty() && commit.steps.len() == 1 && self.flat.spans.is_empty() {
+			match &commit.steps[0] {
+				Step::Split {
+					block, new_block, ..
+				} if new_roots.len() == old_roots.len() + 1 => {
+					if let Some(idx) = self.row_index(*block)
+						&& old_roots.get(idx).is_some_and(|r| r.block == *block)
+						&& new_roots.get(idx) == Some(block)
+						&& new_roots.get(idx + 1) == Some(new_block)
+					{
+						return Some(Window {
+							start: idx,
+							new_end: idx + 2,
+							old_end: idx + 1,
+						});
+					}
+				}
+				Step::Join { block, next } if new_roots.len() + 1 == old_roots.len() => {
+					if let Some(idx) = self.row_index(*block)
+						&& old_roots.get(idx).is_some_and(|r| r.block == *block)
+						&& old_roots.get(idx + 1).is_some_and(|r| r.block == *next)
+						&& new_roots.get(idx) == Some(block)
+					{
+						return Some(Window {
+							start: idx,
+							new_end: idx + 1,
+							old_end: idx + 2,
+						});
+					}
+				}
+				_ => {}
+			}
+		}
+
 		let prefix = new_roots
 			.iter()
 			.zip(old_roots)
@@ -107,6 +145,17 @@ impl DocumentLayout {
 
 	/// Where the window starts, and how many rows and spans it held.
 	fn old_range(&self, window: Window) -> (Origin, usize, usize) {
+		if self.flat.spans.is_empty() && self.flat.roots.len() == self.flat.rows.len() {
+			return (
+				Origin {
+					row: window.start,
+					span: 0,
+				},
+				window.old_end - window.start,
+				0,
+			);
+		}
+
 		let count = |extents: &[RootExtent]| {
 			extents.iter().fold((0, 0), |(rows, spans), extent| {
 				(rows + extent.rows as usize, spans + extent.spans as usize)
@@ -175,7 +224,7 @@ impl DocumentLayout {
 		self.place_rows(origin, old_counts.0, chunk.rows);
 		self.place_spans(origin, old_counts.1, chunk.spans);
 		self.shift_after(next_row, next_span, delta);
-		self.reindex(origin);
+		self.reindex(origin, next_row, next_span, delta);
 		let chunk_roots = chunk.roots.len();
 		self.flat
 			.roots
@@ -216,6 +265,10 @@ impl DocumentLayout {
 	/// Replace the `replaced` old spans at the origin with the chunk's,
 	/// translating their row and parent indices and keys into the document's.
 	fn place_spans(&mut self, origin: Origin, replaced: usize, spans: Vec<Span>) {
+		if replaced == 0 && spans.is_empty() {
+			return;
+		}
+
 		let key_base = self.flat.span_slots.len() as u32;
 		let count = spans.len();
 		let translated = spans.into_iter().enumerate().map(|(index, mut span)| {
@@ -247,33 +300,48 @@ impl DocumentLayout {
 		let shift = |value: u32, by: i64| (i64::from(value) + by) as u32;
 		let flat = &mut self.flat;
 
-		for row in &mut flat.rows[rows_from..] {
-			row.span = row.span.map(|span| shift(span, delta.1));
-			row.table = row.table.map(|table| shift(table, delta.1));
+		if delta.1 != 0 {
+			for row in &mut flat.rows[rows_from..] {
+				row.span = row.span.map(|span| shift(span, delta.1));
+				row.table = row.table.map(|table| shift(table, delta.1));
+			}
 		}
 
-		for span in &mut flat.spans[spans_from..] {
-			span.first_row = shift(span.first_row, delta.0);
-			span.last_row = shift(span.last_row, delta.0);
-			span.parent = span.parent.map(|parent| shift(parent, delta.1));
+		if (delta.0 != 0 || delta.1 != 0) && spans_from < flat.spans.len() {
+			for span in &mut flat.spans[spans_from..] {
+				span.first_row = shift(span.first_row, delta.0);
+				span.last_row = shift(span.last_row, delta.0);
+				span.parent = span.parent.map(|parent| shift(parent, delta.1));
 
-			if let Some(table) = span.grid.as_mut().and_then(GridPart::table_mut) {
-				*table = shift(*table, delta.1);
+				if let Some(table) = span.grid.as_mut().and_then(GridPart::table_mut) {
+					*table = shift(*table, delta.1);
+				}
 			}
 		}
 	}
 
-	/// Point the key of every row and span from `origin` onwards at its
-	/// current index.
-	fn reindex(&mut self, origin: Origin) {
+	/// Point the key of every row and span whose index moved at its current
+	/// index.
+	fn reindex(&mut self, origin: Origin, next_row: usize, next_span: usize, delta: (i64, i64)) {
 		let flat = &mut self.flat;
+		let row_end = if delta.0 == 0 {
+			next_row
+		} else {
+			flat.rows.len()
+		};
 
-		for (index, row) in flat.rows.iter().enumerate().skip(origin.row) {
-			flat.row_slots[row.key as usize] = index as u32;
+		for (index, row) in flat.rows[origin.row..row_end].iter().enumerate() {
+			flat.row_slots[row.key as usize] = (origin.row + index) as u32;
 		}
 
-		for (index, span) in flat.spans.iter().enumerate().skip(origin.span) {
-			flat.span_slots[span.key as usize] = index as u32;
+		let span_end = if delta.1 == 0 {
+			next_span
+		} else {
+			flat.spans.len()
+		};
+
+		for (index, span) in flat.spans[origin.span..span_end].iter().enumerate() {
+			flat.span_slots[span.key as usize] = (origin.span + index) as u32;
 		}
 	}
 

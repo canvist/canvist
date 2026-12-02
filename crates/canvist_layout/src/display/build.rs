@@ -187,6 +187,11 @@ impl Builder<'_> {
 	/// outermost first.
 	fn containers(&mut self, rows: &[usize]) {
 		let layout = self.layout;
+
+		if layout.spans().is_empty() {
+			return;
+		}
+
 		let mut tables = Vec::new();
 
 		for index in visible_spans(layout, rows) {
@@ -213,6 +218,14 @@ impl Builder<'_> {
 		let layout = self.layout;
 		let row = &layout.rows()[index];
 		let style = layout.style_of(row);
+
+		if style.background.is_none()
+			&& style.border_left.is_none()
+			&& row.kind != RowKind::Leaf
+		{
+			return;
+		}
+
 		let rect = layout.row_rect(index);
 
 		self.push_box(rect, style, row.block);
@@ -287,6 +300,15 @@ impl Builder<'_> {
 		let Some(text) = &row.layout else {
 			return;
 		};
+
+		if !text
+			.styles
+			.iter()
+			.any(|style| style.style.background.is_some())
+		{
+			return;
+		}
+
 		let origin = layout.origin(index);
 
 		for line in &text.lines {

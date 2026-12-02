@@ -420,8 +420,8 @@ impl DocumentLayout {
 
 		row.previous = edit.and_then(|edit| {
 			match (previous, layout) {
-				(Some(previous), _) => Some(previous.then(edit)),
-				(None, Some(layout)) => Some(Previous { layout, edit }),
+				(Some(previous), _) => Some(Box::new(previous.then(edit))),
+				(None, Some(layout)) => Some(Box::new(Previous { layout, edit })),
 				(None, None) => None,
 			}
 		});
@@ -559,11 +559,9 @@ impl DocumentLayout {
 	}
 
 	fn rebuild_heights(&mut self) {
-		self.heights = Heights::new(
-			(0..self.flat.rows.len())
-				.map(|index| self.flat.extent(index))
-				.collect(),
-		);
+		let flat = &self.flat;
+		self.heights
+			.rebuild_from((0..flat.rows.len()).map(|index| flat.extent(index)));
 	}
 
 	fn forget_layouts(&mut self) {
@@ -635,7 +633,8 @@ impl DocumentLayout {
 			let previous = row
 				.previous
 				.take()
-				.filter(|previous| shown.is_none() && previous.layout.inserted.is_empty());
+				.filter(|previous| shown.is_none() && previous.layout.inserted.is_empty())
+				.map(|previous| *previous);
 			let style = self.styles.get(row.style);
 			let block = text::Block {
 				base: &style.text,
@@ -739,7 +738,7 @@ impl DocumentLayout {
 		let row = &self.flat.rows[index];
 
 		if let Some(marker) = &row.marker {
-			requests.push((row.style, marker.clone()));
+			requests.push((row.style, (**marker).clone()));
 		}
 
 		let mut span = row.span;
