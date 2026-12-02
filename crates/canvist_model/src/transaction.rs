@@ -48,63 +48,48 @@ impl TouchedSet {
 	}
 
 	fn insert(&mut self, id: BlockId) {
-		match self {
-			Self::Small { buf, len } => {
-				let n = *len as usize;
-
-				if buf[..n].contains(&id) {
-					return;
-				}
-
-				if n < buf.len() {
-					buf[n] = id;
-					*len += 1;
-				} else {
-					let mut set = FxHashSet::default();
-					set.reserve(16);
-
-					for &existing in &buf[..n] {
-						set.insert(existing);
-					}
-
-					set.insert(id);
-					*self = Self::Large(set);
-				}
-			}
-			Self::Large(set) => {
+		let Self::Small { buf, len } = self else {
+			if let Self::Large(set) = self {
 				set.insert(id);
 			}
+
+			return;
+		};
+
+		let n = *len as usize;
+
+		if buf[..n].contains(&id) {
+			return;
 		}
+
+		if n < buf.len() {
+			buf[n] = id;
+			*len += 1;
+
+			return;
+		}
+
+		let mut set = FxHashSet::default();
+		set.reserve(buf.len() * 2);
+		set.extend(buf[..n].iter().copied());
+		set.insert(id);
+		*self = Self::Large(set);
 	}
 
 	fn into_surviving_sorted(self, doc: &Document) -> Vec<BlockId> {
-		let mut touched = match self {
+		let mut touched: Vec<BlockId> = match self {
 			Self::Small { buf, len } => {
-				let mut out = Vec::with_capacity(len as usize);
-
-				for &id in &buf[..len as usize] {
-					if doc.contains(id) {
-						out.push(id);
-					}
-				}
-
-				out
+				buf[..len as usize]
+					.iter()
+					.copied()
+					.filter(|&id| doc.contains(id))
+					.collect()
 			}
-			Self::Large(set) => {
-				let mut out = Vec::with_capacity(set.len());
-
-				for id in set {
-					if doc.contains(id) {
-						out.push(id);
-					}
-				}
-
-				out
-			}
+			Self::Large(set) => set.into_iter().filter(|&id| doc.contains(id)).collect(),
 		};
 
 		if touched.len() > 1 {
-			touched.sort_unstable();
+			crate::sort_block_ids(&mut touched);
 		}
 
 		touched
@@ -356,6 +341,7 @@ impl Commit {
 			version,
 		}
 	}
+
 	/// Map a point from before the commit to after it.
 	#[must_use]
 	pub fn map(&self, point: Point, bias: Bias) -> Mapped {

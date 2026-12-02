@@ -111,7 +111,7 @@ pub(crate) struct Styles {
 	schema: Arc<Schema>,
 	rules: Vec<Vec<CompiledRule>>,
 	marks: Vec<Option<usize>>,
-	embeds: FxHashMap<EmbedTypeId, usize>,
+	embeds: Vec<Option<usize>>,
 	resolved: Vec<BlockStyle>,
 	interned: FxHashMap<StyleKey, StyleId>,
 	/// Device pixels per CSS pixel that border widths snap to, if any.
@@ -131,12 +131,7 @@ impl Styles {
 	pub(crate) fn new(theme: Arc<Theme>, schema: Arc<Schema>) -> Self {
 		let rules = compile_block_rules(&theme, &schema);
 		let marks = compile_mark_rules(&theme, &schema);
-		let embeds = theme
-			.embed_rules()
-			.iter()
-			.enumerate()
-			.filter_map(|(index, rule)| Some((schema.embed_type(&rule.embed)?, index)))
-			.collect();
+		let embeds = compile_embed_rules(&theme, &schema);
 
 		Self {
 			theme,
@@ -311,8 +306,8 @@ impl Styles {
 
 	/// How embeds of `kind` lay out, if the theme styles them.
 	pub(crate) fn embed_style(&self, kind: EmbedTypeId) -> Option<&EmbedStyle> {
-		let index = self.embeds.get(&kind)?;
-		Some(&self.theme.embed_rules()[*index].style)
+		let index = self.embeds.get(kind.index()).copied().flatten()?;
+		Some(&self.theme.embed_rules()[index].style)
 	}
 }
 
@@ -374,6 +369,25 @@ fn compile_mark_rules(theme: &Theme, schema: &Schema) -> Vec<Option<usize>> {
 	marks
 }
 
+/// The index of each embed type's winning theme rule, indexed by type.
+fn compile_embed_rules(theme: &Theme, schema: &Schema) -> Vec<Option<usize>> {
+	let mut embeds = Vec::new();
+
+	for (index, rule) in theme.embed_rules().iter().enumerate() {
+		if let Some(kind) = schema.embed_type(&rule.embed) {
+			let slot = kind.index();
+
+			if embeds.len() <= slot {
+				embeds.resize(slot + 1, None);
+			}
+
+			embeds[slot] = Some(index);
+		}
+	}
+
+	embeds
+}
+
 /// Look up `key` on a block, falling back to its type's default attributes.
 pub(crate) fn attr<'a>(attrs: &'a Attrs, defaults: &'a Attrs, key: &str) -> Option<&'a Value> {
 	attrs
@@ -397,7 +411,9 @@ pub(crate) fn attr_px(attrs: &Attrs, key: &str) -> Option<f32> {
 	match attrs.get(key)? {
 		Value::Int(value) => Some(*value as f32),
 		Value::Float(value) => Some(*value as f32),
-		Value::String(value) => value.trim_end_matches("px").parse().ok(),
+		Value::String(value) => {
+			canvist_model::parse_finite_f64(value.trim_end_matches("px")).map(|value| value as f32)
+		}
 		_ => None,
 	}
 	.filter(|px: &f32| px.is_finite() && *px >= 0.0)
@@ -464,7 +480,9 @@ pub(crate) fn line_height(attrs: &Attrs, key: &str) -> Option<f32> {
 	match attrs.get(key)? {
 		Value::Int(value) => Some(*value as f32),
 		Value::Float(value) => Some(*value as f32),
-		Value::String(value) => value.trim().parse().ok(),
+		Value::String(value) => {
+			canvist_model::parse_finite_f64(value.trim()).map(|value| value as f32)
+		}
 		_ => None,
 	}
 	.filter(|height: &f32| height.is_finite() && *height > 0.0)

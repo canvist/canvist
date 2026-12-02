@@ -114,7 +114,7 @@ pub(crate) fn compose(mut first: Commit, second: Commit) -> Commit {
 	let removed = removed_blocks(&second.maps);
 	first.touched.retain(|id| !removed.contains(id));
 	first.touched.extend(second.touched);
-	first.touched.sort_unstable();
+	canvist_model::sort_block_ids(&mut first.touched);
 	first.touched.dedup();
 	first.steps.extend(second.steps);
 	first.inverses.extend(second.inverses);

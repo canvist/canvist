@@ -128,100 +128,167 @@ fn record<'a>(map: &mut TallyMap<'a>, key: &'a str, visitor: &'a str) {
 	visitors.insert(visitor);
 }
 
-impl Report {
-	/// Count `events` over `period`, comparing with the period before.
-	/// Events outside both are ignored.
-	pub fn build(events: &[Event], period: Period, truncated: bool) -> Self {
-		let previous_period = period.before();
+struct ReportAccumulator<'a> {
+	period: Period,
+	previous_period: Period,
+	day_visitors: Vec<FxHashSet<&'a str>>,
+	day_pageviews: Vec<u64>,
+	current_visitors: FxHashSet<&'a str>,
+	current_sessions: FxHashMap<&'a str, Session<'a>>,
+	current_pageviews: u64,
+	prev_visitors: FxHashSet<&'a str>,
+	prev_sessions: FxHashMap<&'a str, Session<'a>>,
+	prev_pageviews: u64,
+	pages: TallyMap<'a>,
+	devices: TallyMap<'a>,
+	browsers: TallyMap<'a>,
+	site_events: TallyMap<'a>,
+	server_events: TallyMap<'a>,
+}
+
+impl<'a> ReportAccumulator<'a> {
+	fn new(period: Period) -> Self {
 		let day_count = ((period.to - period.from).max(0) / DAY_MILLIS) as usize;
 
-		let mut day_visitors: Vec<FxHashSet<&str>> = (0..day_count)
-			.map(|_| FxHashSet::default())
-			.collect();
-		let mut day_pageviews: Vec<u64> = vec![0; day_count];
+		Self {
+			period,
+			previous_period: period.before(),
+			day_visitors: (0..day_count).map(|_| FxHashSet::default()).collect(),
+			day_pageviews: vec![0; day_count],
+			current_visitors: FxHashSet::default(),
+			current_sessions: FxHashMap::default(),
+			current_pageviews: 0,
+			prev_visitors: FxHashSet::default(),
+			prev_sessions: FxHashMap::default(),
+			prev_pageviews: 0,
+			pages: FxHashMap::default(),
+			devices: FxHashMap::default(),
+			browsers: FxHashMap::default(),
+			site_events: FxHashMap::default(),
+			server_events: FxHashMap::default(),
+		}
+	}
 
-		let mut current_visitors: FxHashSet<&str> = FxHashSet::default();
-		let mut current_sessions: FxHashMap<&str, Session<'_>> = FxHashMap::default();
-		let mut current_pageviews = 0_u64;
+	fn ingest(&mut self, event: &'a Event) {
+		if self.period.contains(event.at) {
+			self.ingest_current(event);
 
-		let mut prev_visitors: FxHashSet<&str> = FxHashSet::default();
-		let mut prev_sessions: FxHashMap<&str, Session<'_>> = FxHashMap::default();
-		let mut prev_pageviews = 0_u64;
+			return;
+		}
 
-		let mut pages: TallyMap<'_> = FxHashMap::default();
-		let mut devices: TallyMap<'_> = FxHashMap::default();
-		let mut browsers: TallyMap<'_> = FxHashMap::default();
-		let mut site_events: TallyMap<'_> = FxHashMap::default();
-		let mut server_events: TallyMap<'_> = FxHashMap::default();
+		if self.previous_period.contains(event.at) && event.device != Device::Server {
+			self.ingest_previous(event);
+		}
+	}
 
-		for event in events {
-			if period.contains(event.at) {
-				let visitor = event.visitor.as_str();
+	fn ingest_current(&mut self, event: &'a Event) {
+		let visitor = event.visitor.as_str();
 
-				if event.device == Device::Server {
-					record(&mut server_events, &event.name, visitor);
-					continue;
-				}
+		if event.device == Device::Server {
+			record(&mut self.server_events, &event.name, visitor);
 
-				current_visitors.insert(visitor);
-				update_session(&mut current_sessions, event);
+			return;
+		}
 
-				let is_pageview = event.name == PAGEVIEW;
-				let day_index = ((event.at - period.from) / DAY_MILLIS) as usize;
-				if let Some(set) = day_visitors.get_mut(day_index) {
-					set.insert(visitor);
-					if is_pageview {
-						day_pageviews[day_index] += 1;
-					}
-				}
+		self.current_visitors.insert(visitor);
+		update_session(&mut self.current_sessions, event);
 
-				if is_pageview {
-					current_pageviews += 1;
-					record(&mut pages, event.path.as_deref().unwrap_or(""), visitor);
-					record(&mut devices, event.device.as_str(), visitor);
-					record(&mut browsers, event.browser.as_deref().unwrap_or(""), visitor);
-				} else {
-					record(&mut site_events, &event.name, visitor);
-				}
-			} else if previous_period.contains(event.at) && event.device != Device::Server {
-				prev_visitors.insert(&event.visitor);
-				update_session(&mut prev_sessions, event);
-				if event.name == PAGEVIEW {
-					prev_pageviews += 1;
-				}
+		let is_pageview = event.name == PAGEVIEW;
+		let day_index = ((event.at - self.period.from) / DAY_MILLIS) as usize;
+
+		if let Some(set) = self.day_visitors.get_mut(day_index) {
+			set.insert(visitor);
+
+			if is_pageview {
+				self.day_pageviews[day_index] += 1;
 			}
 		}
 
-		let mut source_counts: TallyMap<'_> = FxHashMap::default();
-		for session in current_sessions.values() {
+		if is_pageview {
+			self.current_pageviews += 1;
+			record(
+				&mut self.pages,
+				event.path.as_deref().unwrap_or(""),
+				visitor,
+			);
+			record(&mut self.devices, event.device.as_str(), visitor);
+			record(
+				&mut self.browsers,
+				event.browser.as_deref().unwrap_or(""),
+				visitor,
+			);
+		} else {
+			record(&mut self.site_events, &event.name, visitor);
+		}
+	}
+
+	fn ingest_previous(&mut self, event: &'a Event) {
+		self.prev_visitors.insert(&event.visitor);
+		update_session(&mut self.prev_sessions, event);
+
+		if event.name == PAGEVIEW {
+			self.prev_pageviews += 1;
+		}
+	}
+
+	fn finish(self, truncated: bool) -> Report {
+		let mut source_counts: TallyMap<'a> = FxHashMap::default();
+
+		for session in self.current_sessions.values() {
 			let source = session.first.source.as_deref().unwrap_or(DIRECT);
 			record(&mut source_counts, source, &session.first.visitor);
 		}
 
-		let days = (0..day_count)
-			.map(|index| {
+		let days = self
+			.day_visitors
+			.iter()
+			.zip(&self.day_pageviews)
+			.enumerate()
+			.map(|(index, (visitors, &pageviews))| {
 				Day {
-					day: period.from + (index as i64) * DAY_MILLIS,
-					visitors: day_visitors[index].len() as u64,
-					pageviews: day_pageviews[index],
+					day: self.period.from + (index as i64) * DAY_MILLIS,
+					visitors: visitors.len() as u64,
+					pageviews,
 				}
 			})
 			.collect();
 
-		Self {
-			from: period.from,
-			to: period.to,
-			summary: finish_summary(&current_sessions, current_visitors.len() as u64, current_pageviews),
-			previous: finish_summary(&prev_sessions, prev_visitors.len() as u64, prev_pageviews),
+		Report {
+			from: self.period.from,
+			to: self.period.to,
+			summary: finish_summary(
+				&self.current_sessions,
+				self.current_visitors.len() as u64,
+				self.current_pageviews,
+			),
+			previous: finish_summary(
+				&self.prev_sessions,
+				self.prev_visitors.len() as u64,
+				self.prev_pageviews,
+			),
 			days,
-			pages: finish_tally(pages),
+			pages: finish_tally(self.pages),
 			sources: finish_tally(source_counts),
-			devices: finish_tally(devices),
-			browsers: finish_tally(browsers),
-			site_events: finish_tally(site_events),
-			server_events: finish_tally(server_events),
+			devices: finish_tally(self.devices),
+			browsers: finish_tally(self.browsers),
+			site_events: finish_tally(self.site_events),
+			server_events: finish_tally(self.server_events),
 			truncated,
 		}
+	}
+}
+
+impl Report {
+	/// Count `events` over `period`, comparing with the period before.
+	/// Events outside both are ignored.
+	pub fn build(events: &[Event], period: Period, truncated: bool) -> Self {
+		let mut acc = ReportAccumulator::new(period);
+
+		for event in events {
+			acc.ingest(event);
+		}
+
+		acc.finish(truncated)
 	}
 }
 

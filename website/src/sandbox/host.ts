@@ -115,9 +115,10 @@ export class Sandbox {
 		const preload = importsOf(run.source).includes("@canvist/web")
 			? "#preload=web"
 			: "";
-		frame.src = (run.params
-			? `${FRAME_URL}?${new URLSearchParams(run.params)}`
-			: FRAME_URL) + preload;
+		frame.src =
+			(run.params
+				? `${FRAME_URL}?${new URLSearchParams(run.params)}`
+				: FRAME_URL) + preload;
 		frame.title = run.title;
 		frame.className = "sandbox-frame";
 		const number = this.#nextPeer++;

@@ -915,9 +915,7 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 		}
 
 		this.#placeholder.show(
-			this.#server === null && isEmpty
-				? this.selectionRect()
-				: null,
+			this.#server === null && isEmpty ? this.selectionRect() : null,
 		);
 	}
 

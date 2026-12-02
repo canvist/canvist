@@ -17,12 +17,12 @@ use canvist_headless::Format;
 use canvist_headless::HeadlessError;
 use canvist_headless::Position;
 use canvist_headless::Snapshot;
+use canvist_headless::canvist_model::write_json_value;
 #[cfg(any(feature = "collab", feature = "scene"))]
 use js_sys::Array;
 #[cfg(any(feature = "collab", feature = "scene"))]
 use js_sys::Uint8Array;
 use serde_json::Value as Json;
-use serde_json::json;
 use wasm_bindgen::prelude::*;
 
 #[cfg(feature = "scene")]
@@ -31,6 +31,12 @@ mod scene;
 mod ssr;
 
 type Result<T> = std::result::Result<T, JsValue>;
+
+pub(crate) fn json_to_string(value: &Json) -> String {
+	let mut out = String::new();
+	write_json_value(value, &mut out);
+	out
+}
 
 /// A `CanvistError` carrying the error's stable code.
 #[allow(
@@ -106,7 +112,7 @@ impl WasmEngine {
 
 	/// The registered extensions' metadata as JSON.
 	pub fn metadata(&self) -> String {
-		self.engine.metadata().to_string()
+		json_to_string(&self.engine.metadata())
 	}
 
 	/// A document with one empty paragraph.
@@ -155,6 +161,24 @@ impl From<Doc> for WasmDoc {
 	}
 }
 
+fn write_position_json(position: &Position, out: &mut String) {
+	use std::fmt::Write as _;
+
+	out.push_str("{\"offset\":");
+	let _ = write!(out, "{}", position.offset);
+	out.push_str(",\"path\":[");
+
+	for (index, step) in position.path.iter().enumerate() {
+		if index > 0 {
+			out.push(',');
+		}
+
+		let _ = write!(out, "{step}");
+	}
+
+	out.push_str("]}");
+}
+
 #[wasm_bindgen(js_class = WasmDoc)]
 impl WasmDoc {
 	/// The document as `format`.
@@ -165,15 +189,16 @@ impl WasmDoc {
 	/// The anchor and head as JSON positions, or `null` for a block
 	/// selection.
 	pub fn selection(&self) -> String {
-		let range = self.doc.selected_range();
-		let side =
-			|position: &Position| json!({ "path": position.path, "offset": position.offset });
-		range
-			.map_or(
-				Json::Null,
-				|(anchor, head)| json!({ "anchor": side(&anchor), "head": side(&head) }),
-			)
-			.to_string()
+		let Some((anchor, head)) = self.doc.selected_range() else {
+			return "null".to_owned();
+		};
+		let mut out = String::with_capacity(64);
+		out.push_str("{\"anchor\":");
+		write_position_json(&anchor, &mut out);
+		out.push_str(",\"head\":");
+		write_position_json(&head, &mut out);
+		out.push('}');
+		out
 	}
 
 	/// Select from the anchor to the head; offsets count UTF-16 code units.
@@ -240,7 +265,7 @@ impl WasmDoc {
 	pub fn query(&self, name: &str, args: &str) -> Result<String> {
 		let args = parse_json(args)?;
 		let answer = self.doc.query(name, &args).map_err(error)?;
-		Ok(answer.to_string())
+		Ok(json_to_string(&answer))
 	}
 
 	/// Undo the last call that changed the document.
@@ -255,7 +280,7 @@ impl WasmDoc {
 
 	/// The content and selection as snapshot JSON.
 	pub fn snapshot(&self) -> String {
-		self.doc.snapshot().to_json().to_string()
+		json_to_string(&self.doc.snapshot().to_json())
 	}
 
 	/// Start sharing the document as yrs client `client_id`.
@@ -302,12 +327,16 @@ impl WasmDoc {
 	/// `{ rejectedBlocks, waiting }` as JSON.
 	#[cfg(feature = "collab")]
 	pub fn validate(&self) -> Result<String> {
+		use std::fmt::Write as _;
+
 		let validation = self.doc.validate().map_err(error)?;
-		let report = json!({
-			"rejectedBlocks": validation.rejected_blocks,
-			"waiting": validation.waiting,
-		});
-		Ok(report.to_string())
+		let mut out = String::with_capacity(48);
+		let _ = write!(
+			out,
+			"{{\"rejectedBlocks\":{},\"waiting\":{}}}",
+			validation.rejected_blocks, validation.waiting,
+		);
+		Ok(out)
 	}
 
 	/// The y-sync message to greet a connecting client with.

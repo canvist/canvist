@@ -20,7 +20,7 @@ canvist_model = { workspace = true }
 icu_segmenter = { version = "^2.3", default-features = false, features = ["compiled_data"] }
 parley = { version = "^0.12", default-features = false, features = ["std"], optional = true }
 rustc-hash = { workspace = true, features = ["std"] }
-serde_json = { workspace = true, features = ["std"], optional = true }
+serde_json = { workspace = true, features = ["alloc"], optional = true }
 thiserror = { workspace = true }
 unicode-bidi = { version = "^0.3", default-features = false, features = ["hardcoded-data", "std"] }
 unicode-segmentation = { workspace = true }

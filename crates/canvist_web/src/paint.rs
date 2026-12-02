@@ -141,7 +141,7 @@ struct PaintCache {
 	hidden_families: Vec<String>,
 	hidden: Vec<bool>,
 	/// Colour JS strings, built once per colour.
-	colors: rustc_hash::FxHashMap<Color, JsValue>,
+	colors: Vec<(Color, JsValue)>,
 	zero_spacing: JsValue,
 	ltr: JsValue,
 	rtl: JsValue,
@@ -154,7 +154,7 @@ impl PaintCache {
 			fonts: Vec::new(),
 			hidden_families: Vec::new(),
 			hidden: Vec::new(),
-			colors: rustc_hash::FxHashMap::default(),
+			colors: Vec::new(),
 			zero_spacing: JsValue::from_str("0px"),
 			ltr: JsValue::from_str("ltr"),
 			rtl: JsValue::from_str("rtl"),
@@ -163,9 +163,13 @@ impl PaintCache {
 	}
 
 	fn color(&mut self, color: Color) -> &JsValue {
+		if let Some(index) = self.colors.iter().position(|(cached, _)| *cached == color) {
+			return &self.colors[index].1;
+		}
+
 		self.colors
-			.entry(color)
-			.or_insert_with(|| JsValue::from_str(&color.to_string()))
+			.push((color, JsValue::from_str(&color.to_string())));
+		&self.colors.last().expect("just pushed").1
 	}
 }
 
@@ -441,41 +445,52 @@ impl Painter {
 			return;
 		}
 
-		let text: &TextContext = self.context.unchecked_ref();
-
 		if self.cache.state.font != Some(run.font) {
+			let text: &TextContext = self.context.unchecked_ref();
 			text.set_font_val(&self.cache.fonts[index]);
 			self.cache.state.font = Some(run.font);
 		}
 
-		let spacing = run.letter_spacing.to_bits();
-
-		if self.cache.state.letter_spacing != Some(spacing) {
-			if run.letter_spacing == 0.0 {
-				text.set_letter_spacing_val(&self.cache.zero_spacing);
-			} else {
-				text.set_letter_spacing(&format!(
-					"{}px",
-					canvist_layout::css_number(run.letter_spacing)
-				));
-			}
-			self.cache.state.letter_spacing = Some(spacing);
-		}
-
-		if self.cache.state.rtl != Some(run.rtl) {
-			text.set_direction_val(if run.rtl {
-				&self.cache.rtl
-			} else {
-				&self.cache.ltr
-			});
-			self.cache.state.rtl = Some(run.rtl);
-		}
-
+		self.sync_letter_spacing(run.letter_spacing);
+		self.sync_direction(run.rtl);
 		self.fill_color(run.color);
 		let baseline = self.round(run.baseline - top);
 		let _ = self
 			.context
 			.fill_text(run.text(), f64::from(run.x), f64::from(baseline));
+	}
+
+	fn sync_letter_spacing(&mut self, letter_spacing: f32) {
+		let spacing = letter_spacing.to_bits();
+
+		if self.cache.state.letter_spacing == Some(spacing) {
+			return;
+		}
+
+		let text: &TextContext = self.context.unchecked_ref();
+
+		if letter_spacing == 0.0 {
+			text.set_letter_spacing_val(&self.cache.zero_spacing);
+		} else {
+			text.set_letter_spacing(&format!("{}px", canvist_layout::css_number(letter_spacing)));
+		}
+
+		self.cache.state.letter_spacing = Some(spacing);
+	}
+
+	fn sync_direction(&mut self, rtl: bool) {
+		if self.cache.state.rtl == Some(rtl) {
+			return;
+		}
+
+		let text: &TextContext = self.context.unchecked_ref();
+		let dir = if rtl {
+			&self.cache.rtl
+		} else {
+			&self.cache.ltr
+		};
+		text.set_direction_val(dir);
+		self.cache.state.rtl = Some(rtl);
 	}
 
 	fn squiggle(&mut self, (x, y): (f32, f32), width: f32, thickness: f32, color: Color) {

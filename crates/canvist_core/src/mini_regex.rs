@@ -211,12 +211,7 @@ impl<'a> Parser<'a> {
 				return Err("quantifier requires a repeatable atom".to_owned());
 			}
 
-			let greedy = if self.peek() == Some('?') {
-				self.next();
-				false
-			} else {
-				true
-			};
+			let greedy = !self.consume_if('?');
 
 			atom = Expr::Repeat {
 				body: Box::new(atom),
@@ -225,7 +220,18 @@ impl<'a> Parser<'a> {
 				greedy,
 			};
 		}
+
 		Ok(atom)
+	}
+
+	fn consume_if(&mut self, expected: char) -> bool {
+		if self.peek() == Some(expected) {
+			self.next();
+
+			return true;
+		}
+
+		false
 	}
 
 	fn parse_braces(&mut self) -> Result<(usize, Option<usize>), String> {
@@ -238,19 +244,7 @@ impl<'a> Parser<'a> {
 			}
 			Some(',') => {
 				self.next();
-				if self.peek() == Some('}') {
-					self.next();
-					None
-				} else {
-					let upper = self.parse_uint()?;
-					if self.next() != Some('}') {
-						return Err("unclosed repetition brace".to_owned());
-					}
-					if upper < min {
-						return Err("repetition range out of order".to_owned());
-					}
-					Some(upper)
-				}
+				self.parse_brace_upper(min)?
 			}
 			_ => return Err("invalid repetition quantifier".to_owned()),
 		};
@@ -262,23 +256,40 @@ impl<'a> Parser<'a> {
 		Ok((min, max))
 	}
 
+	fn parse_brace_upper(&mut self, min: usize) -> Result<Option<usize>, String> {
+		if self.consume_if('}') {
+			return Ok(None);
+		}
+
+		let upper = self.parse_uint()?;
+
+		if self.next() != Some('}') {
+			return Err("unclosed repetition brace".to_owned());
+		}
+
+		if upper < min {
+			return Err("repetition range out of order".to_owned());
+		}
+
+		Ok(Some(upper))
+	}
+
 	fn parse_uint(&mut self) -> Result<usize, String> {
 		let start = self.pos;
 		let mut value = 0usize;
-		while let Some(ch) = self.peek() {
-			if let Some(digit) = ch.to_digit(10) {
-				self.next();
-				value = value
-					.checked_mul(10)
-					.and_then(|v| v.checked_add(digit as usize))
-					.ok_or_else(|| "repetition count overflow".to_owned())?;
-			} else {
-				break;
-			}
+
+		while let Some(digit) = self.peek().and_then(|ch| ch.to_digit(10)) {
+			self.next();
+			value = value
+				.checked_mul(10)
+				.and_then(|v| v.checked_add(digit as usize))
+				.ok_or_else(|| "repetition count overflow".to_owned())?;
 		}
+
 		if self.pos == start {
 			return Err("expected number in repetition".to_owned());
 		}
+
 		Ok(value)
 	}
 
@@ -369,25 +380,39 @@ impl<'a> Parser<'a> {
 			}
 			first = false;
 
-			let item = self.parse_class_item()?;
-			if let ClassItem::Single(start) = item
-				&& self.peek() == Some('-')
-				&& self.chars.get(self.pos + 1).is_some_and(|&next| next != ']')
-			{
-				self.next(); // consume '-'
-				let ClassItem::Single(end) = self.parse_class_item()? else {
-					return Err("invalid character class range".to_owned());
-				};
-				if end < start {
-					return Err("character class range out of order".to_owned());
-				}
-				items.push(ClassItem::Range(start, end));
-			} else {
-				items.push(item);
-			}
+			let item = self.parse_class_entry()?;
+			items.push(item);
 		}
 
 		Err("unclosed character class".to_owned())
+	}
+
+	fn parse_class_entry(&mut self) -> Result<ClassItem, String> {
+		let item = self.parse_class_item()?;
+		let ClassItem::Single(start) = item else {
+			return Ok(item);
+		};
+
+		let is_range = self.peek() == Some('-')
+			&& self
+				.chars
+				.get(self.pos + 1)
+				.is_some_and(|&next| next != ']');
+
+		if !is_range {
+			return Ok(item);
+		}
+
+		self.next(); // consume '-'
+		let ClassItem::Single(end) = self.parse_class_item()? else {
+			return Err("invalid character class range".to_owned());
+		};
+
+		if end < start {
+			return Err("character class range out of order".to_owned());
+		}
+
+		Ok(ClassItem::Range(start, end))
 	}
 
 	fn parse_class_item(&mut self) -> Result<ClassItem, String> {
@@ -431,79 +456,90 @@ fn compile_expr(expr: &Expr, out: &mut Vec<Inst>) {
 				compile_expr(item, out);
 			}
 		}
-		Expr::Alt(branches) => {
-			if branches.is_empty() {
-				return;
-			}
-			let mut jumps = Vec::with_capacity(branches.len().saturating_sub(1));
-			for (i, branch) in branches.iter().enumerate() {
-				let is_last = i + 1 == branches.len();
-				if is_last {
-					compile_expr(branch, out);
-				} else {
-					let split_pc = out.len();
-					out.push(Inst::Split(0, 0));
-					let left_start = out.len();
-					compile_expr(branch, out);
-					let jmp_pc = out.len();
-					out.push(Inst::Jmp(0));
-					jumps.push(jmp_pc);
-					let right_start = out.len();
-					out[split_pc] = Inst::Split(left_start, right_start);
-				}
-			}
-			let end = out.len();
-			for jmp_pc in jumps {
-				out[jmp_pc] = Inst::Jmp(end);
-			}
-		}
-		Expr::Group { capture, body } => {
-			if let Some(index) = capture {
-				out.push(Inst::Save(index * 2));
-				compile_expr(body, out);
-				out.push(Inst::Save(index * 2 + 1));
-			} else {
-				compile_expr(body, out);
-			}
-		}
+		Expr::Alt(branches) => compile_alt(branches, out),
+		Expr::Group { capture, body } => compile_group(*capture, body, out),
 		Expr::Repeat {
 			body,
 			min,
 			max,
 			greedy,
-		} => {
-			for _ in 0..*min {
-				compile_expr(body, out);
-			}
-
-			if let Some(upper) = max {
-				for _ in *min..*upper {
-					let split_pc = out.len();
-					out.push(Inst::Split(0, 0));
-					let body_start = out.len();
-					compile_expr(body, out);
-					let after = out.len();
-					out[split_pc] = if *greedy {
-						Inst::Split(body_start, after)
-					} else {
-						Inst::Split(after, body_start)
-					};
-				}
-			} else {
-				let split_pc = out.len();
-				out.push(Inst::Split(0, 0));
-				let body_start = out.len();
-				compile_expr(body, out);
-				out.push(Inst::Jmp(split_pc));
-				let after = out.len();
-				out[split_pc] = if *greedy {
-					Inst::Split(body_start, after)
-				} else {
-					Inst::Split(after, body_start)
-				};
-			}
-		}
+		} => compile_repeat(body, *min, *max, *greedy, out),
 	}
+}
+
+fn compile_group(capture: Option<usize>, body: &Expr, out: &mut Vec<Inst>) {
+	let Some(index) = capture else {
+		compile_expr(body, out);
+
+		return;
+	};
+
+	out.push(Inst::Save(index * 2));
+	compile_expr(body, out);
+	out.push(Inst::Save(index * 2 + 1));
+}
+
+fn compile_alt(branches: &[Expr], out: &mut Vec<Inst>) {
+	if branches.is_empty() {
+		return;
+	}
+
+	let mut jumps = Vec::with_capacity(branches.len().saturating_sub(1));
+
+	for (i, branch) in branches.iter().enumerate() {
+		if i + 1 == branches.len() {
+			compile_expr(branch, out);
+			continue;
+		}
+
+		let split_pc = out.len();
+		out.push(Inst::Split(0, 0));
+		let left_start = out.len();
+		compile_expr(branch, out);
+		let jmp_pc = out.len();
+		out.push(Inst::Jmp(0));
+		jumps.push(jmp_pc);
+		out[split_pc] = Inst::Split(left_start, out.len());
+	}
+
+	let end = out.len();
+
+	for jmp_pc in jumps {
+		out[jmp_pc] = Inst::Jmp(end);
+	}
+}
+
+fn split_inst(greedy: bool, body_start: usize, after: usize) -> Inst {
+	if greedy {
+		Inst::Split(body_start, after)
+	} else {
+		Inst::Split(after, body_start)
+	}
+}
+
+fn compile_repeat(body: &Expr, min: usize, max: Option<usize>, greedy: bool, out: &mut Vec<Inst>) {
+	for _ in 0..min {
+		compile_expr(body, out);
+	}
+
+	if let Some(upper) = max {
+		for _ in min..upper {
+			let split_pc = out.len();
+			out.push(Inst::Split(0, 0));
+			let body_start = out.len();
+			compile_expr(body, out);
+			out[split_pc] = split_inst(greedy, body_start, out.len());
+		}
+
+		return;
+	}
+
+	let split_pc = out.len();
+	out.push(Inst::Split(0, 0));
+	let body_start = out.len();
+	compile_expr(body, out);
+	out.push(Inst::Jmp(split_pc));
+	out[split_pc] = split_inst(greedy, body_start, out.len());
 }
 
 fn is_anchored_start(expr: &Expr) -> bool {
@@ -556,21 +592,26 @@ impl Regex {
 		}
 	}
 
+	fn inst_matches_char(&self, inst: &Inst, ch: char) -> bool {
+		match *inst {
+			Inst::Char(expected) => ch == expected,
+			Inst::Any => ch != '\n',
+			Inst::Class(idx) => self.classes[idx].matches(ch),
+			_ => false,
+		}
+	}
+
 	/// Execute the `PikeVM` starting at byte offset `start_from` in `text`.
 	/// Returns leftmost-first match with capture slots when `track_captures` is
 	/// true, or an empty `Captures` on match when false.
 	fn run(&self, text: &str, start_from: usize, track_captures: bool) -> Option<Captures> {
-		let num_inst = self.program.len();
 		let mut current: Vec<(usize, Vec<Option<usize>>)> = Vec::new();
 		let mut next: Vec<(usize, Vec<Option<usize>>)> = Vec::new();
 		let mut stack: Vec<(usize, Vec<Option<usize>>)> = Vec::new();
-		let mut visited = vec![0u32; num_inst];
+		let mut visited = vec![0u32; self.program.len()];
 		let mut epoch: u32 = 1;
 		let mut best: Option<Vec<Option<usize>>> = None;
-
 		let slots_len = if track_captures { self.slots } else { 0 };
-
-		// Walk char boundaries from start_from..=text.len().
 		let mut iter = text[start_from..].char_indices();
 		let mut pos = start_from;
 
@@ -578,8 +619,6 @@ impl Regex {
 			let next_char = iter.next().map(|(_, ch)| ch);
 			let next_pos = next_char.map_or(pos, |ch| pos + ch.len_utf8());
 
-			// Start a new unanchored match thread if we haven't found a match
-			// yet, and either we're at start_from or the pattern isn't start-anchored.
 			if best.is_none() && (pos == start_from || !self.anchored_start) {
 				let init_slots = if track_captures {
 					vec![None; slots_len]
@@ -603,74 +642,35 @@ impl Regex {
 				break;
 			}
 
-			epoch = epoch.wrapping_add(1);
-			if epoch == 0 {
-				visited.fill(0);
-				epoch = 1;
-			}
-
+			epoch = advance_epoch(epoch, &mut visited);
 			next.clear();
+
 			for (pc, slots) in current.drain(..) {
-				match self.program[pc] {
-					Inst::Match => {
-						if !track_captures {
-							return Some(Captures { slots: Vec::new() });
-						}
-						best = Some(slots);
-						// Leftmost-first: lower-priority threads at this or later
-						// start positions cannot beat this match.
-						break;
+				let inst = &self.program[pc];
+
+				if matches!(inst, Inst::Match) {
+					if !track_captures {
+						return Some(Captures { slots: Vec::new() });
 					}
-					Inst::Char(expected) => {
-						if next_char == Some(expected) {
-							self.add_thread(
-								&mut next,
-								&mut stack,
-								pc + 1,
-								next_pos,
-								text.len(),
-								slots,
-								&mut visited,
-								epoch,
-								track_captures,
-							);
-						}
-					}
-					Inst::Any => {
-						if let Some(ch) = next_char
-							&& ch != '\n'
-						{
-							self.add_thread(
-								&mut next,
-								&mut stack,
-								pc + 1,
-								next_pos,
-								text.len(),
-								slots,
-								&mut visited,
-								epoch,
-								track_captures,
-							);
-						}
-					}
-					Inst::Class(idx) => {
-						if let Some(ch) = next_char
-							&& self.classes[idx].matches(ch)
-						{
-							self.add_thread(
-								&mut next,
-								&mut stack,
-								pc + 1,
-								next_pos,
-								text.len(),
-								slots,
-								&mut visited,
-								epoch,
-								track_captures,
-							);
-						}
-					}
-					_ => {}
+
+					best = Some(slots);
+					break;
+				}
+
+				if let Some(ch) = next_char
+					&& self.inst_matches_char(inst, ch)
+				{
+					self.add_thread(
+						&mut next,
+						&mut stack,
+						pc + 1,
+						next_pos,
+						text.len(),
+						slots,
+						&mut visited,
+						epoch,
+						track_captures,
+					);
 				}
 			}
 
@@ -770,4 +770,16 @@ impl Iterator for CapturesIter<'_> {
 		}
 		Some(found)
 	}
+}
+
+fn advance_epoch(epoch: u32, visited: &mut [u32]) -> u32 {
+	let next = epoch.wrapping_add(1);
+
+	if next == 0 {
+		visited.fill(0);
+
+		return 1;
+	}
+
+	next
 }

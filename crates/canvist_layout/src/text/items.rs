@@ -142,72 +142,7 @@ impl Item {
 		text: &'a str,
 		from: u32,
 	) -> impl Iterator<Item = (u32, f32)> + 'a {
-		let start = from.max(self.range.start);
-		let item = slice(text, &self.range);
-		let local = (start - self.range.start) as usize;
-		let (rest, advances, is_ascii, atomic): (&str, &[f32], bool, _) =
-			if let ItemKind::Text { measured, .. } = &self.kind {
-				(
-					item.get(local..).unwrap_or_default(),
-					measured.char_advances(),
-					measured.is_ascii(),
-					None,
-				)
-			} else {
-				let step = (self.range.end, self.span(text, start, self.range.end));
-				("", &[], false, Some(step))
-			};
-		let fast_ascii = is_ascii && !rest.as_bytes().contains(&b'\r');
-		let mut index = if is_ascii {
-			local.min(item.len())
-		} else {
-			char_starts(&item.as_bytes()[..local.min(item.len())])
-		};
-		let mut ascii_pos = 0usize;
-		let ascii_len = if fast_ascii { rest.len() } else { 0 };
-		let mut graphemes = if fast_ascii {
-			None
-		} else {
-			Some(rest.grapheme_indices(true))
-		};
-		let mut atomic = atomic;
-
-		std::iter::from_fn(move || {
-			if fast_ascii {
-				if ascii_pos < ascii_len {
-					let next_pos = ascii_pos + 1;
-					let end = start + next_pos as u32;
-					let width = if start + ascii_pos as u32 == self.range.start
-						&& end == self.range.end
-					{
-						self.width
-					} else {
-						advances.get(index).copied().unwrap_or(0.0)
-					};
-					ascii_pos = next_pos;
-					index += 1;
-					return Some((end, width));
-				}
-
-				return atomic.take();
-			}
-
-			if let Some(iter) = &mut graphemes
-				&& let Some((offset, grapheme)) = iter.next()
-			{
-				let range = start + offset as u32..start + (offset + grapheme.len()) as u32;
-				let chars = grapheme.chars().count();
-				let width = if range == self.range {
-					self.width
-				} else {
-					sum(advances.iter().skip(index).take(chars))
-				};
-				index += chars;
-				return Some((range.end, width));
-			}
-
-			atomic.take()
-		})
+		GraphemeSpans::new(self, text, from)
 	}
 
 	/// The width of trailing spaces from byte `from` to the item end.
@@ -229,6 +164,101 @@ impl Item {
 			}
 			ItemKind::Break | ItemKind::Embed(_) => 0.0,
 		}
+	}
+}
+
+struct GraphemeSpans<'a> {
+	item: &'a Item,
+	start: u32,
+	advances: &'a [f32],
+	index: usize,
+	ascii_pos: usize,
+	ascii_len: usize,
+	graphemes: Option<unicode_segmentation::GraphemeIndices<'a>>,
+	atomic: Option<(u32, f32)>,
+}
+
+impl<'a> GraphemeSpans<'a> {
+	fn new(item: &'a Item, text: &'a str, from: u32) -> Self {
+		let start = from.max(item.range.start);
+		let slice_text = slice(text, &item.range);
+		let local = (start - item.range.start) as usize;
+		let (rest, advances, is_ascii, atomic): (&str, &[f32], bool, _) =
+			if let ItemKind::Text { measured, .. } = &item.kind {
+				(
+					slice_text.get(local..).unwrap_or_default(),
+					measured.char_advances(),
+					measured.is_ascii(),
+					None,
+				)
+			} else {
+				let step = (item.range.end, item.span(text, start, item.range.end));
+				("", &[], false, Some(step))
+			};
+		let fast_ascii = is_ascii && !rest.as_bytes().contains(&b'\r');
+		let index = if is_ascii {
+			local.min(slice_text.len())
+		} else {
+			char_starts(&slice_text.as_bytes()[..local.min(slice_text.len())])
+		};
+
+		Self {
+			item,
+			start,
+			advances,
+			index,
+			ascii_pos: 0,
+			ascii_len: if fast_ascii { rest.len() } else { 0 },
+			graphemes: (!fast_ascii).then(|| rest.grapheme_indices(true)),
+			atomic,
+		}
+	}
+
+	fn next_ascii(&mut self) -> Option<(u32, f32)> {
+		if self.ascii_pos >= self.ascii_len {
+			return self.atomic.take();
+		}
+
+		let next_pos = self.ascii_pos + 1;
+		let end = self.start + next_pos as u32;
+		let width = if self.start + self.ascii_pos as u32 == self.item.range.start
+			&& end == self.item.range.end
+		{
+			self.item.width
+		} else {
+			self.advances.get(self.index).copied().unwrap_or(0.0)
+		};
+		self.ascii_pos = next_pos;
+		self.index += 1;
+
+		Some((end, width))
+	}
+}
+
+impl Iterator for GraphemeSpans<'_> {
+	type Item = (u32, f32);
+
+	fn next(&mut self) -> Option<Self::Item> {
+		if self.graphemes.is_none() {
+			return self.next_ascii();
+		}
+
+		if let Some(iter) = &mut self.graphemes
+			&& let Some((offset, grapheme)) = iter.next()
+		{
+			let range = self.start + offset as u32..self.start + (offset + grapheme.len()) as u32;
+			let chars = grapheme.chars().count();
+			let width = if range == self.item.range {
+				self.item.width
+			} else {
+				sum(self.advances.iter().skip(self.index).take(chars))
+			};
+			self.index += chars;
+
+			return Some((range.end, width));
+		}
+
+		self.atomic.take()
 	}
 }
 
@@ -387,9 +417,8 @@ pub(crate) fn itemize_window(
 		} else if run.marks.is_empty() {
 			builder.text_run(range, 0);
 		} else {
-			let index = if let Some(&(_, cached)) = mark_cache
-				.iter()
-				.find(|&&(marks, _)| marks == run.marks)
+			let index = if let Some(&(_, cached)) =
+				mark_cache.iter().find(|&&(marks, _)| marks == run.marks)
 			{
 				cached
 			} else {

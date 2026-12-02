@@ -24,7 +24,8 @@ impl Heights {
 	pub(crate) fn rebuild_from(&mut self, extents: impl ExactSizeIterator<Item = i64>) {
 		let len = extents.len();
 		self.values.clear();
-		self.values.reserve(len.saturating_sub(self.values.capacity()));
+		self.values
+			.reserve(len.saturating_sub(self.values.capacity()));
 		self.values.extend(extents);
 
 		let tree_len = self.values.len() + 1;

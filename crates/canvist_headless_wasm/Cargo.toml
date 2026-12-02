@@ -36,7 +36,7 @@ full = ["canvist_headless/extras", "dep:canvist_extensions"]
 canvist_extensions = { workspace = true, optional = true, features = ["emoji"] }
 canvist_headless = { workspace = true, features = ["starter-kit"] }
 js-sys = { workspace = true, features = ["std"] }
-serde_json = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["alloc"] }
 wasm-bindgen = { workspace = true, features = ["std"] }
 
 [lints]

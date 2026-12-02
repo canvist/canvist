@@ -89,13 +89,16 @@ async fn run(app: SharedApp, socket: WebSocket, grant: Grant) {
 		() = socket::expired(grant.expires_at) => Err(End::expired()),
 		result = wait_for_admission(&app, &grant.key, &mut sink, &mut stream, &mut shutdown) => result,
 	};
+
 	let paused = match admitted {
 		Ok(paused) => paused,
 		Err(end) => {
 			end.close(&mut sink).await;
+
 			return;
 		}
 	};
+
 	let joined = app.rooms.join(&grant.key).await;
 	let Ok((room, membership)) = joined.inspect_err(|error| {
 		tracing::error!(document = %grant.key, %error, "could not load document");
@@ -167,7 +170,7 @@ async fn hold(
 			() = &mut deadline => return Ok(()),
 			_ = keepalive.tick() => send_or_gone(sink, protocol::keepalive_bytes()).await?,
 			frame = stream.next() => {
-				if matches!(frame, Some(Ok(Message::Close(_)) | Err(_)) | None) {
+				if is_closed_frame(frame) {
 					return Err(End::Gone);
 				}
 			}
@@ -181,6 +184,10 @@ async fn send_or_gone(sink: &mut Sink, message: impl Into<axum::body::Bytes>) ->
 		.await
 		.then_some(())
 		.ok_or(End::Gone)
+}
+
+fn is_closed_frame(frame: Option<Result<Message, axum::Error>>) -> bool {
+	matches!(frame, Some(Ok(Message::Close(_)) | Err(_)) | None)
 }
 
 struct Connection {
@@ -323,12 +330,15 @@ impl Connection {
 
 		// y-websocket peers got step 1 on connect and have no sync status
 		// message, so only y-protocols replies go back.
-		let mut messages = replies.into_iter().filter_map(|reply| {
-			match reply {
-				Reply::Message(message) => Some(message),
-				Reply::Step1(_) | Reply::SyncStatus(_) => None,
-			}
-		}).peekable();
+		let mut messages = replies
+			.into_iter()
+			.filter_map(|reply| {
+				match reply {
+					Reply::Message(message) => Some(message),
+					Reply::Step1(_) | Reply::SyncStatus(_) => None,
+				}
+			})
+			.peekable();
 
 		if messages.peek().is_some() {
 			self.send_batch(messages).await?;

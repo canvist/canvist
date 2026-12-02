@@ -300,6 +300,44 @@ impl WebEditor {
 		}
 	}
 
+	/// Fast path for pure caret-blink frames: patch only the trailing caret
+	/// item in the cached display list instead of rebuilding and diffing the
+	/// entire viewport.
+	fn try_caret_blink_frame(&mut self, is_empty: bool, doc_version: u64) -> Option<Vec<f64>> {
+		if !self.caret_only_toggle || self.full_repaint || !self.dirty.is_empty() || !self.focused {
+			return None;
+		}
+
+		let caret = self.caret()?;
+		let caret_rect = self.layout.caret_rect(caret)?;
+		let mut list = self.painted.take()?;
+
+		self.caret_only_toggle = false;
+		let changed_rect = toggle_caret_item(
+			&mut list.items,
+			self.caret_on,
+			caret_rect,
+			self.options.theme.chrome().caret,
+		);
+
+		let mut frame = Frame {
+			height: self.layout.height(),
+			is_empty,
+			doc_version,
+			..Frame::default()
+		};
+
+		if let Some(rect) = changed_rect {
+			self.paint(&list, &Region::Rects(&[rect]));
+			frame.painted = true;
+			frame.drawn = self.painter.drawn();
+		}
+
+		self.painted = Some(list);
+
+		Some(frame.to_array())
+	}
+
 	/// Lay out the viewport and paint whatever changed since the last frame.
 	/// Returns what it did as `[height, shift, laidOut, measured, drawn,
 	/// full, painted, isEmpty, docVersion]`: `height` is the document's height
@@ -309,63 +347,8 @@ impl WebEditor {
 		let is_empty = self.is_empty();
 		let doc_version = self.doc.document().version();
 
-		// Fast path for pure caret-blink frames: patch only the trailing caret
-		// item in the cached display list instead of rebuilding and diffing
-		// the entire viewport.
-		if self.caret_only_toggle
-			&& !self.full_repaint
-			&& self.dirty.is_empty()
-			&& self.focused
-			&& let Some(caret) = self.caret()
-			&& let Some(caret_rect) = self.layout.caret_rect(caret)
-			&& let Some(mut list) = self.painted.take()
-		{
-			self.caret_only_toggle = false;
-			let mut changed_rect = None;
-
-			if self.caret_on {
-				let already_on = matches!(
-					list.items.last(),
-					Some(DisplayItem::Rect {
-						kind: RectKind::Caret,
-						..
-					})
-				);
-				if !already_on {
-					list.items.push(DisplayItem::Rect {
-						rect: caret_rect,
-						color: self.options.theme.chrome().caret,
-						radius: 0.0,
-						kind: RectKind::Caret,
-						block: None,
-					});
-					changed_rect = Some(caret_rect);
-				}
-			} else if let Some(&DisplayItem::Rect {
-				kind: RectKind::Caret,
-				rect,
-				..
-			}) = list.items.last()
-			{
-				list.items.pop();
-				changed_rect = Some(rect);
-			}
-
-			let mut frame = Frame {
-				height: self.layout.height(),
-				is_empty,
-				doc_version,
-				..Frame::default()
-			};
-
-			if let Some(rect) = changed_rect {
-				self.paint(&list, &Region::Rects(&[rect]));
-				frame.painted = true;
-				frame.drawn = self.painter.drawn();
-			}
-
-			self.painted = Some(list);
-			return Ok(frame.to_array());
+		if let Some(result) = self.try_caret_blink_frame(is_empty, doc_version) {
+			return Ok(result);
 		}
 
 		self.caret_only_toggle = false;
@@ -520,7 +503,11 @@ impl WebEditor {
 		let args = parse_args(args)?;
 		self.doc
 			.query(name, &args)
-			.map(|answer| answer.to_string())
+			.map(|answer| {
+				let mut out = String::new();
+				canvist_headless::canvist_model::write_json_value(&answer, &mut out);
+				out
+			})
 			.map_err(headless)
 	}
 
@@ -639,7 +626,7 @@ impl WebEditor {
 	/// and text runs (see the parity tests). Lays out every block first.
 	pub fn geometry(&mut self) -> JsResult<String> {
 		let list = self.full_display_list()?;
-		Ok(geometry::geometry(self.doc.document(), &self.layout, &list).to_string())
+		Ok(geometry::geometry(self.doc.document(), &self.layout, &list))
 	}
 
 	/// The whole document as an SVG image painted from the same display
@@ -654,30 +641,39 @@ impl WebEditor {
 	/// measured. The host derives the hit rate, so no float is formatted here
 	/// (see `canvist_layout::css_number`).
 	pub fn stats(&self) -> String {
-		let stats = self.layout.measure_stats();
-		let fonts: Vec<String> = stats
-			.fonts
-			.iter()
-			.enumerate()
-			.map(|(index, font)| {
-				format!(
-					r#"{{"font":{},"segments":{},"bytes":{}}}"#,
-					Json::from(self.font_css(index)),
-					font.segments,
-					font.bytes
-				)
-			})
-			.collect();
+		use std::fmt::Write as _;
 
-		format!(
-			r#"{{"hits":{},"misses":{},"bytes":{},"measuredSegments":{},"measureCalls":{},"fonts":[{}]}}"#,
+		let stats = self.layout.measure_stats();
+		let mut out = String::with_capacity(128);
+		let _ = write!(
+			out,
+			r#"{{"hits":{},"misses":{},"bytes":{},"measuredSegments":{},"measureCalls":{},"fonts":["#,
 			stats.hits,
 			stats.misses,
 			stats.bytes(),
 			self.measurer.segments(),
 			self.measurer.calls(),
-			fonts.join(",")
-		)
+		);
+
+		for (index, font) in stats.fonts.iter().enumerate() {
+			if index > 0 {
+				out.push(',');
+			}
+			out.push_str(r#"{"font":"#);
+			if let Some(css) = self.font_css(index) {
+				canvist_headless::canvist_model::write_json_str(&css, &mut out);
+			} else {
+				out.push_str("null");
+			}
+			let _ = write!(
+				out,
+				r#","segments":{},"bytes":{}}}"#,
+				font.segments, font.bytes
+			);
+		}
+
+		out.push_str("]}");
+		out
 	}
 }
 
@@ -887,4 +883,48 @@ fn parse_args(args: &str) -> JsResult<Json> {
 	}
 
 	serde_json::from_str(args).map_err(|error| invalid_args(&error.to_string()))
+}
+
+fn toggle_caret_item(
+	items: &mut Vec<DisplayItem>,
+	caret_on: bool,
+	caret_rect: Rect,
+	color: canvist_layout::Color,
+) -> Option<Rect> {
+	if caret_on {
+		let already_on = matches!(
+			items.last(),
+			Some(DisplayItem::Rect {
+				kind: RectKind::Caret,
+				..
+			})
+		);
+
+		if already_on {
+			return None;
+		}
+
+		items.push(DisplayItem::Rect {
+			rect: caret_rect,
+			color,
+			radius: 0.0,
+			kind: RectKind::Caret,
+			block: None,
+		});
+
+		return Some(caret_rect);
+	}
+
+	if let Some(&DisplayItem::Rect {
+		kind: RectKind::Caret,
+		rect,
+		..
+	}) = items.last()
+	{
+		items.pop();
+
+		return Some(rect);
+	}
+
+	None
 }

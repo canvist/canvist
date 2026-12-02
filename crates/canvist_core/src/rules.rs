@@ -382,7 +382,13 @@ impl InputRule {
 			return None;
 		}
 
-		self.find_triggered(input.block, input.window, input.caret, &input.typed, &input.haystack)
+		self.find_triggered(
+			input.block,
+			input.window,
+			input.caret,
+			&input.typed,
+			&input.haystack,
+		)
 	}
 
 	/// Match against borrowed slices after trigger filtering has already
@@ -575,7 +581,10 @@ impl PasteRule {
 				let matched = &source[whole.clone()];
 				let leading = matched.len() - matched.trim_start().len();
 				let open = (whole.start + leading) as u32;
-				Some((open..whole.end as u32, content.start as u32..content.end as u32))
+				Some((
+					open..whole.end as u32,
+					content.start as u32..content.end as u32,
+				))
 			})
 			.collect();
 

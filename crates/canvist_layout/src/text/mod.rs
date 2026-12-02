@@ -420,27 +420,26 @@ impl TextLayout {
 	/// width being aligned, as CSS Text 3 says. It sits at the visual right
 	/// of left-to-right lines and the visual left of right-to-left ones.
 	fn alignment(&self, line: &Line, total: f32, hang: f32) -> (f32, f32) {
+		if self.align == Align::Start {
+			return (if self.rtl { self.width - total } else { 0.0 }, 0.0);
+		}
+
 		let content = (total - hang).max(0.0);
 		let free = (self.width - content).max(0.0);
 		let leading_hang = if self.rtl { hang } else { 0.0 };
-		let start = if self.rtl { Align::Right } else { Align::Left };
+
+		if self.align == Align::Justify
+			&& line.soft
+			&& let Some(gap) = self.justify_gap(line, free)
+		{
+			return (-leading_hang, gap);
+		}
 
 		let align = match self.align {
-			Align::Start => return (if self.rtl { self.width - total } else { 0.0 }, 0.0),
-			Align::Justify if line.soft => {
-				let end = content_end(&self.text, &line.range);
-				let spaces = justifiable_spaces(&self.text, &line.range, end);
-
-				if spaces > 0 {
-					return (-leading_hang, free / spaces as f32);
-				}
-
-				start
-			}
-			Align::Justify => start,
+			Align::Justify if self.rtl => Align::Right,
+			Align::Justify => Align::Left,
 			other => other,
 		};
-
 		let visible_left = match align {
 			Align::Center => free / 2.0,
 			Align::Right => free,
@@ -448,6 +447,13 @@ impl TextLayout {
 		};
 
 		(visible_left - leading_hang, 0.0)
+	}
+
+	fn justify_gap(&self, line: &Line, free: f32) -> Option<f32> {
+		let end = content_end(&self.text, &line.range);
+		let spaces = justifiable_spaces(&self.text, &line.range, end);
+
+		(spaces > 0).then(|| free / spaces as f32)
 	}
 }
 
@@ -586,7 +592,7 @@ fn hanging_width(text: &str, items: &[Item], line: &Line, bidi: bool) -> f32 {
 	}
 
 	let mut ordered: Vec<&Piece> = line.pieces.iter().collect();
-	ordered.sort_by_key(|piece| piece.range.start);
+	canvist_model::sort_small_by_key(&mut ordered, |piece| piece.range.start);
 
 	for piece in ordered.into_iter().rev() {
 		if !visit(piece) {

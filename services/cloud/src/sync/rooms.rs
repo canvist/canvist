@@ -190,20 +190,22 @@ impl Rooms {
 			})
 			.collect();
 
-		match self.store.append_batch(&batch).await {
-			Ok(appended) => {
-				for claim in &claims {
-					if let Some(rows) = appended.get(claim.room.key()) {
-						claim.room.record_rows(*rows);
-					}
-				}
-			}
+		let appended = match self.store.append_batch(&batch).await {
+			Ok(appended) => appended,
 			Err(error) => {
 				tracing::warn!(rooms = claims.len(), %error, "persisting failed; retrying next tick");
+
 				for claim in claims {
 					claim.room.requeue(claim.pending);
 				}
+
 				return;
+			}
+		};
+
+		for claim in &claims {
+			if let Some(rows) = appended.get(claim.room.key()) {
+				claim.room.record_rows(*rows);
 			}
 		}
 

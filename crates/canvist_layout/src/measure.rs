@@ -418,7 +418,13 @@ impl MeasureCache {
 
 		let expected: usize = pending
 			.iter()
-			.map(|(_, text)| if text.is_ascii() { text.len() } else { text.chars().count() })
+			.map(|(_, text)| {
+				if text.is_ascii() {
+					text.len()
+				} else {
+					text.chars().count()
+				}
+			})
 			.sum();
 
 		if !out.line_boxes.is_empty() && out.line_boxes.len() != pending_line_boxes.len() {

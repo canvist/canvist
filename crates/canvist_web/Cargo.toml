@@ -22,8 +22,7 @@ canvist_headless = { workspace = true, features = ["starter-kit"] }
 # adds them.
 canvist_layout = { workspace = true, features = ["editor", "json"] }
 js-sys = { workspace = true, features = ["std"] }
-rustc-hash = { workspace = true, features = ["std"] }
-serde_json = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["alloc"] }
 unicode-segmentation = { workspace = true }
 wasm-bindgen = { workspace = true, features = ["std"] }
 web-sys = { workspace = true, features = ["std", "CanvasRenderingContext2d", "ContextAttributes2d", "HtmlCanvasElement"] }

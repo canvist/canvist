@@ -53,7 +53,7 @@ impl MarkSet {
 	#[must_use]
 	pub fn from_marks(marks: impl IntoIterator<Item = Mark>) -> Self {
 		let mut marks: Vec<Mark> = marks.into_iter().collect();
-		marks.sort_by_key(|mark| mark.kind);
+		crate::sort_small_by_key(&mut marks, |mark| mark.kind);
 		marks.reverse();
 		marks.dedup_by_key(|mark| mark.kind);
 		marks.reverse();

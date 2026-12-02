@@ -284,6 +284,12 @@ impl InlineText {
 		Ok(())
 	}
 
+	fn plain_run_matches(&self, index: usize, marks: &MarkSet) -> bool {
+		let run = &self.runs[index];
+
+		run.embed.is_none() && run.marks == *marks
+	}
+
 	/// If inserting a plain run with `marks` at `offset` can grow an existing
 	/// run in place without splitting or shifting `self.runs`, return its index.
 	fn find_mergeable_run(&self, offset: u32, marks: &MarkSet) -> Option<usize> {
@@ -297,33 +303,50 @@ impl InlineText {
 			}
 
 			if offset == start {
-				if index > 0 {
-					let prev = &self.runs[index - 1];
-
-					if prev.embed.is_none() && prev.marks == *marks {
-						return Some(index - 1);
-					}
-				}
-
-				if run.embed.is_none() && run.marks == *marks {
-					return Some(index);
-				}
-
-				return None;
+				return self.mergeable_at_boundary(index, marks);
 			}
 
-			if offset < end {
-				return (run.embed.is_none() && run.marks == *marks).then_some(index);
-			}
-
-			if offset == end && index + 1 == self.runs.len() {
-				return (run.embed.is_none() && run.marks == *marks).then_some(index);
+			if offset < end || (offset == end && index + 1 == self.runs.len()) {
+				return self.plain_run_matches(index, marks).then_some(index);
 			}
 
 			start = end;
 		}
 
 		None
+	}
+
+	fn mergeable_at_boundary(&self, index: usize, marks: &MarkSet) -> Option<usize> {
+		if index > 0 && self.plain_run_matches(index - 1, marks) {
+			return Some(index - 1);
+		}
+
+		self.plain_run_matches(index, marks).then_some(index)
+	}
+
+	fn remove_from_single_run(&mut self, index: usize, range: &Range<u32>) -> Self {
+		let len = self.runs[index].len;
+		let removed_len = range.end - range.start;
+		let text = self.text[range.start as usize..range.end as usize].to_owned();
+		self.text.drain(range.start as usize..range.end as usize);
+
+		let run = if removed_len == len {
+			let removed_run = self.runs.remove(index);
+			self.merge_at(index);
+			removed_run
+		} else {
+			self.runs[index].len = len - removed_len;
+			Run {
+				len: removed_len,
+				marks: self.runs[index].marks.clone(),
+				embed: self.runs[index].embed.clone(),
+			}
+		};
+
+		Self {
+			text,
+			runs: vec![run],
+		}
 	}
 
 	/// Remove `range` and return the removed content.
@@ -339,38 +362,18 @@ impl InlineText {
 		let mut start = 0;
 
 		for index in 0..self.runs.len() {
-			let len = self.runs[index].len;
-			let end = start + len;
+			let end = start + self.runs[index].len;
 
-			if range.start < end {
-				if range.end <= end {
-					let removed_len = range.end - range.start;
-					let text = self.text[range.start as usize..range.end as usize].to_owned();
-					self.text.drain(range.start as usize..range.end as usize);
-
-					let run = if removed_len == len {
-						let removed_run = self.runs.remove(index);
-						self.merge_at(index);
-						removed_run
-					} else {
-						self.runs[index].len = len - removed_len;
-						Run {
-							len: removed_len,
-							marks: self.runs[index].marks.clone(),
-							embed: self.runs[index].embed.clone(),
-						}
-					};
-
-					return Ok(Self {
-						text,
-						runs: vec![run],
-					});
-				}
-
-				break;
+			if range.start >= end {
+				start = end;
+				continue;
 			}
 
-			start = end;
+			if range.end <= end {
+				return Ok(self.remove_from_single_run(index, &range));
+			}
+
+			break;
 		}
 
 		let (first, last) = self.split_range(&range);
@@ -507,30 +510,13 @@ impl InlineText {
 		let mut current = existing.next().cloned();
 
 		for (target_len, marks) in runs {
-			let mut remaining = *target_len;
-
-			while remaining > 0 {
-				let Some(mut run) = current.take() else {
-					break;
-				};
-
-				if run.len <= remaining {
-					remaining -= run.len;
-					run.marks = marks.clone();
-					replacement.push(run);
-					current = existing.next().cloned();
-				} else {
-					let head = Run {
-						len: remaining,
-						marks: marks.clone(),
-						embed: run.embed.clone(),
-					};
-					run.len -= remaining;
-					remaining = 0;
-					replacement.push(head);
-					current = Some(run);
-				}
-			}
+			apply_restored_span(
+				*target_len,
+				marks,
+				&mut current,
+				&mut existing,
+				&mut replacement,
+			);
 		}
 
 		self.runs.splice(first..last, replacement);
@@ -624,16 +610,49 @@ impl InlineText {
 
 			if write > 0 && self.runs[write - 1].merges_with(&self.runs[read]) {
 				self.runs[write - 1].len += self.runs[read].len;
-			} else {
-				if write != read {
-					self.runs.swap(write, read);
-				}
-
-				write += 1;
+				continue;
 			}
+
+			if write != read {
+				self.runs.swap(write, read);
+			}
+
+			write += 1;
 		}
 
 		self.runs.truncate(write);
+	}
+}
+
+fn apply_restored_span(
+	mut remaining: u32,
+	marks: &MarkSet,
+	current: &mut Option<Run>,
+	existing: &mut std::slice::Iter<'_, Run>,
+	replacement: &mut Vec<Run>,
+) {
+	while remaining > 0 {
+		let Some(mut run) = current.take() else {
+			break;
+		};
+
+		if run.len <= remaining {
+			remaining -= run.len;
+			run.marks = marks.clone();
+			replacement.push(run);
+			*current = existing.next().cloned();
+			continue;
+		}
+
+		let head = Run {
+			len: remaining,
+			marks: marks.clone(),
+			embed: run.embed.clone(),
+		};
+		run.len -= remaining;
+		remaining = 0;
+		replacement.push(head);
+		*current = Some(run);
 	}
 }
 

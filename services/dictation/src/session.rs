@@ -475,6 +475,33 @@ impl Session {
 		}
 	}
 
+	/// Keep the pinned deadline timers aligned with current session state.
+	fn sync_timers(
+		&mut self,
+		adapter_deadline: Option<Instant>,
+		idle_at: Instant,
+		streaming: bool,
+	) {
+		if let Some(tick_at) = adapter_deadline
+			&& tick_at != self.timers.tick_at
+		{
+			self.timers.tick.as_mut().reset(tick_at);
+			self.timers.tick_at = tick_at;
+		}
+
+		if streaming && idle_at != self.timers.idle_at {
+			self.timers.idle.as_mut().reset(idle_at);
+			self.timers.idle_at = idle_at;
+		}
+
+		if let Some(finish_by) = self.finishing
+			&& finish_by != self.timers.finish_at
+		{
+			self.timers.finish.as_mut().reset(finish_by);
+			self.timers.finish_at = finish_by;
+		}
+	}
+
 	/// Wait for the next message, polish, or deadline.
 	async fn wait(&mut self) -> Wake {
 		let limits = &self.app.config.limits;
@@ -482,22 +509,7 @@ impl Session {
 		let idle_at = self.last_audio + limits.idle;
 		let streaming = self.finishing.is_none();
 
-		if let Some(tick_at) = adapter_deadline
-			&& tick_at != self.timers.tick_at
-		{
-			self.timers.tick.as_mut().reset(tick_at);
-			self.timers.tick_at = tick_at;
-		}
-		if streaming && idle_at != self.timers.idle_at {
-			self.timers.idle.as_mut().reset(idle_at);
-			self.timers.idle_at = idle_at;
-		}
-		if let Some(finish_by) = self.finishing
-			&& finish_by != self.timers.finish_at
-		{
-			self.timers.finish.as_mut().reset(finish_by);
-			self.timers.finish_at = finish_by;
-		}
+		self.sync_timers(adapter_deadline, idle_at, streaming);
 
 		tokio::select! {
 			message = self.client.0.recv() => Wake::Client(message),

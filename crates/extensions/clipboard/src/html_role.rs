@@ -114,6 +114,10 @@ pub(super) fn role(name: &str, attrs: &[(String, String)], parent: Option<&'stat
 fn element_role(name: &str, attrs: &[(String, String)], parent: Option<&'static str>) -> Role {
 	let data_type = attr(attrs, "data-type");
 
+	if let Some(role) = extension_element_role(name, data_type, attrs) {
+		return role;
+	}
+
 	match name {
 		"p" => Role::Text("paragraph", text_block_attrs(attrs)),
 		"h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
@@ -137,10 +141,22 @@ fn element_role(name: &str, attrs: &[(String, String)], parent: Option<&'static 
 			)
 		}
 		"hr" => Role::Leaf("horizontalRule", Attrs::new()),
+		"br" => Role::Break,
+		"div" => div_role(data_type, attrs),
+		"span" => span_role(data_type, attrs),
+		_ => inline_role(name, attrs),
+	}
+}
+
+fn extension_element_role(
+	name: &str,
+	data_type: Option<&str>,
+	attrs: &[(String, String)],
+) -> Option<Role> {
+	Some(match name {
 		"img" if IMAGE => Role::Leaf("image", media_attrs(attrs, IMAGE_ATTRIBUTES)),
 		"audio" if AUDIO => Role::Leaf("audio", audio_attrs(attrs)),
 		"iframe" if YOUTUBE || TWITCH => iframe_role(attrs),
-		"br" => Role::Break,
 		"details" if DETAILS => {
 			let open = attr(attrs, "open").is_some();
 			Role::Container("details", Attrs::new().with("open", open))
@@ -151,10 +167,8 @@ fn element_role(name: &str, attrs: &[(String, String)], parent: Option<&'static 
 		"tr" if TABLE => Role::Container("tableRow", Attrs::new()),
 		"td" if TABLE => Role::Container("tableCell", cell_attrs(attrs)),
 		"th" if TABLE => Role::Container("tableHeader", cell_attrs(attrs)),
-		"div" => div_role(data_type, attrs),
-		"span" => span_role(data_type, attrs),
-		_ => inline_role(name, attrs),
-	}
+		_ => return None,
+	})
 }
 
 /// A bulleted list, or a task list when TipTap's `data-type` says so.
@@ -260,7 +274,7 @@ fn media_attrs(attrs: &[(String, String)], mapping: &[(&str, &'static str)]) -> 
 		.filter_map(|(html, key)| {
 			let value = attr(attrs, html)?;
 			let number = matches!(*key, "start" | "width" | "height" | "fileSize")
-				.then(|| value.parse::<f64>().ok())
+				.then(|| canvist_model::parse_finite_f64(value))
 				.flatten();
 			Some((*key, number.map_or_else(|| Value::from(value), Value::from)))
 		})

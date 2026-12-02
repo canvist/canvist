@@ -444,7 +444,7 @@ fn append(first: &mut Commit, second: Commit) {
 	first.inverses.extend(second.inverses);
 	first.maps.extend(second.maps);
 	first.touched.extend(second.touched);
-	first.touched.sort_unstable();
+	canvist_model::sort_block_ids(&mut first.touched);
 	first.touched.dedup();
 	first.structural |= second.structural;
 	first.version = first.version.max(second.version);

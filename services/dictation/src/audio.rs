@@ -96,82 +96,106 @@ impl Resampler {
 		let mut idx = (self.position / scale) as usize;
 		let mut frac = self.position % scale;
 
-		// Handle the cross-frame boundary between `previous` and `input[0]`
-		// outside the inner loop so the inner loop indexes `input` directly.
 		if let Some(previous) = self.previous {
-			let from = i64::from(previous);
-			let to = i64::from(input[0]);
-			let diff = to - from;
-			while idx == 0 && 1 < available {
-				let interpolated = if frac == 0 {
-					previous
-				} else {
-					(from + diff * frac as i64 / scale as i64) as i16
-				};
-				output.push(interpolated);
-				frac += step;
-				if frac >= scale {
-					if step <= scale {
-						idx += 1;
-						frac -= scale;
-					} else {
-						idx += (frac / scale) as usize;
-						frac %= scale;
-					}
-				}
-			}
+			resample_boundary(previous, input[0], step, scale, &mut idx, &mut frac, output);
 		}
 
 		let mut in_idx = idx.saturating_sub(offset);
-		let limit = input.len() - 1;
 
 		if scale == 3 && step == 2 {
-			// Fast path for 16 kHz -> 24 kHz: constant divisor (magic multiply)
-			// and branch-light step increment.
-			while in_idx < limit {
-				let from = input[in_idx];
-				let interpolated = if frac == 0 {
-					from
-				} else {
-					let from = i64::from(from);
-					let to = i64::from(input[in_idx + 1]);
-					(from + (to - from) * frac as i64 / 3) as i16
-				};
-				output.push(interpolated);
-				frac += 2;
-				if frac >= 3 {
-					in_idx += 1;
-					frac -= 3;
-				}
-			}
+			resample_two_thirds(input, &mut in_idx, &mut frac, output);
 		} else {
-			while in_idx < limit {
-				let from = input[in_idx];
-				let interpolated = if frac == 0 {
-					from
-				} else {
-					let from = i64::from(from);
-					let to = i64::from(input[in_idx + 1]);
-					(from + (to - from) * frac as i64 / scale as i64) as i16
-				};
-				output.push(interpolated);
-				frac += step;
-				if frac >= scale {
-					if step <= scale {
-						in_idx += 1;
-						frac -= scale;
-					} else {
-						in_idx += (frac / scale) as usize;
-						frac %= scale;
-					}
-				}
-			}
+			resample_generic(input, step, scale, &mut in_idx, &mut frac, output);
 		}
 
 		let final_idx = if idx < offset { idx } else { in_idx + offset };
 		// Re-anchor on this frame's last sample, which becomes index 0.
 		self.position = ((final_idx - (available - 1)) as u64) * scale + frac;
 		self.previous = Some(last);
+	}
+}
+
+#[inline]
+fn advance_position(idx: &mut usize, frac: &mut u64, step: u64, scale: u64) {
+	*frac += step;
+
+	if *frac < scale {
+		return;
+	}
+
+	if step <= scale {
+		*idx += 1;
+		*frac -= scale;
+	} else {
+		*idx += (*frac / scale) as usize;
+		*frac %= scale;
+	}
+}
+
+#[inline]
+fn interpolate(from: i16, to: i16, frac: u64, scale: u64) -> i16 {
+	if frac == 0 {
+		return from;
+	}
+
+	let start = i64::from(from);
+	let diff = i64::from(to) - start;
+
+	(start + diff * frac as i64 / scale as i64) as i16
+}
+
+/// Emit samples spanning the boundary between the prior frame's last sample
+/// and `first` so the inner loop indexes `input` directly.
+fn resample_boundary(
+	previous: i16,
+	first: i16,
+	step: u64,
+	scale: u64,
+	idx: &mut usize,
+	frac: &mut u64,
+	output: &mut Vec<i16>,
+) {
+	while *idx == 0 {
+		output.push(interpolate(previous, first, *frac, scale));
+		advance_position(idx, frac, step, scale);
+	}
+}
+
+/// Fast path for 16 kHz -> 24 kHz (`step = 2`, `scale = 3`): constant divisor
+/// compiles to a magic multiply with branch-light advancement.
+fn resample_two_thirds(input: &[i16], in_idx: &mut usize, frac: &mut u64, output: &mut Vec<i16>) {
+	let limit = input.len() - 1;
+
+	while *in_idx < limit {
+		output.push(interpolate(input[*in_idx], input[*in_idx + 1], *frac, 3));
+		*frac += 2;
+
+		if *frac >= 3 {
+			*in_idx += 1;
+			*frac -= 3;
+		}
+	}
+}
+
+/// General rational linear resampling over `input`.
+fn resample_generic(
+	input: &[i16],
+	step: u64,
+	scale: u64,
+	in_idx: &mut usize,
+	frac: &mut u64,
+	output: &mut Vec<i16>,
+) {
+	let limit = input.len() - 1;
+
+	while *in_idx < limit {
+		output.push(interpolate(
+			input[*in_idx],
+			input[*in_idx + 1],
+			*frac,
+			scale,
+		));
+		advance_position(in_idx, frac, step, scale);
 	}
 }
 

@@ -68,47 +68,55 @@ impl DocumentLayout {
 		true
 	}
 
+	/// Fast path for a single top-level Split or Join with no extra anchors:
+	/// locate the changed root in O(1) via `row_index` instead of scanning all
+	/// roots twice.
+	fn single_step_window(&self, new_roots: &[BlockId], commit: &Commit) -> Option<Window> {
+		let old_roots = &self.flat.roots;
+
+		match commit.steps.first()? {
+			Step::Split {
+				block, new_block, ..
+			} if new_roots.len() == old_roots.len() + 1 => {
+				let idx = self.row_index(*block)?;
+				let matches = old_roots.get(idx).is_some_and(|r| r.block == *block)
+					&& new_roots.get(idx) == Some(block)
+					&& new_roots.get(idx + 1) == Some(new_block);
+
+				matches.then_some(Window {
+					start: idx,
+					new_end: idx + 2,
+					old_end: idx + 1,
+				})
+			}
+			Step::Join { block, next } if new_roots.len() + 1 == old_roots.len() => {
+				let idx = self.row_index(*block)?;
+				let matches = old_roots.get(idx).is_some_and(|r| r.block == *block)
+					&& old_roots.get(idx + 1).is_some_and(|r| r.block == *next)
+					&& new_roots.get(idx) == Some(block);
+
+				matches.then_some(Window {
+					start: idx,
+					new_end: idx + 1,
+					old_end: idx + 2,
+				})
+			}
+			_ => None,
+		}
+	}
+
 	/// The changed run of root blocks: what differs between the old and new
 	/// root lists, widened to cover every root holding an anchor.
 	fn window(&self, doc: &Document, commit: &Commit, anchors: &[BlockId]) -> Option<Window> {
 		let new_roots = doc.children(None);
 		let old_roots = &self.flat.roots;
 
-		// Fast path for a single top-level Split or Join with no extra anchors:
-		// locate the changed root in O(1) via `row_of` instead of scanning all
-		// 100k roots twice and running `doc.index_in_parent`.
-		if anchors.is_empty() && commit.steps.len() == 1 && self.flat.spans.is_empty() {
-			match &commit.steps[0] {
-				Step::Split {
-					block, new_block, ..
-				} if new_roots.len() == old_roots.len() + 1 => {
-					if let Some(idx) = self.row_index(*block)
-						&& old_roots.get(idx).is_some_and(|r| r.block == *block)
-						&& new_roots.get(idx) == Some(block)
-						&& new_roots.get(idx + 1) == Some(new_block)
-					{
-						return Some(Window {
-							start: idx,
-							new_end: idx + 2,
-							old_end: idx + 1,
-						});
-					}
-				}
-				Step::Join { block, next } if new_roots.len() + 1 == old_roots.len() => {
-					if let Some(idx) = self.row_index(*block)
-						&& old_roots.get(idx).is_some_and(|r| r.block == *block)
-						&& old_roots.get(idx + 1).is_some_and(|r| r.block == *next)
-						&& new_roots.get(idx) == Some(block)
-					{
-						return Some(Window {
-							start: idx,
-							new_end: idx + 1,
-							old_end: idx + 2,
-						});
-					}
-				}
-				_ => {}
-			}
+		if anchors.is_empty()
+			&& commit.steps.len() == 1
+			&& self.flat.spans.is_empty()
+			&& let Some(window) = self.single_step_window(new_roots, commit)
+		{
+			return Some(window);
 		}
 
 		let prefix = new_roots

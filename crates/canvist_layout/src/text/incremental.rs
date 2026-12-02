@@ -409,9 +409,7 @@ fn splice_items(
 	} = partial;
 	let mut layout = Arc::try_unwrap(previous).unwrap_or_else(|shared| (*shared).clone());
 	let window = items::measure_items(&text, drafts, &mut styles, cache)?;
-	let window_has_tabs = window
-		.iter()
-		.any(|item| item.kind == items::ItemKind::Tab);
+	let window_has_tabs = window.iter().any(|item| item.kind == items::ItemKind::Tab);
 	let inserted = window.len();
 	let by = Shift {
 		bytes: edit.delta(),

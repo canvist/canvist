@@ -219,10 +219,7 @@ impl Builder<'_> {
 		let row = &layout.rows()[index];
 		let style = layout.style_of(row);
 
-		if style.background.is_none()
-			&& style.border_left.is_none()
-			&& row.kind != RowKind::Leaf
-		{
+		if style.background.is_none() && style.border_left.is_none() && row.kind != RowKind::Leaf {
 			return;
 		}
 

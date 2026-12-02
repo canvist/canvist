@@ -58,11 +58,7 @@ impl Extension for TrailingNode {
 		"trailingNode"
 	}
 
-	fn after_update(&self, state: &mut EditorState, update: &Update) -> CommandResult {
-		if !update.doc_changed() {
-			return Ok(None);
-		}
-
+	fn after_update(&self, state: &mut EditorState, _update: &Update) -> CommandResult {
 		let doc = state.doc();
 		let paragraph = doc.schema().default_text_block();
 		let children = doc.children(None);

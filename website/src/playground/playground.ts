@@ -207,7 +207,10 @@ export function mountPlayground(root: HTMLElement): void {
 		open.editor?.markLine(line);
 	};
 
-	function mountEditor(open: OpenFile, token: number): Promise<CodeEditor | undefined> {
+	function mountEditor(
+		open: OpenFile,
+		token: number,
+	): Promise<CodeEditor | undefined> {
 		if (open.editor) return Promise.resolve(open.editor);
 		return loadEditorModule().then(({ createCodeEditor }) => {
 			if (token !== loadToken) return undefined;

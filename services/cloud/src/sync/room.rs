@@ -213,70 +213,14 @@ impl Room {
 
 		let stored_rows = stored.updates.len();
 		let last_seq = stored.last_seq;
-		let total_bytes: usize = stored
-			.snapshot
-			.as_ref()
-			.map_or(0, Vec::len)
-			+ stored.updates.iter().map(Vec::len).sum::<usize>();
+		let total_bytes = stored_byte_len(&stored);
 		let key = self.key.clone();
 
 		// Build the yrs document without holding `self.state` and offload
 		// larger snapshots to the blocking pool so Tokio workers stay responsive.
-		let build_doc = move || {
-			let doc = Doc::new();
-			let mut reorder = Reorder::default();
-			let mut retained = BTreeMap::new();
-			let mut retained_bytes = 0usize;
+		let build_doc = move || rebuild_stored_doc(&stored, &key);
 
-			{
-				let mut txn = doc.transact_mut();
-
-				for bytes in stored.snapshot.iter().chain(&stored.updates) {
-					let update = match Update::decode_v1(bytes) {
-						Ok(update) => update,
-						Err(error) => {
-							tracing::error!(
-								document = %key,
-								%error,
-								"skipping a stored update that does not decode"
-							);
-							continue;
-						}
-					};
-
-					if !reorder.is_waiting() && Reorder::is_ready(&update, &txn.state_vector()) {
-						if let Err(error) = txn.apply_update(update) {
-							tracing::warn!(%error, "update did not integrate");
-						}
-					} else {
-						reorder.hold(update);
-
-						while let Some(ready) = reorder.take_next(&txn.state_vector()) {
-							if let Err(error) = txn.apply_update(ready) {
-								tracing::warn!(%error, "update did not integrate");
-							}
-						}
-					}
-
-					if reorder.is_waiting()
-						|| txn.store().pending_update().is_some()
-						|| txn.store().pending_ds().is_some()
-					{
-						let fp: [u8; 32] = Sha256::digest(bytes).into();
-						if retained.insert(fp, bytes.len()).is_none() {
-							retained_bytes += bytes.len();
-						}
-					} else if !retained.is_empty() {
-						retained.clear();
-						retained_bytes = 0;
-					}
-				}
-			}
-
-			(doc, reorder, retained, retained_bytes)
-		};
-
-		let (doc, reorder, retained, retained_bytes) = if total_bytes >= 16 * 1024 {
+		let (doc, reorder, retained, retained_bytes) = if total_bytes >= BLOCKING_LOAD_THRESHOLD {
 			tokio::task::spawn_blocking(build_doc)
 				.await
 				.unwrap_or_else(|_| (Doc::new(), Reorder::default(), BTreeMap::new(), 0))
@@ -595,85 +539,95 @@ impl RoomState {
 		}
 
 		let mut txn = self.doc.transact_mut();
-		let had_pending = self.reorder.is_waiting()
-			|| txn.store().pending_update().is_some()
-			|| txn.store().pending_ds().is_some();
-
-		// Fast path for the common live-keystroke case: a single-client,
-		// non-skip, delete-free update whose items start right at the
-		// document's current clock with nothing pending. Integrating it leaves
-		// `bytes` itself as the exact v1 delta, avoiding both
-		// `txn.state_vector()` and `txn.encode_update_v1()`.
-		if simple_single_client && !had_pending && update.delete_set().is_empty() {
-			let lower = update.state_vector_lower();
-			let mut iter = lower.iter();
-			if let (Some((&client, &clock)), None) = (iter.next(), iter.next()) {
-				let current = txn.before_state().get(&client);
-				if clock == current {
-					let applied_ok = match txn.apply_update(update) {
-						Ok(()) => true,
-						Err(error) => {
-							tracing::warn!(%error, "update did not integrate");
-							false
-						}
-					};
-					let still_clean = txn.store().pending_update().is_none()
-						&& txn.store().pending_ds().is_none();
-
-					if applied_ok && still_clean {
-						if !self.retained.is_empty() {
-							self.retained.clear();
-							self.retained_bytes = 0;
-						}
-						return bytes.to_vec();
-					}
-
-					if !still_clean {
-						let fp = fingerprint.unwrap_or_else(|| Sha256::digest(bytes).into());
-						if self.retained.insert(fp, bytes.len()).is_none() {
-							self.retained_bytes += bytes.len();
-						}
-					} else if !self.retained.is_empty() {
-						self.retained.clear();
-						self.retained_bytes = 0;
-					}
-
-					return txn.encode_update_v1();
-				}
-			}
-		}
-
-		if !self.reorder.is_waiting() && Reorder::is_ready(&update, txn.before_state()) {
-			if let Err(error) = txn.apply_update(update) {
-				tracing::warn!(%error, "update did not integrate");
+		let update = if simple_single_client {
+			match self.try_fast_integrate(&mut txn, update, bytes, fingerprint) {
+				Ok(delta) => return delta,
+				Err(update) => update,
 			}
 		} else {
-			self.reorder.hold(update);
+			update
+		};
 
-			// Re-read the state after each update, so one that yrs keeps pending
-			// never releases its client's later updates.
-			while let Some(ready) = self.reorder.take_next(&txn.state_vector()) {
-				// An update that cannot integrate stays pending inside yrs.
-				if let Err(error) = txn.apply_update(ready) {
-					tracing::warn!(%error, "update did not integrate");
-				}
-			}
+		self.integrate_with_reorder(&mut txn, update);
+		let pending = self.reorder.is_waiting() || has_pending_store(&txn);
+		self.sync_retained(pending, bytes, fingerprint);
+
+		txn.encode_update_v1()
+	}
+
+	/// Fast path for a single-client, non-skip, delete-free update whose items
+	/// start right at the document's current clock with nothing pending.
+	/// Integrating it leaves `bytes` itself as the exact v1 delta, avoiding
+	/// `txn.state_vector()` and `txn.encode_update_v1()`.
+	fn try_fast_integrate(
+		&mut self,
+		txn: &mut yrs::TransactionMut<'_>,
+		update: Update,
+		bytes: &[u8],
+		fingerprint: Option<[u8; 32]>,
+	) -> Result<Vec<u8>, Update> {
+		if self.reorder.is_waiting() || has_pending_store(txn) || !update.delete_set().is_empty() {
+			return Err(update);
 		}
 
-		if self.reorder.is_waiting()
-			|| txn.store().pending_update().is_some()
-			|| txn.store().pending_ds().is_some()
-		{
+		let can_fast = {
+			let lower = update.state_vector_lower();
+			let mut iter = lower.iter();
+			matches!(
+				(iter.next(), iter.next()),
+				(Some((&client, &clock)), None) if clock == txn.before_state().get(&client)
+			)
+		};
+
+		if !can_fast {
+			return Err(update);
+		}
+
+		let applied_ok = apply_update_logged(txn, update);
+		let pending = has_pending_store(txn);
+		self.sync_retained(pending, bytes, fingerprint);
+
+		if applied_ok && !pending {
+			return Ok(bytes.to_vec());
+		}
+
+		Ok(txn.encode_update_v1())
+	}
+
+	/// Apply `update` directly when ready, or drain it through the reorder
+	/// buffer so out-of-order updates integrate once their predecessors arrive.
+	fn integrate_with_reorder(&mut self, txn: &mut yrs::TransactionMut<'_>, update: Update) {
+		if !self.reorder.is_waiting() && Reorder::is_ready(&update, txn.before_state()) {
+			apply_update_logged(txn, update);
+
+			return;
+		}
+
+		self.reorder.hold(update);
+
+		// Re-read the state after each update, so one that yrs keeps pending
+		// never releases its client's later updates.
+		while let Some(ready) = self.reorder.take_next(&txn.state_vector()) {
+			apply_update_logged(txn, ready);
+		}
+	}
+
+	/// Track or clear retained bytes depending on whether anything stays pending.
+	fn sync_retained(&mut self, pending: bool, bytes: &[u8], fingerprint: Option<[u8; 32]>) {
+		if pending {
 			let fp = fingerprint.unwrap_or_else(|| Sha256::digest(bytes).into());
+
 			if self.retained.insert(fp, bytes.len()).is_none() {
 				self.retained_bytes += bytes.len();
 			}
-		} else if !self.retained.is_empty() {
+
+			return;
+		}
+
+		if !self.retained.is_empty() {
 			self.retained.clear();
 			self.retained_bytes = 0;
 		}
-
-		txn.encode_update_v1()
 	}
 
 	fn note_change(&mut self, editor: &Arc<str>) {
@@ -689,6 +643,97 @@ impl RoomState {
 
 		if changes.editors.len() < MAX_EDITORS && !changes.editors.contains(editor) {
 			changes.editors.insert(editor.clone());
+		}
+	}
+}
+
+const BLOCKING_LOAD_THRESHOLD: usize = 16 * 1024;
+
+fn stored_byte_len(stored: &crate::store::StoredDocument) -> usize {
+	stored.snapshot.as_ref().map_or(0, Vec::len)
+		+ stored.updates.iter().map(Vec::len).sum::<usize>()
+}
+
+fn rebuild_stored_doc(
+	stored: &crate::store::StoredDocument,
+	key: &DocumentKey,
+) -> (Doc, Reorder, BTreeMap<[u8; 32], usize>, usize) {
+	let doc = Doc::new();
+	let mut reorder = Reorder::default();
+	let mut retained = BTreeMap::new();
+	let mut retained_bytes = 0usize;
+
+	{
+		let mut txn = doc.transact_mut();
+
+		for bytes in stored.snapshot.iter().chain(&stored.updates) {
+			let Ok(update) = Update::decode_v1(bytes) else {
+				tracing::error!(
+					document = %key,
+					"skipping a stored update that does not decode"
+				);
+				continue;
+			};
+
+			integrate_stored_update(&mut txn, &mut reorder, update);
+			sync_stored_retained(&txn, &reorder, bytes, &mut retained, &mut retained_bytes);
+		}
+	}
+
+	(doc, reorder, retained, retained_bytes)
+}
+
+fn integrate_stored_update(
+	txn: &mut yrs::TransactionMut<'_>,
+	reorder: &mut Reorder,
+	update: Update,
+) {
+	if !reorder.is_waiting() && Reorder::is_ready(&update, &txn.state_vector()) {
+		apply_update_logged(txn, update);
+
+		return;
+	}
+
+	reorder.hold(update);
+
+	while let Some(ready) = reorder.take_next(&txn.state_vector()) {
+		apply_update_logged(txn, ready);
+	}
+}
+
+fn sync_stored_retained(
+	txn: &yrs::TransactionMut<'_>,
+	reorder: &Reorder,
+	bytes: &[u8],
+	retained: &mut BTreeMap<[u8; 32], usize>,
+	retained_bytes: &mut usize,
+) {
+	if reorder.is_waiting() || has_pending_store(txn) {
+		let fp: [u8; 32] = Sha256::digest(bytes).into();
+
+		if retained.insert(fp, bytes.len()).is_none() {
+			*retained_bytes += bytes.len();
+		}
+
+		return;
+	}
+
+	if !retained.is_empty() {
+		retained.clear();
+		*retained_bytes = 0;
+	}
+}
+
+fn has_pending_store(txn: &yrs::TransactionMut<'_>) -> bool {
+	txn.store().pending_update().is_some() || txn.store().pending_ds().is_some()
+}
+
+fn apply_update_logged(txn: &mut yrs::TransactionMut<'_>, update: Update) -> bool {
+	match txn.apply_update(update) {
+		Ok(()) => true,
+		Err(error) => {
+			tracing::warn!(%error, "update did not integrate");
+			false
 		}
 	}
 }

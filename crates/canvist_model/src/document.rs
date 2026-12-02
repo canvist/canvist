@@ -233,15 +233,13 @@ impl Document {
 		let mut out = String::new();
 		let mut first = true;
 
-		for block in self.text_blocks() {
-			if let Some(text) = block.inline() {
-				if !first {
-					out.push('\n');
-				}
-
-				first = false;
-				out.push_str(text.as_str());
+		for text in self.text_blocks().filter_map(Block::inline) {
+			if !first {
+				out.push('\n');
 			}
+
+			first = false;
+			out.push_str(text.as_str());
 		}
 
 		out
@@ -395,13 +393,25 @@ impl Document {
 			self.attach(parent, tree);
 		}
 
-		if let Ok(children) = self.children_mut(parent) {
-			if index == children.len() {
-				children.extend(ids);
-			} else {
-				children.splice(index..index, ids);
-			}
+		let Ok(children) = self.children_mut(parent) else {
+			return;
+		};
+
+		if index == children.len() {
+			children.extend(ids);
+		} else {
+			children.splice(index..index, ids);
 		}
+	}
+
+	fn attach_children(&mut self, parent: BlockId, children: Vec<BlockTree>) -> Vec<BlockId> {
+		let ids = children.iter().map(|child| child.id).collect();
+
+		for child in children {
+			self.attach(Some(parent), child);
+		}
+
+		ids
 	}
 
 	fn attach(&mut self, parent: Option<BlockId>, tree: BlockTree) {
@@ -411,12 +421,7 @@ impl Document {
 			TreeContent::Inline(text) => Content::Inline(text),
 			TreeContent::Leaf => Content::Leaf,
 			TreeContent::Blocks(children) => {
-				let ids = children.iter().map(|child| child.id).collect();
-				for child in children {
-					self.attach(Some(tree.id), child);
-				}
-
-				Content::Blocks(ids)
+				Content::Blocks(self.attach_children(tree.id, children))
 			}
 		};
 

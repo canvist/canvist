@@ -39,10 +39,8 @@ impl TouchedSet {
 					items[*len] = id;
 					*len += 1;
 				} else {
-					let mut set = FxHashSet::with_capacity_and_hasher(
-						16,
-						rustc_hash::FxBuildHasher,
-					);
+					let mut set =
+						FxHashSet::with_capacity_and_hasher(16, rustc_hash::FxBuildHasher);
 					set.extend(items.iter().copied());
 					set.insert(id);
 					*self = Self::Large(set);

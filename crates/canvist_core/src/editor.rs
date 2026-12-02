@@ -156,7 +156,7 @@ impl Registry {
 
 		for (index, rule) in registry.input_rules.iter().enumerate() {
 			match rule.trigger_spec() {
-				(Some(chars), _, _) => {
+				(Some(chars), ..) => {
 					for ch in chars.chars() {
 						registry.input_rules_char.entry(ch).or_default().push(index);
 					}
@@ -297,7 +297,9 @@ impl EditorBuilder {
 	/// The extensions sorted by priority, highest first.
 	fn sorted(&self) -> Vec<Arc<dyn Extension>> {
 		let mut extensions = self.extensions.clone();
-		extensions.sort_by_key(|extension| std::cmp::Reverse(extension.priority()));
+		canvist_model::sort_small_by_key(&mut extensions, |extension| {
+			std::cmp::Reverse(extension.priority())
+		});
 		extensions
 	}
 
@@ -474,7 +476,9 @@ impl Editor {
 			.iter()
 			.flat_map(|extension| extension.adornments(&self.state))
 			.collect();
-		adornments.sort_by_key(|adornment| (adornment.at.block, adornment.at.offset));
+		canvist_model::sort_small_by_key(&mut adornments, |adornment| {
+			(adornment.at.block, adornment.at.offset)
+		});
 		adornments
 	}
 
@@ -554,16 +558,33 @@ impl Editor {
 		self.finish(update, env.now)
 	}
 
-	fn apply_input_rules(&mut self, text: &str) -> CommandResult {
-		if self.registry.input_rules.is_empty() {
-			return Ok(None);
+	fn fill_rule_scratch(&mut self, caret: canvist_model::Point, text: &str) -> Option<u32> {
+		let block_text = self
+			.state
+			.doc()
+			.inline(caret.block)
+			.map(canvist_model::InlineText::as_str)?;
+		let mut window = caret.offset.saturating_sub(crate::RULE_CONTEXT) as usize;
+
+		while !block_text.is_char_boundary(window) {
+			window += 1;
 		}
 
+		let before = block_text.get(window..caret.offset as usize)?;
+		self.rule_scratch.clear();
+		self.rule_scratch.reserve(before.len() + text.len());
+		self.rule_scratch.push_str(before);
+		self.rule_scratch.push_str(text);
+
+		Some(window as u32)
+	}
+
+	fn apply_input_rules(&mut self, text: &str) -> CommandResult {
 		let Some(last) = text.chars().next_back() else {
 			return Ok(None);
 		};
 
-		if last.is_alphanumeric() {
+		if self.registry.input_rules.is_empty() || last.is_alphanumeric() {
 			return Ok(None);
 		}
 
@@ -576,72 +597,17 @@ impl Editor {
 		}
 
 		let registry = self.registry.clone();
-		let char_rules = registry
-			.input_rules_char
-			.get(&last)
-			.map_or(&[][..], Vec::as_slice);
-		let ws_rules = if last.is_whitespace() {
-			registry.input_rules_ws.as_slice()
-		} else {
-			&[]
-		};
-		let any_rules = registry.input_rules_any.as_slice();
+		let mut merge = RuleBucketMerge::new(&registry, last);
 
-		if char_rules.is_empty() && ws_rules.is_empty() && any_rules.is_empty() {
+		if merge.is_empty() {
 			return Ok(None);
 		}
 
-		let Some(block_text) = self
-			.state
-			.doc()
-			.inline(caret.block)
-			.map(canvist_model::InlineText::as_str)
-		else {
+		let Some(window_u32) = self.fill_rule_scratch(caret, text) else {
 			return Ok(None);
 		};
 
-		let mut window = caret.offset.saturating_sub(crate::RULE_CONTEXT) as usize;
-
-		while !block_text.is_char_boundary(window) {
-			window += 1;
-		}
-
-		let Some(before) = block_text.get(window..caret.offset as usize) else {
-			return Ok(None);
-		};
-
-		self.rule_scratch.clear();
-		self.rule_scratch.reserve(before.len() + text.len());
-		self.rule_scratch.push_str(before);
-		self.rule_scratch.push_str(text);
-
-		let window_u32 = window as u32;
-		let mut i_char = 0;
-		let mut i_ws = 0;
-		let mut i_any = 0;
-
-		loop {
-			let next_char = char_rules.get(i_char).copied().unwrap_or(usize::MAX);
-			let next_ws = ws_rules.get(i_ws).copied().unwrap_or(usize::MAX);
-			let next_any = any_rules.get(i_any).copied().unwrap_or(usize::MAX);
-			let next = next_char.min(next_ws).min(next_any);
-
-			if next == usize::MAX {
-				break;
-			}
-
-			if next_char == next {
-				i_char += 1;
-			}
-
-			if next_ws == next {
-				i_ws += 1;
-			}
-
-			if next_any == next {
-				i_any += 1;
-			}
-
+		while let Some(next) = merge.next_index() {
 			let rule = &registry.input_rules[next];
 			let Some(found) = rule.find_triggered(
 				caret.block,
@@ -923,4 +889,74 @@ fn first_applying(commands: &[Command], context: &mut Context<'_>) -> CommandRes
 	}
 
 	Ok(None)
+}
+
+/// Three-way sorted merge of candidate input-rule indices (`char`, `ws`, `any`).
+struct RuleBucketMerge<'a> {
+	char_rules: &'a [usize],
+	ws_rules: &'a [usize],
+	any_rules: &'a [usize],
+	i_char: usize,
+	i_ws: usize,
+	i_any: usize,
+}
+
+impl<'a> RuleBucketMerge<'a> {
+	fn new(registry: &'a Registry, last: char) -> Self {
+		let char_rules = registry
+			.input_rules_char
+			.get(&last)
+			.map_or(&[][..], Vec::as_slice);
+		let ws_rules = if last.is_whitespace() {
+			registry.input_rules_ws.as_slice()
+		} else {
+			&[]
+		};
+
+		Self {
+			char_rules,
+			ws_rules,
+			any_rules: registry.input_rules_any.as_slice(),
+			i_char: 0,
+			i_ws: 0,
+			i_any: 0,
+		}
+	}
+
+	fn is_empty(&self) -> bool {
+		self.char_rules.is_empty() && self.ws_rules.is_empty() && self.any_rules.is_empty()
+	}
+
+	fn next_index(&mut self) -> Option<usize> {
+		let next_char = self
+			.char_rules
+			.get(self.i_char)
+			.copied()
+			.unwrap_or(usize::MAX);
+		let next_ws = self.ws_rules.get(self.i_ws).copied().unwrap_or(usize::MAX);
+		let next_any = self
+			.any_rules
+			.get(self.i_any)
+			.copied()
+			.unwrap_or(usize::MAX);
+		let next = next_char.min(next_ws).min(next_any);
+
+		if next == usize::MAX {
+			return None;
+		}
+
+		if next_char == next {
+			self.i_char += 1;
+		}
+
+		if next_ws == next {
+			self.i_ws += 1;
+		}
+
+		if next_any == next {
+			self.i_any += 1;
+		}
+
+		Some(next)
+	}
 }

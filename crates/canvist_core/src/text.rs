@@ -21,13 +21,8 @@ pub fn next_grapheme(text: &str, offset: u32) -> Option<u32> {
 	if first < 0x80 {
 		match bytes.get(1) {
 			None => return Some(offset + 1),
-			Some(&next) if next < 0x80 => {
-				if first == b'\r' && next == b'\n' {
-					return Some(offset + 2);
-				}
-
-				return Some(offset + 1);
-			}
+			Some(&b'\n') if first == b'\r' => return Some(offset + 2),
+			Some(&next) if next < 0x80 => return Some(offset + 1),
 			_ => {}
 		}
 	}

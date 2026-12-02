@@ -159,14 +159,7 @@ impl Painter for SvgPainter {
 		);
 
 		if !style.dash_pattern.is_empty() {
-			self.body.push_str(" stroke-dasharray=\"");
-			for (index, dash) in style.dash_pattern.iter().enumerate() {
-				if index > 0 {
-					self.body.push(' ');
-				}
-				let _ = write!(self.body, "{}", FmtNum(dash * scale));
-			}
-			self.body.push('"');
+			write_dash_array(&mut self.body, &style.dash_pattern, scale);
 		}
 
 		self.body.push_str("/>");
@@ -378,9 +371,25 @@ impl std::fmt::Display for FmtNum {
 	}
 }
 
+fn write_dash_array(out: &mut String, dashes: &[f64], scale: f64) {
+	out.push_str(" stroke-dasharray=\"");
+
+	for (index, dash) in dashes.iter().enumerate() {
+		if index > 0 {
+			out.push(' ');
+		}
+
+		let _ = write!(out, "{}", FmtNum(dash * scale));
+	}
+
+	out.push('"');
+}
+
 struct FmtEscape<'a>(&'a str);
 
 impl std::fmt::Display for FmtEscape<'_> {
+	/// Stream XML-escaped text in contiguous unescaped spans so plain strings
+	/// take a single `write_str` with zero intermediate allocations.
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		let bytes = self.0.as_bytes();
 		let mut last = 0;
@@ -397,6 +406,7 @@ impl std::fmt::Display for FmtEscape<'_> {
 			if last < i {
 				f.write_str(&self.0[last..i])?;
 			}
+
 			f.write_str(replacement)?;
 			last = i + 1;
 		}

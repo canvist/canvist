@@ -345,7 +345,11 @@ impl Editor {
 	/// Run `call` on the session, then tell observers what changed, after
 	/// releasing the lock so they can call back in.
 	pub(crate) fn change<T>(&self, call: impl FnOnce(&mut Session) -> T) -> T {
-		if self.observer_count.load(std::sync::atomic::Ordering::Acquire) == 0 {
+		if self
+			.observer_count
+			.load(std::sync::atomic::Ordering::Acquire)
+			== 0
+		{
 			return call(&mut self.lock());
 		}
 

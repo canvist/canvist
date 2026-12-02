@@ -237,7 +237,12 @@ impl Field {
 		Self::optional_inner(name, ty, default.into(), self::doc(doc))
 	}
 
-	fn optional_inner(name: &'static str, ty: ValueType, default: Value, doc: &'static str) -> Self {
+	fn optional_inner(
+		name: &'static str,
+		ty: ValueType,
+		default: Value,
+		doc: &'static str,
+	) -> Self {
 		Self {
 			name,
 			ty,

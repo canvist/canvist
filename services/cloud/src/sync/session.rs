@@ -164,11 +164,7 @@ impl Session {
 		let mut replies = Vec::new();
 
 		for message in MessageReader::new(&mut decoder) {
-			self.handle_message(
-				message.map_err(|_| Malformed)?,
-				include_step1,
-				&mut replies,
-			);
+			self.handle_message(message.map_err(|_| Malformed)?, include_step1, &mut replies);
 		}
 
 		Ok(replies)

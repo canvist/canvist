@@ -199,7 +199,9 @@ export function mountTogether(root: HTMLElement): void {
 			Math.max(10, cachedSize * 0.52)
 		}px Bricolage, system-ui, sans-serif`;
 		cachedFlagWidths = new Map(
-			ACTORS.map((actor) => [actor.name, ctx.measureText(actor.name).width + 10]),
+			ACTORS.map((
+				actor,
+			) => [actor.name, ctx.measureText(actor.name).width + 10]),
 		);
 	}
 

@@ -108,7 +108,9 @@ pub(crate) fn insert_all(
 	inline: &InlineText,
 	mut insertions: Vec<Insertion>,
 ) -> Option<(InlineText, Vec<crate::text::Inserted>)> {
-	insertions.sort_by_key(|insertion| (insertion.at, !insertion.adornment));
+	canvist_model::sort_small_by_key(&mut insertions, |insertion| {
+		(insertion.at, !insertion.adornment)
+	});
 	let mut combined = inline.clone();
 	let mut inserted = Vec::with_capacity(insertions.len());
 	let mut shift = 0;
@@ -152,7 +154,7 @@ impl DocumentLayout {
 			.chain(&adornments)
 			.map(|adornment| adornment.at.block)
 			.collect();
-		blocks.sort_unstable();
+		canvist_model::sort_block_ids(&mut blocks);
 		blocks.dedup();
 
 		for block in blocks {

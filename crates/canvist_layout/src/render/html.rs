@@ -167,14 +167,7 @@ impl Writer<'_> {
 			let resolved = self.styles.get(style);
 			let margin = previous_after.map_or(0.0, |after: f32| after.max(resolved.space_before));
 			previous_after = Some(resolved.space_after);
-			let marker = marker.map(|kind| {
-				let depth = if kind == MarkerKind::Disclosure {
-					usize::from(open)
-				} else {
-					lists.saturating_sub(1)
-				};
-				(kind, depth)
-			});
+			let marker = marker.map(|kind| (kind, marker_depth(kind, open, lists)));
 			self.block(block, style, margin, marker, (lists, width));
 		}
 	}
@@ -782,6 +775,14 @@ const MOTION_CSS: &str = "@keyframes cv-k-wave{0%,100%{top:0}50%{top:-0.16em}}@k
                           cv-k-rainbow{from{filter:hue-rotate(0deg)}to{filter:\
                           hue-rotate(360deg)}}@media (prefers-reduced-motion:reduce){.cv-doc \
                           [style*=\"cv-k-\"]{animation:none!important}}";
+
+fn marker_depth(kind: MarkerKind, open: bool, lists: usize) -> usize {
+	if kind == MarkerKind::Disclosure {
+		usize::from(open)
+	} else {
+		lists.saturating_sub(1)
+	}
+}
 
 /// The stylesheet for every style `styles` resolved, plus the fixed rules of
 /// the CSS contract.

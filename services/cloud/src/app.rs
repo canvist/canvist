@@ -177,7 +177,11 @@ impl App {
 				}
 				cache.insert(
 					hash,
-					(project.clone(), environment.clone(), now + API_KEY_CACHE_TTL),
+					(
+						project.clone(),
+						environment.clone(),
+						now + API_KEY_CACHE_TTL,
+					),
 				);
 			}
 

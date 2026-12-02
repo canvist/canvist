@@ -86,14 +86,16 @@ impl Document {
 		let mut first = true;
 
 		for &id in self.children(None) {
-			if let Some(block) = self.block(id) {
-				if !first {
-					out.push(',');
-				}
+			let Some(block) = self.block(id) else {
+				continue;
+			};
 
-				first = false;
-				write_block_json(self, block, &mut out);
+			if !first {
+				out.push(',');
 			}
+
+			first = false;
+			write_block_json(self, block, &mut out);
 		}
 
 		out.push_str("],\"type\":\"doc\"}");
@@ -167,48 +169,56 @@ fn write_block_json(doc: &Document, block: &crate::Block, out: &mut String) {
 	write_attrs_with_id_json(&block.attrs, block.id(), out);
 
 	match block.content() {
-		crate::Content::Inline(text) => {
-			if !text.is_empty() {
-				out.push_str(",\"content\":[");
-				let mut first = true;
-
-				for run in text.runs() {
-					if !first {
-						out.push(',');
-					}
-
-					first = false;
-					write_inline_run_json(schema, &run, out);
-				}
-
-				out.push(']');
-			}
-		}
-		crate::Content::Blocks(children) => {
-			if !children.is_empty() {
-				out.push_str(",\"content\":[");
-				let mut first = true;
-
-				for &child_id in children {
-					if let Some(child) = doc.block(child_id) {
-						if !first {
-							out.push(',');
-						}
-
-						first = false;
-						write_block_json(doc, child, out);
-					}
-				}
-
-				out.push(']');
-			}
-		}
+		crate::Content::Inline(text) => write_inline_content_json(schema, text, out),
+		crate::Content::Blocks(children) => write_children_json(doc, children, out),
 		crate::Content::Leaf => {}
 	}
 
 	out.push_str(",\"type\":");
 	write_json_str(schema.block(block.kind()).name.as_ref(), out);
 	let _ = write!(out, "}}");
+}
+
+fn write_inline_content_json(schema: &Schema, text: &InlineText, out: &mut String) {
+	if text.is_empty() {
+		return;
+	}
+
+	out.push_str(",\"content\":[");
+
+	for (index, run) in text.runs().enumerate() {
+		if index > 0 {
+			out.push(',');
+		}
+
+		write_inline_run_json(schema, &run, out);
+	}
+
+	out.push(']');
+}
+
+fn write_children_json(doc: &Document, children: &[BlockId], out: &mut String) {
+	if children.is_empty() {
+		return;
+	}
+
+	out.push_str(",\"content\":[");
+	let mut first = true;
+
+	for &child_id in children {
+		let Some(child) = doc.block(child_id) else {
+			continue;
+		};
+
+		if !first {
+			out.push(',');
+		}
+
+		first = false;
+		write_block_json(doc, child, out);
+	}
+
+	out.push(']');
 }
 
 fn write_inline_run_json(schema: &Schema, run: &crate::RunRef<'_>, out: &mut String) {
@@ -266,6 +276,8 @@ fn write_marks_json(schema: &Schema, marks: &MarkSet, out: &mut String) {
 	out.push(']');
 }
 
+/// Stream `attrs` with `"id"` merged into sorted key order without building
+/// an intermediate map.
 fn write_attrs_with_id_json(attrs: &Attrs, id: BlockId, out: &mut String) {
 	use std::fmt::Write as _;
 
@@ -275,11 +287,7 @@ fn write_attrs_with_id_json(attrs: &Attrs, id: BlockId, out: &mut String) {
 
 	for (key, value) in attrs.iter() {
 		if !wrote_id && key >= ID_KEY {
-			if !first {
-				out.push(',');
-			}
-
-			first = false;
+			push_comma(&mut first, out);
 			let _ = write!(out, "\"id\":\"{id}\"");
 			wrote_id = true;
 
@@ -288,25 +296,26 @@ fn write_attrs_with_id_json(attrs: &Attrs, id: BlockId, out: &mut String) {
 			}
 		}
 
-		if !first {
-			out.push(',');
-		}
-
-		first = false;
+		push_comma(&mut first, out);
 		write_json_str(key, out);
 		out.push(':');
 		write_value_json(value, out);
 	}
 
 	if !wrote_id {
-		if !first {
-			out.push(',');
-		}
-
+		push_comma(&mut first, out);
 		let _ = write!(out, "\"id\":\"{id}\"");
 	}
 
 	out.push('}');
+}
+
+fn push_comma(first: &mut bool, out: &mut String) {
+	if !*first {
+		out.push(',');
+	}
+
+	*first = false;
 }
 
 fn write_attrs_json(attrs: &Attrs, out: &mut String) {
@@ -325,6 +334,8 @@ fn write_attrs_json(attrs: &Attrs, out: &mut String) {
 	out.push('}');
 }
 
+/// Serialize a model [`Value`] directly to JSON text without constructing a
+/// [`serde_json::Value`].
 fn write_value_json(value: &Value, out: &mut String) {
 	use std::fmt::Write as _;
 
@@ -334,80 +345,134 @@ fn write_value_json(value: &Value, out: &mut String) {
 		Value::Int(v) => {
 			let _ = write!(out, "{v}");
 		}
-		Value::Float(v) => {
-			if v.is_finite() {
-				if let Ok(encoded) = serde_json::to_string(v) {
-					out.push_str(&encoded);
-				} else {
-					out.push_str("null");
-				}
-			} else {
-				out.push_str("null");
-			}
-		}
+		Value::Float(v) => write_finite_f64(*v, true, out),
 		Value::String(v) => write_json_str(v, out),
-		Value::Array(values) => {
-			out.push('[');
-
-			for (index, item) in values.iter().enumerate() {
-				if index > 0 {
-					out.push(',');
-				}
-
-				write_value_json(item, out);
-			}
-
-			out.push(']');
-		}
+		Value::Array(values) => write_value_array_json(values, out),
 		Value::Map(map) => write_attrs_json(map, out),
 	}
 }
 
-fn write_json_str(s: &str, out: &mut String) {
+fn write_value_array_json(values: &[Value], out: &mut String) {
+	out.push('[');
+
+	for (index, item) in values.iter().enumerate() {
+		if index > 0 {
+			out.push(',');
+		}
+
+		write_value_json(item, out);
+	}
+
+	out.push(']');
+}
+
+fn json_escape(byte: u8) -> Option<&'static str> {
+	match byte {
+		b'"' => Some("\\\""),
+		b'\\' => Some("\\\\"),
+		0x08 => Some("\\b"),
+		0x0C => Some("\\f"),
+		b'\n' => Some("\\n"),
+		b'\r' => Some("\\r"),
+		b'\t' => Some("\\t"),
+		_ => None,
+	}
+}
+
+fn write_control_escape(byte: u8, out: &mut String) {
+	const HEX: &[u8; 16] = b"0123456789abcdef";
+
+	out.push_str("\\u00");
+	out.push(HEX[(byte >> 4) as usize] as char);
+	out.push(HEX[(byte & 0x0F) as usize] as char);
+}
+
+/// Write `s` as a JSON-quoted string into `out`.
+pub fn write_json_str(s: &str, out: &mut String) {
 	out.push('"');
 	let bytes = s.as_bytes();
 	let mut start = 0;
 
 	for (i, &b) in bytes.iter().enumerate() {
-		let escape = match b {
-			b'"' => Some("\\\""),
-			b'\\' => Some("\\\\"),
-			0x08 => Some("\\b"),
-			0x0C => Some("\\f"),
-			b'\n' => Some("\\n"),
-			b'\r' => Some("\\r"),
-			b'\t' => Some("\\t"),
-			0x00..=0x1F => {
-				if start < i {
-					out.push_str(&s[start..i]);
-				}
-
-				const HEX: &[u8; 16] = b"0123456789abcdef";
-				out.push_str("\\u00");
-				out.push(HEX[(b >> 4) as usize] as char);
-				out.push(HEX[(b & 0x0F) as usize] as char);
-				start = i + 1;
+		let Some(escaped) = json_escape(b) else {
+			if b >= 0x20 {
 				continue;
 			}
-			_ => None,
+
+			out.push_str(&s[start..i]);
+			write_control_escape(b, out);
+			start = i + 1;
+			continue;
 		};
 
-		if let Some(escaped) = escape {
-			if start < i {
-				out.push_str(&s[start..i]);
-			}
-
-			out.push_str(escaped);
-			start = i + 1;
-		}
+		out.push_str(&s[start..i]);
+		out.push_str(escaped);
+		start = i + 1;
 	}
 
-	if start < bytes.len() {
-		out.push_str(&s[start..]);
-	}
+	out.push_str(&s[start..]);
 
 	out.push('"');
 }
+
+/// Serialize a [`serde_json::Value`] directly into `out` without pulling
+/// `serde_json`'s serializer or its float formatting tables into WebAssembly.
+pub fn write_json_value(value: &Json, out: &mut String) {
+	match value {
+		Json::Null => out.push_str("null"),
+		Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+		Json::Number(n) => write_json_number(n, out),
+		Json::String(s) => write_json_str(s, out),
+		Json::Array(items) => write_json_array(items, out),
+		Json::Object(map) => write_json_object(map, out),
+	}
+}
+
+fn write_json_number(number: &serde_json::Number, out: &mut String) {
+	use std::fmt::Write as _;
+
+	if let Some(i) = number.as_i64() {
+		let _ = write!(out, "{i}");
+	} else if let Some(u) = number.as_u64() {
+		let _ = write!(out, "{u}");
+	} else if let Some(f) = number.as_f64() {
+		write_finite_f64(f, true, out);
+	} else {
+		out.push_str("null");
+	}
+}
+
+fn write_json_array(items: &[Json], out: &mut String) {
+	out.push('[');
+
+	for (index, item) in items.iter().enumerate() {
+		if index > 0 {
+			out.push(',');
+		}
+
+		write_json_value(item, out);
+	}
+
+	out.push(']');
+}
+
+fn write_json_object(map: &Map<String, Json>, out: &mut String) {
+	out.push('{');
+
+	for (index, (key, val)) in map.iter().enumerate() {
+		if index > 0 {
+			out.push(',');
+		}
+
+		write_json_str(key, out);
+		out.push(':');
+		write_json_value(val, out);
+	}
+
+	out.push('}');
+}
+
+use crate::float_fmt::write_finite_f64;
 
 fn inline_to_json(schema: &Schema, text: &InlineText) -> Vec<Json> {
 	text.runs()
@@ -419,7 +484,10 @@ fn inline_to_json(schema: &Schema, text: &InlineText) -> Vec<Json> {
 					"type".to_owned(),
 					Json::String(schema.embed(embed.kind).name.to_string()),
 				);
-				node.insert("attrs".to_owned(), Json::Object(attrs_to_json(&embed.attrs)));
+				node.insert(
+					"attrs".to_owned(),
+					Json::Object(attrs_to_json(&embed.attrs)),
+				);
 			} else {
 				node.insert("type".to_owned(), Json::String("text".to_owned()));
 				node.insert("text".to_owned(), Json::String(run.text.to_owned()));
@@ -498,6 +566,7 @@ fn explicit_id(node: &Json) -> Option<BlockId> {
 		.ok()
 }
 
+/// Parse a single block node and its descendants from ProseMirror JSON.
 fn tree_from_json(doc: &mut Document, node: &Json) -> Result<BlockTree, JsonError> {
 	let name = node
 		.get("type")
@@ -511,6 +580,7 @@ fn tree_from_json(doc: &mut Document, node: &Json) -> Result<BlockTree, JsonErro
 	})?;
 
 	let attrs_obj = node.get("attrs").and_then(Json::as_object);
+
 	let id = match attrs_obj
 		.and_then(|map| map.get(ID_KEY))
 		.and_then(Json::as_str)
@@ -547,60 +617,44 @@ fn tree_from_json(doc: &mut Document, node: &Json) -> Result<BlockTree, JsonErro
 	})
 }
 
-fn inline_from_json(schema: &Schema, nodes: &[Json]) -> Result<InlineText, JsonError> {
-	if nodes.len() == 1 {
-		let node = &nodes[0];
-		let marks = marks_from_json(schema, node.get("marks"))?;
-		let name = node
-			.get("type")
-			.and_then(Json::as_str)
-			.ok_or_else(|| shape("a `type`", "inline content"))?;
+fn inline_node_from_json(schema: &Schema, node: &Json) -> Result<InlineText, JsonError> {
+	let marks = marks_from_json(schema, node.get("marks"))?;
+	let name = node
+		.get("type")
+		.and_then(Json::as_str)
+		.ok_or_else(|| shape("a `type`", "inline content"))?;
 
-		return if name == "text" {
-			let value = node
-				.get("text")
-				.and_then(Json::as_str)
-				.ok_or_else(|| shape("a `text` string", "a text node"))?;
-			Ok(InlineText::plain(value, marks))
-		} else {
-			let kind = schema.embed_type(name).ok_or_else(|| {
-				JsonError::UnknownType {
-					kind: "inline",
-					name: name.to_owned(),
-				}
-			})?;
-			let attrs = attrs_from_json(node.get("attrs"));
-			Ok(InlineText::embed(Embed { kind, attrs }, marks))
-		};
+	if name == "text" {
+		let value = node
+			.get("text")
+			.and_then(Json::as_str)
+			.ok_or_else(|| shape("a `text` string", "a text node"))?;
+
+		return Ok(InlineText::plain(value, marks));
+	}
+
+	let kind = schema.embed_type(name).ok_or_else(|| {
+		JsonError::UnknownType {
+			kind: "inline",
+			name: name.to_owned(),
+		}
+	})?;
+	let attrs = attrs_from_json(node.get("attrs"));
+
+	Ok(InlineText::embed(Embed { kind, attrs }, marks))
+}
+
+/// Parse inline JSON runs, taking a single-run fast path when a block holds
+/// only one text or embed node.
+fn inline_from_json(schema: &Schema, nodes: &[Json]) -> Result<InlineText, JsonError> {
+	if let [only] = nodes {
+		return inline_node_from_json(schema, only);
 	}
 
 	let mut text = InlineText::new();
 
 	for node in nodes {
-		let marks = marks_from_json(schema, node.get("marks"))?;
-		let name = node
-			.get("type")
-			.and_then(Json::as_str)
-			.ok_or_else(|| shape("a `type`", "inline content"))?;
-		let piece = if name == "text" {
-			let value = node
-				.get("text")
-				.and_then(Json::as_str)
-				.ok_or_else(|| shape("a `text` string", "a text node"))?;
-			InlineText::plain(value, marks)
-		} else {
-			let kind = schema.embed_type(name).ok_or_else(|| {
-				JsonError::UnknownType {
-					kind: "inline",
-					name: name.to_owned(),
-				}
-			})?;
-
-			let attrs = attrs_from_json(node.get("attrs"));
-			InlineText::embed(Embed { kind, attrs }, marks)
-		};
-
-		text.append(piece);
+		text.append(inline_node_from_json(schema, node)?);
 	}
 
 	Ok(text)
@@ -668,5 +722,89 @@ fn value_from_json(value: &Json) -> Value {
 		Json::Array(values) => Value::Array(values.iter().map(value_from_json).collect()),
 		Json::Object(_) => Value::from(attrs_from_json(Some(value))),
 		Json::Null => Value::Null,
+	}
+}
+
+#[cfg(test)]
+mod compact_helper_tests {
+	use serde_json::json;
+
+	use super::write_json_value;
+	use crate::BlockId;
+	use crate::parse_finite_f64;
+	use crate::sort_block_ids;
+	use crate::write_finite_f64;
+
+	#[test]
+	fn parses_finite_floats_and_rejects_invalid() {
+		assert_eq!(parse_finite_f64("0"), Some(0.0));
+		assert_eq!(parse_finite_f64("-0"), Some(0.0));
+		assert_eq!(parse_finite_f64("42"), Some(42.0));
+		assert_eq!(parse_finite_f64("3.5"), Some(3.5));
+		assert_eq!(parse_finite_f64("-12.25"), Some(-12.25));
+		assert_eq!(parse_finite_f64("+1.5e2"), Some(150.0));
+		assert_eq!(parse_finite_f64("2.5e-1"), Some(0.25));
+		assert_eq!(parse_finite_f64(".5"), Some(0.5));
+		assert_eq!(parse_finite_f64("5."), Some(5.0));
+		assert_eq!(parse_finite_f64(""), None);
+		assert_eq!(parse_finite_f64("."), None);
+		assert_eq!(parse_finite_f64("NaN"), None);
+		assert_eq!(parse_finite_f64("inf"), None);
+		assert_eq!(parse_finite_f64("1e"), None);
+		assert_eq!(parse_finite_f64("12px"), None);
+	}
+
+	#[test]
+	fn formats_finite_floats_cleanly() {
+		let fmt = |v: f64, json: bool| {
+			let mut out = String::new();
+			write_finite_f64(v, json, &mut out);
+			out
+		};
+		assert_eq!(fmt(0.0, true), "0.0");
+		assert_eq!(fmt(0.0, false), "0");
+		assert_eq!(fmt(-0.0, false), "0");
+		assert_eq!(fmt(42.0, true), "42.0");
+		assert_eq!(fmt(42.0, false), "42");
+		assert_eq!(fmt(-12.5, true), "-12.5");
+		assert_eq!(fmt(0.125, false), "0.125");
+		assert_eq!(fmt(1234.5678, false), "1234.5678");
+	}
+
+	#[test]
+	fn serializes_json_values_matching_serde_json() {
+		let samples = [
+			json!(null),
+			json!(true),
+			json!(false),
+			json!(0),
+			json!(-42),
+			json!(3.5),
+			json!("hello \"world\"\n\t\x01"),
+			json!([1, "two", {"a": true, "b": null}]),
+		];
+
+		for sample in &samples {
+			let mut out = String::new();
+			write_json_value(sample, &mut out);
+			let reparsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+			assert_eq!(&reparsed, sample);
+		}
+	}
+
+	#[test]
+	fn sorts_block_ids_in_order() {
+		let mut ids = vec![
+			BlockId::new(2, 5),
+			BlockId::new(1, 3),
+			BlockId::new(2, 1),
+			BlockId::new(1, 3),
+			BlockId::new(0, 9),
+			BlockId::new(1, 0),
+		];
+		let mut expected = ids.clone();
+		expected.sort_unstable();
+		sort_block_ids(&mut ids);
+		assert_eq!(ids, expected);
 	}
 }

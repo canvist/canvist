@@ -43,50 +43,11 @@ pub(crate) fn touching<'t>(
 ) -> Option<(&'t str, &'t str)> {
 	let left = slice(text, left);
 	let right = slice(text, right);
-	let lbytes = left.as_bytes();
-	let rbytes = right.as_bytes();
-	let l_last = *lbytes.last()?;
-	let r_first = *rbytes.first()?;
+	let l_last = *left.as_bytes().last()?;
+	let r_first = *right.as_bytes().first()?;
 
-	// Fast path for ASCII boundaries (the overwhelmingly common case).
 	if l_last < 0x80 && r_first < 0x80 {
-		if (l_last.is_ascii_whitespace() && l_last != b' ') || r_first.is_ascii_whitespace() {
-			return None;
-		}
-
-		let first_end = if r_first == b'\r' && rbytes.get(1) == Some(&b'\n') {
-			2
-		} else if rbytes.get(1).is_some_and(|&b| b >= 0x80) {
-			right.graphemes(true).next()?.len()
-		} else {
-			1
-		};
-
-		let end_start = if l_last == b' ' {
-			if lbytes.len() < 2 {
-				return None;
-			}
-
-			let before = lbytes[lbytes.len() - 2];
-
-			if before < 0x80 {
-				if before == b'\n' && lbytes.len() >= 3 && lbytes[lbytes.len() - 3] == b'\r' {
-					lbytes.len() - 3
-				} else {
-					lbytes.len() - 2
-				}
-			} else {
-				let mut iter = left.grapheme_indices(true).rev();
-				let _ = iter.next()?;
-				iter.next()?.0
-			}
-		} else if l_last == b'\n' && lbytes.len() >= 2 && lbytes[lbytes.len() - 2] == b'\r' {
-			lbytes.len() - 2
-		} else {
-			lbytes.len() - 1
-		};
-
-		return Some((&left[end_start..], &right[..first_end]));
+		return touching_ascii(left, right, l_last, r_first);
 	}
 
 	let ends_apart = left
@@ -109,6 +70,72 @@ pub(crate) fn touching<'t>(
 	let first = right.graphemes(true).next()?.len();
 
 	Some((&left[end..], &right[..first]))
+}
+
+/// Fast path for ASCII boundaries (the overwhelmingly common case).
+fn touching_ascii<'t>(
+	left: &'t str,
+	right: &'t str,
+	l_last: u8,
+	r_first: u8,
+) -> Option<(&'t str, &'t str)> {
+	if (l_last.is_ascii_whitespace() && l_last != b' ') || r_first.is_ascii_whitespace() {
+		return None;
+	}
+
+	let first_end = ascii_right_first_end(right, r_first)?;
+	let end_start = ascii_left_end_start(left, l_last)?;
+
+	Some((&left[end_start..], &right[..first_end]))
+}
+
+fn ascii_right_first_end(right: &str, r_first: u8) -> Option<usize> {
+	let rbytes = right.as_bytes();
+
+	if r_first == b'\r' && rbytes.get(1) == Some(&b'\n') {
+		return Some(2);
+	}
+
+	if rbytes.get(1).is_some_and(|&b| b >= 0x80) {
+		return Some(right.graphemes(true).next()?.len());
+	}
+
+	Some(1)
+}
+
+fn ascii_left_end_start(left: &str, l_last: u8) -> Option<usize> {
+	let lbytes = left.as_bytes();
+
+	if l_last == b' ' {
+		return ascii_before_space(left, lbytes);
+	}
+
+	if l_last == b'\n' && lbytes.len() >= 2 && lbytes[lbytes.len() - 2] == b'\r' {
+		return Some(lbytes.len() - 2);
+	}
+
+	Some(lbytes.len() - 1)
+}
+
+fn ascii_before_space(left: &str, lbytes: &[u8]) -> Option<usize> {
+	if lbytes.len() < 2 {
+		return None;
+	}
+
+	let before = lbytes[lbytes.len() - 2];
+
+	if before >= 0x80 {
+		let mut iter = left.grapheme_indices(true).rev();
+		let _ = iter.next()?;
+
+		return Some(iter.next()?.0);
+	}
+
+	if before == b'\n' && lbytes.len() >= 3 && lbytes[lbytes.len() - 3] == b'\r' {
+		return Some(lbytes.len() - 3);
+	}
+
+	Some(lbytes.len() - 2)
 }
 
 /// A space a font can kern against the next letter: not a tab or a break.

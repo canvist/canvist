@@ -442,7 +442,9 @@ export class CanvasMeasurer implements HostMeasurer {
 			const faceKey = atSize(css, LIGATURE_PROBE_PX);
 			faceProbes.push({ id, css, match, faceKey, span });
 
-			if (!this.#ligaturesByFace.has(faceKey) && !ligatureProbeRows.has(faceKey)) {
+			if (
+				!this.#ligaturesByFace.has(faceKey) && !ligatureProbeRows.has(faceKey)
+			) {
 				const ligRows = LIGATURE_CANDIDATES.map((text) => {
 					const row = document.createElement("div");
 					row.style.cssText =
@@ -674,6 +676,37 @@ interface DomSegment {
 	readonly width: number | null;
 }
 
+function ligatureMatchesAt(
+	clusters: readonly string[],
+	index: number,
+	text: string,
+): boolean {
+	for (let offset = 0; offset < text.length; offset += 1) {
+		if (clusters[index + offset] !== text[offset]) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/** First ligature in `ligatures` matching `clusters` starting at `index`. */
+function matchLigature(
+	clusters: readonly string[],
+	index: number,
+	ligatures: readonly Ligature[],
+): Ligature | undefined {
+	for (let l = 0; l < ligatures.length; l += 1) {
+		const candidate = ligatures[l]!;
+
+		if (ligatureMatchesAt(clusters, index, candidate.text)) {
+			return candidate;
+		}
+	}
+
+	return undefined;
+}
+
 /**
  * Move the edges inside each ligature in `clusters` to where the DOM puts
  * them: at the ligature's fractions of the width between its outer edges,
@@ -689,22 +722,7 @@ export function splitLigatures(
 	}
 
 	for (let index = 0; index < clusters.length;) {
-		let matched: Ligature | undefined;
-		for (let l = 0; l < ligatures.length; l += 1) {
-			const candidate = ligatures[l]!;
-			const text = candidate.text;
-			let ok = true;
-			for (let offset = 0; offset < text.length; offset += 1) {
-				if (clusters[index + offset] !== text[offset]) {
-					ok = false;
-					break;
-				}
-			}
-			if (ok) {
-				matched = candidate;
-				break;
-			}
-		}
+		const matched = matchLigature(clusters, index, ligatures);
 
 		if (matched === undefined) {
 			index += 1;
@@ -714,9 +732,11 @@ export function splitLigatures(
 		const start = index === 0 ? 0 : edges[index - 1] ?? 0;
 		const last = index + matched.text.length - 1;
 		const width = (edges[last] ?? start) - start;
+
 		for (let offset = 0; offset < matched.edges.length; offset += 1) {
 			edges[index + offset] = start + matched.edges[offset]! * width;
 		}
+
 		index = last + 1;
 	}
 }

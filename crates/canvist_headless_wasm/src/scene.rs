@@ -13,6 +13,7 @@ use wasm_bindgen::prelude::*;
 use crate::Result;
 use crate::bytes;
 use crate::error;
+use crate::json_to_string;
 use crate::parse_json;
 
 fn invalid(name: &str, reason: impl Into<String>) -> JsValue {
@@ -48,10 +49,17 @@ fn export_options(text: &str) -> Result<ExportOptions> {
 	};
 	let nodes: Vec<String> = match json.get("nodes") {
 		None | Some(Json::Null) => Vec::new(),
-		Some(value) => {
-			serde_json::from_value(value.clone())
-				.map_err(|_| invalid("export", "`nodes` must be an array of node ids"))?
+		Some(Json::Array(items)) => {
+			items
+				.iter()
+				.map(|item| {
+					item.as_str()
+						.map(str::to_owned)
+						.ok_or_else(|| invalid("export", "`nodes` must be an array of node ids"))
+				})
+				.collect::<Result<Vec<_>>>()?
 		}
+		Some(_) => return Err(invalid("export", "`nodes` must be an array of node ids")),
 	};
 
 	Ok(ExportOptions {
@@ -82,7 +90,7 @@ impl WasmSceneEngine {
 	/// Tools, commands, node types, and inspector sections, as JSON.
 	#[must_use]
 	pub fn metadata(&self) -> String {
-		self.engine.metadata().to_string()
+		json_to_string(&self.engine.metadata())
 	}
 
 	/// A scene with one empty page.
@@ -127,7 +135,7 @@ impl WasmSceneDoc {
 	#[wasm_bindgen(js_name = toJson)]
 	#[must_use]
 	pub fn to_json(&self) -> String {
-		self.doc.to_json().to_string()
+		json_to_string(&self.doc.to_json())
 	}
 
 	/// Run canvas command `name` with JSON `args` against the selection.
@@ -157,7 +165,7 @@ impl WasmSceneDoc {
 	/// The inspector for the selection, as JSON.
 	#[must_use]
 	pub fn inspect(&self) -> String {
-		self.doc.inspect().to_string()
+		json_to_string(&self.doc.inspect())
 	}
 
 	/// Set inspector field `key` to the JSON `value` on every selected node.

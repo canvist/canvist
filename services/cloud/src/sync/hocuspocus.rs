@@ -378,7 +378,8 @@ impl Connection {
 		let open = self.documents.keys().next().cloned();
 
 		if let (true, Some(address)) = (self.liveness.is_quiet(), open) {
-			self.send(frame(&address, protocol::KEEPALIVE_FRAME)).await?;
+			self.send(frame(&address, protocol::KEEPALIVE_FRAME))
+				.await?;
 		}
 
 		self.keep_paused().await
@@ -391,7 +392,8 @@ impl Connection {
 		let addresses: Vec<String> = self.paused.keys().cloned().collect();
 
 		for address in addresses {
-			self.send(frame(&address, protocol::KEEPALIVE_FRAME)).await?;
+			self.send(frame(&address, protocol::KEEPALIVE_FRAME))
+				.await?;
 			let due = self
 				.paused
 				.get(&address)
