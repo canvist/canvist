@@ -433,6 +433,20 @@ impl MovableTree {
 		new_key: FracKey,
 		stamp: LamportStamp,
 	) -> bool {
+		self.apply_move_recording(node_id, new_parent, new_key, stamp, None)
+	}
+
+	/// Like [`MovableTree::apply_move`], optionally appending every node id
+	/// whose effective placement changed (including cycle-replay casualties) to
+	/// `affected`.
+	pub fn apply_move_recording(
+		&mut self,
+		node_id: NodeId,
+		new_parent: NodeId,
+		new_key: FracKey,
+		stamp: LamportStamp,
+		mut affected: Option<&mut Vec<NodeId>>,
+	) -> bool {
 		if node_id.is_root() || !self.nodes.contains_key(&node_id) {
 			return false;
 		}
@@ -444,6 +458,11 @@ impl MovableTree {
 			let entry = self.do_move_entry(node_id, new_parent, new_key, stamp);
 			let applied = entry.applied;
 			self.push_move_entry(entry);
+
+			if applied && let Some(out) = affected {
+				out.push(node_id);
+			}
+
 			return applied;
 		}
 
@@ -466,7 +485,15 @@ impl MovableTree {
 		let applied = inserted.applied;
 		self.move_log.push(inserted);
 
+		if let Some(out) = affected.as_deref_mut() {
+			out.push(node_id);
+		}
+
 		for old in suffix {
+			if let Some(out) = affected.as_deref_mut() {
+				out.push(old.node_id);
+			}
+
 			let replayed = self.do_move_entry(old.node_id, old.new_parent, old.new_key, old.stamp);
 			self.move_log.push(replayed);
 		}

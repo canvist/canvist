@@ -1,19 +1,13 @@
-//! Remote changes to the shared node map become scene steps.
-//!
-//! The observer records which nodes and which props another peer (or undo)
-//! touched. Reconciling reads only those nodes, plus the nodes declared
-//! under them, so the cost follows the size of the change:
-//!
-//! 1. Refresh the index entries of touched nodes.
-//! 2. Work out where each affected node is shown (see [`super::index`]).
-//! 3. Insert nodes that became visible (parents first), move nodes whose
-//!    placement changed (in an order that never forms a cycle), and remove
-//!    nodes that became hidden.
-//! 4. Set touched props, skipping values this schema rejects.
-//! 5. Mirror text frames' documents through their own block mirrors.
+//! Incremental reconciliation from `canvist_crdt::CrdtDoc` [`ChangeSet`]s into
+//! `canvist_scene::SceneCommit`s (and lent text editors).
 
 use std::sync::Arc;
 
+use canvist_crdt::ChangeSet;
+use canvist_crdt::CrdtDoc;
+use canvist_crdt::NodeId as CrdtNodeId;
+use canvist_crdt::PropKey as CrdtPropKey;
+use canvist_crdt::TextInsertEvent;
 use canvist_model::BlockTree;
 use canvist_model::Commit;
 use canvist_model::Document;
@@ -21,8 +15,8 @@ use canvist_scene::FracKey;
 use canvist_scene::NodeId;
 use canvist_scene::NodeKind;
 use canvist_scene::NodeRecord;
+use canvist_scene::NodeTypeId;
 use canvist_scene::Prop;
-use canvist_scene::PropKey;
 use canvist_scene::Props;
 use canvist_scene::Scene;
 use canvist_scene::SceneSchema;
@@ -30,260 +24,467 @@ use canvist_scene::Step;
 use canvist_scene::Transaction;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
-use yrs::Map;
-use yrs::MapRef;
-use yrs::Out;
-use yrs::ReadTxn;
 
 use super::LentText;
-use super::codec::Pos;
-use super::codec::any_to_json;
-use super::index::Entry;
-use super::index::Index;
-use super::index::Placer;
-use super::keys;
-use super::local::node_map;
-use super::local::props_of;
-use super::local::text_of;
+use super::codec::crdt_key_to_prop;
+use super::codec::crdt_key_to_scene;
+use super::codec::crdt_to_scene_node;
+use super::codec::crdt_value_to_prop;
+use super::codec::is_scene_node;
+use super::codec::read_scene_node_type;
+use super::codec::read_scene_props;
+use super::codec::scene_node_to_crdt;
 use crate::CollabError;
-use crate::mirror::Mirror;
-use crate::registry::branch_id;
-use crate::remote::Repair;
-use crate::remote::record::Record;
+use crate::crdt_doc::CrdtDocMirror;
 
-/// What the observer recorded since the last reconcile.
-#[derive(Debug, Default)]
-pub(crate) struct Dirty {
-	/// Nodes whose map was added, removed, or had its type, position, props
-	/// map, or text array replaced.
-	pub(crate) nodes: FxHashSet<NodeId>,
-	/// Props keys changed per node.
-	pub(crate) props: FxHashMap<NodeId, FxHashSet<Arc<str>>>,
-	/// Changes inside text frames' arrays, per frame, for their mirrors.
-	pub(crate) text: FxHashMap<NodeId, Vec<Record>>,
-}
+/// Where a scene node sits: `(parent, key, kind)`.
+type Placement = (NodeId, FracKey, NodeTypeId);
 
-/// A text frame's mirror and the item id of the array it mirrors, which
-/// tells when the node's array is replaced.
-#[derive(Debug)]
-pub(crate) struct TextFrame {
-	pub(crate) mirror: Mirror,
-	pub(crate) array: Option<yrs::ID>,
-}
-
-impl Dirty {
-	pub(crate) fn is_empty(&self) -> bool {
-		self.nodes.is_empty() && self.props.is_empty() && self.text.is_empty()
-	}
-}
-
-/// Where a node sits: its parent and key.
-type Placement = (NodeId, FracKey);
-
-/// Repairs each text frame's mirror must apply once reading is done.
-pub(crate) type TextRepairs = Vec<(NodeId, Vec<Repair>)>;
-
-/// Reconciles one batch of remote changes.
-pub(crate) struct Reconciler<'a, T: ReadTxn> {
-	pub(crate) txn: &'a T,
-	pub(crate) nodes: &'a MapRef,
+/// Reconciles one CRDT [`ChangeSet`] against a [`Scene`] and its embedded text
+/// frame mirrors.
+pub(crate) struct Reconciler<'a> {
+	pub(crate) crdt: &'a CrdtDoc,
 	pub(crate) schema: &'a Arc<SceneSchema>,
-	pub(crate) index: &'a mut Index,
-	pub(crate) texts: &'a mut FxHashMap<NodeId, TextFrame>,
-	pub(crate) clock: &'a mut u64,
-	pub(crate) repairs: TextRepairs,
+	pub(crate) texts: &'a mut FxHashMap<NodeId, CrdtDocMirror>,
 }
 
-/// The changes one reconcile makes, before they are applied.
-#[derive(Debug, Default)]
-struct Plan {
+/// Partitioned per-frame CRDT changes for scene nodes vs embedded text frames.
+#[derive(Default)]
+struct ClassifiedChanges {
+	scene_nodes: FxHashSet<NodeId>,
+	scene_props: FxHashMap<NodeId, Vec<CrdtPropKey>>,
+	text_frames: FxHashMap<NodeId, ChangeSet>,
+}
+
+/// Planned structural changes for one scene reconciliation pass.
+#[derive(Default)]
+struct StructurePlan {
 	inserts: Vec<NodeId>,
+	placed: FxHashMap<NodeId, Placement>,
 	moves: Vec<(NodeId, NodeId, FracKey)>,
-	removes: Vec<NodeId>,
-	/// Text frames whose text array was replaced: removed, then inserted.
-	rebuild: Vec<NodeId>,
-	placed: FxHashMap<NodeId, (NodeId, FracKey)>,
+	rebuilt: Vec<NodeId>,
+	vanished: Vec<NodeId>,
 }
 
-impl<T: ReadTxn> Reconciler<'_, T> {
-	/// Apply `dirty` to `scene` in `transaction`.
+impl Reconciler<'_> {
+	/// Reconcile `changes` into `scene`, forwarding edits on a held text frame
+	/// to `lent`.
 	pub(crate) fn run<'l>(
 		&mut self,
-		transaction: &mut Transaction<'_>,
-		dirty: Dirty,
+		scene: &mut Scene,
+		changes: ChangeSet,
 		mut lent: Option<&mut (dyn LentText + 'l)>,
-	) -> Result<(), CollabError> {
-		for &id in &dirty.nodes {
-			let entry = self.read_entry(id);
-			self.index.set(id, entry);
+	) -> Result<canvist_scene::SceneCommit, CollabError> {
+		if changes.is_empty() {
+			return Ok(scene.transaction().commit());
 		}
 
-		let plan = self.plan(transaction.scene(), &dirty.nodes);
-
-		if !plan.rebuild.is_empty() {
-			transaction.remove(&plan.rebuild)?;
+		// Fast path for pure remote property updates (e.g. 60-120fps canvas drags).
+		if is_props_only(&changes) {
+			return self.run_fast_props(scene, &changes.props, &mut lent);
 		}
 
-		self.insert(transaction, &plan)?;
-		move_all(transaction, plan.moves.clone())?;
+		let classified = self.classify(changes);
+		let mut transaction = scene.transaction();
+		let inserted = if classified.scene_nodes.is_empty() {
+			FxHashSet::default()
+		} else {
+			self.reconcile_structure(&mut transaction, &classified.scene_nodes)?
+		};
 
-		if !plan.removes.is_empty() {
-			transaction.remove(&plan.removes)?;
-		}
+		self.reconcile_props(&mut transaction, &classified, &inserted)?;
+		self.reconcile_text_frames(
+			&mut transaction,
+			&classified.text_frames,
+			&inserted,
+			&mut lent,
+		)?;
 
-		for id in &plan.removes {
-			self.texts.remove(id);
-		}
+		Ok(transaction.commit())
+	}
 
-		let inserted: FxHashSet<NodeId> = plan.inserts.iter().copied().collect();
-		self.props(transaction, &dirty, &inserted)?;
+	/// Build a complete [`Scene`] from scratch out of `self.crdt`.
+	pub(crate) fn build_scene(&mut self, client: u32) -> Result<Scene, CollabError> {
+		self.texts.clear();
+		let mut scene = Scene::empty(self.schema.clone(), client);
+		let all_scene_nodes = self.all_scene_node_ids();
 
-		for (id, records) in dirty.text {
-			if let Some(frame) = self.texts.get(&id).filter(|_| !inserted.contains(&id)) {
-				frame.mirror.receive(records);
+		let mut transaction = scene.transaction();
+		let _ = self.reconcile_structure(&mut transaction, &all_scene_nodes)?;
+		let _ = transaction.commit();
+
+		Ok(scene)
+	}
+
+	fn all_scene_node_ids(&self) -> FxHashSet<NodeId> {
+		self.crdt
+			.tree()
+			.nodes
+			.values()
+			.filter(|node| is_scene_node(node))
+			.filter_map(|node| crdt_to_scene_node(node.id))
+			.collect()
+	}
+
+	/// Fast path for pure remote property updates: touches only the exact changed
+	/// prop slots with zero tree traversal or JSON allocation.
+	fn run_fast_props<'l>(
+		&mut self,
+		scene: &mut Scene,
+		props: &[(CrdtNodeId, CrdtPropKey)],
+		lent: &mut Option<&mut (dyn LentText + 'l)>,
+	) -> Result<canvist_scene::SceneCommit, CollabError> {
+		let mut transaction = scene.transaction();
+		let mut text_prop_changes: FxHashMap<NodeId, ChangeSet> = FxHashMap::default();
+
+		for (crdt_id, prop_key) in props {
+			if let Some(scene_id) = self.scene_id_of(*crdt_id) {
+				self.apply_single_scene_prop(&mut transaction, scene_id, *crdt_id, prop_key)?;
+
+				continue;
+			}
+
+			if let Some(frame_id) = self.owning_text_frame(*crdt_id) {
+				text_prop_changes
+					.entry(frame_id)
+					.or_default()
+					.props
+					.push((*crdt_id, prop_key.clone()));
 			}
 		}
 
-		self.text(transaction, &mut lent)
-	}
-
-	/// The index entry of node `id`, read from the shared state.
-	pub(crate) fn read_entry(&mut self, id: NodeId) -> Option<Entry> {
-		let map = node_map(self.nodes, self.txn, id)?;
-		let kind = match map.get(self.txn, keys::TYPE) {
-			Some(Out::Any(yrs::Any::String(name))) => self.schema.node_type(&name),
-			_ => None,
-		};
-		let pos = match map.get(self.txn, keys::POS) {
-			Some(Out::Any(any)) => Pos::from_any(&any),
-			_ => None,
-		};
-
-		if let Some(pos) = &pos {
-			*self.clock = (*self.clock).max(pos.clock);
+		if !text_prop_changes.is_empty() {
+			let empty = FxHashSet::default();
+			self.reconcile_text_frames(&mut transaction, &text_prop_changes, &empty, lent)?;
 		}
 
-		Some(Entry { kind, pos })
+		Ok(transaction.commit())
 	}
 
-	/// Where every affected node should be, against where it is.
-	fn plan(&self, scene: &Scene, dirty: &FxHashSet<NodeId>) -> Plan {
-		let in_scene = dirty
-			.iter()
-			.filter(|id| scene.contains(**id))
-			.flat_map(|&id| scene.subtree(id));
-		let affected = self.index.closure(dirty.iter().copied().chain(in_scene));
-		let mut placer = Placer::new(self.index, self.schema);
-		let mut plan = Plan::default();
+	fn scene_id_of(&self, crdt_id: CrdtNodeId) -> Option<NodeId> {
+		let node = self.crdt.tree().get(crdt_id)?;
+
+		if !is_scene_node(node) {
+			return None;
+		}
+
+		crdt_to_scene_node(crdt_id)
+	}
+
+	fn apply_single_scene_prop(
+		&self,
+		transaction: &mut Transaction<'_>,
+		scene_id: NodeId,
+		crdt_id: CrdtNodeId,
+		prop_key: &CrdtPropKey,
+	) -> Result<(), CollabError> {
+		let scene = transaction.scene();
+		let (Some(node), Some(kind)) = (scene.node(scene_id), scene.kind(scene_id)) else {
+			return Ok(());
+		};
+		let Some(scene_prop_key) = crdt_key_to_prop(prop_key) else {
+			return Ok(());
+		};
+		let Some(desired) = self.resolve_single_prop(crdt_id, prop_key, &scene_prop_key, kind)
+		else {
+			return Ok(());
+		};
+
+		if desired != node.props().get(&desired.key()) {
+			transaction.set(scene_id, desired)?;
+		}
+
+		Ok(())
+	}
+
+	fn resolve_single_prop(
+		&self,
+		crdt_id: CrdtNodeId,
+		prop_key: &CrdtPropKey,
+		scene_prop_key: &canvist_scene::PropKey,
+		kind: NodeKind,
+	) -> Option<Prop> {
+		match self.crdt.prop(crdt_id, prop_key) {
+			None | Some(canvist_crdt::Value::Null) => {
+				Some(Props::for_kind(kind).get(scene_prop_key))
+			}
+			Some(crdt_val) => crdt_value_to_prop(scene_prop_key, crdt_val).filter(|p| p.fits(kind)),
+		}
+	}
+
+	fn classify(&self, changes: ChangeSet) -> ClassifiedChanges {
+		let mut out = ClassifiedChanges::default();
+
+		if changes.full_sync {
+			self.classify_full_sync(&mut out);
+
+			return out;
+		}
+
+		self.classify_nodes(changes.nodes, &mut out);
+		self.classify_props(changes.props, &mut out);
+		self.classify_streams(changes.streams, &mut out);
+		self.classify_text_inserts(changes.text_inserts, &mut out);
+
+		out
+	}
+
+	fn classify_full_sync(&self, out: &mut ClassifiedChanges) {
+		out.scene_nodes = self.all_scene_node_ids();
+
+		for &frame_id in self.texts.keys() {
+			out.text_frames.entry(frame_id).or_default().full_sync = true;
+		}
+	}
+
+	fn classify_nodes(&self, nodes: Vec<CrdtNodeId>, out: &mut ClassifiedChanges) {
+		for crdt_id in nodes {
+			if let Some(scene_id) = self.scene_id_of(crdt_id) {
+				out.scene_nodes.insert(scene_id);
+			} else if let Some(frame_id) = self.owning_text_frame(crdt_id) {
+				out.text_frames
+					.entry(frame_id)
+					.or_default()
+					.nodes
+					.push(crdt_id);
+			}
+		}
+	}
+
+	fn classify_props(&self, props: Vec<(CrdtNodeId, CrdtPropKey)>, out: &mut ClassifiedChanges) {
+		for (crdt_id, prop_key) in props {
+			if let Some(scene_id) = self.scene_id_of(crdt_id) {
+				out.scene_props.entry(scene_id).or_default().push(prop_key);
+			} else if let Some(frame_id) = self.owning_text_frame(crdt_id) {
+				out.text_frames
+					.entry(frame_id)
+					.or_default()
+					.props
+					.push((crdt_id, prop_key));
+			}
+		}
+	}
+
+	fn classify_streams(&self, streams: Vec<CrdtNodeId>, out: &mut ClassifiedChanges) {
+		for stream_id in streams {
+			if let Some(frame_id) = self.owning_text_frame(stream_id) {
+				out.text_frames
+					.entry(frame_id)
+					.or_default()
+					.streams
+					.push(stream_id);
+			}
+		}
+	}
+
+	fn classify_text_inserts(&self, inserts: Vec<TextInsertEvent>, out: &mut ClassifiedChanges) {
+		for event in inserts {
+			if let Some(frame_id) = self.owning_text_frame(event.stream) {
+				out.text_frames
+					.entry(frame_id)
+					.or_default()
+					.text_inserts
+					.push(event);
+			}
+		}
+	}
+
+	/// Walk up a block node's CRDT ancestor chain to find its owning scene text frame.
+	fn owning_text_frame(&self, mut crdt_id: CrdtNodeId) -> Option<NodeId> {
+		let mut hops = 0usize;
+		let limit = crate::MAX_BLOCK_DEPTH + 4;
+
+		while !crdt_id.is_root() && hops < limit {
+			let node = self.crdt.tree().get(crdt_id)?;
+
+			if is_scene_node(node) {
+				return crdt_to_scene_node(crdt_id);
+			}
+
+			crdt_id = node.parent;
+			hops += 1;
+		}
+
+		None
+	}
+
+	/// Reconcile visibility, parent, and ordering for `dirty_nodes` and their closures.
+	fn reconcile_structure(
+		&mut self,
+		transaction: &mut Transaction<'_>,
+		dirty_nodes: &FxHashSet<NodeId>,
+	) -> Result<FxHashSet<NodeId>, CollabError> {
+		let plan = self.plan_structure(transaction.scene(), dirty_nodes);
+		let inserted_set: FxHashSet<NodeId> = plan.inserts.iter().copied().collect();
+
+		self.remove_nodes(transaction, &plan.rebuilt)?;
+		self.apply_inserts(transaction, &plan.inserts, &plan.placed)?;
+		move_all(transaction, plan.moves)?;
+		self.remove_nodes(transaction, &plan.vanished)?;
+
+		Ok(inserted_set)
+	}
+
+	fn remove_nodes(
+		&mut self,
+		transaction: &mut Transaction<'_>,
+		ids: &[NodeId],
+	) -> Result<(), CollabError> {
+		if ids.is_empty() {
+			return Ok(());
+		}
+
+		transaction.remove(ids)?;
+
+		for id in ids {
+			self.texts.remove(id);
+		}
+
+		Ok(())
+	}
+
+	fn plan_structure(&self, scene: &Scene, dirty_nodes: &FxHashSet<NodeId>) -> StructurePlan {
+		let affected = self.collect_affected_closure(scene, dirty_nodes);
 		let mut sorted: Vec<NodeId> = affected.into_iter().collect();
 		sorted.sort_unstable();
 
+		let mut cache: FxHashMap<NodeId, Option<Placement>> = FxHashMap::default();
+		let mut plan = StructurePlan::default();
+
 		for id in sorted {
-			let desired = placer.placement(id).filter(|_| self.has_text_if_needed(id));
+			let desired = self.resolve_placement(id, &mut cache);
 			let current = scene
 				.node(id)
-				.map(|node| (node.parent(), node.key().clone()));
-
-			self.classify(&mut plan, id, (desired, current), dirty);
+				.map(|node| (node.parent(), node.key().clone(), node.kind()));
+			classify_node_placement(&mut plan, id, desired, current);
 		}
 
 		plan
 	}
 
-	fn is_text(&self, id: NodeId) -> bool {
-		self.index
-			.get(id)
-			.and_then(|entry| entry.kind)
-			.is_some_and(|kind| self.schema.spec(kind).kind() == NodeKind::Text)
+	fn collect_affected_closure(
+		&self,
+		scene: &Scene,
+		dirty: &FxHashSet<NodeId>,
+	) -> FxHashSet<NodeId> {
+		let mut out = FxHashSet::default();
+		let mut stack: Vec<NodeId> = Vec::with_capacity(dirty.len());
+
+		for &id in dirty {
+			stack.push(id);
+
+			if scene.contains(id) {
+				stack.extend(scene.subtree(id));
+			}
+		}
+
+		while let Some(id) = stack.pop() {
+			if !out.insert(id) {
+				continue;
+			}
+
+			self.push_declared_scene_children(id, &mut stack);
+		}
+
+		out
 	}
 
-	/// Add node `id` to the plan from where it should be and where it is.
-	fn classify(
-		&self,
-		plan: &mut Plan,
-		id: NodeId,
-		(desired, current): (Option<Placement>, Option<Placement>),
-		dirty: &FxHashSet<NodeId>,
-	) {
-		match (desired, current) {
-			(Some(desired), None) => {
-				plan.inserts.push(id);
-				plan.placed.insert(id, desired);
+	fn push_declared_scene_children(&self, id: NodeId, stack: &mut Vec<NodeId>) {
+		let crdt_id = scene_node_to_crdt(id);
+
+		for child_crdt in self.crdt.tree().children(crdt_id) {
+			if let Some(child_scene) = self.scene_id_of(child_crdt) {
+				stack.push(child_scene);
 			}
-			(Some(desired), Some(_))
-				if dirty.contains(&id) && self.is_text(id) && self.text_replaced(id) =>
-			{
-				plan.rebuild.push(id);
-				plan.inserts.push(id);
-				plan.placed.insert(id, desired);
-			}
-			(Some(desired), Some(current)) if desired != current => {
-				plan.moves.push((id, desired.0, desired.1));
-			}
-			(None, Some(_)) => plan.removes.push(id),
-			_ => {}
 		}
 	}
 
-	/// Text frames need their text array; one without it stays hidden.
-	fn has_text_if_needed(&self, id: NodeId) -> bool {
-		!self.is_text(id)
-			|| node_map(self.nodes, self.txn, id)
-				.is_some_and(|map| text_of(&map, self.txn).is_some())
+	/// Resolve whether `id` is visible in `scene` and its `(parent, key, kind)`.
+	fn resolve_placement(
+		&self,
+		id: NodeId,
+		cache: &mut FxHashMap<NodeId, Option<Placement>>,
+	) -> Option<Placement> {
+		if let Some(cached) = cache.get(&id) {
+			return cached.clone();
+		}
+
+		// Placeholder guards against any malformed cyclic snapshot.
+		cache.insert(id, None);
+		let resolved = self.compute_placement(id, cache);
+		cache.insert(id, resolved.clone());
+
+		resolved
 	}
 
-	/// Insert newly visible nodes in one step, parents first.
-	fn insert(
+	fn compute_placement(
+		&self,
+		id: NodeId,
+		cache: &mut FxHashMap<NodeId, Option<Placement>>,
+	) -> Option<Placement> {
+		let crdt_id = scene_node_to_crdt(id);
+		let node = self.crdt.tree().get(crdt_id)?;
+
+		if node.deleted.value || !is_scene_node(node) {
+			return None;
+		}
+
+		let kind = read_scene_node_type(node, self.schema)?;
+		let key = crdt_key_to_scene(&node.key)?;
+		let parent = crdt_to_scene_node(node.parent)?;
+
+		let parent_kind = if parent.is_root() {
+			None
+		} else {
+			let (_, _, p_kind) = self.resolve_placement(parent, cache)?;
+			Some(p_kind)
+		};
+
+		self.schema
+			.accepts(parent_kind, kind)
+			.then_some((parent, key, kind))
+	}
+
+	fn apply_inserts(
 		&mut self,
 		transaction: &mut Transaction<'_>,
-		plan: &Plan,
+		inserts: &[NodeId],
+		placed: &FxHashMap<NodeId, Placement>,
 	) -> Result<(), CollabError> {
-		if plan.inserts.is_empty() {
+		if inserts.is_empty() {
 			return Ok(());
 		}
 
-		let depth = |mut id: NodeId| {
-			let mut depth = 0usize;
-
-			while let Some((parent, _)) = plan.placed.get(&id) {
-				depth += 1;
-				id = *parent;
-			}
-
-			depth
-		};
-		let mut order = plan.inserts.clone();
-		order.sort_by_key(|&id| (depth(id), id));
+		let mut order = inserts.to_vec();
+		order.sort_by_key(|&id| (placement_depth(id, placed), id));
 		let client = transaction.scene().client();
 		let records = order
 			.into_iter()
-			.map(|id| self.record(id, &plan.placed[&id], client))
+			.map(|id| self.build_record(id, &placed[&id], client))
 			.collect::<Result<Vec<_>, _>>()?;
 
 		transaction.step(Step::InsertNodes { nodes: records })?;
+
 		Ok(())
 	}
 
-	/// The record that inserts shared node `id` at `placement`.
-	fn record(
+	fn build_record(
 		&mut self,
 		id: NodeId,
-		placement: &(NodeId, FracKey),
+		placement: &Placement,
 		client: u32,
 	) -> Result<NodeRecord, CollabError> {
-		let kind = self
-			.index
-			.get(id)
-			.and_then(|entry| entry.kind)
+		let crdt_id = scene_node_to_crdt(id);
+		let node = self
+			.crdt
+			.tree()
+			.get(crdt_id)
 			.ok_or(CollabError::SceneNode(id))?;
+		let kind = placement.2;
 		let behaviour = self.schema.spec(kind).kind();
-		let map = node_map(self.nodes, self.txn, id).ok_or(CollabError::SceneNode(id))?;
-		let props = props_of(&map, self.txn).map_or_else(
-			|| Props::for_kind(behaviour),
-			|props| read_props(&props, self.txn, behaviour),
-		);
+		let props = read_scene_props(node, behaviour);
 		let text = match behaviour {
-			NodeKind::Text => Some(self.text_record(id, &map, client)?),
+			NodeKind::Text => Some(self.build_text_record(id, crdt_id, client)?),
 			_ => None,
 		};
 
@@ -297,25 +498,16 @@ impl<T: ReadTxn> Reconciler<'_, T> {
 		})
 	}
 
-	/// A new mirror over a text frame's array, and the blocks it holds.
-	fn text_record(
+	fn build_text_record(
 		&mut self,
 		id: NodeId,
-		map: &MapRef,
+		crdt_id: CrdtNodeId,
 		client: u32,
 	) -> Result<Vec<BlockTree>, CollabError> {
-		let array = text_of(map, self.txn).ok_or(CollabError::SceneNode(id))?;
-		let schema = self.schema.text().ok_or(CollabError::SceneNode(id))?;
-		let mut mirror = Mirror::new(schema.clone());
-		let (doc, repairs) = mirror.document(self.txn, &array, client)?;
-		self.texts.insert(
-			id,
-			TextFrame {
-				mirror,
-				array: branch_id(&array),
-			},
-		);
-		self.repairs.push((id, repairs));
+		let text_schema = self.schema.text().ok_or(CollabError::SceneNode(id))?;
+		let mut mirror = CrdtDocMirror::new(text_schema.clone(), crdt_id);
+		let doc = mirror.document(self.crdt, client)?;
+		self.texts.insert(id, mirror);
 
 		Ok(doc
 			.children(None)
@@ -324,17 +516,16 @@ impl<T: ReadTxn> Reconciler<'_, T> {
 			.collect())
 	}
 
-	/// Set touched props on nodes that stayed visible.
-	fn props(
-		&mut self,
+	fn reconcile_props(
+		&self,
 		transaction: &mut Transaction<'_>,
-		dirty: &Dirty,
+		classified: &ClassifiedChanges,
 		inserted: &FxHashSet<NodeId>,
 	) -> Result<(), CollabError> {
-		let mut targets: Vec<NodeId> = dirty
-			.nodes
+		let mut targets: Vec<NodeId> = classified
+			.scene_nodes
 			.iter()
-			.chain(dirty.props.keys())
+			.chain(classified.scene_props.keys())
 			.copied()
 			.filter(|id| !inserted.contains(id) && transaction.scene().contains(*id))
 			.collect();
@@ -342,7 +533,7 @@ impl<T: ReadTxn> Reconciler<'_, T> {
 		targets.dedup();
 
 		for id in targets {
-			for prop in self.prop_changes(transaction.scene(), id, dirty) {
+			for prop in self.diff_node_props(transaction.scene(), id, classified) {
 				transaction.set(id, prop)?;
 			}
 		}
@@ -350,26 +541,30 @@ impl<T: ReadTxn> Reconciler<'_, T> {
 		Ok(())
 	}
 
-	/// The props of `id` whose shared value differs from the scene's.
-	fn prop_changes(&self, scene: &Scene, id: NodeId, dirty: &Dirty) -> Vec<Prop> {
+	fn diff_node_props(
+		&self,
+		scene: &Scene,
+		id: NodeId,
+		classified: &ClassifiedChanges,
+	) -> Vec<Prop> {
 		let (Some(node), Some(kind)) = (scene.node(id), scene.kind(id)) else {
 			return Vec::new();
 		};
-		let shared = node_map(self.nodes, self.txn, id)
-			.and_then(|map| props_of(&map, self.txn))
-			.map_or_else(
-				|| Props::for_kind(kind),
-				|props| read_props(&props, self.txn, kind),
-			);
-		let keys: Vec<PropKey> = if dirty.nodes.contains(&id) {
-			all_keys(node.props(), &shared)
+		let crdt_id = scene_node_to_crdt(id);
+		let Some(crdt_node) = self.crdt.tree().get(crdt_id) else {
+			return Vec::new();
+		};
+		let shared = read_scene_props(crdt_node, kind);
+
+		let keys: Vec<canvist_scene::PropKey> = if classified.scene_nodes.contains(&id) {
+			all_prop_keys(node.props(), &shared)
 		} else {
-			dirty
-				.props
+			classified
+				.scene_props
 				.get(&id)
 				.into_iter()
 				.flatten()
-				.filter_map(|name| PropKey::parse(name))
+				.filter_map(crdt_key_to_prop)
 				.collect()
 		};
 
@@ -379,106 +574,130 @@ impl<T: ReadTxn> Reconciler<'_, T> {
 			.collect()
 	}
 
-	/// Mirror each text frame's recorded changes.
-	fn text<'l>(
+	fn reconcile_text_frames<'l>(
 		&mut self,
 		transaction: &mut Transaction<'_>,
+		text_frames: &FxHashMap<NodeId, ChangeSet>,
+		inserted: &FxHashSet<NodeId>,
 		lent: &mut Option<&mut (dyn LentText + 'l)>,
 	) -> Result<(), CollabError> {
-		let mut pending: Vec<NodeId> = self
-			.texts
-			.iter()
-			.filter(|(_, frame)| frame.mirror.has_changes())
-			.map(|(&id, _)| id)
-			.collect();
-		pending.sort_unstable();
+		let mut frame_ids: Vec<NodeId> = text_frames.keys().copied().collect();
+		frame_ids.sort_unstable();
 
-		for id in pending {
-			let txn = self.txn;
-			let Some(array) = node_map(self.nodes, txn, id).and_then(|map| text_of(&map, txn))
-			else {
+		for frame_id in frame_ids {
+			if inserted.contains(&frame_id) {
 				continue;
-			};
-			let Some(frame) = self.texts.get_mut(&id) else {
-				continue;
-			};
-			let mut repairs = Vec::new();
-			let mut change = |doc: &mut Document| -> Result<Commit, CollabError> {
-				let (commit, found) = frame.mirror.mirror(txn, &array, doc)?;
-				repairs = found;
-				Ok(commit)
-			};
-
-			match lent.as_deref_mut() {
-				Some(holder) if holder.node() == id => {
-					holder.apply(&mut change)?;
-				}
-				_ => transaction.text_external(id, change)?,
 			}
 
-			self.repairs.push((id, repairs));
+			let Some(frame_changes) = text_frames.get(&frame_id) else {
+				continue;
+			};
+
+			if frame_changes.is_empty() {
+				continue;
+			}
+
+			self.apply_text_frame_changes(transaction, frame_id, frame_changes, lent)?;
 		}
 
 		Ok(())
 	}
 
-	/// Whether the text frame's mirror still reads the node's current array.
-	pub(crate) fn text_replaced(&self, id: NodeId) -> bool {
-		let current = node_map(self.nodes, self.txn, id)
-			.and_then(|map| text_of(&map, self.txn))
-			.and_then(|array| branch_id(&array));
-		let mirrored = self.texts.get(&id).and_then(|frame| frame.array);
-
-		current != mirrored
-	}
-}
-
-/// Read a shared props map, keeping the values this schema accepts for
-/// `kind` and leaving the rest at their defaults.
-pub(crate) fn read_props<T: ReadTxn>(map: &MapRef, txn: &T, kind: NodeKind) -> Props {
-	let mut props = Props::for_kind(kind);
-
-	for (name, value) in map.iter(txn) {
-		let Out::Any(any) = value else {
-			continue;
+	fn apply_text_frame_changes<'l>(
+		&mut self,
+		transaction: &mut Transaction<'_>,
+		frame_id: NodeId,
+		frame_changes: &ChangeSet,
+		lent: &mut Option<&mut (dyn LentText + 'l)>,
+	) -> Result<(), CollabError> {
+		let Some(mirror) = self.texts.get_mut(&frame_id) else {
+			return Ok(());
 		};
-		let Some(key) = PropKey::parse(name) else {
-			continue;
+		let crdt = self.crdt;
+		let mut apply_to_doc = |doc: &mut Document| -> Result<Commit, CollabError> {
+			mirror.reconcile(crdt, doc, frame_changes)
 		};
 
-		if let Ok(prop) = Prop::from_json(&key, &any_to_json(&any))
-			&& prop.fits(kind)
-		{
-			props.set(prop);
+		match lent.as_deref_mut() {
+			Some(holder) if holder.node() == frame_id => {
+				holder.apply(&mut apply_to_doc)?;
+			}
+			_ if transaction.scene().contains(frame_id) => {
+				transaction.text_external(frame_id, apply_to_doc)?;
+			}
+			_ => {}
 		}
-	}
 
-	props
+		Ok(())
+	}
 }
 
-/// Every key either side has a non-default value for.
-fn all_keys(a: &Props, b: &Props) -> Vec<PropKey> {
-	let mut keys: Vec<PropKey> = PropKey::CORE.to_vec();
+fn is_props_only(changes: &ChangeSet) -> bool {
+	!changes.full_sync
+		&& changes.nodes.is_empty()
+		&& changes.streams.is_empty()
+		&& changes.text_inserts.is_empty()
+		&& !changes.props.is_empty()
+}
+
+fn classify_node_placement(
+	plan: &mut StructurePlan,
+	id: NodeId,
+	desired: Option<Placement>,
+	current: Option<Placement>,
+) {
+	match (desired, current) {
+		(Some(target), None) => {
+			plan.inserts.push(id);
+			plan.placed.insert(id, target);
+		}
+		(Some(target), Some(cur)) if target.2 != cur.2 => {
+			plan.rebuilt.push(id);
+			plan.inserts.push(id);
+			plan.placed.insert(id, target);
+		}
+		(Some((parent, key, _)), Some((cur_parent, cur_key, _)))
+			if parent != cur_parent || key != cur_key =>
+		{
+			plan.moves.push((id, parent, key));
+		}
+		(None, Some(_)) => plan.vanished.push(id),
+		_ => {}
+	}
+}
+
+fn placement_depth(mut id: NodeId, placed: &FxHashMap<NodeId, Placement>) -> usize {
+	let mut count = 0usize;
+
+	while let Some((parent, ..)) = placed.get(&id) {
+		count += 1;
+		id = *parent;
+	}
+
+	count
+}
+
+fn all_prop_keys(left: &Props, right: &Props) -> Vec<canvist_scene::PropKey> {
+	let mut keys: Vec<canvist_scene::PropKey> = canvist_scene::PropKey::CORE.to_vec();
 	keys.extend(
-		a.custom
+		left.custom
 			.keys()
-			.chain(b.custom.keys())
-			.map(|name| PropKey::Custom(name.clone())),
+			.chain(right.custom.keys())
+			.map(|name| canvist_scene::PropKey::Custom(name.clone())),
 	);
 	keys.extend(
-		a.overrides
+		left.overrides
 			.keys()
-			.chain(b.overrides.keys())
-			.map(|(target, key)| PropKey::Override(*target, Box::new(key.clone()))),
+			.chain(right.overrides.keys())
+			.map(|(target, key)| canvist_scene::PropKey::Override(*target, Box::new(key.clone()))),
 	);
 	keys.sort();
 	keys.dedup();
+
 	keys
 }
 
-/// Apply moves in an order that never makes a node its own ancestor: a
-/// move whose target is not inside the moving node always exists, because
-/// the final tree is acyclic.
+/// Apply moves in an order that never makes a node its own ancestor.
 fn move_all(
 	transaction: &mut Transaction<'_>,
 	mut moves: Vec<(NodeId, NodeId, FracKey)>,

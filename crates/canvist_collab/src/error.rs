@@ -45,6 +45,9 @@ pub enum CollabError {
 	/// The shared document already has content.
 	#[error("the shared document already has content")]
 	NotEmpty,
+	/// A native CRDT payload or operation failed.
+	#[error(transparent)]
+	Crdt(#[from] canvist_crdt::CrdtError),
 	/// A binary payload could not be decoded.
 	#[error("malformed payload: {0}")]
 	Decode(#[from] yrs::encoding::read::Error),

@@ -941,6 +941,7 @@ dependencies = [
 name = "canvist_collab"
 version = "0.2.2"
 dependencies = [
+ "canvist_crdt",
  "canvist_model",
  "canvist_scene",
  "divan",

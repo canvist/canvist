@@ -408,6 +408,16 @@ impl TextStream {
 		fugue::integrate_run(self, run, peers)
 	}
 
+	/// Integrate a remote run and optionally return its live UTF-8 byte offset.
+	pub(crate) fn integrate_run_at_offset(
+		&mut self,
+		run: Run,
+		peers: &PeerTable,
+		compute_offset: bool,
+	) -> Option<usize> {
+		fugue::integrate_run_at_offset(self, run, peers, compute_offset)
+	}
+
 	/// Apply a remote or local deletion of `clock_len` units starting at `start_id`.
 	pub fn delete_range_by_id(&mut self, start_id: OpId, clock_len: u32) -> bool {
 		fugue::delete_range_by_id(self, start_id, clock_len)

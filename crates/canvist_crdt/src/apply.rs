@@ -101,6 +101,7 @@ impl CrdtDoc {
 
 	fn undo_created_node(&mut self, node_id: NodeId) -> UndoAction {
 		self.set_deleted(node_id, true, Track::Untracked);
+		self.note_node_change(node_id);
 
 		UndoAction::ChangedDeleted {
 			node_id,
@@ -118,6 +119,7 @@ impl CrdtDoc {
 		new_key: FracKey,
 	) -> UndoAction {
 		self.move_node_with_key(node_id, old_parent, old_key.clone(), Track::Untracked);
+		self.note_node_change(node_id);
 
 		UndoAction::MovedNode {
 			node_id,
@@ -135,6 +137,7 @@ impl CrdtDoc {
 		new_deleted: bool,
 	) -> UndoAction {
 		self.set_deleted(node_id, old_deleted, Track::Untracked);
+		self.note_node_change(node_id);
 
 		UndoAction::ChangedDeleted {
 			node_id,
@@ -145,6 +148,7 @@ impl CrdtDoc {
 
 	fn undo_changed_kind(&mut self, node_id: NodeId, old_kind: u16, new_kind: u16) -> UndoAction {
 		self.set_kind(node_id, old_kind, Track::Untracked);
+		self.note_node_change(node_id);
 
 		UndoAction::ChangedKind {
 			node_id,
@@ -161,6 +165,7 @@ impl CrdtDoc {
 		new_value: Value,
 	) -> UndoAction {
 		self.set_prop(node_id, key.clone(), old_value.clone(), Track::Untracked);
+		self.note_prop_change(node_id, key.clone());
 
 		UndoAction::ChangedProp {
 			node_id,
@@ -189,6 +194,7 @@ impl CrdtDoc {
 			start_id,
 			clock_len,
 		});
+		self.note_stream_change(stream);
 
 		UndoAction::DeletedText {
 			stream,
@@ -221,6 +227,7 @@ impl CrdtDoc {
 			origin_right: self.peers.to_wire(outcome.origin_right),
 			text: text.clone(),
 		});
+		self.note_stream_change(stream);
 
 		Some(UndoAction::InsertedText {
 			stream,
@@ -244,6 +251,8 @@ impl CrdtDoc {
 			clock_len: 1,
 		});
 		self.set_deleted(new_block, true, Track::Untracked);
+		self.note_stream_change(stream);
+		self.note_node_change(new_block);
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -299,6 +308,7 @@ impl CrdtDoc {
 			allow_overlap,
 			active: inverted,
 		});
+		self.note_stream_change(stream);
 
 		Some(UndoAction::AppliedMark {
 			stream,
@@ -310,6 +320,24 @@ impl CrdtDoc {
 			allow_overlap,
 			active: inverted,
 		})
+	}
+
+	fn note_node_change(&mut self, node_id: NodeId) {
+		if self.track_changes {
+			self.changes.nodes.push(node_id);
+		}
+	}
+
+	fn note_prop_change(&mut self, node_id: NodeId, key: PropKey) {
+		if self.track_changes {
+			self.changes.props.push((node_id, key));
+		}
+	}
+
+	fn note_stream_change(&mut self, stream: NodeId) {
+		if self.track_changes {
+			self.changes.streams.push(stream);
+		}
 	}
 
 	/// Merge a full columnar snapshot (`CVSN`) into this document via CRDT joins.
@@ -327,6 +355,10 @@ impl CrdtDoc {
 
 		for (stream_id, inc_stream) in incoming.streams {
 			changed |= self.merge_single_stream(stream_id, &inc_stream, &incoming.peers);
+		}
+
+		if changed && self.track_changes {
+			self.changes.full_sync = true;
 		}
 
 		Ok(ApplySummary {
@@ -347,6 +379,10 @@ impl CrdtDoc {
 		self.recent_log_truncated = true;
 
 		let count = self.tree.node_count();
+
+		if count > 0 && self.track_changes {
+			self.changes.full_sync = true;
+		}
 
 		ApplySummary {
 			applied_ops: count,
@@ -534,8 +570,13 @@ impl CrdtDoc {
 				self.stream_has_wire_op(*stream, start.op_id)
 					&& self.stream_has_wire_op(*stream, end.op_id)
 			}
-			Op::MoveNode { node_id, .. }
-			| Op::SetDeleted { node_id, .. }
+			Op::MoveNode {
+				node_id, parent, ..
+			} => {
+				self.tree.nodes.contains_key(node_id)
+					&& (parent.is_root() || self.tree.nodes.contains_key(parent))
+			}
+			Op::SetDeleted { node_id, .. }
 			| Op::SetKind { node_id, .. }
 			| Op::SetProp { node_id, .. } => self.tree.nodes.contains_key(node_id),
 			Op::InsertNode { .. } => true,
@@ -639,30 +680,58 @@ impl CrdtDoc {
 				parent,
 				key,
 				stamp,
-			} => self.tree.apply_move(node_id, parent, key, stamp),
+			} => {
+				let affected = self.track_changes.then_some(&mut self.changes.nodes);
+				self.tree
+					.apply_move_recording(node_id, parent, key, stamp, affected)
+			}
 			Op::SetDeleted {
 				node_id,
 				deleted,
 				stamp,
-			} => self.tree.set_deleted(node_id, deleted, stamp),
+			} => {
+				let changed = self.tree.set_deleted(node_id, deleted, stamp);
+
+				if changed {
+					self.note_node_change(node_id);
+				}
+
+				changed
+			}
 			Op::SetKind {
 				node_id,
 				kind,
 				stamp,
-			} => self.tree.set_kind(node_id, kind, stamp),
+			} => {
+				let changed = self.tree.set_kind(node_id, kind, stamp);
+
+				if changed {
+					self.note_node_change(node_id);
+				}
+
+				changed
+			}
 			Op::SetProp {
 				node_id,
 				key,
 				value,
 				stamp,
-			} => self.tree.set_prop(node_id, key, value, stamp),
+			} => {
+				let changed = self.tree.set_prop(node_id, key.clone(), value, stamp);
+
+				if changed {
+					self.note_prop_change(node_id, key);
+				}
+
+				changed
+			}
 			Op::InsertText {
 				stream,
 				op_id,
 				origin_left,
 				origin_right,
 				text,
-			} => self.apply_insert_text(stream, op_id, origin_left, origin_right, &text),
+			} => self.apply_insert_text(stream, op_id, origin_left, origin_right, text),
 			Op::InsertEmbed {
 				stream,
 				op_id,
@@ -753,6 +822,14 @@ impl CrdtDoc {
 			.tree
 			.insert_node(node_id, kind, parent, key, stamp, stream_ref, slice_ref);
 
+		if changed {
+			self.note_node_change(node_id);
+
+			if let Some(stream_id) = stream_ref {
+				self.note_stream_change(stream_id);
+			}
+		}
+
 		changed
 	}
 
@@ -792,7 +869,7 @@ impl CrdtDoc {
 		op_id: WireOpId,
 		origin_left: WireOpId,
 		origin_right: WireOpId,
-		text: &str,
+		text: String,
 	) -> bool {
 		let internal_id = self.peers.from_wire(op_id);
 		let left = self.peers.from_wire(origin_left);
@@ -805,7 +882,9 @@ impl CrdtDoc {
 			return false;
 		};
 
-		let (buf_offset, byte_len) = text_stream.push_text_bytes(text);
+		let fast_event =
+			self.track_changes && !text_stream.has_split_markers() && text_stream.mark_count() == 0;
+		let (buf_offset, byte_len) = text_stream.push_text_bytes(&text);
 		let run = text::Run {
 			op_id: internal_id,
 			origin_left: left,
@@ -817,7 +896,21 @@ impl CrdtDoc {
 			},
 		};
 
-		text_stream.integrate_run(run, &self.peers)
+		let Some(offset) = text_stream.integrate_run_at_offset(run, &self.peers, fast_event) else {
+			return false;
+		};
+
+		if fast_event {
+			self.changes.text_inserts.push(crate::TextInsertEvent {
+				stream,
+				offset,
+				text,
+			});
+		} else {
+			self.note_stream_change(stream);
+		}
+
+		true
 	}
 
 	fn apply_insert_embed(
@@ -845,8 +938,13 @@ impl CrdtDoc {
 			deleted: false,
 			kind: text::RunKind::Embed { kind, attrs },
 		};
+		let changed = text_stream.integrate_run(run, &self.peers);
 
-		text_stream.integrate_run(run, &self.peers)
+		if changed {
+			self.note_stream_change(stream);
+		}
+
+		changed
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -894,6 +992,11 @@ impl CrdtDoc {
 			Some(marker_id),
 		);
 
+		if changed {
+			self.note_stream_change(stream);
+			self.note_node_change(new_block);
+		}
+
 		changed
 	}
 
@@ -903,7 +1006,13 @@ impl CrdtDoc {
 			return false;
 		};
 
-		text_stream.delete_range_by_id(internal_start, clock_len)
+		let changed = text_stream.delete_range_by_id(internal_start, clock_len);
+
+		if changed {
+			self.note_stream_change(stream);
+		}
+
+		changed
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -929,7 +1038,7 @@ impl CrdtDoc {
 			return false;
 		};
 
-		text_stream.apply_mark(
+		let changed = text_stream.apply_mark(
 			MarkSpan {
 				id: internal_mark,
 				kind,
@@ -941,7 +1050,13 @@ impl CrdtDoc {
 				active,
 			},
 			&self.peers,
-		)
+		);
+
+		if changed {
+			self.note_stream_change(stream);
+		}
+
+		changed
 	}
 }
 
