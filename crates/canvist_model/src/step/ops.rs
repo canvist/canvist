@@ -24,29 +24,6 @@ fn text_of(doc: &Document, block: BlockId) -> Result<&InlineText, StepError> {
 	found.inline().ok_or(StepError::NotTextBlock(block))
 }
 
-pub(super) fn insert_inline(
-	doc: &mut Document,
-	block: BlockId,
-	offset: u32,
-	content: InlineText,
-) -> Result<Applied, StepError> {
-	text_of(doc, block)?.check_offset(offset)?;
-	let inserted = content.len();
-	doc.inline_mut(block)?.insert(offset, content)?;
-
-	let inverse = Step::RemoveInline {
-		block,
-		range: offset..offset + inserted,
-	};
-	let map = StepMap::Inline {
-		block,
-		offset,
-		removed: 0,
-		inserted,
-	};
-	Ok(Applied::inline(inverse, map, block))
-}
-
 pub(super) fn insert_inline_ref(
 	doc: &mut Document,
 	block: BlockId,

@@ -3,2734 +3,2746 @@
 import { starterKit } from "./extensions.generated.ts";
 import type { ExtensionDescriptor } from "./types.ts";
 
+/** Build a compact runtime descriptor carrying its full compile-time type. */
+const _e = <T extends ExtensionDescriptor>(
+	name: string,
+	commands: readonly string[] = [],
+	queries: readonly string[] = [],
+): T => ({
+	name,
+	nodes: [],
+	commands: commands.map((n) => ({ name: n })),
+	queries: queries.map((n) => ({ name: n })),
+}) as unknown as T;
+
 /** The `markdownReveal` extension. */
-export const markdownReveal = {
-	"commands": [],
-	"name": "markdownReveal",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+export const markdownReveal = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [];
+	readonly "name": "markdownReveal";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("markdownReveal");
 
 /** The `textStyle` extension. */
-export const textStyle = {
-	"commands": [
+export const textStyle = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Remove text styles whose attributes are all unset. */
 		{
-			"args": [],
-			"name": "removeEmptyTextStyle"
+			readonly "args": readonly [];
+			readonly "name": "removeEmptyTextStyle";
 		}
-	],
-	"name": "textStyle",
-	"nodes": [
+	];
+	readonly "name": "textStyle";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "textStyle"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "textStyle";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("textStyle", ["removeEmptyTextStyle"]);
 
 /** The `mention` extension. */
-export const mention = {
-	"commands": [
+export const mention = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Replace the mention suggestion, or insert at the caret, with a mention and a space. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** What the mention points at. */
 				{
-					"name": "id",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "id";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** The text shown after the trigger character. */
 				{
-					"default": null,
-					"name": "label",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "label";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "insertMention"
+			];
+			readonly "name": "insertMention";
 		},
 		/** Stop suggesting mentions until another trigger character is typed. */
 		{
-			"args": [],
-			"name": "dismissMentionSuggestion"
+			readonly "args": readonly [];
+			readonly "name": "dismissMentionSuggestion";
 		}
-	],
-	"name": "mention",
-	"nodes": [
+	];
+	readonly "name": "mention";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** What the mention points at, such as a user id. */
 				{
-					"default": null,
-					"name": "id",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "id";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The text shown after the trigger character. */
 				{
-					"default": null,
-					"name": "label",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "label";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The character that started the mention. */
 				{
-					"default": "@",
-					"name": "mentionSuggestionChar",
-					"type": {
-						"type": "string"
-					}
+					readonly "default": "@";
+					readonly "name": "mentionSuggestionChar";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"kind": "embed",
-			"name": "mention"
+			];
+			readonly "kind": "embed";
+			readonly "name": "mention";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The trigger character and the query typed after it, while a mention is suggested. */
 		{
-			"args": [],
-			"name": "mentionSuggestion",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "mentionSuggestion";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The trigger character. */
 						{
-							"name": "char",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "char";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** The text typed after it. */
 						{
-							"name": "query",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "query";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("mention", ["insertMention","dismissMentionSuggestion"], ["mentionSuggestion"]);
 
 /** The `details` extension. */
-export const details = {
-	"commands": [
+export const details = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Wrap the selected blocks in an open details block with an empty summary. */
 		{
-			"args": [],
-			"name": "setDetails"
+			readonly "args": readonly [];
+			readonly "name": "setDetails";
 		},
 		/** Replace the details around the selection with its summary and content. */
 		{
-			"args": [],
-			"name": "unsetDetails"
+			readonly "args": readonly [];
+			readonly "name": "unsetDetails";
 		},
 		/** Open the details around the selection, or close it. */
 		{
-			"args": [],
-			"name": "toggleDetailsOpen"
+			readonly "args": readonly [];
+			readonly "name": "toggleDetailsOpen";
 		}
-	],
-	"name": "details",
-	"nodes": [
+	];
+	readonly "name": "details";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** Whether the content shows. */
 				{
-					"default": false,
-					"name": "open",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "open";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "details"
+			];
+			readonly "kind": "block";
+			readonly "name": "details";
 		},
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "detailsSummary"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "detailsSummary";
 		},
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "detailsContent"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "detailsContent";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the details around the selection is open, or null outside one. */
 		{
-			"args": [],
-			"name": "detailsOpen",
-			"returns": {
-				"of": {
-					"type": "bool"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "detailsOpen";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "bool";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("details", ["setDetails","unsetDetails","toggleDetailsOpen"], ["detailsOpen"]);
 
 /** The `subscript` extension. */
-export const subscript = {
-	"commands": [
+export const subscript = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add the mark to the selection, or remove it if every selected character has it. */
 		{
-			"args": [],
-			"name": "toggleSubscript"
+			readonly "args": readonly [];
+			readonly "name": "toggleSubscript";
 		},
 		/** Add the mark to the selection. */
 		{
-			"args": [],
-			"name": "setSubscript"
+			readonly "args": readonly [];
+			readonly "name": "setSubscript";
 		},
 		/** Remove the mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetSubscript"
+			readonly "args": readonly [];
+			readonly "name": "unsetSubscript";
 		}
-	],
-	"name": "subscript",
-	"nodes": [
+	];
+	readonly "name": "subscript";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "subscript"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "subscript";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the mark is active at the selection. */
 		{
-			"args": [],
-			"name": "isSubscript",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isSubscript";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("subscript", ["toggleSubscript","setSubscript","unsetSubscript"], ["isSubscript"]);
 
 /** The `superscript` extension. */
-export const superscript = {
-	"commands": [
+export const superscript = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add the mark to the selection, or remove it if every selected character has it. */
 		{
-			"args": [],
-			"name": "toggleSuperscript"
+			readonly "args": readonly [];
+			readonly "name": "toggleSuperscript";
 		},
 		/** Add the mark to the selection. */
 		{
-			"args": [],
-			"name": "setSuperscript"
+			readonly "args": readonly [];
+			readonly "name": "setSuperscript";
 		},
 		/** Remove the mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetSuperscript"
+			readonly "args": readonly [];
+			readonly "name": "unsetSuperscript";
 		}
-	],
-	"name": "superscript",
-	"nodes": [
+	];
+	readonly "name": "superscript";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "superscript"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "superscript";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the mark is active at the selection. */
 		{
-			"args": [],
-			"name": "isSuperscript",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isSuperscript";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("superscript", ["toggleSuperscript","setSuperscript","unsetSuperscript"], ["isSuperscript"]);
 
 /** The `highlight` extension. */
-export const highlight = {
-	"commands": [
+export const highlight = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Highlight the selection, in a colour or the theme's. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The highlight colour, such as `#fef08a`, or null for the theme's colour. */
 				{
-					"default": null,
-					"name": "color",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "color";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "setHighlight"
+			];
+			readonly "name": "setHighlight";
 		},
 		/** Remove the selection's highlight in a colour, or highlight it in that colour. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The highlight colour, such as `#fef08a`, or null for the theme's colour. */
 				{
-					"default": null,
-					"name": "color",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "color";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "toggleHighlight"
+			];
+			readonly "name": "toggleHighlight";
 		},
 		/** Remove highlights from the selection. */
 		{
-			"args": [],
-			"name": "unsetHighlight"
+			readonly "args": readonly [];
+			readonly "name": "unsetHighlight";
 		}
-	],
-	"name": "highlight",
-	"nodes": [
+	];
+	readonly "name": "highlight";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The highlight colour, such as `#fef08a`, or null for the theme's colour. */
 				{
-					"default": null,
-					"name": "color",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "color";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "highlight"
+			];
+			readonly "kind": "mark";
+			readonly "name": "highlight";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the selection is highlighted. */
 		{
-			"args": [],
-			"name": "isHighlight",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isHighlight";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		},
 		/** The colour every selected character is highlighted in, or null. */
 		{
-			"args": [],
-			"name": "highlightColor",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "highlightColor";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("highlight", ["setHighlight","toggleHighlight","unsetHighlight"], ["isHighlight","highlightColor"]);
 
 /** The `color` extension. */
-export const color = {
-	"commands": [
+export const color = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Set the style on the selection, keeping its other styles. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The text colour, any CSS colour such as `#958df1`. */
 				{
-					"name": "color",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "color";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setColor"
+			];
+			readonly "name": "setColor";
 		},
 		/** Clear the style from the selection. */
 		{
-			"args": [],
-			"name": "unsetColor"
+			readonly "args": readonly [];
+			readonly "name": "unsetColor";
 		}
-	],
-	"name": "color",
-	"nodes": [
+	];
+	readonly "name": "color";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The text colour, any CSS colour such as `#958df1`. */
 				{
-					"default": null,
-					"name": "color",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "color";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "textStyle"
+			];
+			readonly "kind": "mark";
+			readonly "name": "textStyle";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The value every selected character shares, or null. */
 		{
-			"args": [],
-			"name": "color",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "color";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("color", ["setColor","unsetColor"], ["color"]);
 
 /** The `backgroundColor` extension. */
-export const backgroundColor = {
-	"commands": [
+export const backgroundColor = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Set the style on the selection, keeping its other styles. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The background colour behind the text, any CSS colour. */
 				{
-					"name": "backgroundColor",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "backgroundColor";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setBackgroundColor"
+			];
+			readonly "name": "setBackgroundColor";
 		},
 		/** Clear the style from the selection. */
 		{
-			"args": [],
-			"name": "unsetBackgroundColor"
+			readonly "args": readonly [];
+			readonly "name": "unsetBackgroundColor";
 		}
-	],
-	"name": "backgroundColor",
-	"nodes": [
+	];
+	readonly "name": "backgroundColor";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The background colour behind the text, any CSS colour. */
 				{
-					"default": null,
-					"name": "backgroundColor",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "backgroundColor";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "textStyle"
+			];
+			readonly "kind": "mark";
+			readonly "name": "textStyle";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The value every selected character shares, or null. */
 		{
-			"args": [],
-			"name": "backgroundColor",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "backgroundColor";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("backgroundColor", ["setBackgroundColor","unsetBackgroundColor"], ["backgroundColor"]);
 
 /** The `fontFamily` extension. */
-export const fontFamily = {
-	"commands": [
+export const fontFamily = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Set the style on the selection, keeping its other styles. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The CSS font family list, such as `Inter, sans-serif`. */
 				{
-					"name": "fontFamily",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "fontFamily";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setFontFamily"
+			];
+			readonly "name": "setFontFamily";
 		},
 		/** Clear the style from the selection. */
 		{
-			"args": [],
-			"name": "unsetFontFamily"
+			readonly "args": readonly [];
+			readonly "name": "unsetFontFamily";
 		}
-	],
-	"name": "fontFamily",
-	"nodes": [
+	];
+	readonly "name": "fontFamily";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The CSS font family list, such as `Inter, sans-serif`. */
 				{
-					"default": null,
-					"name": "fontFamily",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "fontFamily";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "textStyle"
+			];
+			readonly "kind": "mark";
+			readonly "name": "textStyle";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The value every selected character shares, or null. */
 		{
-			"args": [],
-			"name": "fontFamily",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "fontFamily";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("fontFamily", ["setFontFamily","unsetFontFamily"], ["fontFamily"]);
 
 /** The `fontSize` extension. */
-export const fontSize = {
-	"commands": [
+export const fontSize = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Set the style on the selection, keeping its other styles. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The font size, such as `18px`. */
 				{
-					"name": "fontSize",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "fontSize";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setFontSize"
+			];
+			readonly "name": "setFontSize";
 		},
 		/** Clear the style from the selection. */
 		{
-			"args": [],
-			"name": "unsetFontSize"
+			readonly "args": readonly [];
+			readonly "name": "unsetFontSize";
 		}
-	],
-	"name": "fontSize",
-	"nodes": [
+	];
+	readonly "name": "fontSize";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The font size, such as `18px`. */
 				{
-					"default": null,
-					"name": "fontSize",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "fontSize";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "textStyle"
+			];
+			readonly "kind": "mark";
+			readonly "name": "textStyle";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The value every selected character shares, or null. */
 		{
-			"args": [],
-			"name": "fontSize",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "fontSize";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("fontSize", ["setFontSize","unsetFontSize"], ["fontSize"]);
 
 /** The `lineHeight` extension. */
-export const lineHeight = {
-	"commands": [
+export const lineHeight = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Set the style on the selection, keeping its other styles. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The line height as a multiple of the font size, such as `1.5`. */
 				{
-					"name": "lineHeight",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "lineHeight";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setLineHeight"
+			];
+			readonly "name": "setLineHeight";
 		},
 		/** Clear the style from the selection. */
 		{
-			"args": [],
-			"name": "unsetLineHeight"
+			readonly "args": readonly [];
+			readonly "name": "unsetLineHeight";
 		}
-	],
-	"name": "lineHeight",
-	"nodes": [
+	];
+	readonly "name": "lineHeight";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The line height as a multiple of the font size, such as `1.5`. */
 				{
-					"default": null,
-					"name": "lineHeight",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "lineHeight";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "textStyle"
+			];
+			readonly "kind": "mark";
+			readonly "name": "textStyle";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The value every selected character shares, or null. */
 		{
-			"args": [],
-			"name": "lineHeight",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "lineHeight";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("lineHeight", ["setLineHeight","unsetLineHeight"], ["lineHeight"]);
 
 /** The `textAlign` extension. */
-export const textAlign = {
-	"commands": [
+export const textAlign = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Align the selected text blocks. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The alignment: left, center, right, or justify. */
 				{
-					"name": "alignment",
-					"type": {
-						"enum": [
+					readonly "name": "alignment";
+					readonly "type": {
+						readonly "enum": readonly [
 							"left",
 							"center",
 							"right",
 							"justify"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setTextAlign"
+			];
+			readonly "name": "setTextAlign";
 		},
 		/** Clear the alignment of the selected text blocks. */
 		{
-			"args": [],
-			"name": "unsetTextAlign"
+			readonly "args": readonly [];
+			readonly "name": "unsetTextAlign";
 		},
 		/** Clear the alignment if every selected text block has it, otherwise set it. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The alignment: left, center, right, or justify. */
 				{
-					"name": "alignment",
-					"type": {
-						"enum": [
+					readonly "name": "alignment";
+					readonly "type": {
+						readonly "enum": readonly [
 							"left",
 							"center",
 							"right",
 							"justify"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "toggleTextAlign"
+			];
+			readonly "name": "toggleTextAlign";
 		}
-	],
-	"name": "textAlign",
-	"nodes": [
+	];
+	readonly "name": "textAlign";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** How the block's lines align, or null to follow the text direction. */
 				{
-					"default": null,
-					"name": "textAlign",
-					"type": {
-						"of": {
-							"enum": [
+					readonly "default": null;
+					readonly "name": "textAlign";
+					readonly "type": {
+						readonly "of": {
+							readonly "enum": readonly [
 								"left",
 								"center",
 								"right",
 								"justify"
-							],
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+							];
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "heading"
+			];
+			readonly "kind": "block";
+			readonly "name": "heading";
 		},
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** How the block's lines align, or null to follow the text direction. */
 				{
-					"default": null,
-					"name": "textAlign",
-					"type": {
-						"of": {
-							"enum": [
+					readonly "default": null;
+					readonly "name": "textAlign";
+					readonly "type": {
+						readonly "of": {
+							readonly "enum": readonly [
 								"left",
 								"center",
 								"right",
 								"justify"
-							],
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+							];
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "paragraph"
+			];
+			readonly "kind": "block";
+			readonly "name": "paragraph";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The alignment every selected text block shares, or null. */
 		{
-			"args": [],
-			"name": "textAlign",
-			"returns": {
-				"of": {
-					"enum": [
+			readonly "args": readonly [];
+			readonly "name": "textAlign";
+			readonly "returns": {
+				readonly "of": {
+					readonly "enum": readonly [
 						"left",
 						"center",
 						"right",
 						"justify"
-					],
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("textAlign", ["setTextAlign","unsetTextAlign","toggleTextAlign"], ["textAlign"]);
 
 /** The `characterCount` extension. */
-export const characterCount = {
-	"commands": [
+export const characterCount = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Change the character limit, or remove it with null. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The most characters the document may hold, from 0 to 4294967295, or null for no limit. */
 				{
-					"name": "limit",
-					"type": {
-						"of": {
-							"type": "int"
-						},
-						"type": "nullable"
-					}
+					readonly "name": "limit";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "int";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "setCharacterLimit"
+			];
+			readonly "name": "setCharacterLimit";
 		}
-	],
-	"name": "characterCount",
-	"nodes": [],
-	"queries": [
+	];
+	readonly "name": "characterCount";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [
 		/** The characters in the document: grapheme clusters, leaving out embeds. */
 		{
-			"args": [],
-			"name": "characters",
-			"returns": {
-				"type": "int"
-			}
+			readonly "args": readonly [];
+			readonly "name": "characters";
+			readonly "returns": {
+				readonly "type": "int";
+			};
 		},
 		/** The words in the document. */
 		{
-			"args": [],
-			"name": "words",
-			"returns": {
-				"type": "int"
-			}
+			readonly "args": readonly [];
+			readonly "name": "words";
+			readonly "returns": {
+				readonly "type": "int";
+			};
 		},
 		/** The character limit in force, or null. */
 		{
-			"args": [],
-			"name": "characterLimit",
-			"returns": {
-				"of": {
-					"type": "int"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "characterLimit";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "int";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("characterCount", ["setCharacterLimit"], ["characters","words","characterLimit"]);
 
 /** The `placeholder` extension. */
-export const placeholder = {
-	"commands": [
+export const placeholder = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Change the placeholder text. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The placeholder text. */
 				{
-					"name": "placeholder",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "placeholder";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setPlaceholder"
+			];
+			readonly "name": "setPlaceholder";
 		}
-	],
-	"name": "placeholder",
-	"nodes": [],
-	"queries": [
+	];
+	readonly "name": "placeholder";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [
 		/** The placeholder the caret's empty block shows, or null. */
 		{
-			"args": [],
-			"name": "placeholder",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "placeholder";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("placeholder", ["setPlaceholder"], ["placeholder"]);
 
 /** The `hashtag` extension. */
-export const hashtag = {
-	"commands": [
+export const hashtag = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Replace the hashtag suggestion, or insert at the caret, with `#tag` and a space. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The tag, with or without `#`. */
 				{
-					"name": "tag",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "tag";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "insertHashtag"
+			];
+			readonly "name": "insertHashtag";
 		},
 		/** Stop suggesting hashtags until another `#` is typed. */
 		{
-			"args": [],
-			"name": "dismissHashtagSuggestion"
+			readonly "args": readonly [];
+			readonly "name": "dismissHashtagSuggestion";
 		}
-	],
-	"name": "hashtag",
-	"nodes": [
+	];
+	readonly "name": "hashtag";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The tag, without `#`. */
 				{
-					"default": null,
-					"name": "tag",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "tag";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "hashtag"
+			];
+			readonly "kind": "mark";
+			readonly "name": "hashtag";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The trigger character and the query typed after it, while a hashtag is suggested. */
 		{
-			"args": [],
-			"name": "hashtagSuggestion",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "hashtagSuggestion";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The trigger character. */
 						{
-							"name": "char",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "char";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** The text typed after it. */
 						{
-							"name": "query",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "query";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "nullable";
+			};
 		},
 		/** Every tag in the document, sorted, without `#`. */
 		{
-			"args": [],
-			"name": "hashtags",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "list"
-			}
+			readonly "args": readonly [];
+			readonly "name": "hashtags";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "list";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("hashtag", ["insertHashtag","dismissHashtagSuggestion"], ["hashtagSuggestion","hashtags"]);
 
 /** The `emoji` extension. */
-export const emoji = {
-	"commands": [
+export const emoji = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Replace the emoji suggestion, or insert at the caret, with the emoji for a shortcode. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The shortcode, such as `smile`. */
 				{
-					"name": "name",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "name";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setEmoji"
+			];
+			readonly "name": "setEmoji";
 		},
 		/** Stop suggesting emoji until another `:` is typed. */
 		{
-			"args": [],
-			"name": "dismissEmojiSuggestion"
+			readonly "args": readonly [];
+			readonly "name": "dismissEmojiSuggestion";
 		}
-	],
-	"name": "emoji",
-	"nodes": [
+	];
+	readonly "name": "emoji";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The shortcode, such as `smile`. */
 				{
-					"default": null,
-					"name": "name",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "name";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The emoji itself, so it draws without the table. */
 				{
-					"default": null,
-					"name": "emoji",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "emoji";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "embed",
-			"name": "emoji"
+			];
+			readonly "kind": "embed";
+			readonly "name": "emoji";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The trigger character and the query typed after it, while an emoji is suggested. */
 		{
-			"args": [],
-			"name": "emojiSuggestion",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "emojiSuggestion";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The trigger character. */
 						{
-							"name": "char",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "char";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** The text typed after it. */
 						{
-							"name": "query",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "query";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "nullable";
+			};
 		},
 		/** Emoji whose shortcode contains the query, those starting with it first. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** What to look for, such as `smi`. */
 				{
-					"name": "query",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "query";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** The most matches to return. */
 				{
-					"default": 10,
-					"name": "limit",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 10;
+					readonly "name": "limit";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "searchEmoji",
-			"returns": {
-				"of": {
-					"fields": [
+			];
+			readonly "name": "searchEmoji";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The shortcode. */
 						{
-							"name": "name",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "name";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** The emoji. */
 						{
-							"name": "emoji",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "emoji";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "list"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "list";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("emoji", ["setEmoji","dismissEmojiSuggestion"], ["emojiSuggestion","searchEmoji"]);
 
 /** The `image` extension. */
-export const image = {
-	"commands": [
+export const image = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert an image at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The image URL. */
 				{
-					"name": "src",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "src";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** Text describing the image, for screen readers. */
 				{
-					"default": null,
-					"name": "alt",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "alt";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** A title shown on hover. */
 				{
-					"default": null,
-					"name": "title",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "title";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The width in pixels. */
 				{
-					"default": null,
-					"name": "width",
-					"type": {
-						"of": {
-							"type": "float"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "width";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "float";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The height in pixels. */
 				{
-					"default": null,
-					"name": "height",
-					"type": {
-						"of": {
-							"type": "float"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "float";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "setImage"
+			];
+			readonly "name": "setImage";
 		}
-	],
-	"name": "image",
-	"nodes": [
+	];
+	readonly "name": "image";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The image URL. */
 				{
-					"default": null,
-					"name": "src",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "src";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** Text describing the image, for screen readers. */
 				{
-					"default": null,
-					"name": "alt",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "alt";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** A title shown on hover. */
 				{
-					"default": null,
-					"name": "title",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "title";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The width in pixels. */
 				{
-					"default": null,
-					"name": "width",
-					"type": {
-						"of": {
-							"type": "float"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "width";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "float";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The height in pixels. */
 				{
-					"default": null,
-					"name": "height",
-					"type": {
-						"of": {
-							"type": "float"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "float";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "image"
+			];
+			readonly "kind": "block";
+			readonly "name": "image";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("image", ["setImage"]);
 
 /** The `youtube` extension. */
-export const youtube = {
-	"commands": [
+export const youtube = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert a YouTube video at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The video URL. */
 				{
-					"name": "src",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "src";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** Where playback starts, in seconds. */
 				{
-					"default": 0,
-					"name": "start",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 0;
+					readonly "name": "start";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** The width in pixels. */
 				{
-					"default": 640,
-					"name": "width",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 640;
+					readonly "name": "width";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** The height in pixels. */
 				{
-					"default": 480,
-					"name": "height",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 480;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				}
-			],
-			"name": "setYoutubeVideo"
+			];
+			readonly "name": "setYoutubeVideo";
 		}
-	],
-	"name": "youtube",
-	"nodes": [
+	];
+	readonly "name": "youtube";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The video URL. */
 				{
-					"default": null,
-					"name": "src",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "src";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** Where playback starts, in seconds. */
 				{
-					"default": 0,
-					"name": "start",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 0;
+					readonly "name": "start";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** The width in pixels. */
 				{
-					"default": 640,
-					"name": "width",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 640;
+					readonly "name": "width";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** The height in pixels. */
 				{
-					"default": 480,
-					"name": "height",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 480;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "youtube"
+			];
+			readonly "kind": "block";
+			readonly "name": "youtube";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("youtube", ["setYoutubeVideo"]);
 
 /** The `twitch` extension. */
-export const twitch = {
-	"commands": [
+export const twitch = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert a Twitch video, clip, or channel at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The video, clip, or channel URL. */
 				{
-					"name": "src",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "src";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** The width in pixels. */
 				{
-					"default": 640,
-					"name": "width",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 640;
+					readonly "name": "width";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** The height in pixels. */
 				{
-					"default": 480,
-					"name": "height",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 480;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** Start playing straight away. */
 				{
-					"default": false,
-					"name": "autoplay",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "autoplay";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Start muted. */
 				{
-					"default": false,
-					"name": "muted",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "muted";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"name": "setTwitchVideo"
+			];
+			readonly "name": "setTwitchVideo";
 		}
-	],
-	"name": "twitch",
-	"nodes": [
+	];
+	readonly "name": "twitch";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The video, clip, or channel URL. */
 				{
-					"default": null,
-					"name": "src",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "src";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The width in pixels. */
 				{
-					"default": 640,
-					"name": "width",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 640;
+					readonly "name": "width";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** The height in pixels. */
 				{
-					"default": 480,
-					"name": "height",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 480;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				},
 				/** Start playing straight away. */
 				{
-					"default": false,
-					"name": "autoplay",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "autoplay";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Start muted. */
 				{
-					"default": false,
-					"name": "muted",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "muted";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "twitch"
+			];
+			readonly "kind": "block";
+			readonly "name": "twitch";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("twitch", ["setTwitchVideo"]);
 
 /** The `audio` extension. */
-export const audio = {
-	"commands": [
+export const audio = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert an audio player at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The audio URL. */
 				{
-					"name": "src",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "src";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** Show playback controls. */
 				{
-					"default": true,
-					"name": "controls",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": true;
+					readonly "name": "controls";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Start playing straight away. */
 				{
-					"default": false,
-					"name": "autoplay",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "autoplay";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Play again from the start when it ends. */
 				{
-					"default": false,
-					"name": "loop",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "loop";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Start muted. */
 				{
-					"default": false,
-					"name": "muted",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "muted";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"name": "setAudio"
+			];
+			readonly "name": "setAudio";
 		}
-	],
-	"name": "audio",
-	"nodes": [
+	];
+	readonly "name": "audio";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The audio URL. */
 				{
-					"default": null,
-					"name": "src",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "src";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** Show playback controls. */
 				{
-					"default": true,
-					"name": "controls",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": true;
+					readonly "name": "controls";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Start playing straight away. */
 				{
-					"default": false,
-					"name": "autoplay",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "autoplay";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Play again from the start when it ends. */
 				{
-					"default": false,
-					"name": "loop",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "loop";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				},
 				/** Start muted. */
 				{
-					"default": false,
-					"name": "muted",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "muted";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "audio"
+			];
+			readonly "kind": "block";
+			readonly "name": "audio";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("audio", ["setAudio"]);
 
 /** The `file` extension. */
-export const file = {
-	"commands": [
+export const file = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert a file attachment at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Where the file can be downloaded. */
 				{
-					"name": "url",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "url";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** The file's name, such as `report.pdf`. */
 				{
-					"default": null,
-					"name": "fileName",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "fileName";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The file's media type, such as `application/pdf`. */
 				{
-					"default": null,
-					"name": "fileType",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "fileType";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The file's size in bytes. */
 				{
-					"default": 0,
-					"name": "fileSize",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 0;
+					readonly "name": "fileSize";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				}
-			],
-			"name": "insertFile"
+			];
+			readonly "name": "insertFile";
 		}
-	],
-	"name": "file",
-	"nodes": [
+	];
+	readonly "name": "file";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** Where the file can be downloaded. */
 				{
-					"default": null,
-					"name": "url",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "url";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The file's name, such as `report.pdf`. */
 				{
-					"default": null,
-					"name": "fileName",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "fileName";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The file's media type, such as `application/pdf`. */
 				{
-					"default": null,
-					"name": "fileType",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "fileType";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The file's size in bytes. */
 				{
-					"default": 0,
-					"name": "fileSize",
-					"type": {
-						"type": "float"
-					}
+					readonly "default": 0;
+					readonly "name": "fileSize";
+					readonly "type": {
+						readonly "type": "float";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "file"
+			];
+			readonly "kind": "block";
+			readonly "name": "file";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("file", ["insertFile"]);
 
 /** The `callout` extension. */
-export const callout = {
-	"commands": [
+export const callout = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Wrap the selection in a callout, or lift it out of the callout around it. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The callout type: info, warning, error, success, or blank. */
 				{
-					"default": "info",
-					"name": "type",
-					"type": {
-						"enum": [
+					readonly "default": "info";
+					readonly "name": "type";
+					readonly "type": {
+						readonly "enum": readonly [
 							"info",
 							"warning",
 							"error",
 							"success",
 							"blank"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "toggleCallout"
+			];
+			readonly "name": "toggleCallout";
 		},
 		/** Change the type of the callout around the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The callout type: info, warning, error, success, or blank. */
 				{
-					"name": "type",
-					"type": {
-						"enum": [
+					readonly "name": "type";
+					readonly "type": {
+						readonly "enum": readonly [
 							"info",
 							"warning",
 							"error",
 							"success",
 							"blank"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setCalloutType"
+			];
+			readonly "name": "setCalloutType";
 		}
-	],
-	"name": "callout",
-	"nodes": [
+	];
+	readonly "name": "callout";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The callout type: info, warning, error, success, or blank. */
 				{
-					"default": "info",
-					"name": "type",
-					"type": {
-						"enum": [
+					readonly "default": "info";
+					readonly "name": "type";
+					readonly "type": {
+						readonly "enum": readonly [
 							"info",
 							"warning",
 							"error",
 							"success",
 							"blank"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "callout"
+			];
+			readonly "kind": "block";
+			readonly "name": "callout";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The type of the callout around the selection, or null outside one. */
 		{
-			"args": [],
-			"name": "calloutType",
-			"returns": {
-				"of": {
-					"enum": [
+			readonly "args": readonly [];
+			readonly "name": "calloutType";
+			readonly "returns": {
+				readonly "of": {
+					readonly "enum": readonly [
 						"info",
 						"warning",
 						"error",
 						"success",
 						"blank"
-					],
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("callout", ["toggleCallout","setCalloutType"], ["calloutType"]);
 
 /** The `mathematics` extension. */
-export const mathematics = {
-	"commands": [
+export const mathematics = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert an inline formula at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The formula, in LaTeX. */
 				{
-					"name": "latex",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "latex";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "insertInlineMath"
+			];
+			readonly "name": "insertInlineMath";
 		},
 		/** Insert a block formula at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The formula, in LaTeX. */
 				{
-					"name": "latex",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "latex";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "insertBlockMath"
+			];
+			readonly "name": "insertBlockMath";
 		}
-	],
-	"name": "mathematics",
-	"nodes": [
+	];
+	readonly "name": "mathematics";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The formula, in LaTeX. */
 				{
-					"default": "",
-					"name": "latex",
-					"type": {
-						"type": "string"
-					}
+					readonly "default": "";
+					readonly "name": "latex";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"kind": "embed",
-			"name": "inlineMath"
+			];
+			readonly "kind": "embed";
+			readonly "name": "inlineMath";
 		},
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The formula, in LaTeX. */
 				{
-					"default": "",
-					"name": "latex",
-					"type": {
-						"type": "string"
-					}
+					readonly "default": "";
+					readonly "name": "latex";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "blockMath"
+			];
+			readonly "kind": "block";
+			readonly "name": "blockMath";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("mathematics", ["insertInlineMath","insertBlockMath"]);
 
 /** The `findAndReplace` extension. */
-export const findAndReplace = {
-	"commands": [
+export const findAndReplace = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Search for a term, or stop searching when it is empty. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The text to find. */
 				{
-					"name": "term",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "term";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setSearchTerm"
+			];
+			readonly "name": "setSearchTerm";
 		},
 		/** Match case exactly, or ignore it. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Whether case must match. */
 				{
-					"name": "caseSensitive",
-					"type": {
-						"type": "bool"
-					}
+					readonly "name": "caseSensitive";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"name": "setCaseSensitive"
+			];
+			readonly "name": "setCaseSensitive";
 		},
 		/** Select the next match after the selection, wrapping at the end. */
 		{
-			"args": [],
-			"name": "nextSearchResult"
+			readonly "args": readonly [];
+			readonly "name": "nextSearchResult";
 		},
 		/** Select the previous match before the selection, wrapping at the start. */
 		{
-			"args": [],
-			"name": "previousSearchResult"
+			readonly "args": readonly [];
+			readonly "name": "previousSearchResult";
 		},
 		/** Replace the selected match and select the next, or select the next match. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The text to put in place of a match. */
 				{
-					"name": "replacement",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "replacement";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "replace"
+			];
+			readonly "name": "replace";
 		},
 		/** Replace every match of the search term. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The text to put in place of a match. */
 				{
-					"name": "replacement",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "replacement";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "replaceAll"
+			];
+			readonly "name": "replaceAll";
 		}
-	],
-	"name": "findAndReplace",
-	"nodes": [],
-	"queries": [
+	];
+	readonly "name": "findAndReplace";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [
 		/** The search term, how many matches it has, and which one is selected, or null when not searching. */
 		{
-			"args": [],
-			"name": "searchResults",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "searchResults";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The search term. */
 						{
-							"name": "term",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "term";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** How many matches there are. */
 						{
-							"name": "count",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "count";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** The index of the selected match, or null. */
 						{
-							"name": "current",
-							"type": {
-								"of": {
-									"type": "int"
-								},
-								"type": "nullable"
-							}
+							readonly "name": "current";
+							readonly "type": {
+								readonly "of": {
+									readonly "type": "int";
+								};
+								readonly "type": "nullable";
+							};
 						},
 						/** Whether case must match. */
 						{
-							"name": "caseSensitive",
-							"type": {
-								"type": "bool"
-							}
+							readonly "name": "caseSensitive";
+							readonly "type": {
+								readonly "type": "bool";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("findAndReplace", ["setSearchTerm","setCaseSensitive","nextSearchResult","previousSearchResult","replace","replaceAll"], ["searchResults"]);
 
 /** The `tableOfContents` extension. */
-export const tableOfContents = {
-	"commands": [
+export const tableOfContents = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Put the caret at the start of a heading, by its place in the table of contents. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The heading's place in the table of contents, from zero. */
 				{
-					"name": "index",
-					"type": {
-						"type": "int"
-					}
+					readonly "name": "index";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "goToHeading"
+			];
+			readonly "name": "goToHeading";
 		}
-	],
-	"name": "tableOfContents",
-	"nodes": [],
-	"queries": [
+	];
+	readonly "name": "tableOfContents";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [
 		/** The document's headings in order, with their levels, text, outline numbers, and which one the selection is under. */
 		{
-			"args": [],
-			"name": "tableOfContents",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "tableOfContents";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The heading level, from 1. */
 						{
-							"name": "level",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "level";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** The heading's text. */
 						{
-							"name": "text",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "text";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** Its outline number, such as `2.1`. */
 						{
-							"name": "number",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "number";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** Whether the selection is under it. */
 						{
-							"name": "active",
-							"type": {
-								"type": "bool"
-							}
+							readonly "name": "active";
+							readonly "type": {
+								readonly "type": "bool";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "list"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "list";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("tableOfContents", ["goToHeading"], ["tableOfContents"]);
 
 /** The `comments` extension. */
-export const comments = {
-	"commands": [
+export const comments = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add a thread to the selected text. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The thread's id, from the host. */
 				{
-					"name": "threadId",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "threadId";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setComment"
+			];
+			readonly "name": "setComment";
 		},
 		/** Remove a thread from the whole document. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The thread's id, from the host. */
 				{
-					"name": "threadId",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "threadId";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "unsetComment"
+			];
+			readonly "name": "unsetComment";
 		}
-	],
-	"name": "comments",
-	"nodes": [
+	];
+	readonly "name": "comments";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The ids of the threads on this text. */
 				{
-					"default": [],
-					"name": "threads",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "list"
-					}
+					readonly "default": readonly [];
+					readonly "name": "threads";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "list";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "comment"
+			];
+			readonly "kind": "mark";
+			readonly "name": "comment";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The threads on the text at the selection head. */
 		{
-			"args": [],
-			"name": "activeComments",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "list"
-			}
+			readonly "args": readonly [];
+			readonly "name": "activeComments";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "list";
+			};
 		},
 		/** Every thread in the document, in the order it first appears, with the text it covers. */
 		{
-			"args": [],
-			"name": "comments",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "comments";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The thread's id. */
 						{
-							"name": "threadId",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "threadId";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						},
 						/** The text it covers. */
 						{
-							"name": "text",
-							"type": {
-								"type": "string"
-							}
+							readonly "name": "text";
+							readonly "type": {
+								readonly "type": "string";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "list"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "list";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("comments", ["setComment","unsetComment"], ["activeComments","comments"]);
 
 /** The `dragHandle` extension. */
-export const dragHandle = {
-	"commands": [
+export const dragHandle = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Move the selected blocks up past their previous sibling. */
 		{
-			"args": [],
-			"name": "moveBlockUp"
+			readonly "args": readonly [];
+			readonly "name": "moveBlockUp";
 		},
 		/** Move the selected blocks down past their next sibling. */
 		{
-			"args": [],
-			"name": "moveBlockDown"
+			readonly "args": readonly [];
+			readonly "name": "moveBlockDown";
 		},
 		/** Move the selected blocks to just before a sibling, by its index, as a drop does. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The sibling to move before, from zero; past the last moves to the end. */
 				{
-					"name": "index",
-					"type": {
-						"type": "int"
-					}
+					readonly "name": "index";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "moveBlocksTo"
+			];
+			readonly "name": "moveBlocksTo";
 		}
-	],
-	"name": "dragHandle",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "name": "dragHandle";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("dragHandle", ["moveBlockUp","moveBlockDown","moveBlocksTo"]);
 
 /** The `clearFormatting` extension. */
-export const clearFormatting = {
-	"commands": [
+export const clearFormatting = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Remove every mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetAllMarks"
+			readonly "args": readonly [];
+			readonly "name": "unsetAllMarks";
 		},
 		/** Turn the selected blocks into plain paragraphs, out of quotes and lists. */
 		{
-			"args": [],
-			"name": "clearNodes"
+			readonly "args": readonly [];
+			readonly "name": "clearNodes";
 		},
 		/** Remove every mark and turn the selected blocks into plain paragraphs. */
 		{
-			"args": [],
-			"name": "clearFormatting"
+			readonly "args": readonly [];
+			readonly "name": "clearFormatting";
 		}
-	],
-	"name": "clearFormatting",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "name": "clearFormatting";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("clearFormatting", ["unsetAllMarks","clearNodes","clearFormatting"]);
 
 /** The `ink` extension. */
-export const ink = {
-	"commands": [
+export const ink = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert an empty drawing at the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The height in drawing units, from 1 to 4000. */
 				{
-					"default": 400,
-					"name": "height",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 400;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "insertInk"
+			];
+			readonly "name": "insertInk";
 		},
 		/** Add a stroke to a drawing. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Which drawing, by its place in `inks`, from zero. */
 				{
-					"name": "ink",
-					"type": {
-						"type": "int"
-					}
+					readonly "name": "ink";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** `x, y` pairs in drawing units. */
 				{
-					"name": "points",
-					"type": {
-						"of": {
-							"type": "float"
-						},
-						"type": "list"
-					}
+					readonly "name": "points";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "float";
+						};
+						readonly "type": "list";
+					};
 				},
 				/** A `#rrggbb` colour, or null for the text colour. */
 				{
-					"default": null,
-					"name": "color",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "color";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				},
 				/** The width in drawing units, or null for the theme's. */
 				{
-					"default": null,
-					"name": "width",
-					"type": {
-						"of": {
-							"type": "float"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "width";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "float";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "addInkStroke"
+			];
+			readonly "name": "addInkStroke";
 		},
 		/** Remove the last stroke of a drawing. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Which drawing, by its place in `inks`, from zero. */
 				{
-					"name": "ink",
-					"type": {
-						"type": "int"
-					}
+					readonly "name": "ink";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "undoInkStroke"
+			];
+			readonly "name": "undoInkStroke";
 		},
 		/** Remove every stroke of a drawing. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Which drawing, by its place in `inks`, from zero. */
 				{
-					"name": "ink",
-					"type": {
-						"type": "int"
-					}
+					readonly "name": "ink";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "clearInk"
+			];
+			readonly "name": "clearInk";
 		}
-	],
-	"name": "ink",
-	"nodes": [
+	];
+	readonly "name": "ink";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The height in drawing units; the width is always 1000. */
 				{
-					"default": 400,
-					"name": "height",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 400;
+					readonly "name": "height";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** The strokes, oldest first. */
 				{
-					"default": [],
-					"name": "strokes",
-					"type": {
-						"of": {
-							"fields": [
+					readonly "default": readonly [];
+					readonly "name": "strokes";
+					readonly "type": {
+						readonly "of": {
+							readonly "fields": readonly [
 								/** `x, y` pairs in drawing units. */
 								{
-									"name": "points",
-									"type": {
-										"of": {
-											"type": "float"
-										},
-										"type": "list"
-									}
+									readonly "name": "points";
+									readonly "type": {
+										readonly "of": {
+											readonly "type": "float";
+										};
+										readonly "type": "list";
+									};
 								},
 								/** A `#rrggbb` colour, or null for the text colour. */
 								{
-									"default": null,
-									"name": "color",
-									"type": {
-										"of": {
-											"type": "string"
-										},
-										"type": "nullable"
-									}
+									readonly "default": null;
+									readonly "name": "color";
+									readonly "type": {
+										readonly "of": {
+											readonly "type": "string";
+										};
+										readonly "type": "nullable";
+									};
 								},
 								/** The width in drawing units, or null for the theme's. */
 								{
-									"default": null,
-									"name": "width",
-									"type": {
-										"of": {
-											"type": "float"
-										},
-										"type": "nullable"
-									}
+									readonly "default": null;
+									readonly "name": "width";
+									readonly "type": {
+										readonly "of": {
+											readonly "type": "float";
+										};
+										readonly "type": "nullable";
+									};
 								}
-							],
-							"type": "record"
-						},
-						"type": "list"
-					}
+							];
+							readonly "type": "record";
+						};
+						readonly "type": "list";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "ink"
+			];
+			readonly "kind": "block";
+			readonly "name": "ink";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Every drawing in the document, in order, with its height and how many strokes it has. */
 		{
-			"args": [],
-			"name": "inks",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "inks";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The height in drawing units. */
 						{
-							"name": "height",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "height";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** How many strokes it has. */
 						{
-							"name": "strokes",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "strokes";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "list"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "list";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("ink", ["insertInk","addInkStroke","undoInkStroke","clearInk"], ["inks"]);
 
 /** The `kinetic` extension. */
-export const kinetic = {
-	"commands": [
+export const kinetic = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Make the selection move. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** How the text moves: wave, shake, pulse, or rainbow. */
 				{
-					"default": "wave",
-					"name": "effect",
-					"type": {
-						"enum": [
+					readonly "default": "wave";
+					readonly "name": "effect";
+					readonly "type": {
+						readonly "enum": readonly [
 							"wave",
 							"shake",
 							"pulse",
 							"rainbow"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setKinetic"
+			];
+			readonly "name": "setKinetic";
 		},
 		/** Make the selection move, or still when it already does. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** How the text moves: wave, shake, pulse, or rainbow. */
 				{
-					"default": "wave",
-					"name": "effect",
-					"type": {
-						"enum": [
+					readonly "default": "wave";
+					readonly "name": "effect";
+					readonly "type": {
+						readonly "enum": readonly [
 							"wave",
 							"shake",
 							"pulse",
 							"rainbow"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "toggleKinetic"
+			];
+			readonly "name": "toggleKinetic";
 		},
 		/** Make the selection still. */
 		{
-			"args": [],
-			"name": "unsetKinetic"
+			readonly "args": readonly [];
+			readonly "name": "unsetKinetic";
 		}
-	],
-	"name": "kinetic",
-	"nodes": [
+	];
+	readonly "name": "kinetic";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** How the text moves: wave, shake, pulse, or rainbow. */
 				{
-					"default": "wave",
-					"name": "effect",
-					"type": {
-						"enum": [
+					readonly "default": "wave";
+					readonly "name": "effect";
+					readonly "type": {
+						readonly "enum": readonly [
 							"wave",
 							"shake",
 							"pulse",
 							"rainbow"
-						],
-						"type": "string"
-					}
+						];
+						readonly "type": "string";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "kinetic"
+			];
+			readonly "kind": "mark";
+			readonly "name": "kinetic";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** How the text at the selection moves, or null when it is still. */
 		{
-			"args": [],
-			"name": "kineticEffect",
-			"returns": {
-				"of": {
-					"enum": [
+			readonly "args": readonly [];
+			readonly "name": "kineticEffect";
+			readonly "returns": {
+				readonly "of": {
+					readonly "enum": readonly [
 						"wave",
 						"shake",
 						"pulse",
 						"rainbow"
-					],
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("kinetic", ["setKinetic","toggleKinetic","unsetKinetic"], ["kineticEffect"]);
 
 /** The `conditional` extension. */
-export const conditional = {
-	"commands": [
+export const conditional = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Make the selected text conditional: kept only in the versions `when` names. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Which versions of the document keep the text, in the host's own terms, such as `instagram threads`. */
 				{
-					"name": "when",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "when";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setConditional"
+			];
+			readonly "name": "setConditional";
 		},
 		/** Write text, kept only in the versions `when` names, over the selection. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Which versions of the document keep the text, in the host's own terms, such as `instagram threads`. */
 				{
-					"name": "when",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "when";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** The conditional text. */
 				{
-					"name": "text",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "text";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "insertConditional"
+			];
+			readonly "name": "insertConditional";
 		},
 		/** Make the selection conditional on `when`, or unconditional when it already is. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Which versions of the document keep the text, in the host's own terms, such as `instagram threads`. */
 				{
-					"name": "when",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "when";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "toggleConditional"
+			];
+			readonly "name": "toggleConditional";
 		},
 		/** Make the selection unconditional. */
 		{
-			"args": [],
-			"name": "unsetConditional"
+			readonly "args": readonly [];
+			readonly "name": "unsetConditional";
 		}
-	],
-	"name": "conditional",
-	"nodes": [
+	];
+	readonly "name": "conditional";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** Which versions of the document keep the text, in the host's own terms. */
 				{
-					"default": "",
-					"name": "when",
-					"type": {
-						"type": "string"
-					}
+					readonly "default": "";
+					readonly "name": "when";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "conditional"
+			];
+			readonly "kind": "mark";
+			readonly "name": "conditional";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the selection is conditional. */
 		{
-			"args": [],
-			"name": "isConditional",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isConditional";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		},
 		/** The `when` every selected character is conditional on, or null. */
 		{
-			"args": [],
-			"name": "conditionalWhen",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "conditionalWhen";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("conditional", ["setConditional","insertConditional","toggleConditional","unsetConditional"], ["isConditional","conditionalWhen"]);
 
 /** The `typography` extension. */
-export const typography = {
-	"commands": [],
-	"name": "typography",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+export const typography = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [];
+	readonly "name": "typography";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("typography");
 
 /** The `table` extension. */
-export const table = {
-	"commands": [
+export const table = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert a table of empty cells at the selection, with the caret in the first cell. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** How many rows, from 1 to 1000. */
 				{
-					"default": 3,
-					"name": "rows",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 3;
+					readonly "name": "rows";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** How many columns, from 1 to 1000. */
 				{
-					"default": 3,
-					"name": "cols",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 3;
+					readonly "name": "cols";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** Whether the first row is header cells. */
 				{
-					"default": true,
-					"name": "withHeaderRow",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": true;
+					readonly "name": "withHeaderRow";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"name": "insertTable"
+			];
+			readonly "name": "insertTable";
 		},
 		/** Add a column left of the selected cells. */
 		{
-			"args": [],
-			"name": "addColumnBefore"
+			readonly "args": readonly [];
+			readonly "name": "addColumnBefore";
 		},
 		/** Add a column right of the selected cells. */
 		{
-			"args": [],
-			"name": "addColumnAfter"
+			readonly "args": readonly [];
+			readonly "name": "addColumnAfter";
 		},
 		/** Delete the selected columns. */
 		{
-			"args": [],
-			"name": "deleteColumn"
+			readonly "args": readonly [];
+			readonly "name": "deleteColumn";
 		},
 		/** Add a row above the selected cells. */
 		{
-			"args": [],
-			"name": "addRowBefore"
+			readonly "args": readonly [];
+			readonly "name": "addRowBefore";
 		},
 		/** Add a row below the selected cells. */
 		{
-			"args": [],
-			"name": "addRowAfter"
+			readonly "args": readonly [];
+			readonly "name": "addRowAfter";
 		},
 		/** Delete the selected rows. */
 		{
-			"args": [],
-			"name": "deleteRow"
+			readonly "args": readonly [];
+			readonly "name": "deleteRow";
 		},
 		/** Delete the table around the selection. */
 		{
-			"args": [],
-			"name": "deleteTable"
+			readonly "args": readonly [];
+			readonly "name": "deleteTable";
 		},
 		/** Merge the selected cells into one. */
 		{
-			"args": [],
-			"name": "mergeCells"
+			readonly "args": readonly [];
+			readonly "name": "mergeCells";
 		},
 		/** Split the merged cell holding the selection. */
 		{
-			"args": [],
-			"name": "splitCell"
+			readonly "args": readonly [];
+			readonly "name": "splitCell";
 		},
 		/** Merge the selected cells, or split the merged cell holding the caret. */
 		{
-			"args": [],
-			"name": "mergeOrSplit"
+			readonly "args": readonly [];
+			readonly "name": "mergeOrSplit";
 		},
 		/** Toggle header cells for the first row. */
 		{
-			"args": [],
-			"name": "toggleHeaderRow"
+			readonly "args": readonly [];
+			readonly "name": "toggleHeaderRow";
 		},
 		/** Toggle header cells for the first column. */
 		{
-			"args": [],
-			"name": "toggleHeaderColumn"
+			readonly "args": readonly [];
+			readonly "name": "toggleHeaderColumn";
 		},
 		/** Toggle header cells for the selected cells. */
 		{
-			"args": [],
-			"name": "toggleHeaderCell"
+			readonly "args": readonly [];
+			readonly "name": "toggleHeaderCell";
 		},
 		/** Set an attribute of the selected cells, or remove it when the value is null. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The attribute, such as `backgroundColor`. */
 				{
-					"name": "name",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "name";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				},
 				/** Its value, or null to remove it. */
 				{
-					"name": "value",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "name": "value";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "setCellAttribute"
+			];
+			readonly "name": "setCellAttribute";
 		},
 		/** Select the next cell's content. */
 		{
-			"args": [],
-			"name": "goToNextCell"
+			readonly "args": readonly [];
+			readonly "name": "goToNextCell";
 		},
 		/** Select the previous cell's content. */
 		{
-			"args": [],
-			"name": "goToPreviousCell"
+			readonly "args": readonly [];
+			readonly "name": "goToPreviousCell";
 		},
 		/** Give every short row of every table empty cells up to its width. */
 		{
-			"args": [],
-			"name": "fixTables"
+			readonly "args": readonly [];
+			readonly "name": "fixTables";
 		}
-	],
-	"name": "table",
-	"nodes": [
+	];
+	readonly "name": "table";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "table"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "table";
 		},
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "tableRow"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "tableRow";
 		},
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** How many columns the cell spans. */
 				{
-					"default": 1,
-					"name": "colspan",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 1;
+					readonly "name": "colspan";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** How many rows the cell spans. */
 				{
-					"default": 1,
-					"name": "rowspan",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 1;
+					readonly "name": "rowspan";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** The width in pixels the cell gives each column it spans, or 0 for none. */
 				{
-					"default": null,
-					"name": "colwidth",
-					"type": {
-						"of": {
-							"of": {
-								"type": "int"
-							},
-							"type": "list"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "colwidth";
+					readonly "type": {
+						readonly "of": {
+							readonly "of": {
+								readonly "type": "int";
+							};
+							readonly "type": "list";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "tableCell"
+			];
+			readonly "kind": "block";
+			readonly "name": "tableCell";
 		},
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** How many columns the cell spans. */
 				{
-					"default": 1,
-					"name": "colspan",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 1;
+					readonly "name": "colspan";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** How many rows the cell spans. */
 				{
-					"default": 1,
-					"name": "rowspan",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 1;
+					readonly "name": "rowspan";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				},
 				/** The width in pixels the cell gives each column it spans, or 0 for none. */
 				{
-					"default": null,
-					"name": "colwidth",
-					"type": {
-						"of": {
-							"of": {
-								"type": "int"
-							},
-							"type": "list"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "colwidth";
+					readonly "type": {
+						readonly "of": {
+							readonly "of": {
+								readonly "type": "int";
+							};
+							readonly "type": "list";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "tableHeader"
+			];
+			readonly "kind": "block";
+			readonly "name": "tableHeader";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Where the selection head sits in its table, or null outside one. */
 		{
-			"args": [],
-			"name": "tableCell",
-			"returns": {
-				"of": {
-					"fields": [
+			readonly "args": readonly [];
+			readonly "name": "tableCell";
+			readonly "returns": {
+				readonly "of": {
+					readonly "fields": readonly [
 						/** The cell's top row, from zero. */
 						{
-							"name": "row",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "row";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** The cell's leftmost column, from zero. */
 						{
-							"name": "column",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "column";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** How many rows it spans. */
 						{
-							"name": "rowspan",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "rowspan";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** How many columns it spans. */
 						{
-							"name": "colspan",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "colspan";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** Whether it is a header cell. */
 						{
-							"name": "header",
-							"type": {
-								"type": "bool"
-							}
+							readonly "name": "header";
+							readonly "type": {
+								readonly "type": "bool";
+							};
 						},
 						/** How many rows its table has. */
 						{
-							"name": "rows",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "rows";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						},
 						/** How many columns its table has. */
 						{
-							"name": "columns",
-							"type": {
-								"type": "int"
-							}
+							readonly "name": "columns";
+							readonly "type": {
+								readonly "type": "int";
+							};
 						}
-					],
-					"type": "record"
-				},
-				"type": "nullable"
-			}
+					];
+					readonly "type": "record";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("table", ["insertTable","addColumnBefore","addColumnAfter","deleteColumn","addRowBefore","addRowAfter","deleteRow","deleteTable","mergeCells","splitCell","mergeOrSplit","toggleHeaderRow","toggleHeaderColumn","toggleHeaderCell","setCellAttribute","goToNextCell","goToPreviousCell","fixTables"], ["tableCell"]);
 
 /** Every extension beyond the StarterKit, which `@canvist/headless/full` compiles in. */
 export const extras = [markdownReveal, textStyle, mention, details, subscript, superscript, highlight, color, backgroundColor, fontFamily, fontSize, lineHeight, textAlign, characterCount, placeholder, hashtag, emoji, image, youtube, twitch, audio, file, callout, mathematics, findAndReplace, tableOfContents, comments, dragHandle, clearFormatting, ink, kinetic, conditional, typography, table] as const;

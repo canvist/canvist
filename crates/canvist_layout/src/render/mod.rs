@@ -9,6 +9,7 @@ mod svg;
 pub use html::HtmlDocument;
 pub use html::HtmlOptions;
 pub use html::to_html;
+pub use html::to_html_fragment;
 pub use svg::to_svg;
 
 /// Format a CSS number compactly: at most three decimals, no trailing

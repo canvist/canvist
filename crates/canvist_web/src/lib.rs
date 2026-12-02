@@ -42,12 +42,14 @@ use canvist_headless::canvist_core::Update;
 use canvist_headless::canvist_model::Commit;
 use canvist_headless::canvist_model::Selection;
 use canvist_layout::Caret;
+use canvist_layout::DisplayItem;
 use canvist_layout::DisplayList;
 use canvist_layout::DisplayOptions;
 use canvist_layout::DocumentLayout;
 use canvist_layout::HtmlOptions;
 use canvist_layout::LayoutOptions;
 use canvist_layout::Rect;
+use canvist_layout::RectKind;
 use serde_json::Value as Json;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -92,10 +94,15 @@ struct Frame {
 	pub full: bool,
 	/// Whether anything was painted at all.
 	pub painted: bool,
+	/// Whether the document is a single empty text block.
+	pub is_empty: bool,
+	/// The document's monotonic content version, so hosts skip mirror
+	/// rebuilds on selection-only changes.
+	pub doc_version: u64,
 }
 
 impl Frame {
-	/// `[height, shift, laidOut, measured, drawn, full, painted]`, the two
+	/// `[height, shift, laidOut, measured, drawn, full, painted, isEmpty, docVersion]`,
 	/// flags as 0 or 1.
 	fn to_array(self) -> Vec<f64> {
 		vec![
@@ -106,6 +113,8 @@ impl Frame {
 			f64::from(self.drawn),
 			f64::from(u8::from(self.full)),
 			f64::from(u8::from(self.painted)),
+			f64::from(u8::from(self.is_empty)),
+			self.doc_version as f64,
 		]
 	}
 }
@@ -125,6 +134,9 @@ pub struct WebEditor {
 	/// changed shape when a font loaded: repainted on the next frame.
 	dirty: Vec<Rect>,
 	full_repaint: bool,
+	/// True when only `caret_on` toggled since the last frame, so `frame()`
+	/// can patch the caret item directly without rebuilding the display list.
+	caret_only_toggle: bool,
 	/// The document coordinate at the canvas's top edge.
 	top: f32,
 	/// Whether the caret is shown at all (the editor has focus) and whether
@@ -179,6 +191,7 @@ impl WebEditor {
 			painted: None,
 			dirty: Vec::new(),
 			full_repaint: true,
+			caret_only_toggle: false,
 			top: 0.0,
 			focused: false,
 			caret_on: true,
@@ -216,6 +229,17 @@ impl WebEditor {
 		vec![html.html, html.css]
 	}
 
+	/// Semantic HTML fragment for the document at the current width without
+	/// generating the stylesheet, for the accessibility mirror.
+	#[wasm_bindgen(js_name = htmlFragment)]
+	pub fn html_fragment(&self) -> String {
+		canvist_layout::to_html_fragment(
+			self.doc.document(),
+			&self.options.theme,
+			&HtmlOptions::new(self.layout.options().width),
+		)
+	}
+
 	/// Size the canvas: `width` and `height` in CSS pixels, `scale` device
 	/// pixels per CSS pixel, and the backing store in device pixels. The
 	/// document is laid out to `width`.
@@ -237,11 +261,13 @@ impl WebEditor {
 
 		if resized {
 			self.full_repaint = true;
+			self.caret_only_toggle = false;
 		}
 
 		if width.to_bits() != self.layout.options().width.to_bits() {
 			self.layout.set_width(self.doc.document(), width);
 			self.full_repaint = true;
+			self.caret_only_toggle = false;
 		}
 	}
 
@@ -251,6 +277,7 @@ impl WebEditor {
 		if top.to_bits() != self.top.to_bits() {
 			self.top = top;
 			self.full_repaint = true;
+			self.caret_only_toggle = false;
 		}
 	}
 
@@ -259,20 +286,89 @@ impl WebEditor {
 	pub fn set_focused(&mut self, focused: bool) {
 		self.focused = focused;
 		self.caret_on = true;
+		self.caret_only_toggle = false;
 	}
 
 	/// Blink the caret.
 	#[wasm_bindgen(js_name = setCaretOn)]
 	pub fn set_caret_on(&mut self, on: bool) {
-		self.caret_on = on;
+		if self.caret_on != on {
+			self.caret_on = on;
+			if !self.full_repaint && self.dirty.is_empty() && self.painted.is_some() {
+				self.caret_only_toggle = true;
+			}
+		}
 	}
 
 	/// Lay out the viewport and paint whatever changed since the last frame.
 	/// Returns what it did as `[height, shift, laidOut, measured, drawn,
-	/// full, painted]`: `height` is the document's height in CSS px, `shift`
-	/// how far content at the viewport's top moved (add it to the scroll
-	/// position), and the flags are 0 or 1.
+	/// full, painted, isEmpty, docVersion]`: `height` is the document's height
+	/// in CSS px, `shift` how far content at the viewport's top moved (add it
+	/// to the scroll position), and the flags are 0 or 1.
 	pub fn frame(&mut self) -> JsResult<Vec<f64>> {
+		let is_empty = self.is_empty();
+		let doc_version = self.doc.document().version();
+
+		// Fast path for pure caret-blink frames: patch only the trailing caret
+		// item in the cached display list instead of rebuilding and diffing
+		// the entire viewport.
+		if self.caret_only_toggle
+			&& !self.full_repaint
+			&& self.dirty.is_empty()
+			&& self.focused
+			&& let Some(caret) = self.caret()
+			&& let Some(caret_rect) = self.layout.caret_rect(caret)
+			&& let Some(mut list) = self.painted.take()
+		{
+			self.caret_only_toggle = false;
+			let mut changed_rect = None;
+
+			if self.caret_on {
+				let already_on = matches!(
+					list.items.last(),
+					Some(DisplayItem::Rect {
+						kind: RectKind::Caret,
+						..
+					})
+				);
+				if !already_on {
+					list.items.push(DisplayItem::Rect {
+						rect: caret_rect,
+						color: self.options.theme.chrome().caret,
+						radius: 0.0,
+						kind: RectKind::Caret,
+						block: None,
+					});
+					changed_rect = Some(caret_rect);
+				}
+			} else if let Some(&DisplayItem::Rect {
+				kind: RectKind::Caret,
+				rect,
+				..
+			}) = list.items.last()
+			{
+				list.items.pop();
+				changed_rect = Some(rect);
+			}
+
+			let mut frame = Frame {
+				height: self.layout.height(),
+				is_empty,
+				doc_version,
+				..Frame::default()
+			};
+
+			if let Some(rect) = changed_rect {
+				self.paint(&list, &Region::Rects(&[rect]));
+				frame.painted = true;
+				frame.drawn = self.painter.drawn();
+			}
+
+			self.painted = Some(list);
+			return Ok(frame.to_array());
+		}
+
+		self.caret_only_toggle = false;
 		let surface = self.painter.surface();
 		let bottom = self.top + surface.height;
 		let update = self
@@ -285,6 +381,8 @@ impl WebEditor {
 			shift: update.shift,
 			laid_out: update.laid_out as u32,
 			measured: update.measurer_calls as u32,
+			is_empty,
+			doc_version,
 			..Frame::default()
 		};
 
@@ -324,6 +422,7 @@ impl WebEditor {
 		// A family list may now resolve to another face for painting too.
 		self.painter.forget_fonts();
 		self.full_repaint |= invalidation.fonts > 0;
+		self.caret_only_toggle = false;
 		invalidation.blocks as u32
 	}
 
@@ -334,6 +433,7 @@ impl WebEditor {
 	pub fn hide_families(&mut self, families: Vec<String>) {
 		if self.painter.hide_families(families) {
 			self.full_repaint = true;
+			self.caret_only_toggle = false;
 		}
 	}
 
@@ -354,6 +454,7 @@ impl WebEditor {
 
 		if self.painter.set_grid(grid) {
 			self.full_repaint = true;
+			self.caret_only_toggle = false;
 		}
 
 		Ok(())
@@ -368,6 +469,7 @@ impl WebEditor {
 		if scale.map(f32::to_bits) != self.layout.options().border_scale.map(f32::to_bits) {
 			self.layout.set_border_scale(self.doc.document(), scale);
 			self.full_repaint = true;
+			self.caret_only_toggle = false;
 		}
 	}
 
@@ -379,6 +481,7 @@ impl WebEditor {
 		self.layout.forget_measurements();
 		self.painter.forget_fonts();
 		self.full_repaint = true;
+		self.caret_only_toggle = false;
 	}
 
 	/// The CSS `font` shorthand of every font the layout has used, indexed
@@ -595,6 +698,7 @@ impl WebEditor {
 		self.measurer.resend_fonts();
 		self.painted = None;
 		self.full_repaint = true;
+		self.caret_only_toggle = false;
 	}
 
 	/// Undo or redo one step through the document's history, which is the
@@ -635,6 +739,7 @@ impl WebEditor {
 		}
 
 		self.caret_on = true;
+		self.caret_only_toggle = false;
 	}
 
 	/// Make a change through the editor with the wall clock and this
@@ -777,5 +882,9 @@ fn layout_options(options: &Options, width: f32) -> LayoutOptions {
 }
 
 fn parse_args(args: &str) -> JsResult<Json> {
+	if args.is_empty() || args == "null" {
+		return Ok(Json::Null);
+	}
+
 	serde_json::from_str(args).map_err(|error| invalid_args(&error.to_string()))
 }

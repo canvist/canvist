@@ -97,6 +97,19 @@ impl HtmlDocument {
 /// Render `doc` with `theme` as semantic HTML and CSS.
 #[must_use]
 pub fn to_html(doc: &Document, theme: &Arc<Theme>, options: &HtmlOptions) -> HtmlDocument {
+	let (html, styles) = write_html(doc, theme, options);
+	let css = stylesheet(&styles, options.width);
+	HtmlDocument { html, css }
+}
+
+/// Render `doc` with `theme` as semantic HTML only, without generating its
+/// stylesheet.
+#[must_use]
+pub fn to_html_fragment(doc: &Document, theme: &Arc<Theme>, options: &HtmlOptions) -> String {
+	write_html(doc, theme, options).0
+}
+
+fn write_html(doc: &Document, theme: &Arc<Theme>, options: &HtmlOptions) -> (String, Styles) {
 	let mut writer = Writer {
 		doc,
 		styles: Styles::new(theme.clone(), doc.schema().clone()),
@@ -107,12 +120,7 @@ pub fn to_html(doc: &Document, theme: &Arc<Theme>, options: &HtmlOptions) -> Htm
 	writer.out.push_str("<div class=\"cv-doc\">");
 	writer.children(None, None, 0, options.width);
 	writer.out.push_str("</div>");
-
-	let css = stylesheet(&writer.styles, options.width);
-	HtmlDocument {
-		html: writer.out,
-		css,
-	}
+	(writer.out, writer.styles)
 }
 
 struct Writer<'a> {

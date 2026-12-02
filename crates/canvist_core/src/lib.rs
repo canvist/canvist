@@ -104,6 +104,7 @@ mod extension;
 mod history;
 mod keymap;
 mod meta;
+mod mini_regex;
 pub mod motion;
 mod navigation;
 pub mod position;

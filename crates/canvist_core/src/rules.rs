@@ -21,13 +21,13 @@ use canvist_model::Point;
 use canvist_model::Schema;
 use canvist_model::Selection;
 use canvist_model::StepError;
-use regex_lite::Regex;
 
 use crate::CommandResult;
 use crate::EditKind;
 use crate::EditorError;
 use crate::EditorState;
 use crate::commands;
+use crate::mini_regex::Regex;
 use crate::position::parent_of;
 use crate::structure;
 
@@ -412,16 +412,16 @@ impl InputRule {
 			.map(|index| {
 				captures
 					.get(index)
-					.map(|group| offset(group.start())..offset(group.end()))
+					.map(|group| offset(group.start)..offset(group.end))
 			})
 			.collect();
 
 		Some(RuleMatch {
 			block,
-			start: offset(whole.start()),
+			start: offset(whole.start),
 			caret,
 			typed: typed.to_owned(),
-			text: whole.as_str().to_owned(),
+			text: slice[whole].to_owned(),
 			groups,
 		})
 	}
@@ -571,13 +571,11 @@ impl PasteRule {
 			.captures_iter(&source)
 			.filter_map(|captures| {
 				let whole = captures.get(0)?;
-				let content = captures.get(1).unwrap_or(whole);
-				let leading = whole.as_str().len() - whole.as_str().trim_start().len();
-				let open = (whole.start() + leading) as u32;
-				Some((
-					open..whole.end() as u32,
-					content.start() as u32..content.end() as u32,
-				))
+				let content = captures.get(1).unwrap_or_else(|| whole.clone());
+				let matched = &source[whole.clone()];
+				let leading = matched.len() - matched.trim_start().len();
+				let open = (whole.start + leading) as u32;
+				Some((open..whole.end as u32, content.start as u32..content.end as u32))
 			})
 			.collect();
 

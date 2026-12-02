@@ -124,25 +124,35 @@ impl std::fmt::Debug for CommandSpec {
 
 impl CommandSpec {
 	/// A command whose behaviour depends on its arguments.
+	#[inline(always)]
 	pub fn new(
 		name: &'static str,
 		doc: &'static str,
 		build: impl Fn(&Args<'_>) -> Result<Command, EditorError> + Send + Sync + 'static,
 	) -> Self {
+		Self::from_arc(name, crate::meta::doc(doc), Arc::new(build))
+	}
+
+	fn from_arc(name: &'static str, doc: &'static str, build: CommandBuilder) -> Self {
 		Self {
 			meta: CommandMeta {
 				name,
-				doc: crate::meta::doc(doc),
+				doc,
 				args: Vec::new(),
 			},
-			build: Arc::new(build),
+			build,
 		}
 	}
 
 	/// A command without arguments.
 	#[must_use]
+	#[inline(always)]
 	pub fn simple(name: &'static str, doc: &'static str, command: Command) -> Self {
-		Self::new(name, doc, move |_| Ok(command.clone()))
+		Self::simple_inner(name, crate::meta::doc(doc), command)
+	}
+
+	fn simple_inner(name: &'static str, doc: &'static str, command: Command) -> Self {
+		Self::from_arc(name, doc, Arc::new(move |_| Ok(command.clone())))
 	}
 
 	/// Declare an argument.
@@ -188,20 +198,25 @@ impl std::fmt::Debug for QuerySpec {
 
 impl QuerySpec {
 	/// A query returning a value of type `returns`.
+	#[inline(always)]
 	pub fn new(
 		name: &'static str,
 		doc: &'static str,
 		returns: ValueType,
 		run: impl Fn(&EditorState, &Args<'_>) -> Result<Value, EditorError> + Send + Sync + 'static,
 	) -> Self {
+		Self::from_arc(name, crate::meta::doc(doc), returns, Arc::new(run))
+	}
+
+	fn from_arc(name: &'static str, doc: &'static str, returns: ValueType, run: QueryFn) -> Self {
 		Self {
 			meta: QueryMeta {
 				name,
-				doc: crate::meta::doc(doc),
+				doc,
 				args: Vec::new(),
 				returns,
 			},
-			run: Arc::new(run),
+			run,
 		}
 	}
 

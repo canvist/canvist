@@ -25,7 +25,10 @@ full = ["extras", "canvist_extensions/full"]
 # supplies at runtime.
 extras = ["starter-kit", "canvist_extensions/extras"]
 # Act as a Yjs peer: load from Yjs state, merge updates, and serve y-sync.
-collab = ["dep:canvist_collab", "canvist_collab/sync"]
+# Includes `canvist_collab/sync` so native multi-threaded servers stay `Send + Sync`.
+collab = ["collab-local", "canvist_collab/sync"]
+# Single-threaded Yjs peer without `yrs/sync` locks/dashmap, for wasm32 builds.
+collab-local = ["dep:canvist_collab"]
 # Record every commit for hosts that keep a layout of a document they let
 # other code change (`Doc::record_commits`).
 journal = []

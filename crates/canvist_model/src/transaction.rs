@@ -24,6 +24,10 @@ use crate::step::Mapped;
 /// Inline-small set of touched block ids, avoiding a `FxHashSet` heap
 /// allocation for the common 1–4 block transaction (typing, split, join).
 #[derive(Debug)]
+#[allow(
+	variant_size_differences,
+	reason = "inline buffer avoids heap-allocating FxHashSet on every single-block edit"
+)]
 enum TouchedSet {
 	Small { buf: [BlockId; 8], len: u8 },
 	Large(FxHashSet<BlockId>),

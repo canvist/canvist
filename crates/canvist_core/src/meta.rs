@@ -213,6 +213,7 @@ pub(crate) const fn doc(text: &'static str) -> &'static str {
 impl Field {
 	/// A required argument.
 	#[must_use]
+	#[inline(always)]
 	pub const fn required(name: &'static str, ty: ValueType, doc: &'static str) -> Self {
 		Self {
 			name,
@@ -224,17 +225,22 @@ impl Field {
 
 	/// An optional argument or an attribute, with its default.
 	#[must_use]
+	#[inline(always)]
 	pub fn optional(
 		name: &'static str,
 		ty: ValueType,
 		default: impl Into<Value>,
 		doc: &'static str,
 	) -> Self {
+		Self::optional_inner(name, ty, default.into(), self::doc(doc))
+	}
+
+	fn optional_inner(name: &'static str, ty: ValueType, default: Value, doc: &'static str) -> Self {
 		Self {
 			name,
 			ty,
-			default: Some(default.into()),
-			doc: self::doc(doc),
+			default: Some(default),
+			doc,
 		}
 	}
 

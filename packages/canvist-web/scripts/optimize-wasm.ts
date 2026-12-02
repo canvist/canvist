@@ -41,6 +41,7 @@ execFileSync(wasmOpt, [
 	"--zero-filled-memory",
 	"--strip-debug",
 	"--strip-producers",
+	"--strip-target-features",
 	// The features Rust's wasm32-unknown-unknown target emits.
 	"--enable-bulk-memory",
 	"--enable-nontrapping-float-to-int",

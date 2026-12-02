@@ -50,7 +50,9 @@ const SQUIGGLE_WAVELENGTH_PER_AMPLITUDE: f32 = 4.0;
 
 #[wasm_bindgen]
 extern "C" {
-	/// The Canvas2D text properties `web-sys` does not bind yet.
+	/// The Canvas2D text properties `web-sys` does not bind yet, plus
+	/// `JsValue`-taking setters so cached JS strings cross FFI without
+	/// re-encoding UTF-8 on every run.
 	#[wasm_bindgen(extends = CanvasRenderingContext2d)]
 	type TextContext;
 
@@ -69,8 +71,20 @@ extern "C" {
 	#[wasm_bindgen(method, setter = letterSpacing)]
 	fn set_letter_spacing(this: &TextContext, value: &str);
 
+	#[wasm_bindgen(method, setter = letterSpacing)]
+	fn set_letter_spacing_val(this: &TextContext, value: &JsValue);
+
 	#[wasm_bindgen(method, setter = direction)]
-	fn set_direction(this: &TextContext, value: &str);
+	fn set_direction_val(this: &TextContext, value: &JsValue);
+
+	#[wasm_bindgen(method, setter = font)]
+	fn set_font_val(this: &TextContext, value: &JsValue);
+
+	#[wasm_bindgen(method, setter = fillStyle)]
+	fn set_fill_style_val(this: &TextContext, value: &JsValue);
+
+	#[wasm_bindgen(method, setter = strokeStyle)]
+	fn set_stroke_style_val(this: &TextContext, value: &JsValue);
 }
 
 /// The canvas's size: its CSS box and its backing store in device pixels.
@@ -109,7 +123,7 @@ pub(crate) enum Region<'a> {
 
 /// Context state the painter last set, so unchanged properties are not set
 /// again for every run.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct State {
 	font: Option<FontId>,
 	fill: Option<Color>,
@@ -117,21 +131,51 @@ struct State {
 	rtl: Option<bool>,
 }
 
+/// Cached JS strings and tracked context state, split from the canvas
+/// context so drawing helpers borrow both without cloning `JsValue` handles.
+struct PaintCache {
+	/// The CSS `font` shorthand of each font id, built once as a JS string.
+	fonts: Vec<JsValue>,
+	/// Families whose text is laid out but not drawn, like DOM text during a
+	/// `font-display` block period, and whether each font id lists one.
+	hidden_families: Vec<String>,
+	hidden: Vec<bool>,
+	/// Colour JS strings, built once per colour.
+	colors: rustc_hash::FxHashMap<Color, JsValue>,
+	zero_spacing: JsValue,
+	ltr: JsValue,
+	rtl: JsValue,
+	state: State,
+}
+
+impl PaintCache {
+	fn new() -> Self {
+		Self {
+			fonts: Vec::new(),
+			hidden_families: Vec::new(),
+			hidden: Vec::new(),
+			colors: rustc_hash::FxHashMap::default(),
+			zero_spacing: JsValue::from_str("0px"),
+			ltr: JsValue::from_str("ltr"),
+			rtl: JsValue::from_str("rtl"),
+			state: State::default(),
+		}
+	}
+
+	fn color(&mut self, color: Color) -> &JsValue {
+		self.colors
+			.entry(color)
+			.or_insert_with(|| JsValue::from_str(&color.to_string()))
+	}
+}
+
 /// Paints display lists on one canvas.
 pub(crate) struct Painter {
 	canvas: HtmlCanvasElement,
 	context: CanvasRenderingContext2d,
 	surface: Surface,
-	/// The CSS `font` shorthand of each font id, built once.
-	fonts: Vec<String>,
-	/// Families whose text is laid out but not drawn, like DOM text during a
-	/// `font-display` block period, and whether each font id lists one.
-	hidden_families: Vec<String>,
-	hidden: Vec<bool>,
 	grid: PixelGrid,
-	/// Colour strings, built once per colour.
-	colors: rustc_hash::FxHashMap<Color, String>,
-	state: State,
+	cache: PaintCache,
 	/// Items drawn by the last paint, for statistics.
 	drawn: u32,
 }
@@ -156,12 +200,8 @@ impl Painter {
 				pixel_width: 0,
 				pixel_height: 0,
 			},
-			fonts: Vec::new(),
-			hidden_families: Vec::new(),
-			hidden: Vec::new(),
 			grid: PixelGrid::default(),
-			colors: rustc_hash::FxHashMap::default(),
-			state: State::default(),
+			cache: PaintCache::new(),
 			drawn: 0,
 		};
 		painter.reset_context();
@@ -175,22 +215,23 @@ impl Painter {
 	/// Lay out but do not draw text in `families`. Returns whether the set
 	/// changed, in which case the canvas needs a full repaint.
 	pub(crate) fn hide_families(&mut self, families: Vec<String>) -> bool {
-		if families == self.hidden_families {
+		if families == self.cache.hidden_families {
 			return false;
 		}
 
-		self.hidden_families = families;
-		self.fonts.clear();
-		self.hidden.clear();
+		self.cache.hidden_families = families;
+		self.cache.fonts.clear();
+		self.cache.hidden.clear();
+		self.cache.state.font = None;
 		true
 	}
 
 	/// Forget every font string, as when a web font loads and a family list
 	/// may resolve to another face.
 	pub(crate) fn forget_fonts(&mut self) {
-		self.fonts.clear();
-		self.hidden.clear();
-		self.state.font = None;
+		self.cache.fonts.clear();
+		self.cache.hidden.clear();
+		self.cache.state.font = None;
 	}
 
 	/// Snap to `grid`. Returns whether that changed, in which case the
@@ -236,8 +277,10 @@ impl Painter {
 		text.set_word_spacing("0px");
 		context.set_text_align("left");
 		context.set_text_baseline("alphabetic");
+		let scale = f64::from(self.surface.scale);
+		let _ = context.set_transform(scale, 0.0, 0.0, scale, 0.0, 0.0);
 
-		self.state = State::default();
+		self.cache.state = State::default();
 	}
 
 	/// Paint `region` of `list`, whose document coordinates are shifted up by
@@ -254,12 +297,6 @@ impl Painter {
 		font: &dyn Fn(FontId) -> String,
 	) {
 		self.sync_fonts(list, font);
-		// A second handle to the same JavaScript object, so drawing helpers
-		// can borrow the painter mutably.
-		let context = self.context.clone();
-		let scale = f64::from(self.surface.scale);
-		let _ = context.set_transform(scale, 0.0, 0.0, scale, 0.0, 0.0);
-		self.state = State::default();
 		self.drawn = 0;
 
 		match region {
@@ -283,9 +320,9 @@ impl Painter {
 	fn paint_rects(&mut self, list: &DisplayList, top: f32, background: Color, rects: &[Rect]) {
 		let overhang = overhang(list);
 		let rects: Vec<Rect> = rects.iter().map(|rect| inflate(*rect, overhang)).collect();
-		let context = self.context.clone();
+		let saved_state = self.cache.state;
 
-		context.save();
+		self.context.save();
 		self.clip_to(&rects, top);
 		self.fill_surface(background);
 
@@ -297,8 +334,8 @@ impl Painter {
 			}
 		}
 
-		context.restore();
-		self.state = State::default();
+		self.context.restore();
+		self.cache.state = saved_state;
 	}
 
 	/// Clip the context to `rects`, given in document coordinates, each
@@ -400,42 +437,51 @@ impl Painter {
 	fn text(&mut self, run: &TextRun, top: f32) {
 		let index = run.font.index();
 
-		if index >= self.fonts.len() || self.hidden[index] {
+		if index >= self.cache.fonts.len() || self.cache.hidden[index] {
 			return;
 		}
 
-		let context = self.context.clone();
-		let text: &TextContext = context.unchecked_ref();
+		let text: &TextContext = self.context.unchecked_ref();
 
-		if self.state.font != Some(run.font) {
-			context.set_font(&self.fonts[index]);
-			self.state.font = Some(run.font);
+		if self.cache.state.font != Some(run.font) {
+			text.set_font_val(&self.cache.fonts[index]);
+			self.cache.state.font = Some(run.font);
 		}
 
 		let spacing = run.letter_spacing.to_bits();
 
-		if self.state.letter_spacing != Some(spacing) {
-			text.set_letter_spacing(&format!(
-				"{}px",
-				canvist_layout::css_number(run.letter_spacing)
-			));
-			self.state.letter_spacing = Some(spacing);
+		if self.cache.state.letter_spacing != Some(spacing) {
+			if run.letter_spacing == 0.0 {
+				text.set_letter_spacing_val(&self.cache.zero_spacing);
+			} else {
+				text.set_letter_spacing(&format!(
+					"{}px",
+					canvist_layout::css_number(run.letter_spacing)
+				));
+			}
+			self.cache.state.letter_spacing = Some(spacing);
 		}
 
-		if self.state.rtl != Some(run.rtl) {
-			text.set_direction(if run.rtl { "rtl" } else { "ltr" });
-			self.state.rtl = Some(run.rtl);
+		if self.cache.state.rtl != Some(run.rtl) {
+			text.set_direction_val(if run.rtl {
+				&self.cache.rtl
+			} else {
+				&self.cache.ltr
+			});
+			self.cache.state.rtl = Some(run.rtl);
 		}
 
 		self.fill_color(run.color);
 		let baseline = self.round(run.baseline - top);
-		let _ = context.fill_text(run.text(), f64::from(run.x), f64::from(baseline));
+		let _ = self
+			.context
+			.fill_text(run.text(), f64::from(run.x), f64::from(baseline));
 	}
 
 	fn squiggle(&mut self, (x, y): (f32, f32), width: f32, thickness: f32, color: Color) {
 		let amplitude = thickness * SQUIGGLE_AMPLITUDE_PER_THICKNESS;
 		let wave = amplitude * SQUIGGLE_WAVELENGTH_PER_AMPLITUDE;
-		let context = self.context.clone();
+		let context = &self.context;
 		context.begin_path();
 		context.move_to(f64::from(x), f64::from(y));
 		let mut position = 0.0;
@@ -454,8 +500,8 @@ impl Painter {
 			up = !up;
 		}
 
-		let color = self.color(color);
-		context.set_stroke_style_str(&color);
+		let text: &TextContext = context.unchecked_ref();
+		text.set_stroke_style_val(self.cache.color(color));
 		context.set_line_width(f64::from(thickness));
 		context.stroke();
 	}
@@ -463,7 +509,7 @@ impl Painter {
 	/// An ink stroke: straight segments through `points`, shifted up by
 	/// `top`, with round caps and joins. A single point is a dot.
 	fn stroke(&mut self, points: &[f32], top: f32, width: f32, color: Color) {
-		let context = self.context.clone();
+		let context = &self.context;
 		context.begin_path();
 
 		for (index, point) in points.chunks_exact(2).enumerate() {
@@ -476,8 +522,8 @@ impl Painter {
 			context.line_to(x, y);
 		}
 
-		let color = self.color(color);
-		context.set_stroke_style_str(&color);
+		let text: &TextContext = context.unchecked_ref();
+		text.set_stroke_style_val(self.cache.color(color));
 		context.set_line_width(f64::from(width));
 		context.set_line_cap("round");
 		context.set_line_join("round");
@@ -486,7 +532,7 @@ impl Painter {
 
 	fn checkbox(&mut self, rect: Rect, checked: bool) {
 		let rect = self.snap(rect);
-		self.state.fill = None;
+		self.cache.state.fill = None;
 
 		if checked {
 			self.context.set_fill_style_str(CHECKBOX_FILL);
@@ -538,31 +584,27 @@ impl Painter {
 	}
 
 	fn fill_color(&mut self, color: Color) {
-		if self.state.fill == Some(color) {
+		if self.cache.state.fill == Some(color) {
 			return;
 		}
 
-		let css = self.color(color);
-		self.context.set_fill_style_str(&css);
-		self.state.fill = Some(color);
-	}
-
-	fn color(&mut self, color: Color) -> String {
-		self.colors
-			.entry(color)
-			.or_insert_with(|| color.to_string())
-			.clone()
+		let text: &TextContext = self.context.unchecked_ref();
+		text.set_fill_style_val(self.cache.color(color));
+		self.cache.state.fill = Some(color);
 	}
 
 	/// Build the canvas font string of every font id not seen yet.
 	fn sync_fonts(&mut self, list: &DisplayList, css: &dyn Fn(FontId) -> String) {
-		for (index, font) in list.fonts.iter().enumerate().skip(self.fonts.len()) {
-			self.fonts.push(css(FontId::from_index(index)));
+		for (index, font) in list.fonts.iter().enumerate().skip(self.cache.fonts.len()) {
+			self.cache
+				.fonts
+				.push(JsValue::from_str(&css(FontId::from_index(index))));
 			let hidden = self
+				.cache
 				.hidden_families
 				.iter()
 				.any(|family| font.uses_family(family));
-			self.hidden.push(hidden);
+			self.cache.hidden.push(hidden);
 		}
 	}
 

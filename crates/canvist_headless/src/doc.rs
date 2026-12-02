@@ -61,11 +61,11 @@ pub struct Doc {
 	/// them, while [`Doc::record_commits`] is on.
 	#[cfg(feature = "journal")]
 	journal: Option<Vec<Commit>>,
-	#[cfg(feature = "collab")]
+	#[cfg(feature = "collab-local")]
 	pub(crate) shared: Option<canvist_collab::Binding>,
 	/// Which local changes join the shared history's previous undo step,
 	/// by the rule the editor's own history follows.
-	#[cfg(feature = "collab")]
+	#[cfg(feature = "collab-local")]
 	pub(crate) grouping: canvist_core::UndoGrouping,
 }
 
@@ -85,9 +85,9 @@ impl Doc {
 			clock: Duration::ZERO,
 			#[cfg(feature = "journal")]
 			journal: None,
-			#[cfg(feature = "collab")]
+			#[cfg(feature = "collab-local")]
 			shared: None,
-			#[cfg(feature = "collab")]
+			#[cfg(feature = "collab-local")]
 			grouping: canvist_core::UndoGrouping::default(),
 		}
 	}
@@ -218,7 +218,7 @@ impl Doc {
 	pub fn run_named(&mut self, name: &str, args: &Json) -> Result<bool, HeadlessError> {
 		let command = self.command_named(name, args)?;
 
-		#[cfg(feature = "collab")]
+		#[cfg(feature = "collab-local")]
 		if let Some(redo) = self.shared_history_command(name) {
 			return Ok(self.history_step(redo)?.is_some());
 		}
@@ -288,7 +288,7 @@ impl Doc {
 	pub fn press(&mut self, key: &str) -> Result<bool, HeadlessError> {
 		let (key, modifiers) = parse_binding(key, self.editor.platform())?;
 
-		#[cfg(feature = "collab")]
+		#[cfg(feature = "collab-local")]
 		if let Some(redo) = self.shared_history_key(KeyPress::new(&key, modifiers)) {
 			return Ok(self.history_step(redo)?.is_some());
 		}
@@ -331,7 +331,7 @@ impl Doc {
 	/// that lay out again from it. A shared document undoes only this peer's
 	/// own changes, through the shared history.
 	pub fn history_step(&mut self, redo: bool) -> Result<Option<Update>, HeadlessError> {
-		#[cfg(feature = "collab")]
+		#[cfg(feature = "collab-local")]
 		if self.shared.is_some() {
 			return self.undo_shared(redo);
 		}
@@ -350,7 +350,7 @@ impl Doc {
 	/// on a shared document, every change otherwise.
 	#[must_use]
 	pub fn can_undo(&self) -> bool {
-		#[cfg(feature = "collab")]
+		#[cfg(feature = "collab-local")]
 		if let Some(binding) = &self.shared {
 			return binding.can_undo();
 		}
@@ -361,7 +361,7 @@ impl Doc {
 	/// Whether [`Doc::redo`] has anything to redo.
 	#[must_use]
 	pub fn can_redo(&self) -> bool {
-		#[cfg(feature = "collab")]
+		#[cfg(feature = "collab-local")]
 		if let Some(binding) = &self.shared {
 			return binding.can_redo();
 		}
@@ -447,7 +447,7 @@ impl Doc {
 	/// was one. A follow-up the shared state needed joins the update's
 	/// commit, so hosts lay it out too.
 	#[cfg_attr(
-		not(feature = "collab"),
+		not(feature = "collab-local"),
 		allow(
 			clippy::unnecessary_wraps,
 			reason = "only shared documents pass updates on"
@@ -460,7 +460,7 @@ impl Doc {
 
 		// Mirror first: a follow-up the shared state needed joins the
 		// update's commit, and the journal records it with the rest.
-		#[cfg(feature = "collab")]
+		#[cfg(feature = "collab-local")]
 		self.mirror_local(update)?;
 		self.record(update);
 

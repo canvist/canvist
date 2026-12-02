@@ -957,7 +957,6 @@ version = "0.2.2"
 dependencies = [
  "canvist_model",
  "proptest",
- "regex-lite",
  "rustc-hash 2.1.1",
  "serde_json",
  "thiserror 2.0.18",

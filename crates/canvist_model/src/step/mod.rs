@@ -180,69 +180,23 @@ pub(crate) fn validate_new_trees(
 impl Step {
 	/// Apply this step to `doc`. On error the document is unchanged.
 	pub fn apply(self, doc: &mut Document) -> Result<Applied, StepError> {
-		doc.record_before(&self);
-
-		let applied = match self {
-			Self::InsertInline {
-				block,
-				offset,
-				content,
-			} => ops::insert_inline(doc, block, offset, content),
-			Self::RemoveInline { block, range } => ops::remove_inline(doc, block, range),
-			Self::AddMark { block, range, mark } => {
-				let schema = doc.schema().clone();
-				ops::format(doc, block, range, |text, range| {
-					text.add_mark(range, &mark, &schema)
-				})
-			}
-			Self::RemoveMark { block, range, kind } => {
-				ops::format(doc, block, range, |text, range| {
-					text.remove_mark(range, kind)
-				})
-			}
-			Self::RestoreMarks {
-				block,
-				offset,
-				runs,
-			} => ops::restore_marks(doc, block, offset, &runs),
-			Self::SetBlock { block, kind, attrs } => ops::set_block(doc, block, kind, attrs),
-			Self::Split {
-				block,
-				offset,
-				new_block,
-				kind,
-				attrs,
-			} => {
-				ops::split(
-					doc,
-					block,
-					offset,
-					BlockTree::text(new_block, kind, InlineText::new()).with_attrs(attrs),
-				)
-			}
-			Self::Join { block, next } => ops::join(doc, block, next),
-			Self::InsertBlocks {
+		if matches!(self, Self::InsertBlocks { .. }) {
+			doc.record_before(&self);
+			let Self::InsertBlocks {
 				parent,
 				index,
 				blocks,
-			} => ops::insert_blocks(doc, parent, index, blocks),
-			Self::RemoveBlocks {
-				parent,
-				index,
-				count,
-			} => ops::remove_blocks(doc, parent, index, count),
-			Self::MoveBlocks {
-				parent,
-				index,
-				count,
-				to_parent,
-				to_index,
-			} => ops::move_blocks(doc, (parent, index, count), (to_parent, to_index)),
-		}?;
+			} = self
+			else {
+				unreachable!();
+			};
+			let applied = ops::insert_blocks(doc, parent, index, blocks)?;
+			doc.bump_version();
+			doc.record_inverse(&applied.inverse);
+			return Ok(applied);
+		}
 
-		doc.bump_version();
-		doc.record_inverse(&applied.inverse);
-		Ok(applied)
+		self.apply_ref(doc)
 	}
 
 	/// Apply this step by reference so [`Transaction::step`] does not clone

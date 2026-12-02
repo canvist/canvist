@@ -142,7 +142,7 @@ impl SceneEngine {
 
 	/// A scene joined from a peer's Yjs state, shared so it produces
 	/// updates.
-	#[cfg(feature = "collab")]
+	#[cfg(feature = "collab-local")]
 	pub fn from_yjs(&self, state: &[u8]) -> Result<SceneDoc, HeadlessError> {
 		let mut binding = canvist_collab::SceneBinding::with_client_id(
 			self.schema.clone(),
@@ -162,7 +162,7 @@ impl SceneEngine {
 		Ok(SceneDoc {
 			canvas: builder.build(scene, text_layouts())?,
 			assets: Assets::new(),
-			#[cfg(feature = "collab")]
+			#[cfg(feature = "collab-local")]
 			shared: None,
 		})
 	}
@@ -215,7 +215,7 @@ struct Framing {
 pub struct SceneDoc {
 	canvas: Canvas,
 	assets: Assets,
-	#[cfg(feature = "collab")]
+	#[cfg(feature = "collab-local")]
 	shared: Option<canvist_collab::SceneBinding>,
 }
 
@@ -443,7 +443,7 @@ impl SceneDoc {
 
 	/// Mirror the canvas's commits into the shared document, if any.
 	#[cfg_attr(
-		not(feature = "collab"),
+		not(feature = "collab-local"),
 		allow(
 			clippy::unnecessary_wraps,
 			reason = "only a shared scene can fail to mirror a commit"
@@ -453,7 +453,7 @@ impl SceneDoc {
 		let state = self.canvas.state_mut();
 		let commits = state.take_commits();
 
-		#[cfg(feature = "collab")]
+		#[cfg(feature = "collab-local")]
 		if let Some(binding) = self.shared.as_mut() {
 			for local in commits {
 				let follow_up = binding.apply_local(
@@ -465,7 +465,7 @@ impl SceneDoc {
 			}
 		}
 
-		#[cfg(not(feature = "collab"))]
+		#[cfg(not(feature = "collab-local"))]
 		drop(commits);
 
 		Ok(())
@@ -473,7 +473,7 @@ impl SceneDoc {
 }
 
 /// The undo track for a canvas commit: a drag's later moves join its first.
-#[cfg(feature = "collab")]
+#[cfg(feature = "collab-local")]
 fn undo_track(merge: bool) -> canvist_collab::Track {
 	if merge {
 		canvist_collab::Track::Merge
@@ -482,7 +482,7 @@ fn undo_track(merge: bool) -> canvist_collab::Track {
 	}
 }
 
-#[cfg(feature = "collab")]
+#[cfg(feature = "collab-local")]
 impl SceneDoc {
 	/// Share the scene: seed a Yjs document from it, so it produces updates
 	/// other peers can join from with [`SceneEngine::from_yjs`].

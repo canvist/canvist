@@ -125,6 +125,7 @@ pub(crate) fn item_specs(
 }
 
 /// A query answering whether the selection is inside a `list` block.
+#[inline(always)]
 pub(crate) fn inside_query(name: &'static str, list: &'static str, doc: &'static str) -> QuerySpec {
 	QuerySpec::new(name, doc, ValueType::Bool, move |state, _| {
 		Ok(Value::Bool(query::around(state, list).is_some()))
