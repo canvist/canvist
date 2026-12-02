@@ -21,13 +21,13 @@ use canvist_model::Point;
 use canvist_model::Schema;
 use canvist_model::Selection;
 use canvist_model::StepError;
-use regex_lite::Regex;
 
 use crate::CommandResult;
 use crate::EditKind;
 use crate::EditorError;
 use crate::EditorState;
 use crate::commands;
+use crate::mini_regex::Regex;
 use crate::position::parent_of;
 use crate::structure;
 
@@ -217,10 +217,10 @@ impl std::fmt::Debug for InputRule {
 }
 
 fn compile(pattern: &str) -> Result<Regex, EditorError> {
-	Regex::new(pattern).map_err(|error| {
+	Regex::new(pattern).map_err(|reason| {
 		EditorError::InvalidPattern {
 			pattern: pattern.to_owned(),
-			reason: error.to_string(),
+			reason,
 		}
 	})
 }
@@ -273,14 +273,14 @@ impl InputRule {
 		self
 	}
 
-	/// Where in the haystack this rule's search starts, or `None` if the
+	/// Where in `haystack` this rule's search starts, or `None` if the
 	/// rule cannot match there at all.
-	fn search_start(&self, input: &RuleInput) -> Option<usize> {
+	fn search_start_in(&self, window: u32, typed_len: usize, haystack: &str) -> Option<usize> {
 		if self.anchored {
-			return (input.window == 0).then_some(0);
+			return (window == 0).then_some(0);
 		}
 
-		let before = &input.haystack[..input.haystack.len() - input.typed.len()];
+		let before = &haystack[..haystack.len() - typed_len];
 
 		let mut cut = match self.lookback {
 			Lookback::Word => before.rfind(char::is_whitespace).unwrap_or(0),
@@ -292,7 +292,7 @@ impl InputRule {
 			cut += 1;
 		}
 
-		let at_block_start = cut == 0 && input.window == 0;
+		let at_block_start = cut == 0 && window == 0;
 
 		if at_block_start || !self.uses_start {
 			return Some(cut);
@@ -355,6 +355,19 @@ impl InputRule {
 		Self::new(pattern, move |state, found| insert_leaf(state, found, kind))
 	}
 
+	/// The trigger buckets this rule belongs to for indexed dispatch.
+	pub(crate) fn trigger_spec(&self) -> (Option<&'static str>, Option<char>, bool) {
+		if let Some(chars) = self.on {
+			return (Some(chars), None, false);
+		}
+
+		match self.trigger {
+			Trigger::Any => (None, None, false),
+			Trigger::Whitespace => (None, None, true),
+			Trigger::Char(ch) => (None, Some(ch), false),
+		}
+	}
+
 	/// Match against the text before the caret plus the typed text.
 	#[must_use]
 	pub fn find(&self, input: &RuleInput) -> Option<RuleMatch> {
@@ -369,31 +382,52 @@ impl InputRule {
 			return None;
 		}
 
-		let start = self.search_start(input)?;
-		let haystack = &input.haystack[start..];
+		self.find_triggered(
+			input.block,
+			input.window,
+			input.caret,
+			&input.typed,
+			&input.haystack,
+		)
+	}
+
+	/// Match against borrowed slices after trigger filtering has already
+	/// selected this rule, avoiding `RuleInput` string allocations on non-matching
+	/// keystrokes.
+	#[must_use]
+	pub(crate) fn find_triggered(
+		&self,
+		block: BlockId,
+		window: u32,
+		caret: u32,
+		typed: &str,
+		haystack: &str,
+	) -> Option<RuleMatch> {
+		let start = self.search_start_in(window, typed.len(), haystack)?;
+		let slice = &haystack[start..];
 
 		// Most rules do not match; answering that is cheaper than capturing.
-		if !self.pattern.is_match(haystack) {
+		if !self.pattern.is_match(slice) {
 			return None;
 		}
 
-		let captures = self.pattern.captures(haystack)?;
+		let captures = self.pattern.captures(slice)?;
 		let whole = captures.get(0)?;
-		let offset = |at: usize| input.window + (start + at) as u32;
+		let offset = |at: usize| window + (start + at) as u32;
 		let groups = (0..captures.len())
 			.map(|index| {
 				captures
 					.get(index)
-					.map(|group| offset(group.start())..offset(group.end()))
+					.map(|group| offset(group.start)..offset(group.end))
 			})
 			.collect();
 
 		Some(RuleMatch {
-			block: input.block,
-			start: offset(whole.start()),
-			caret: input.caret,
-			typed: input.typed.clone(),
-			text: whole.as_str().to_owned(),
+			block,
+			start: offset(whole.start),
+			caret,
+			typed: typed.to_owned(),
+			text: slice[whole].to_owned(),
 			groups,
 		})
 	}
@@ -543,12 +577,13 @@ impl PasteRule {
 			.captures_iter(&source)
 			.filter_map(|captures| {
 				let whole = captures.get(0)?;
-				let content = captures.get(1).unwrap_or(whole);
-				let leading = whole.as_str().len() - whole.as_str().trim_start().len();
-				let open = (whole.start() + leading) as u32;
+				let content = captures.get(1).unwrap_or_else(|| whole.clone());
+				let matched = &source[whole.clone()];
+				let leading = matched.len() - matched.trim_start().len();
+				let open = (whole.start + leading) as u32;
 				Some((
-					open..whole.end() as u32,
-					content.start() as u32..content.end() as u32,
+					open..whole.end as u32,
+					content.start as u32..content.end as u32,
 				))
 			})
 			.collect();

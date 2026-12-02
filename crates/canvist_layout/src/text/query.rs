@@ -2,12 +2,9 @@
 //! and selection spans. Coordinates are relative to the block's content box.
 
 use super::Inserted;
-use super::Line;
 use super::Piece;
 use super::TextLayout;
 use super::items::ItemKind;
-use super::items::grapheme_boundaries;
-use super::items::slice;
 use crate::Affinity;
 
 /// Spans whose edges are closer than this many pixels touch, so float
@@ -163,29 +160,10 @@ impl TextLayout {
 		let Some(line) = self.lines.get(line) else {
 			return (0, Affinity::Downstream);
 		};
-		let pieces: Vec<&Piece> = line
-			.pieces
-			.iter()
-			.filter(|piece| self.items[piece.item as usize].kind != ItemKind::Break)
-			.collect();
-		let Some(piece) = pieces
-			.iter()
-			.find(|piece| x < piece.x + piece.width)
-			.or_else(|| pieces.last())
-		else {
+		let Some(piece) = self.piece_at_x(line, x) else {
 			return (line.range.start, Affinity::Downstream);
 		};
-		let mut best = (piece.range.start, f32::INFINITY);
-
-		for boundary in self.boundaries(line, piece) {
-			let distance = (self.piece_x(piece, boundary) - x).abs();
-
-			if distance < best.1 {
-				best = (boundary, distance);
-			}
-		}
-
-		let offset = best.0;
+		let offset = self.nearest_offset_in_piece(piece, x);
 		let affinity = if offset == piece.range.end && offset != piece.range.start {
 			Affinity::Upstream
 		} else {
@@ -193,6 +171,67 @@ impl TextLayout {
 		};
 
 		(offset, affinity)
+	}
+
+	fn piece_at_x<'a>(&self, line: &'a super::Line, x: f32) -> Option<&'a Piece> {
+		let mut chosen = None;
+
+		for candidate in &line.pieces {
+			if self.items[candidate.item as usize].kind == ItemKind::Break {
+				continue;
+			}
+
+			chosen = Some(candidate);
+
+			if x < candidate.x + candidate.width {
+				break;
+			}
+		}
+
+		chosen
+	}
+
+	fn nearest_offset_in_piece(&self, piece: &Piece, x: f32) -> u32 {
+		let item = &self.items[piece.item as usize];
+		let mut best = (piece.range.start, (piece_edge_x(piece, 0.0) - x).abs());
+
+		if !matches!(item.kind, ItemKind::Text { .. }) {
+			let end_dist = (piece_edge_x(piece, piece.width) - x).abs();
+
+			return if end_dist < best.1 {
+				piece.range.end
+			} else {
+				best.0
+			};
+		}
+
+		let mut advance = 0.0f32;
+
+		for (end, step) in item.grapheme_spans(&self.text, piece.range.start) {
+			if end > piece.range.end {
+				let clamped = item.span(&self.text, piece.range.start, piece.range.end);
+				let distance = (piece_edge_x(piece, clamped) - x).abs();
+
+				if distance < best.1 {
+					best = (piece.range.end, distance);
+				}
+
+				break;
+			}
+
+			advance += step;
+			let distance = (piece_edge_x(piece, advance) - x).abs();
+
+			if distance < best.1 {
+				best = (end, distance);
+			}
+
+			if end == piece.range.end {
+				break;
+			}
+		}
+
+		best.0
 	}
 
 	/// Horizontal spans covering offsets `from..to` on line `line`, merged
@@ -231,20 +270,6 @@ impl TextLayout {
 			piece.x + advance
 		}
 	}
-
-	/// Caret stops inside `piece`: grapheme boundaries for text, both ends
-	/// for atomic items.
-	fn boundaries(&self, line: &Line, piece: &Piece) -> Vec<u32> {
-		if !matches!(self.items[piece.item as usize].kind, ItemKind::Text { .. }) {
-			return vec![piece.range.start, piece.range.end];
-		}
-
-		grapheme_boundaries(slice(&self.text, &line.range))
-			.into_iter()
-			.map(|offset| line.range.start + offset)
-			.filter(|offset| piece.range.contains(offset) || *offset == piece.range.end)
-			.collect()
-	}
 }
 
 /// Append `span` to `spans`, extending the last span instead when they touch.
@@ -252,5 +277,13 @@ fn push_merged(spans: &mut Vec<(f32, f32)>, span: (f32, f32)) {
 	match spans.last_mut() {
 		Some(last) if (last.1 - span.0).abs() < TOUCHING_SPAN_GAP => last.1 = span.1,
 		_ => spans.push(span),
+	}
+}
+
+fn piece_edge_x(piece: &Piece, advance: f32) -> f32 {
+	if piece.rtl {
+		piece.x + piece.width - advance
+	} else {
+		piece.x + advance
 	}
 }

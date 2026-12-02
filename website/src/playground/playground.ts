@@ -1,9 +1,5 @@
 import { ConsoleView } from "../sandbox/console-view.ts";
-import {
-	type CodeEditor,
-	createCodeEditor,
-	type Language,
-} from "../sandbox/editor.ts";
+import type { CodeEditor, Language } from "../sandbox/editor.ts";
 import {
 	type Catalog,
 	type ExtensionList,
@@ -16,7 +12,7 @@ import {
 	type RealmSource,
 	Sandbox,
 } from "../sandbox/host.ts";
-import { DocumentPreview } from "../sandbox/preview.ts";
+import type { DocumentPreview } from "../sandbox/preview.ts";
 import type {
 	DocSnapshot,
 	LogLevel,
@@ -126,9 +122,12 @@ declare global {
 
 interface OpenFile {
 	readonly name: FileName;
-	readonly editor: CodeEditor;
+	readonly language: Language;
 	readonly tab: HTMLButtonElement;
 	readonly panel: HTMLElement;
+	code: string;
+	editor?: CodeEditor;
+	markedLine?: number;
 }
 
 interface Peer {
@@ -136,6 +135,9 @@ interface Peer {
 	readonly element: HTMLElement;
 	readonly label: string;
 }
+
+const loadEditorModule = () => import("../sandbox/editor.ts");
+const loadPreviewModule = () => import("../sandbox/preview.ts");
 
 export function mountPlayground(root: HTMLElement): void {
 	const find = <E extends Element>(selector: string): E => {
@@ -154,6 +156,7 @@ export function mountPlayground(root: HTMLElement): void {
 	const peersGrid = find<HTMLElement>("[data-peers]");
 	const addPeerButton = find<HTMLButtonElement>("[data-add-peer]");
 	const serverDocSection = find<HTMLElement>("[data-server-doc-section]");
+	const serverDocHost = find<HTMLElement>("[data-server-doc]");
 	const extensionNote = find<HTMLElement>("[data-extensions-note]");
 	const extensionCount = find<HTMLElement>("[data-extensions-count]");
 	const examplePicker = find<HTMLFieldSetElement>(".pg-examples");
@@ -165,11 +168,25 @@ export function mountPlayground(root: HTMLElement): void {
 		find("[data-console]"),
 		(line) => focusLine(lastErrorFile, line),
 	);
-	const preview = new DocumentPreview(find("[data-server-doc]"));
+	let preview: DocumentPreview | undefined;
+	let previewLoading: Promise<DocumentPreview> | undefined;
+	let previewEditable = false;
 	const sandbox = new Sandbox(onEvent, { fitFrames: true });
+
+	function ensurePreview(): Promise<DocumentPreview> {
+		if (preview) return Promise.resolve(preview);
+		previewLoading ??= loadPreviewModule().then(({ DocumentPreview }) => {
+			preview = new DocumentPreview(serverDocHost, {
+				editable: previewEditable,
+			});
+			return preview;
+		});
+		return previewLoading;
+	}
 
 	let example: PlaygroundExample = EXAMPLES[0]!;
 	let files: OpenFile[] = [];
+	let loadToken = 0;
 	let peers: Peer[] = [];
 	let peerCount = 0;
 	let runToken = 0;
@@ -180,12 +197,48 @@ export function mountPlayground(root: HTMLElement): void {
 	let lastEvent = 0;
 
 	const file = (name: FileName) => files.find((open) => open.name === name);
+	const codeOf = (open: OpenFile) => open.editor?.value ?? open.code;
+	const setCodeOf = (open: OpenFile, value: string) => {
+		open.code = value;
+		open.editor?.setValue(value);
+	};
+	const markLineOf = (open: OpenFile, line: number | undefined) => {
+		open.markedLine = line;
+		open.editor?.markLine(line);
+	};
+
+	function mountEditor(
+		open: OpenFile,
+		token: number,
+	): Promise<CodeEditor | undefined> {
+		if (open.editor) return Promise.resolve(open.editor);
+		return loadEditorModule().then(({ createCodeEditor }) => {
+			if (token !== loadToken) return undefined;
+			if (open.editor) return open.editor;
+			const editor = createCodeEditor(open.panel, {
+				doc: open.code,
+				language: open.language,
+				label: `${open.name}, editable`,
+				onRun: () => void run(),
+				onChange: (value) => {
+					open.code = value;
+					syncExtensions();
+					clearTimeout(rerun);
+					rerun = setTimeout(() => void run(), RERUN_DELAY_MS);
+				},
+			});
+			if (open.markedLine !== undefined) editor.markLine(open.markedLine);
+			open.editor = editor;
+			return editor;
+		});
+	}
 
 	// ---------- Examples and files ----------
 
 	function load(next: PlaygroundExample): Promise<RunResult> {
+		const token = ++loadToken;
 		example = next;
-		for (const open of files) open.editor.destroy();
+		for (const open of files) open.editor?.destroy();
 		files = [];
 		tabs.replaceChildren();
 		editors.replaceChildren();
@@ -204,18 +257,13 @@ export function mountPlayground(root: HTMLElement): void {
 			tab.setAttribute("aria-controls", panel.id);
 			editors.append(panel);
 			tabs.append(tab);
-			const editor = createCodeEditor(panel, {
-				doc: code.replace(/\n$/, ""),
+			const open: OpenFile = {
+				name,
 				language,
-				label: `${name}, editable`,
-				onRun: () => void run(),
-				onChange: () => {
-					syncExtensions();
-					clearTimeout(rerun);
-					rerun = setTimeout(() => void run(), RERUN_DELAY_MS);
-				},
-			});
-			const open: OpenFile = { name, editor, tab, panel };
+				tab,
+				panel,
+				code: code.replace(/\n$/, ""),
+			};
 			files.push(open);
 			tab.addEventListener("click", () => select(name));
 			tab.addEventListener("keydown", (event) => {
@@ -234,17 +282,32 @@ export function mountPlayground(root: HTMLElement): void {
 				}
 			});
 		}
-		select(files[0]?.name ?? "client.ts");
+		const initial = files[0]?.name ?? "client.ts";
+		for (const open of files) {
+			const selected = open.name === initial;
+			open.tab.setAttribute("aria-selected", String(selected));
+			open.tab.tabIndex = selected ? 0 : -1;
+			open.panel.hidden = !selected;
+		}
 		peerCount = next.client === undefined ? 0 : next.peers;
 		peersSection.hidden = next.client === undefined;
 		// Browser peers keep the server's document; without them it's the one to type in.
-		preview.setEditable(next.client === undefined);
+		previewEditable = next.client === undefined;
+		preview?.setEditable(previewEditable);
 		const radio = examplePicker.querySelector<HTMLInputElement>(
 			`input[value="${next.id}"]`,
 		);
 		if (radio) radio.checked = true;
 		syncExtensions();
-		return run();
+		// Start the sandbox first so the browser frame and canvist WASM begin
+		// fetching immediately, then mount only the visible tab's CodeMirror
+		// on the next task so it doesn't delay the frame or stack onto load TBT.
+		const running = run();
+		const active = file(initial);
+		if (active) {
+			setTimeout(() => void mountEditor(active, token), 0);
+		}
+		return running;
 	}
 
 	function select(name: FileName): void {
@@ -253,6 +316,9 @@ export function mountPlayground(root: HTMLElement): void {
 			open.tab.setAttribute("aria-selected", String(selected));
 			open.tab.tabIndex = selected ? 0 : -1;
 			open.panel.hidden = !selected;
+			if (selected && !open.editor) {
+				void mountEditor(open, loadToken);
+			}
 		}
 	}
 
@@ -260,15 +326,19 @@ export function mountPlayground(root: HTMLElement): void {
 		const open = file(name);
 		if (open === undefined) return;
 		select(name);
-		open.editor.markLine(line);
-		const position = open.editor.view.state.doc.line(
-			Math.min(line, open.editor.view.state.doc.lines),
-		).from;
-		open.editor.view.dispatch({
-			selection: { anchor: position },
-			scrollIntoView: true,
+		markLineOf(open, line);
+		void mountEditor(open, loadToken).then((editor) => {
+			if (!editor) return;
+			editor.markLine(line);
+			const position = editor.view.state.doc.line(
+				Math.min(line, editor.view.state.doc.lines),
+			).from;
+			editor.view.dispatch({
+				selection: { anchor: position },
+				scrollIntoView: true,
+			});
+			editor.view.focus();
 		});
-		open.editor.view.focus();
 	}
 
 	examplePicker.addEventListener("change", (event) => {
@@ -292,10 +362,10 @@ export function mountPlayground(root: HTMLElement): void {
 		clearTimeout(rerun);
 		result = emptyResult();
 		log.clear();
-		preview.clear();
+		preview?.clear();
 		serverDocSection.hidden = true;
 		ports.textContent = "";
-		for (const open of files) open.editor.markLine(undefined);
+		for (const open of files) markLineOf(open, undefined);
 		for (const { peer, element } of peers) {
 			peer.remove();
 			element.remove();
@@ -310,7 +380,7 @@ export function mountPlayground(root: HTMLElement): void {
 			const listening = new Promise<void>((resolve) => {
 				onListening = resolve;
 			});
-			const settled = sandbox.runServer("server.ts", server.editor.value);
+			const settled = sandbox.runServer("server.ts", codeOf(server));
 			waits.push(settled);
 			// Peers connect once the server listens, or has finished starting without listening.
 			await Promise.race([settled, listening, delay(SERVER_START_MS)]);
@@ -374,10 +444,11 @@ export function mountPlayground(root: HTMLElement): void {
 		head.append(name, remove);
 		element.append(head);
 		peersGrid.append(element);
+		const htmlFile = file("index.html");
 		const peer = sandbox.addBrowser(element, {
 			file: "client.ts",
-			source: client.editor.value,
-			html: file("index.html")?.editor.value ?? "",
+			source: codeOf(client),
+			html: htmlFile ? codeOf(htmlFile) : "",
 			title: `Peer ${index + 1}: client.ts running`,
 			params: { name: `Peer ${index + 1}`, color },
 		});
@@ -457,17 +528,22 @@ export function mountPlayground(root: HTMLElement): void {
 					.join(" · ");
 				onListening?.();
 				return;
-			case "documents":
+			case "documents": {
+				const token = runToken;
 				result = { ...result, documents: event.documents };
 				serverDocSection.hidden = false;
-				preview.show(event.documents);
+				void ensurePreview().then((view) => {
+					if (token === runToken) view.show(event.documents);
+				});
+			}
 		}
 	}
 
 	function failed(source: string, fileName: FileName, error: RunError): void {
 		log.error(error, source);
 		lastErrorFile = fileName;
-		file(fileName)?.editor.markLine(error.line);
+		const target = file(fileName);
+		if (target) markLineOf(target, error.line);
 		const entry = error.line === undefined
 			? { source, file: fileName, message: error.message }
 			: { source, file: fileName, message: error.message, line: error.line };
@@ -506,7 +582,7 @@ export function mountPlayground(root: HTMLElement): void {
 		let reason = "This example has no code to switch extensions in.";
 		for (const open of files) {
 			if (open.name === "index.html") continue;
-			const read = readExtensionList(open.editor.value, catalog);
+			const read = readExtensionList(codeOf(open), catalog);
 			if (read.ok) managed.push({ open, list: read.list });
 			else if (managed.length === 0) reason = read.reason;
 		}
@@ -531,8 +607,9 @@ export function mountPlayground(root: HTMLElement): void {
 	function setExtensions(names: readonly string[]): boolean {
 		const { managed } = managedFiles();
 		for (const { open, list } of managed) {
-			open.editor.setValue(
-				writeExtensionList(open.editor.value, list, names, catalog),
+			setCodeOf(
+				open,
+				writeExtensionList(codeOf(open), list, names, catalog),
 			);
 		}
 		return managed.length > 0;
@@ -540,11 +617,19 @@ export function mountPlayground(root: HTMLElement): void {
 
 	for (const checkbox of checkboxes) {
 		checkbox.addEventListener("change", () => {
-			setExtensions(
-				checkboxes.filter((candidate) => candidate.checked).map((candidate) =>
-					candidate.value
-				),
-			);
+			if (
+				setExtensions(
+					checkboxes.filter((candidate) => candidate.checked).map((candidate) =>
+						candidate.value
+					),
+				)
+			) {
+				// If CodeMirror is not yet mounted for a modified file, schedule rerun.
+				if (files.every((open) => !open.editor)) {
+					clearTimeout(rerun);
+					rerun = setTimeout(() => void run(), RERUN_DELAY_MS);
+				}
+			}
 		});
 	}
 
@@ -568,7 +653,10 @@ export function mountPlayground(root: HTMLElement): void {
 			}
 			return load(next);
 		},
-		read: (name) => file(name)?.editor.value,
+		read: (name) => {
+			const open = file(name);
+			return open ? codeOf(open) : undefined;
+		},
 		write(name, code) {
 			const open = file(name);
 			if (open === undefined) {
@@ -576,7 +664,7 @@ export function mountPlayground(root: HTMLElement): void {
 					new Error(`The "${example.id}" example has no ${name}`),
 				);
 			}
-			open.editor.setValue(code);
+			setCodeOf(open, code);
 			return run();
 		},
 		run,

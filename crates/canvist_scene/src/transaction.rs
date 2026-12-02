@@ -11,6 +11,69 @@ use crate::Scene;
 use crate::SceneError;
 use crate::Step;
 
+/// Tracks touched node ids without allocating a hash set for small
+/// single-node or few-node transactions.
+#[derive(Debug)]
+enum TouchedSet {
+	Small { items: [NodeId; 8], len: usize },
+	Large(FxHashSet<NodeId>),
+}
+
+impl Default for TouchedSet {
+	fn default() -> Self {
+		Self::Small {
+			items: [NodeId::ROOT; 8],
+			len: 0,
+		}
+	}
+}
+
+impl TouchedSet {
+	fn insert(&mut self, id: NodeId) {
+		match self {
+			Self::Small { items, len } => {
+				if items[..*len].contains(&id) {
+					return;
+				}
+				if *len < items.len() {
+					items[*len] = id;
+					*len += 1;
+				} else {
+					let mut set =
+						FxHashSet::with_capacity_and_hasher(16, rustc_hash::FxBuildHasher);
+					set.extend(items.iter().copied());
+					set.insert(id);
+					*self = Self::Large(set);
+				}
+			}
+			Self::Large(set) => {
+				set.insert(id);
+			}
+		}
+	}
+
+	fn extend(&mut self, ids: impl IntoIterator<Item = NodeId>) {
+		for id in ids {
+			self.insert(id);
+		}
+	}
+
+	fn into_sorted_existing(self, scene: &Scene) -> Vec<NodeId> {
+		let mut touched: Vec<NodeId> = match self {
+			Self::Small { items, len } => {
+				items[..len]
+					.iter()
+					.copied()
+					.filter(|&id| scene.contains(id))
+					.collect()
+			}
+			Self::Large(set) => set.into_iter().filter(|&id| scene.contains(id)).collect(),
+		};
+		touched.sort_unstable();
+		touched
+	}
+}
+
 /// Applies steps to a scene and records what changed.
 ///
 /// Steps apply eagerly, so later steps see earlier ones. Call
@@ -21,7 +84,7 @@ pub struct Transaction<'scene> {
 	scene: &'scene mut Scene,
 	steps: Vec<Step>,
 	inverses: Vec<Step>,
-	touched: FxHashSet<NodeId>,
+	touched: TouchedSet,
 	structural: bool,
 	finished: bool,
 }
@@ -33,7 +96,7 @@ impl<'scene> Transaction<'scene> {
 			scene,
 			steps: Vec::new(),
 			inverses: Vec::new(),
-			touched: FxHashSet::default(),
+			touched: TouchedSet::default(),
 			structural: false,
 			finished: false,
 		}
@@ -53,7 +116,7 @@ impl<'scene> Transaction<'scene> {
 
 	/// Apply one step. On error nothing changes and earlier steps remain.
 	pub fn step(&mut self, step: Step) -> Result<(), SceneError> {
-		let applied = step.clone().apply(self.scene)?;
+		let applied = step.apply_ref(self.scene)?;
 		self.steps.push(step);
 		self.inverses.push(applied.inverse);
 		self.touched.extend(applied.touched);
@@ -176,11 +239,7 @@ impl<'scene> Transaction<'scene> {
 	#[must_use]
 	pub fn commit(mut self) -> SceneCommit {
 		self.finished = true;
-		let mut touched: Vec<NodeId> = std::mem::take(&mut self.touched)
-			.into_iter()
-			.filter(|&id| self.scene.contains(id))
-			.collect();
-		touched.sort_unstable();
+		let touched = std::mem::take(&mut self.touched).into_sorted_existing(self.scene);
 
 		SceneCommit {
 			steps: std::mem::take(&mut self.steps),

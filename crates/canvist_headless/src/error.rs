@@ -59,7 +59,7 @@ pub enum HeadlessError {
 	#[error("the document is already shared")]
 	AlreadyShared,
 	/// A Yjs update or sync message failed.
-	#[cfg(feature = "collab")]
+	#[cfg(feature = "collab-local")]
 	#[error(transparent)]
 	Collab(#[from] canvist_collab::CollabError),
 	/// Layout failed while rendering.
@@ -159,7 +159,7 @@ impl HeadlessError {
 			Self::Snapshot(_) => ErrorCode::Snapshot,
 			Self::NotShared => ErrorCode::NotShared,
 			Self::AlreadyShared => ErrorCode::AlreadyShared,
-			#[cfg(feature = "collab")]
+			#[cfg(feature = "collab-local")]
 			Self::Collab(_) => ErrorCode::Collab,
 			#[cfg(feature = "ssr")]
 			Self::Layout(_) => ErrorCode::Render,

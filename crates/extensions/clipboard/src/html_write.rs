@@ -57,8 +57,46 @@ pub fn to_html(schema: &Schema, slice: &Slice) -> String {
 	html
 }
 
+/// Serialize a [`canvist_model::Document`] directly to HTML without cloning
+/// its blocks into an intermediate [`Slice`].
+#[must_use]
+pub fn to_html_document(doc: &canvist_model::Document) -> String {
+	let mut html = String::with_capacity(doc.block_count().saturating_mul(32));
+
+	for &id in doc.children(None) {
+		write_doc_block(doc, id, &mut html);
+	}
+
+	html
+}
+
 fn attr_int(attrs: &Attrs, key: &str) -> Option<i64> {
 	attrs.get(key).and_then(Value::as_int)
+}
+
+fn write_doc_block(doc: &canvist_model::Document, id: canvist_model::BlockId, html: &mut String) {
+	let Some(block) = doc.block(id) else {
+		return;
+	};
+	let schema = doc.schema();
+	let name = schema.block(block.kind()).name.as_ref();
+
+	match block.content() {
+		canvist_model::Content::Inline(text) => {
+			write_text_block(schema, name, block.attrs(), text, html);
+		}
+		canvist_model::Content::Blocks(children) => {
+			let (open, close) = container_tags(name, block.attrs());
+			html.push_str(&open);
+
+			for &child in children {
+				write_doc_block(doc, child, html);
+			}
+
+			html.push_str(close);
+		}
+		canvist_model::Content::Leaf => write_leaf(name, block.attrs(), html),
+	}
 }
 
 /// One block: a text block, a container around its children, or a leaf.
@@ -370,17 +408,16 @@ fn path_data(points: &[f64]) -> String {
 }
 
 /// A finite number as HTML writes it: whole numbers without a fraction.
-/// It goes through `serde_json`, whose float writer the bindings already
-/// carry, rather than `f64`'s `Display`, which would add Rust's float
-/// formatting to every WebAssembly build.
+/// Uses `canvist_model::write_finite_f64` rather than `serde_json` or `f64`'s
+/// `Display`, avoiding large float-formatting tables in WebAssembly builds.
 fn float_text(number: f64) -> Option<String> {
-	const EXACT: f64 = 9_007_199_254_740_992.0;
-
-	if number.fract() == 0.0 && number.abs() < EXACT {
-		return Some((number as i64).to_string());
+	if !number.is_finite() {
+		return None;
 	}
 
-	serde_json::Number::from_f64(number).map(|number| number.to_string())
+	let mut out = String::new();
+	canvist_model::write_finite_f64(number, false, &mut out);
+	Some(out)
 }
 
 /// A cell's opening tag, with its spans when they are more than one and
@@ -414,11 +451,27 @@ fn cell_tag(tag: &str, attrs: &Attrs) -> String {
 /// and task items carry their attributes on the opening tag; an unknown
 /// container is a `<div data-type>`.
 fn container_tags(name: &str, attrs: &Attrs) -> (String, &'static str) {
+	if let Some(tags) = extra_container_tags(gated(name), attrs) {
+		return tags;
+	}
+
 	match gated(name) {
 		"blockquote" => ("<blockquote>".to_owned(), "</blockquote>"),
 		"bulletList" => ("<ul>".to_owned(), "</ul>"),
 		"orderedList" => (ordered_list_tag(attrs), "</ol>"),
 		"listItem" => ("<li>".to_owned(), "</li>"),
+		"taskList" => ("<ul data-type=\"taskList\">".to_owned(), "</ul>"),
+		"taskItem" => {
+			let checked = flag(attrs, "checked");
+			let open = format!("<li data-type=\"taskItem\" data-checked=\"{checked}\">");
+			(open, "</li>")
+		}
+		_ => (format!("<div data-type=\"{}\">", escape(name)), "</div>"),
+	}
+}
+
+fn extra_container_tags(name: &str, attrs: &Attrs) -> Option<(String, &'static str)> {
+	Some(match name {
 		"table" if TABLE => ("<table><tbody>".to_owned(), "</tbody></table>"),
 		"tableRow" if TABLE => ("<tr>".to_owned(), "</tr>"),
 		"tableCell" if TABLE => (cell_tag("td", attrs), "</td>"),
@@ -433,14 +486,8 @@ fn container_tags(name: &str, attrs: &Attrs) -> (String, &'static str) {
 				"</div>",
 			)
 		}
-		"taskList" => ("<ul data-type=\"taskList\">".to_owned(), "</ul>"),
-		"taskItem" => {
-			let checked = flag(attrs, "checked");
-			let open = format!("<li data-type=\"taskItem\" data-checked=\"{checked}\">");
-			(open, "</li>")
-		}
-		_ => (format!("<div data-type=\"{}\">", escape(name)), "</div>"),
-	}
+		_ => return None,
+	})
 }
 
 /// `<ol>`, with its `start` when it is not one.
@@ -531,6 +578,10 @@ fn mark_tags(schema: &Schema, mark: &Mark) -> (String, &'static str) {
 	let name = schema.mark(mark.kind).name.as_ref();
 	let attrs = &mark.attrs;
 
+	if let Some(tags) = extra_mark_tags(gated(name), attrs) {
+		return tags;
+	}
+
 	match gated(name) {
 		"bold" => ("<strong>".to_owned(), "</strong>"),
 		"italic" => ("<em>".to_owned(), "</em>"),
@@ -538,6 +589,12 @@ fn mark_tags(schema: &Schema, mark: &Mark) -> (String, &'static str) {
 		"strike" => ("<s>".to_owned(), "</s>"),
 		"code" => ("<code>".to_owned(), "</code>"),
 		"link" => (link_tag(attrs), "</a>"),
+		_ => (span_tag(&[("data-mark", name)]), "</span>"),
+	}
+}
+
+fn extra_mark_tags(name: &str, attrs: &Attrs) -> Option<(String, &'static str)> {
+	Some(match name {
 		"subscript" if SUBSCRIPT => ("<sub>".to_owned(), "</sub>"),
 		"superscript" if SUPERSCRIPT => ("<sup>".to_owned(), "</sup>"),
 		"highlight" if HIGHLIGHT => (highlight_tag(attrs), "</mark>"),
@@ -546,22 +603,13 @@ fn mark_tags(schema: &Schema, mark: &Mark) -> (String, &'static str) {
 			let effect = text_attr(attrs, "effect").unwrap_or("wave");
 			(span_tag(&[("data-kinetic", effect)]), "</span>")
 		}
-		"comment" if COMMENTS => {
-			let threads: Vec<&str> = attrs
-				.get("threads")
-				.and_then(Value::as_array)
-				.unwrap_or_default()
-				.iter()
-				.filter_map(Value::as_str)
-				.collect();
-			let threads = threads.join(" ");
-			let tag = span_tag(&[("data-type", "comment"), ("data-threads", &threads)]);
-			(tag, "</span>")
-		}
+		"comment" if COMMENTS => (comment_mark_tag(attrs), "</span>"),
 		"conditional" if CONDITIONAL => {
 			let when = text_attr(attrs, "when").unwrap_or_default();
-			let tag = span_tag(&[("data-type", "conditional"), ("data-when", when)]);
-			(tag, "</span>")
+			(
+				span_tag(&[("data-type", "conditional"), ("data-when", when)]),
+				"</span>",
+			)
 		}
 		"hashtag" if HASHTAG => {
 			let tag = match text_attr(attrs, "tag") {
@@ -571,8 +619,21 @@ fn mark_tags(schema: &Schema, mark: &Mark) -> (String, &'static str) {
 
 			(tag, "</span>")
 		}
-		_ => (span_tag(&[("data-mark", name)]), "</span>"),
-	}
+		_ => return None,
+	})
+}
+
+fn comment_mark_tag(attrs: &Attrs) -> String {
+	let threads: Vec<&str> = attrs
+		.get("threads")
+		.and_then(Value::as_array)
+		.unwrap_or_default()
+		.iter()
+		.filter_map(Value::as_str)
+		.collect();
+	let threads = threads.join(" ");
+
+	span_tag(&[("data-type", "comment"), ("data-threads", &threads)])
 }
 
 /// A `<span>` opening tag with these attributes.

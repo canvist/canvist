@@ -136,8 +136,8 @@ struct Entry {
 pub struct UndoHistory {
 	config: HistoryConfig,
 	grouping: UndoGrouping,
-	done: Vec<Entry>,
-	undone: Vec<Entry>,
+	done: std::collections::VecDeque<Entry>,
+	undone: std::collections::VecDeque<Entry>,
 }
 
 impl UndoHistory {
@@ -159,18 +159,18 @@ impl UndoHistory {
 
 	/// Revert the newest entry of `from` and push its inverse onto `to`.
 	fn revert(
-		from: &mut Vec<Entry>,
-		to: &mut Vec<Entry>,
+		from: &mut std::collections::VecDeque<Entry>,
+		to: &mut std::collections::VecDeque<Entry>,
 		state: &mut EditorState,
 	) -> CommandResult {
-		let Some(entry) = from.pop() else {
+		let Some(entry) = from.pop_back() else {
 			return Ok(None);
 		};
 		let steps = entry.inverses.iter().rev().cloned();
 		let update =
 			state.apply_steps(steps, entry.kind, Origin::History, Some(entry.selection))?;
 
-		to.push(Entry {
+		to.push_back(Entry {
 			inverses: update.commit.inverses.clone(),
 			selection: entry.selection_after,
 			selection_after: entry.selection,
@@ -210,7 +210,7 @@ impl History for UndoHistory {
 		self.undone.clear();
 
 		if self.grouping.joins(update, now) {
-			if let Some(last) = self.done.last_mut() {
+			if let Some(last) = self.done.back_mut() {
 				last.inverses.extend(update.commit.inverses.iter().cloned());
 				last.selection_after = update.selection;
 				last.at = now;
@@ -219,7 +219,7 @@ impl History for UndoHistory {
 			return;
 		}
 
-		self.done.push(Entry {
+		self.done.push_back(Entry {
 			inverses: update.commit.inverses.clone(),
 			selection: update.selection_before,
 			selection_after: update.selection,
@@ -228,7 +228,7 @@ impl History for UndoHistory {
 		});
 
 		if self.done.len() > self.config.depth {
-			self.done.remove(0);
+			self.done.pop_front();
 		}
 	}
 

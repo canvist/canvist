@@ -130,7 +130,7 @@ impl Item {
 
 		let local = from - self.range.start..to - self.range.start;
 
-		advances_within(slice(text, &self.range), &measured.advances, local)
+		advances_within(slice(text, &self.range), measured, local)
 	}
 
 	/// The grapheme clusters of the item from byte `from` on, each as its end
@@ -142,35 +142,7 @@ impl Item {
 		text: &'a str,
 		from: u32,
 	) -> impl Iterator<Item = (u32, f32)> + 'a {
-		let start = from.max(self.range.start);
-		let item = slice(text, &self.range);
-		let local = (start - self.range.start) as usize;
-		let (rest, advances, atomic): (&str, &[f32], _) =
-			if let ItemKind::Text { measured, .. } = &self.kind {
-				(
-					item.get(local..).unwrap_or_default(),
-					&measured.advances,
-					None,
-				)
-			} else {
-				let step = (self.range.end, self.span(text, start, self.range.end));
-				("", &[], Some(step))
-			};
-		let mut index = char_starts(&item.as_bytes()[..local.min(item.len())]);
-
-		let graphemes = rest.grapheme_indices(true).map(move |(offset, grapheme)| {
-			let range = start + offset as u32..start + (offset + grapheme.len()) as u32;
-			let chars = grapheme.chars().count();
-			let width = if range == self.range {
-				self.width
-			} else {
-				sum(advances.iter().skip(index).take(chars))
-			};
-			index += chars;
-			(range.end, width)
-		});
-
-		graphemes.chain(atomic)
+		GraphemeSpans::new(self, text, from)
 	}
 
 	/// The width of trailing spaces from byte `from` to the item end.
@@ -181,26 +153,136 @@ impl Item {
 				let item = slice(text, &self.range);
 				let trimmed = item.trim_end_matches(' ');
 				let spaces = item.len() - trimmed.len();
+
+				if spaces == 0 {
+					return 0.0;
+				}
+
 				let start = (self.range.start + trimmed.len() as u32).max(from);
 				let count = (self.range.end - start).min(spaces as u32) as usize;
-				measured.advances.iter().rev().take(count).sum()
+				measured.char_advances().iter().rev().take(count).sum()
 			}
 			ItemKind::Break | ItemKind::Embed(_) => 0.0,
 		}
 	}
 }
 
+struct GraphemeSpans<'a> {
+	item: &'a Item,
+	start: u32,
+	advances: &'a [f32],
+	index: usize,
+	ascii_pos: usize,
+	ascii_len: usize,
+	graphemes: Option<unicode_segmentation::GraphemeIndices<'a>>,
+	atomic: Option<(u32, f32)>,
+}
+
+impl<'a> GraphemeSpans<'a> {
+	fn new(item: &'a Item, text: &'a str, from: u32) -> Self {
+		let start = from.max(item.range.start);
+		let slice_text = slice(text, &item.range);
+		let local = (start - item.range.start) as usize;
+		let (rest, advances, is_ascii, atomic): (&str, &[f32], bool, _) =
+			if let ItemKind::Text { measured, .. } = &item.kind {
+				(
+					slice_text.get(local..).unwrap_or_default(),
+					measured.char_advances(),
+					measured.is_ascii(),
+					None,
+				)
+			} else {
+				let step = (item.range.end, item.span(text, start, item.range.end));
+				("", &[], false, Some(step))
+			};
+		let fast_ascii = is_ascii && !rest.as_bytes().contains(&b'\r');
+		let index = if is_ascii {
+			local.min(slice_text.len())
+		} else {
+			char_starts(&slice_text.as_bytes()[..local.min(slice_text.len())])
+		};
+
+		Self {
+			item,
+			start,
+			advances,
+			index,
+			ascii_pos: 0,
+			ascii_len: if fast_ascii { rest.len() } else { 0 },
+			graphemes: (!fast_ascii).then(|| rest.grapheme_indices(true)),
+			atomic,
+		}
+	}
+
+	fn next_ascii(&mut self) -> Option<(u32, f32)> {
+		if self.ascii_pos >= self.ascii_len {
+			return self.atomic.take();
+		}
+
+		let next_pos = self.ascii_pos + 1;
+		let end = self.start + next_pos as u32;
+		let width = if self.start + self.ascii_pos as u32 == self.item.range.start
+			&& end == self.item.range.end
+		{
+			self.item.width
+		} else {
+			self.advances.get(self.index).copied().unwrap_or(0.0)
+		};
+		self.ascii_pos = next_pos;
+		self.index += 1;
+
+		Some((end, width))
+	}
+}
+
+impl Iterator for GraphemeSpans<'_> {
+	type Item = (u32, f32);
+
+	fn next(&mut self) -> Option<Self::Item> {
+		if self.graphemes.is_none() {
+			return self.next_ascii();
+		}
+
+		if let Some(iter) = &mut self.graphemes
+			&& let Some((offset, grapheme)) = iter.next()
+		{
+			let range = self.start + offset as u32..self.start + (offset + grapheme.len()) as u32;
+			let chars = grapheme.chars().count();
+			let width = if range == self.item.range {
+				self.item.width
+			} else {
+				sum(self.advances.iter().skip(self.index).take(chars))
+			};
+			self.index += chars;
+
+			return Some((range.end, width));
+		}
+
+		self.atomic.take()
+	}
+}
+
 /// The summed advances of the chars of `text` that start inside the byte
-/// range `range`. Chars before it are counted, not decoded, so a span deep
-/// inside a long word costs little more than the span itself.
-fn advances_within(text: &str, advances: &[f32], range: Range<u32>) -> f32 {
+/// range `range`.
+fn advances_within(text: &str, measured: &Measured, range: Range<u32>) -> f32 {
 	let bytes = text.as_bytes();
 	let end = (range.end as usize).min(bytes.len());
 	let start = (range.start as usize).min(end);
-	let first = char_starts(&bytes[..start]);
-	let count = char_starts(&bytes[start..end]);
 
-	sum(advances.iter().skip(first).take(count))
+	if start >= end {
+		return 0.0;
+	}
+
+	let (first, count) = if measured.is_ascii() {
+		(start, end - start)
+	} else {
+		(
+			char_starts(&bytes[..start]),
+			char_starts(&bytes[start..end]),
+		)
+	};
+
+	measured.sum_range(first, count)
 }
 
 /// The number of chars that start in `bytes`: every byte that does not
@@ -324,14 +406,31 @@ pub(crate) fn itemize_window(
 		.skip_while(|run| run.range.end <= window.range.start)
 		.take_while(|run| run.range.start < window.range.end);
 
+	let mut mark_cache: Vec<(&canvist_model::MarkSet, u16)> = Vec::new();
+
 	for run in runs {
-		let style = context.styles.run_style(base, run.marks);
 		let range = run.range.start.max(window.range.start)..run.range.end.min(window.range.end);
 
 		if let Some(embed) = run.embed {
+			let style = context.styles.run_style(base, run.marks);
 			builder.embed(context, range, &style, embed);
+		} else if run.marks.is_empty() {
+			builder.text_run(range, 0);
 		} else {
-			let index = builder.style(style, context.cache);
+			let index = if let Some(&(_, cached)) =
+				mark_cache.iter().find(|&&(marks, _)| marks == run.marks)
+			{
+				cached
+			} else {
+				let style = context.styles.run_style(base, run.marks);
+				let index = builder.style(style, context.cache);
+
+				if mark_cache.len() < 16 {
+					mark_cache.push((run.marks, index));
+				}
+
+				index
+			};
 			builder.text_run(range, index);
 		}
 	}
@@ -709,7 +808,7 @@ fn letter_spaced(text: &str, measured: &Arc<Measured>, spacing: f32) -> Arc<Meas
 		return measured.clone();
 	}
 
-	let mut advances = measured.advances.to_vec();
+	let mut advances = measured.char_advances().to_vec();
 	let starts = grapheme_boundaries(text);
 	let mut boundary = starts.iter().peekable();
 
@@ -723,11 +822,7 @@ fn letter_spaced(text: &str, measured: &Arc<Measured>, spacing: f32) -> Arc<Meas
 		}
 	}
 
-	let width = advances.iter().sum();
-	Arc::new(Measured {
-		advances: advances.into_boxed_slice(),
-		width,
-	})
+	Arc::new(Measured::new(text, advances))
 }
 
 /// Grapheme cluster boundaries of `text`, including 0 and `text.len()`.

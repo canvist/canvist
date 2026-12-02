@@ -496,7 +496,7 @@ impl<'a> ChildResolver<'a> {
 			ids.extend(self.lookup(owner, child)?);
 		}
 
-		ids.sort_unstable();
+		crate::sort_small_by_key(&mut ids, |id| *id);
 		ids.dedup();
 		Ok(ids)
 	}
@@ -562,7 +562,7 @@ fn resolve_mark(
 		.filter_map(|name| names.get(name));
 	excludes.extend(registered.map(|&other| MarkTypeId(other)));
 
-	excludes.sort_unstable();
+	crate::sort_small_by_key(&mut excludes, |id| *id);
 	excludes.dedup();
 
 	Ok(MarkType {

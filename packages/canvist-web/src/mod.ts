@@ -19,6 +19,12 @@
  *
  * @module
  */
+import type { Extensions, StarterKit } from "@canvist/core";
+import { WebEditor } from "../wasm/canvist_web.js";
+import { Editor, type EditorOptions } from "./editor.ts";
+import { load } from "./load.ts";
+import type { Plugins } from "./plugin.ts";
+
 export type {
 	CanvistError,
 	CommandName,
@@ -43,7 +49,6 @@ export type {
 export * from "@canvist/core/extensions";
 export {
 	borderScale,
-	createEditor,
 	detectBreaks,
 	Editor,
 	type EditorOptions,
@@ -60,3 +65,31 @@ export { load, type WasmSource } from "./load.ts";
 export { CanvasMeasurer, type MeasureListener } from "./measure.ts";
 export { detectPlatform, type KeyPlatform } from "./platform.ts";
 export type { Plugin, PluginApis, PluginContext, Plugins } from "./plugin.ts";
+
+/**
+ * Create an editor that renders into `element`.
+ *
+ * The element becomes the editor: give it a width (the document wraps to
+ * its content box) and, for a scrolling editor, a height and
+ * `overflow: auto`. Without a height it grows with the document and the
+ * page scrolls. Don't put padding on it; pad a wrapper instead, as with
+ * server-rendered `.cv-doc`.
+ *
+ * ```ts
+ * const editor = await createEditor(element, {
+ * 	content: { format: "markdown", input: "# Hello" },
+ * });
+ * editor.commands.toggleBold();
+ * ```
+ */
+export async function createEditor<
+	const E extends Extensions = StarterKit,
+	const P extends Plugins = [],
+>(
+	element: HTMLElement,
+	options: EditorOptions<E, P> = {},
+): Promise<Editor<E, P>> {
+	await load(options.wasm);
+
+	return new Editor(element, options, (...args) => new WebEditor(...args));
+}

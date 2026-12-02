@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 
 use canvist_core::Editor;
 use canvist_core::EditorBuilder;
+use canvist_core::EditorTemplate;
+use canvist_core::ExtensionMeta;
 use canvist_core::Platform;
 use canvist_model::Document;
 use canvist_model::Schema;
@@ -39,7 +41,7 @@ type Configure<H> = dyn Fn(&mut EditorBuilder) -> H + Send + Sync;
 pub struct Engine<H = ()> {
 	configure: Arc<Configure<H>>,
 	handles: H,
-	schema: Arc<Schema>,
+	template: EditorTemplate,
 	/// Built on first use: most hosts never ask for it.
 	metadata: Arc<OnceLock<Json>>,
 	client: u32,
@@ -51,7 +53,7 @@ impl<H: Copy> Clone for Engine<H> {
 		Self {
 			configure: self.configure.clone(),
 			handles: self.handles,
-			schema: self.schema.clone(),
+			template: self.template.clone(),
 			metadata: self.metadata.clone(),
 			client: self.client,
 			platform: self.platform,
@@ -112,22 +114,24 @@ impl<H: Copy> Engine<H> {
 	/// # Ok::<(), canvist_headless::HeadlessError>(())
 	/// ```
 	///
-	/// `configure` runs again for every document, because each document owns
-	/// its own editor. It must register the same extensions every time.
+	/// Extensions are compiled once into a shared [`EditorTemplate`] so
+	/// creating or parsing documents does not rebuild the schema, keymaps, or
+	/// input rules.
 	pub fn new(
 		configure: impl Fn(&mut EditorBuilder) -> H + Send + Sync + 'static,
 	) -> Result<Self, HeadlessError> {
-		let mut builder = Editor::builder();
+		let platform = Platform::default();
+		let mut builder = Editor::builder().platform(platform);
 		let handles = configure(&mut builder);
-		let editor = builder.build().map_err(HeadlessError::Config)?;
+		let template = builder.compile().map_err(HeadlessError::Config)?;
 
 		Ok(Self {
 			configure: Arc::new(configure),
 			handles,
-			schema: editor.schema().clone(),
+			template,
 			metadata: Arc::new(OnceLock::new()),
 			client: 1,
-			platform: Platform::default(),
+			platform,
 		})
 	}
 
@@ -143,7 +147,17 @@ impl<H: Copy> Engine<H> {
 	/// or Ctrl. The default is [`Platform::Other`], where it is Ctrl.
 	#[must_use]
 	pub fn with_platform(mut self, platform: Platform) -> Self {
-		self.platform = platform;
+		if platform != self.platform {
+			let mut builder = Editor::builder().platform(platform);
+			(self.configure)(&mut builder);
+
+			if let Ok(template) = builder.compile() {
+				self.template = template;
+			}
+
+			self.platform = platform;
+		}
+
 		self
 	}
 
@@ -156,7 +170,7 @@ impl<H: Copy> Engine<H> {
 	/// The schema the extensions describe.
 	#[must_use]
 	pub fn schema(&self) -> &Arc<Schema> {
-		&self.schema
+		self.template.schema()
 	}
 
 	/// What every extension adds (blocks, marks, embeds, commands, queries,
@@ -164,12 +178,13 @@ impl<H: Copy> Engine<H> {
 	#[must_use]
 	pub fn metadata(&self) -> &Json {
 		self.metadata.get_or_init(|| {
-			let mut builder = Editor::builder();
-			(self.configure)(&mut builder);
-			builder
-				.build()
-				.expect("`Engine::new` built the same extensions without error")
-				.metadata_json()
+			Json::Array(
+				self.template
+					.metadata()
+					.iter()
+					.map(ExtensionMeta::to_json)
+					.collect(),
+			)
 		})
 	}
 
@@ -181,19 +196,28 @@ impl<H: Copy> Engine<H> {
 
 	/// A document with one empty paragraph.
 	pub fn create(&self) -> Result<Doc, HeadlessError> {
-		self.wrap(Document::new(self.schema.clone(), self.client))
+		self.wrap(Document::new(self.template.schema().clone(), self.client))
 	}
 
 	/// Read `input` as `format`. JSON must fit the schema; HTML, Markdown,
 	/// and text fall back to paragraphs and plain text for anything the
 	/// schema has no type for, so they never fail on content.
 	pub fn parse(&self, format: Format, input: &str) -> Result<Doc, HeadlessError> {
-		self.wrap(format::read(&self.schema, self.client, format, input)?)
+		self.wrap(format::read(
+			self.template.schema(),
+			self.client,
+			format,
+			input,
+		)?)
 	}
 
 	/// Read ProseMirror or TipTap JSON that is already parsed.
 	pub fn from_json(&self, json: &Json) -> Result<Doc, HeadlessError> {
-		self.wrap(Document::from_json(self.schema.clone(), self.client, json)?)
+		self.wrap(Document::from_json(
+			self.template.schema().clone(),
+			self.client,
+			json,
+		)?)
 	}
 
 	/// Recreate the document a [`Snapshot`] captured, with its block ids and
@@ -216,13 +240,7 @@ impl<H: Copy> Engine<H> {
 	/// An editor for `doc`, configured with this engine's extensions. `doc`
 	/// must use this engine's schema.
 	pub(crate) fn editor(&self, doc: Document) -> Result<Editor, HeadlessError> {
-		debug_assert!(Arc::ptr_eq(doc.schema(), &self.schema));
-		let mut builder = Editor::builder()
-			.client(self.client)
-			.platform(self.platform);
-		(self.configure)(&mut builder);
-		builder
-			.build_with(|_, _| Ok(doc))
-			.map_err(HeadlessError::Config)
+		debug_assert!(Arc::ptr_eq(doc.schema(), self.template.schema()));
+		self.template.open(doc).map_err(HeadlessError::Config)
 	}
 }

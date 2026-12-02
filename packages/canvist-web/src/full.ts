@@ -27,8 +27,47 @@ import { Editor, type EditorOptions } from "./editor.ts";
 import type { WasmSource } from "./load.ts";
 import type { Plugins } from "./plugin.ts";
 
+export type {
+	CanvistError,
+	CommandName,
+	CommandParams,
+	Commands,
+	Content,
+	DocJson,
+	ErrorCode,
+	ExtensionDescriptor,
+	Extensions,
+	Format,
+	Position,
+	Queries,
+	QueryName,
+	QueryParams,
+	QueryResult,
+	Range,
+	Registered,
+	StarterKit,
+	ThemeOptions,
+} from "@canvist/core";
+export * from "@canvist/core/extensions";
 export * from "@canvist/core/extras";
-export * from "./mod.ts";
+export {
+	borderScale,
+	detectBreaks,
+	Editor,
+	type EditorOptions,
+	type EditorStats,
+	type FrameReport,
+	type Geometry,
+	type InputLatency,
+	type LineBreaks,
+	pixelGrid,
+} from "./editor.ts";
+export { familyName, FontWatcher } from "./font-watcher.ts";
+export { type InputMode, usesEditContext } from "./input.ts";
+export type { WasmSource } from "./load.ts";
+export { CanvasMeasurer, type MeasureListener } from "./measure.ts";
+export { detectPlatform, type KeyPlatform } from "./platform.ts";
+export type { Plugin, PluginApis, PluginContext, Plugins } from "./plugin.ts";
 
 const loading = loadOnce<WasmSource>(async (source) => {
 	await init({

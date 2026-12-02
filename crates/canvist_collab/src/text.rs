@@ -34,6 +34,10 @@ const ITEM_UTF8: u32 = EMBED_CHAR.len_utf8() as u32;
 
 /// The UTF-16 length of `text`.
 pub(crate) fn utf16_len(text: &str) -> u32 {
+	if text.is_ascii() {
+		return text.len() as u32;
+	}
+
 	text.chars().map(|ch| ch.len_utf16() as u32).sum()
 }
 
@@ -50,8 +54,22 @@ impl Cursor {
 	/// Move forward `units` UTF-16 code units through `text`, returning
 	/// `None` if that runs past the end or splits a surrogate pair.
 	pub(crate) fn advance(&mut self, text: &str, units: u32) -> Option<()> {
+		let rest = text.get(self.utf8 as usize..)?;
+
+		if rest.is_ascii() {
+			let len = rest.len() as u32;
+
+			if units > len {
+				return None;
+			}
+
+			self.utf8 += units;
+			self.utf16 += units;
+			return Some(());
+		}
+
 		let target = self.utf16 + units;
-		let mut chars = text.get(self.utf8 as usize..)?.chars();
+		let mut chars = rest.chars();
 
 		while self.utf16 < target {
 			let ch = chars.next()?;

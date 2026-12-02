@@ -102,14 +102,14 @@ mod named;
 mod position;
 mod snapshot;
 
-#[cfg(feature = "collab")]
+#[cfg(feature = "collab-local")]
 mod collab;
 #[cfg(feature = "scene")]
 mod scene;
 #[cfg(feature = "ssr")]
 mod ssr;
 
-#[cfg(feature = "collab")]
+#[cfg(feature = "collab-local")]
 pub use canvist_collab;
 pub use canvist_core;
 #[cfg(feature = "starter-kit")]
@@ -119,11 +119,11 @@ pub use canvist_layout;
 pub use canvist_model;
 #[cfg(feature = "scene")]
 pub use canvist_scene;
-#[cfg(feature = "collab")]
+#[cfg(feature = "collab-local")]
 pub use collab::SyncReply;
-#[cfg(feature = "collab")]
+#[cfg(feature = "collab-local")]
 pub use collab::Validation;
-#[cfg(feature = "collab")]
+#[cfg(feature = "collab-local")]
 pub use collab::join_message;
 pub use doc::Doc;
 pub use engine::Engine;

@@ -42,7 +42,7 @@ youtube = []
 [dependencies]
 canvist_core = { workspace = true }
 canvist_model = { workspace = true }
-serde_json = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 canvist_extension_bold = { workspace = true }

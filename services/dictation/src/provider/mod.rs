@@ -115,8 +115,21 @@ pub trait Adapter: Send {
 	/// The connection opened.
 	fn open(&mut self, out: &mut Outbox);
 
+	/// Whether the relay needs to decode PCM16 and run voice activity
+	/// detection for this provider. Providers with server-side turn detection
+	/// return `false` to skip decoding and VAD altogether.
+	fn needs_vad(&self) -> bool {
+		true
+	}
+
 	/// The client sent `samples` of 16 kHz audio.
 	fn audio(&mut self, samples: &[i16], out: &mut Outbox);
+
+	/// The client sent raw 16 kHz little-endian PCM16 `bytes` (alongside the
+	/// decoded `samples` when [`Adapter::needs_vad`] is `true`).
+	fn audio_bytes(&mut self, _bytes: axum::body::Bytes, samples: &[i16], out: &mut Outbox) {
+		self.audio(samples, out);
+	}
 
 	/// Voice activity detection heard the end of a turn at `now`.
 	fn end_of_turn(&mut self, now: Instant, out: &mut Outbox);
@@ -193,9 +206,18 @@ fn request(url: &str, scheme: &str, key: Option<&Secret>) -> Result<Request, Pro
 	Ok(request)
 }
 
-/// Base64 of `samples` as little-endian PCM16, as Realtime APIs carry audio.
-fn base64_pcm16(samples: &[i16]) -> String {
-	STANDARD.encode(crate::audio::encode_pcm16(samples))
+/// Queue an `input_audio_buffer.append` Realtime message directly into a
+/// single pre-sized JSON string without intermediate `Value` or base64
+/// allocations.
+fn append_audio_json(pcm_bytes: &[u8], out: &mut Outbox) {
+	const PREFIX: &str = r#"{"type":"input_audio_buffer.append","audio":""#;
+	const SUFFIX: &str = r#""}"#;
+	let encoded_len = base64::encoded_len(pcm_bytes.len(), true).unwrap_or(0);
+	let mut json = String::with_capacity(PREFIX.len() + encoded_len + SUFFIX.len());
+	json.push_str(PREFIX);
+	STANDARD.encode_string(pcm_bytes, &mut json);
+	json.push_str(SUFFIX);
+	out.messages.push(Message::text(json));
 }
 
 /// Percent-encode `value` for a URL query.

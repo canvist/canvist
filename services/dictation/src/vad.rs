@@ -81,7 +81,7 @@ impl Vad {
 	pub fn push(&mut self, mut samples: &[i16]) -> bool {
 		let mut ended = false;
 
-		while !samples.is_empty() {
+		if self.filled > 0 {
 			let take = (FRAME_SAMPLES - self.filled).min(samples.len());
 			self.frame[self.filled..self.filled + take].copy_from_slice(&samples[..take]);
 			self.filled += take;
@@ -89,8 +89,19 @@ impl Vad {
 
 			if self.filled == FRAME_SAMPLES {
 				self.filled = 0;
-				ended |= self.analyse_frame();
+				ended |= self.analyse_energy(mean_square(&self.frame));
 			}
+		}
+
+		let mut chunks = samples.chunks_exact(FRAME_SAMPLES);
+		for chunk in &mut chunks {
+			ended |= self.analyse_energy(mean_square(chunk));
+		}
+
+		let remainder = chunks.remainder();
+		if !remainder.is_empty() {
+			self.frame[..remainder.len()].copy_from_slice(remainder);
+			self.filled = remainder.len();
 		}
 
 		ended
@@ -102,10 +113,9 @@ impl Vad {
 		self.in_turn
 	}
 
-	/// Classify the full frame and advance the turn. Returns whether the
-	/// turn ended on this frame.
-	fn analyse_frame(&mut self) -> bool {
-		let energy = mean_square(&self.frame);
+	/// Classify a full frame by its mean-square `energy` and advance the turn.
+	/// Returns whether the turn ended on this frame.
+	fn analyse_energy(&mut self, energy: f64) -> bool {
 		let is_speech = energy >= MIN_SPEECH_ENERGY && energy >= self.floor * SPEECH_OVER_FLOOR;
 
 		if is_speech {
@@ -137,15 +147,15 @@ impl Vad {
 }
 
 fn mean_square(frame: &[i16]) -> f64 {
-	let sum: f64 = frame
+	let sum: i64 = frame
 		.iter()
 		.map(|&sample| {
-			let sample = f64::from(sample);
+			let sample = i64::from(sample);
 			sample * sample
 		})
 		.sum();
 
-	sum / frame.len() as f64
+	sum as f64 / frame.len() as f64
 }
 
 #[cfg(test)]

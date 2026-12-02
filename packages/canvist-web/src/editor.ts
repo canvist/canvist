@@ -25,10 +25,10 @@ import type {
 	ThemeOptions,
 } from "@canvist/core";
 import { core, starterKit } from "@canvist/core/extensions";
-import { WebEditor } from "../wasm/canvist_web.js";
+import type { WebEditor } from "../wasm/canvist_web.js";
 import { FontWatcher } from "./font-watcher.ts";
 import { Input, type InputMode } from "./input.ts";
-import { load, type WasmSource } from "./load.ts";
+import type { WasmSource } from "./load.ts";
 import { CanvasMeasurer } from "./measure.ts";
 import { AccessibilityMirror } from "./mirror.ts";
 import { Placeholder } from "./placeholder.ts";
@@ -159,36 +159,8 @@ export interface FrameReport {
 }
 
 /**
- * Create an editor that renders into `element`.
- *
- * The element becomes the editor: give it a width (the document wraps to
- * its content box) and, for a scrolling editor, a height and
- * `overflow: auto`. Without a height it grows with the document and the
- * page scrolls. Don't put padding on it; pad a wrapper instead, as with
- * server-rendered `.cv-doc`.
- *
- * ```ts
- * const editor = await createEditor(element, {
- * 	content: { format: "markdown", input: "# Hello" },
- * });
- * editor.commands.toggleBold();
- * ```
- */
-export async function createEditor<
-	const E extends Extensions = StarterKit,
-	const P extends Plugins = [],
->(
-	element: HTMLElement,
-	options: EditorOptions<E, P> = {},
-): Promise<Editor<E, P>> {
-	await load(options.wasm);
-
-	return new Editor(element, options);
-}
-
-/**
- * Makes an editor's WebAssembly half. `@canvist/web/collab` passes one that
- * makes a build with collaboration.
+ * Makes an editor's WebAssembly half. `@canvist/web`, `@canvist/web/collab`,
+ * and `@canvist/web/full` each pass one for their own module.
  *
  * @internal
  */
@@ -196,7 +168,7 @@ export type WebEditorFactory = (
 	...args: ConstructorParameters<typeof WebEditor>
 ) => WebEditor;
 
-/** A canvas editor. Create one with {@link createEditor}. */
+/** A canvas editor. Create one with `createEditor`. */
 export class Editor<E extends Extensions, P extends Plugins = []> {
 	/** Run a registered command; returns whether it applied. */
 	readonly commands: Commands<Registered<E>>;
@@ -230,15 +202,20 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	#blink = 0;
 	#height = 0;
 	#width = 0;
+	#canvasHeight = 0;
+	#spacerHeight = -1;
+	#scrollerCache: HTMLElement | Window | null = null;
+	#boundsDirty = false;
+	#mirrorVersion = -1;
 	#lastFrame: FrameReport | undefined;
 	#focused = false;
 	#editable = true;
 
-	/** @internal Use {@link createEditor}, which loads the WebAssembly module first. */
+	/** @internal Use `createEditor`, which loads the WebAssembly module first. */
 	constructor(
 		element: HTMLElement,
 		options: EditorOptions<E, P>,
-		create: WebEditorFactory = (...args) => new WebEditor(...args),
+		create: WebEditorFactory,
 	) {
 		const extensions = (options.extensions ?? starterKit) as E;
 		this.#extensions = [...core, ...extensions];
@@ -299,7 +276,7 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 		this.#mirror = new AccessibilityMirror(
 			element,
 			label,
-			() => this.#wasm.html()[0] ?? "",
+			() => this.#wasm.htmlFragment(),
 		);
 		this.#input = new Input({
 			element,
@@ -321,7 +298,6 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 		this.#listenForViewportChanges();
 		this.#watchScale();
 
-		this.#syncSize();
 		this.#render();
 
 		if (this.#server !== null) {
@@ -764,10 +740,13 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			this.#invalidate();
 
 			if (this.#focused) {
-				this.#input.syncBounds();
+				this.#boundsDirty = true;
 			}
 		}, { passive: true, signal });
-		window.addEventListener("resize", () => this.#invalidate(), { signal });
+		window.addEventListener("resize", () => {
+			this.#scrollerCache = null;
+			this.#invalidate();
+		}, { signal });
 	}
 
 	/** The document or selection changed outside input events. */
@@ -812,7 +791,6 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 		this.#restartBlink();
 		this.#render();
 		this.#revealCaret();
-		this.#mirror.schedule();
 		this.#latency[this.#latencySamples % LATENCY_SAMPLES] = performance.now() -
 			since;
 		this.#latencySamples += 1;
@@ -835,7 +813,9 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			const delta = caret.top < top
 				? caret.top - top
 				: Math.max(0, caret.bottom - bottom);
-			scroller.scrollTop += delta;
+			if (delta !== 0) {
+				scroller.scrollTop += delta;
+			}
 			return;
 		}
 
@@ -871,21 +851,25 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 		cancelAnimationFrame(this.#frame);
 		this.#frame = 0;
 
+		let isEmpty = false;
+		let docVersion = this.#mirrorVersion;
+
 		// The canvas is as tall as the visible part of the document, which
 		// depends on the document's height, which the frame measures. A
 		// second pass settles a height change in the same frame.
 		for (let pass = 0; pass < 2; pass += 1) {
-			const changed = this.#syncSize();
-			this.#wasm.setTop(this.#viewportTop());
-			const [
-				height = 0,
-				shift = 0,
-				laidOut = 0,
-				measured = 0,
-				drawn = 0,
-				full = 0,
-				painted = 0,
-			] = this.#wasm.frame();
+			const { changed, visible, box } = this.#syncSize();
+			this.#wasm.setTop(this.#viewportTop(box));
+			const result = this.#wasm.frame();
+			const height = result[0] ?? 0;
+			const shift = result[1] ?? 0;
+			const laidOut = result[2] ?? 0;
+			const measured = result[3] ?? 0;
+			const drawn = result[4] ?? 0;
+			const full = result[5] ?? 0;
+			const painted = result[6] ?? 0;
+			isEmpty = result[7] === 1;
+			docVersion = result[8] ?? docVersion;
 			this.#lastFrame = {
 				height,
 				laidOut,
@@ -901,27 +885,55 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 				this.#scroller().scrollBy(0, shift);
 			}
 
-			if (!heightChanged && !changed) {
+			if (heightChanged) {
+				const nextCanvas = Math.max(0, Math.min(height, visible));
+				const nextSpacer = Math.max(0, height - nextCanvas);
+				if (nextCanvas === this.#canvasHeight && shift === 0) {
+					if (nextSpacer !== this.#spacerHeight) {
+						this.#spacerHeight = nextSpacer;
+						this.#spacer.style.height = `${nextSpacer}px`;
+					}
+					if (!changed) {
+						break;
+					}
+				}
+			} else if (!changed && shift === 0) {
 				break;
 			}
 		}
 
+		if (docVersion !== this.#mirrorVersion) {
+			this.#mirrorVersion = docVersion;
+			this.#mirror.schedule();
+		}
+
+		if (this.#boundsDirty) {
+			this.#boundsDirty = false;
+			if (this.#focused) {
+				this.#input.syncBounds();
+			}
+		}
+
 		this.#placeholder.show(
-			this.#server === null && this.#wasm.isEmpty()
-				? this.selectionRect()
-				: null,
+			this.#server === null && isEmpty ? this.selectionRect() : null,
 		);
 	}
 
 	/** Size the canvas to the visible part of the document. Returns whether it changed. */
-	#syncSize(): boolean {
+	#syncSize(): { changed: boolean; visible: number; box: DOMRect } {
 		const visible = this.#visibleHeight();
 		const height = Math.max(0, Math.min(this.#height, visible));
-		const changed = Number.parseFloat(this.#canvas.style.height) !== height;
+		const changed = this.#canvasHeight !== height;
 		const scale = window.devicePixelRatio;
-		this.#spacer.style.height = `${Math.max(0, this.#height - height)}px`;
+		const spacerHeight = Math.max(0, this.#height - height);
+
+		if (spacerHeight !== this.#spacerHeight) {
+			this.#spacerHeight = spacerHeight;
+			this.#spacer.style.height = `${spacerHeight}px`;
+		}
 
 		if (changed) {
+			this.#canvasHeight = height;
 			this.#canvas.style.height = `${height}px`;
 		}
 
@@ -935,7 +947,7 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			devicePixels(box.top, box.height, scale),
 		);
 
-		return changed;
+		return { changed, visible, box };
 	}
 
 	/**
@@ -950,6 +962,7 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			}
 		}
 
+		this.#scrollerCache = null;
 		this.#invalidate();
 	}
 
@@ -984,11 +997,16 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 
 	/** The element whose scrolling moves the document: the editor itself, or the page. */
 	#scroller(): HTMLElement | Window {
-		const overflow = getComputedStyle(this.#element).overflowY;
+		if (this.#scrollerCache !== null) {
+			return this.#scrollerCache;
+		}
 
-		return overflow === "auto" || overflow === "scroll"
+		const overflow = getComputedStyle(this.#element).overflowY;
+		this.#scrollerCache = overflow === "auto" || overflow === "scroll"
 			? this.#element
 			: window;
+
+		return this.#scrollerCache;
 	}
 
 	#visibleHeight(): number {
@@ -1000,8 +1018,8 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	}
 
 	/** The document coordinate at the canvas's top edge. */
-	#viewportTop(): number {
-		const canvas = this.#canvas.getBoundingClientRect();
+	#viewportTop(canvasBox?: DOMRect): number {
+		const canvas = canvasBox ?? this.#canvas.getBoundingClientRect();
 		const element = this.#element.getBoundingClientRect();
 		const scrolled = this.#scroller() === window ? 0 : this.#element.scrollTop;
 
@@ -1036,6 +1054,9 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	}
 }
 
+const pixelGridCache = new WeakMap<Document, Map<string, "device" | "css">>();
+const borderScaleCache = new WeakMap<Document, Map<number, number | null>>();
+
 /**
  * The grid this browser snaps DOM text baselines and backgrounds to.
  *
@@ -1055,6 +1076,13 @@ export function pixelGrid(
 		return "device";
 	}
 
+	let byKey = pixelGridCache.get(document);
+	const key = `${scale}`;
+	const cached = byKey?.get(key);
+	if (cached !== undefined) {
+		return cached;
+	}
+
 	const probe = document.createElement("div");
 	probe.style.cssText = `position:absolute;left:0;top:0;height:1px;width:${
 		1 / (64 * scale)
@@ -1063,7 +1091,14 @@ export function pixelGrid(
 	const width = probe.getBoundingClientRect().width;
 	probe.remove();
 
-	return width > 0 ? "device" : "css";
+	const result = width > 0 ? "device" : "css";
+	if (byKey === undefined) {
+		byKey = new Map();
+		pixelGridCache.set(document, byKey);
+	}
+	byKey.set(key, result);
+
+	return result;
 }
 
 /**
@@ -1072,6 +1107,12 @@ export function pixelGrid(
  * keeps exact widths. A 1.7 px border tells them apart.
  */
 export function borderScale(document: Document): number | null {
+	const dpr = window.devicePixelRatio;
+	let byDpr = borderScaleCache.get(document);
+	if (byDpr !== undefined && byDpr.has(dpr)) {
+		return byDpr.get(dpr) ?? null;
+	}
+
 	const width = 1.7;
 	const outer = document.createElement("div");
 	outer.style.cssText =
@@ -1084,16 +1125,24 @@ export function borderScale(document: Document): number | null {
 		outer.getBoundingClientRect().left;
 	outer.remove();
 
-	for (const scale of [window.devicePixelRatio, 1]) {
+	let result: number | null = null;
+	for (const scale of [dpr, 1]) {
 		if (
 			Math.abs(used - Math.max(1, Math.floor(width * scale)) / scale) <
 				BORDER_SNAP_TOLERANCE
 		) {
-			return scale;
+			result = scale;
+			break;
 		}
 	}
 
-	return null;
+	if (byDpr === undefined) {
+		byDpr = new Map();
+		borderScaleCache.set(document, byDpr);
+	}
+	byDpr.set(dpr, result);
+
+	return result;
 }
 
 /**

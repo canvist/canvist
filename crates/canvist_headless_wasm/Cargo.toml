@@ -19,8 +19,8 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = []
 # Yjs collaboration, for `@canvist/collab`: join, merge, and serve shared
-# documents. `@canvist/headless` leaves it out, which halves its module.
-collab = ["canvist_headless/collab"]
+# documents without native thread locks on single-threaded wasm32.
+collab = ["canvist_headless/collab-local"]
 # Canvas scenes, for `@canvist/scene`: a separate, larger module, so the
 # document modules stay small. Scenes are Yjs peers.
 scene = ["collab", "canvist_headless/scene"]
@@ -36,7 +36,7 @@ full = ["canvist_headless/extras", "dep:canvist_extensions"]
 canvist_extensions = { workspace = true, optional = true, features = ["emoji"] }
 canvist_headless = { workspace = true, features = ["starter-kit"] }
 js-sys = { workspace = true, features = ["std"] }
-serde_json = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["alloc"] }
 wasm-bindgen = { workspace = true, features = ["std"] }
 
 [lints]

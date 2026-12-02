@@ -220,7 +220,7 @@ impl Reveal {
 			pieces.push((span.start, (2, u32::MAX - span.end, 0), span.opening()));
 		}
 
-		pieces.sort_by_key(|(offset, order, _)| (*offset, *order));
+		canvist_model::sort_small_by_key(&mut pieces, |(offset, order, _)| (*offset, *order));
 		pieces
 			.into_iter()
 			.map(|(offset, _, text)| Adornment::new(Point::new(self.block, offset), &text))

@@ -26,6 +26,14 @@ function themable(svg: string, label: string): string {
 }
 
 export const lockup = themable(lockupSvg, "canvist");
+/** Header copy of the lockup wrapping its paths in `#canvist-lockup` so the footer can `<use>` it. */
+export const lockupDef = lockup.replace(
+	/(<svg\b[^>]*>)([\s\S]*)(<\/svg>)/,
+	'$1<g id="canvist-lockup">$2</g>$3',
+);
+/** Lightweight footer reference to the header's `#canvist-lockup` paths. */
+export const lockupUse =
+	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240.1 64" role="img" aria-label="canvist"><use href="#canvist-lockup"/></svg>';
 export const mark = themable(markSvg, "canvist");
 
 export const GITHUB_URL = "https://github.com/canvist/canvist";

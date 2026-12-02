@@ -94,9 +94,9 @@ pub(crate) struct Row {
 	pub(crate) layout: Option<Arc<TextLayout>>,
 	/// The layout from before the block's text was edited, kept so the next
 	/// relayout only redoes the part around the edit.
-	pub(crate) previous: Option<Previous>,
+	pub(crate) previous: Option<Box<Previous>>,
 	/// The marker, when the row is itself a list item.
-	pub(crate) marker: Option<Marker>,
+	pub(crate) marker: Option<Box<Marker>>,
 	/// The span of the table whose grid places the row, if any.
 	pub(crate) table: Option<u32>,
 	/// The row's top relative to its grid's top, when it has one.
@@ -271,7 +271,8 @@ impl Flat {
 /// style, and width are unchanged keep their layouts; other known blocks keep
 /// their old height as an estimate, which avoids scroll jumps.
 pub(crate) fn flatten(doc: &Document, styles: &mut Styles, width: f32, previous: Flat) -> Flat {
-	let capacity = previous.rows.len();
+	let capacity = previous.rows.len().max(doc.block_count());
+	let root_capacity = doc.children(None).len();
 	let mut by_key: Vec<Option<Row>> = Vec::new();
 	by_key.resize_with(previous.row_slots.len(), || None);
 
@@ -292,6 +293,7 @@ pub(crate) fn flatten(doc: &Document, styles: &mut Styles, width: f32, previous:
 			rows: Vec::with_capacity(capacity),
 			row_of: FxHashMap::with_capacity_and_hasher(capacity, rustc_hash::FxBuildHasher),
 			row_slots: Vec::with_capacity(capacity),
+			roots: Vec::with_capacity(root_capacity),
 			..Flat::default()
 		},
 		pending: 0,
@@ -619,7 +621,7 @@ impl Flattener<'_> {
 			align: align(self.doc, block),
 			layout,
 			previous: None,
-			marker: placement.marker,
+			marker: placement.marker.map(Box::new),
 			table: None,
 			grid_y: 0,
 			#[cfg(feature = "ink")]

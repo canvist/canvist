@@ -86,6 +86,26 @@ impl Step {
 		Ok(applied)
 	}
 
+	/// Apply this step by reference to `scene`, avoiding unnecessary clones
+	/// when the caller keeps the step for history.
+	pub fn apply_ref(&self, scene: &mut Scene) -> Result<Applied, SceneError> {
+		let applied = match self {
+			Self::InsertNodes { nodes } => ops::insert_nodes(scene, nodes.clone()),
+			Self::RemoveNodes { ids } => ops::remove_nodes(scene, ids),
+			Self::Move { node, parent, key } => ops::move_node(scene, *node, *parent, key.clone()),
+			Self::SetProp { node, prop } => ops::set_prop(scene, *node, prop.clone()),
+			Self::Text { node, step } => ops::text_ref(scene, *node, step),
+		}?;
+
+		scene.bump_version();
+
+		for &id in &applied.touched {
+			scene.touch(id);
+		}
+
+		Ok(applied)
+	}
+
 	/// The nodes this step names directly.
 	#[must_use]
 	pub fn nodes(&self) -> Vec<NodeId> {

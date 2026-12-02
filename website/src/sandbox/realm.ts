@@ -1,5 +1,6 @@
 import { compile, errorLine, evaluate } from "./compile.ts";
 import { formatArgs } from "./inspect.ts";
+import { importsOf } from "./modules.ts";
 import type { LogLevel, RealmEvent, RunError } from "./protocol.ts";
 
 /**
@@ -91,11 +92,18 @@ export interface RunOptions {
 
 /** Runs a file, resolving when its top level finishes and rejecting with what it threw. */
 export async function runFile(options: RunOptions): Promise<void> {
+	// Start fetching statically imported modules (and their WebAssembly) before
+	// Sucrase compiles synchronously, so network and compilation overlap.
+	const preloaded = new Map<string, Promise<unknown>>();
+	for (const specifier of importsOf(options.source)) {
+		const loading = options.load(specifier);
+		if (loading !== undefined) preloaded.set(specifier, loading);
+	}
 	const compiled = compile(options.source);
 	const modules = new Map<string, unknown>();
 	await Promise.all(
 		compiled.requires.map(async (specifier) => {
-			const loading = options.load(specifier);
+			const loading = preloaded.get(specifier) ?? options.load(specifier);
 			if (loading === undefined) {
 				throw new Error(
 					`Cannot find module "${specifier}" in the sandbox. It has ${

@@ -157,7 +157,7 @@ impl Binding {
 		track: Track,
 	) -> Result<Commit, CollabError> {
 		if commit.is_empty() {
-			return Ok(doc.transaction().commit());
+			return Ok(Commit::empty(doc.version()));
 		}
 
 		let origin = match track {
@@ -173,7 +173,7 @@ impl Binding {
 		drop(txn);
 
 		if retyped.is_empty() {
-			return Ok(doc.transaction().commit());
+			return Ok(Commit::empty(doc.version()));
 		}
 
 		let txn = self.doc.transact();
@@ -395,12 +395,19 @@ pub(crate) fn decode_update(update: &[u8], encoding: Encoding) -> Result<Update,
 /// Integrate every held update whose dependencies are present, in one yrs
 /// transaction. Returns whether any were.
 pub(crate) fn integrate_ready(doc: &Doc, reorder: &mut Reorder) -> Result<bool, CollabError> {
+	if !reorder.is_waiting() {
+		return Ok(false);
+	}
+
 	let mut txn = doc.transact_mut_with(REMOTE);
 	let mut integrated = false;
 
 	// One at a time against what the transaction has integrated so far, so
 	// an update yrs keeps pending cannot let a later one overtake it.
-	while let Some(update) = reorder.take_next(&txn.state_vector()) {
+	while reorder.is_waiting() {
+		let Some(update) = reorder.take_next(&txn.state_vector()) else {
+			break;
+		};
 		txn.apply_update(update)?;
 		integrated = true;
 	}

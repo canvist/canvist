@@ -323,18 +323,16 @@ mod tests {
 	}
 
 	fn item(text: &str, range: Range<usize>) -> Item {
-		let count = text[range.clone()].chars().count();
-		let advances = vec![10.0; count].into_boxed_slice();
+		let slice = &text[range.clone()];
+		let count = slice.chars().count();
+		let advances = vec![10.0; count];
 		Item {
 			range: range.start as u32..range.end as u32,
 			style: 0,
 			level: 0,
 			kind: ItemKind::Text {
 				font: FontId(0),
-				measured: Arc::new(Measured {
-					width: 10.0 * count as f32,
-					advances,
-				}),
+				measured: Arc::new(Measured::new(slice, advances)),
 			},
 			width: 10.0 * count as f32,
 			kern: 0.0,

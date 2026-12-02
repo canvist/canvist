@@ -120,7 +120,7 @@ impl Grid {
 
 		// Spanning cells grow their last row once the rows above are known,
 		// shortest reach first, as browsers distribute them.
-		spanning.sort_by_key(|(spanned, _)| spanned.end);
+		canvist_model::sort_small_by_key(&mut spanning, |(spanned, _)| spanned.end);
 
 		for (spanned, height) in spanning {
 			let have: i64 = heights[spanned.clone()].iter().sum();

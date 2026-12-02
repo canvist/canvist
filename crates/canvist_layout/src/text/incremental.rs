@@ -409,6 +409,7 @@ fn splice_items(
 	} = partial;
 	let mut layout = Arc::try_unwrap(previous).unwrap_or_else(|shared| (*shared).clone());
 	let window = items::measure_items(&text, drafts, &mut styles, cache)?;
+	let window_has_tabs = window.iter().any(|item| item.kind == items::ItemKind::Tab);
 	let inserted = window.len();
 	let by = Shift {
 		bytes: edit.delta(),
@@ -419,6 +420,10 @@ fn splice_items(
 
 	for item in &mut layout.items[replaced.start + inserted..] {
 		item.range = shift(item.range.start, by.bytes)..shift(item.range.end, by.bytes);
+	}
+
+	if window_has_tabs {
+		layout.has_tabs = true;
 	}
 
 	layout.text = text;
@@ -451,27 +456,32 @@ impl TextLayout {
 				.map(|index| first_line + index)
 		});
 
-		let tail: Vec<super::Line> = match kept_from {
-			Some(from) => self.lines.split_off(from),
-			None => Vec::new(),
-		};
-
-		self.lines.truncate(first_line);
-
-		let top = self.lines.last().map_or(0.0, |line| line.top + line.height);
+		let top = first_line
+			.checked_sub(1)
+			.and_then(|i| self.lines.get(i))
+			.map_or(0.0, |line| line.top + line.height);
 		let rebroken = self.build_lines(raw, top);
+		let rebroken_len = rebroken.len();
 		let bottom = rebroken.last().map_or(top, |line| line.top + line.height);
-		let rise = bottom - tail.first().map_or(bottom, |line| line.top);
 
-		self.lines.extend(rebroken);
-		self.lines
-			.extend(tail.into_iter().map(|line| shifted_line(line, by, rise)));
+		if let Some(from) = kept_from {
+			let rise = bottom - self.lines.get(from).map_or(bottom, |line| line.top);
+			self.lines.splice(first_line..from, rebroken);
+
+			for line in &mut self.lines[first_line + rebroken_len..] {
+				shift_line_in_place(line, by, rise);
+			}
+		} else {
+			self.lines.truncate(first_line);
+			self.lines.extend(rebroken);
+		}
+
 		self.height = self.lines.last().map_or(0.0, |line| line.top + line.height);
 	}
 }
 
 /// `line` moved by `by` in the text and down by `rise`.
-fn shifted_line(mut line: super::Line, by: Shift, rise: f32) -> super::Line {
+fn shift_line_in_place(line: &mut super::Line, by: Shift, rise: f32) {
 	line.range = shift(line.range.start, by.bytes)..shift(line.range.end, by.bytes);
 	line.caret_end = shift(line.caret_end, by.bytes);
 	line.top += rise;
@@ -480,8 +490,6 @@ fn shifted_line(mut line: super::Line, by: Shift, rise: f32) -> super::Line {
 		piece.range = shift(piece.range.start, by.bytes)..shift(piece.range.end, by.bytes);
 		piece.item = shift(piece.item, by.items);
 	}
-
-	line
 }
 
 /// `value` moved by `delta`.

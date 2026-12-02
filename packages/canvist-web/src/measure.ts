@@ -60,10 +60,13 @@ export class CanvasMeasurer implements HostMeasurer {
 		granularity: "grapheme",
 	});
 	readonly #listeners = new Set<MeasureListener>();
-	/** Widths of single graphemes, by font and grapheme. */
-	readonly #singles = new Map<string, number>();
+	/** Widths of single graphemes, grouped by canvas font string. */
+	readonly #singles = new Map<string, Map<string, number>>();
+	#currentSingles: Map<string, number> | undefined;
 	/** How each font id is drawn and measured, once resolved. */
 	readonly #resolved = new Map<number, Resolution>();
+	/** Detected ligatures per face (style + weight + families, independent of size). */
+	readonly #ligaturesByFace = new Map<string, Ligature[]>();
 	#font = "";
 	#measured = 0;
 	#calls = 0;
@@ -104,7 +107,9 @@ export class CanvasMeasurer implements HostMeasurer {
 	/** Forget cached widths and resolved faces, which change when a web font finishes loading. */
 	forget(): void {
 		this.#singles.clear();
+		this.#currentSingles = undefined;
 		this.#resolved.clear();
+		this.#ligaturesByFace.clear();
 		this.#font = "";
 	}
 
@@ -116,45 +121,23 @@ export class CanvasMeasurer implements HostMeasurer {
 		let resolution = this.#resolved.get(id);
 
 		if (resolution === undefined) {
-			resolution = this.#resolve(this.#css(id));
-			this.#resolved.set(id, resolution);
+			this.#probeAndResolve([], [id]);
+			resolution = this.#resolved.get(id) ?? {
+				font: this.#css(id),
+				domWidths: false,
+				ligatures: [],
+			};
 		}
 
 		return resolution;
 	}
 
-	/**
-	 * A canvas `font` string that draws the face the DOM uses for `css`.
-	 *
-	 * Canvas and DOM text resolve a family list through the same fonts, but
-	 * not always to the same face: WebKit's DOM skips `ui-monospace` in a
-	 * list that its canvas honours. When the two disagree on a sample's
-	 * width, the shortest tail of the family list that canvas draws as
-	 * wide as the DOM draws the whole list stands in for it.
-	 *
-	 * When no tail matches, the face is right but its size is not: Firefox's
-	 * canvas snaps fractional font sizes to steps its DOM does not use. The
-	 * font is then drawn as asked, and measured by the DOM.
-	 */
-	#resolve(css: string): Resolution {
-		const match = /^(\S+ \S+ \S+px) (.+)$/.exec(css);
-
-		if (match === null) {
-			return { font: css, domWidths: false, ligatures: [] };
-		}
-
-		const face = this.#face(css, match);
-
-		return { ...face, ligatures: this.#ligatures(face.font, css) };
-	}
-
-	/** The canvas font that draws `css`'s face, and whether its widths come from the DOM. */
-	#face(
+	#matchCanvasFace(
 		css: string,
 		match: RegExpExecArray,
+		dom: number,
 	): Omit<Resolution, "ligatures"> {
 		const [, prefix = "", list = ""] = match;
-		const dom = this.#domWidth(css, RESOLUTION_SAMPLE);
 		const families = splitFamilies(list);
 
 		for (let start = 0; start < families.length; start += 1) {
@@ -176,20 +159,6 @@ export class CanvasMeasurer implements HostMeasurer {
 		return { font: css, domWidths: true };
 	}
 
-	/** The width the DOM lays `text` out at in `font`. */
-	#domWidth(font: string, text: string): number {
-		const span = this.#document.createElement("span");
-		span.setAttribute("aria-hidden", "true");
-		span.style.cssText =
-			`position:absolute;left:0;top:0;visibility:hidden;white-space:pre;font:${font};font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
-		span.textContent = text;
-		this.#document.body.append(span);
-		const width = span.getBoundingClientRect().width;
-		span.remove();
-
-		return width;
-	}
-
 	addFont(id: number, css: string): void {
 		// A replaced document numbers its fonts again, so an id can change font.
 		if (this.#fonts[id] !== css) this.#resolved.delete(id);
@@ -205,7 +174,8 @@ export class CanvasMeasurer implements HostMeasurer {
 		lengths: Uint32Array,
 	): Float32Array {
 		const out: number[] = [];
-		const used = new Map<string, string>();
+		const hasListeners = this.#listeners.size > 0;
+		const usedChunks = hasListeners ? new Map<string, string[]>() : null;
 		const boxes = [
 			...Array.from(
 				metrics,
@@ -217,12 +187,24 @@ export class CanvasMeasurer implements HostMeasurer {
 			})),
 		];
 
-		for (const box of this.#probe(boxes)) {
+		const unresolved = new Set<number>();
+
+		for (let i = 0; i < fonts.length; i += 1) {
+			const id = fonts[i] ?? 0;
+
+			if (!this.#resolved.has(id)) {
+				unresolved.add(id);
+			}
+		}
+
+		for (const box of this.#probeAndResolve(boxes, unresolved)) {
 			out.push(box[0], box[1]);
 		}
 
-		for (const { font } of boxes) {
-			used.set(font, used.get(font) ?? "");
+		if (usedChunks !== null) {
+			for (const { font } of boxes) {
+				if (!usedChunks.has(font)) usedChunks.set(font, []);
+			}
 		}
 
 		let start = 0;
@@ -232,25 +214,32 @@ export class CanvasMeasurer implements HostMeasurer {
 			const length = lengths[index] ?? 0;
 			const segment = text.slice(start, start + length);
 			const id = fonts[index] ?? 0;
-			const font = this.#select(id);
+			const resolution = this.#resolution(id);
+			const font = this.#selectResolved(id, resolution.font);
 			const outIndex = out.length;
 			const joined = JOINING.test(segment);
-			const domWidths = this.#resolution(id).domWidths;
 
-			this.#pushAdvances(segment, joined, out, this.#resolution(id).ligatures);
+			this.#pushAdvances(segment, joined, out, resolution.ligatures);
 
-			if (joined || domWidths) {
+			if (joined || resolution.domWidths) {
 				const canvas = this.#context.measureText(segment).width;
 				fromDom.push({
 					font,
 					segment,
 					at: outIndex,
 					joined,
-					width: domWidths ? null : canvas,
+					width: resolution.domWidths ? null : canvas,
 				});
 			}
 
-			used.set(font, (used.get(font) ?? "") + segment);
+			if (usedChunks !== null) {
+				let list = usedChunks.get(font);
+				if (list === undefined) {
+					list = [];
+					usedChunks.set(font, list);
+				}
+				list.push(segment);
+			}
 			start += length;
 		}
 
@@ -259,8 +248,14 @@ export class CanvasMeasurer implements HostMeasurer {
 		this.#measured += lengths.length;
 		this.#calls += 1;
 
-		for (const listener of this.#listeners) {
-			listener(used);
+		if (usedChunks !== null) {
+			const used = new Map<string, string>();
+			for (const [font, chunks] of usedChunks) {
+				used.set(font, chunks.join(""));
+			}
+			for (const listener of this.#listeners) {
+				listener(used);
+			}
 		}
 
 		return Float32Array.from(out);
@@ -306,16 +301,13 @@ export class CanvasMeasurer implements HostMeasurer {
 		}
 
 		const document = this.#document;
-		const host = document.createElement("div");
-		host.setAttribute("aria-hidden", "true");
-		host.style.cssText =
-			"position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
+		const host = createProbeHost(document);
 		const spans = segments.map(({ font, segment }) => {
 			const span = document.createElement("div");
-			span.style.cssText =
-				`font:${font};white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
+			span.style.cssText = `font:${font};${PROBE_TEXT_CSS}`;
 			span.textContent = segment;
 			host.append(span);
+
 			return span;
 		});
 		document.body.append(host);
@@ -387,70 +379,128 @@ export class CanvasMeasurer implements HostMeasurer {
 	}
 
 	/**
-	 * Read inline boxes from the DOM, in one layout pass: for a font alone,
-	 * its content area's ascent and descent; with a unitless line height,
-	 * the space its line box keeps above and below the baseline.
-	 *
-	 * Canvas reports font metrics rounded to whole CSS pixels, but browsers
-	 * lay out lines with their own rounding: Blink rounds ascent and descent
-	 * to device pixels and floors the half-leading, WebKit keeps 1/64 px,
-	 * and Firefox keeps floats. Reading the boxes from real DOM text makes
-	 * the canvas's line positions the browser's, whatever its rules.
+	 * Read inline boxes AND resolve any unresolved fonts (face + ligatures)
+	 * in ONE DOM append/layout/remove pass.
 	 */
-	#probe(
+	#probeAndResolve(
 		boxes: readonly { font: string; lineHeight: number | null }[],
+		unresolvedIds: Iterable<number>,
 	): [number, number][] {
-		if (boxes.length === 0) {
+		const ids = Array.isArray(unresolvedIds)
+			? unresolvedIds
+			: Array.from(unresolvedIds);
+
+		if (boxes.length === 0 && ids.length === 0) {
 			return [];
 		}
 
 		const document = this.#document;
-		const host = document.createElement("div");
-		host.setAttribute("aria-hidden", "true");
-		host.style.cssText =
-			"position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
+		const host = createProbeHost(document);
+
 		const rows = boxes.map(({ font, lineHeight }) => {
 			const row = document.createElement("div");
-			// Unitless, as the server-rendered CSS writes it: browsers round a
-			// length and a multiple of the font size to layout units differently.
 			row.style.cssText = `font:${font};line-height:${
 				lineHeight ?? "normal"
-			};white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
+			};${PROBE_TEXT_CSS}`;
 			const baseline = document.createElement("span");
 			baseline.style.cssText = "display:inline-block;width:0;height:0";
 			row.append(baseline, "x");
 			host.append(row);
+
 			return { row, baseline };
 		});
+
+		const faceProbes: FaceProbe[] = [];
+		const ligatureProbeRows = new Map<string, HTMLDivElement[]>();
+
+		for (const id of ids) {
+			const css = this.#css(id);
+			const match = /^(\S+ \S+ \S+px) (.+)$/.exec(css);
+
+			if (match === null) {
+				this.#resolved.set(id, { font: css, domWidths: false, ligatures: [] });
+				continue;
+			}
+
+			const span = document.createElement("span");
+			span.style.cssText = `font:${css};${PROBE_TEXT_CSS}`;
+			span.textContent = RESOLUTION_SAMPLE;
+			host.append(span);
+
+			const faceKey = atSize(css, LIGATURE_PROBE_PX);
+			faceProbes.push({ id, css, match, faceKey, span });
+
+			if (
+				!this.#ligaturesByFace.has(faceKey) && !ligatureProbeRows.has(faceKey)
+			) {
+				ligatureProbeRows.set(
+					faceKey,
+					LIGATURE_CANDIDATES.map((text) => {
+						const row = document.createElement("div");
+						row.style.cssText = `font:${faceKey};${PROBE_TEXT_CSS}`;
+						row.textContent = text;
+						host.append(row);
+
+						return row;
+					}),
+				);
+			}
+		}
+
 		document.body.append(host);
+		const range = document.createRange();
 
 		const result = boxes.map(({ lineHeight }, index): [number, number] => {
 			const { row, baseline } = rows[index] ?? rows[0]!;
-			const top = row.getBoundingClientRect().top;
+			const rowRect = row.getBoundingClientRect();
+			const top = rowRect.top;
 			const base = baseline.getBoundingClientRect().bottom - top;
 
 			if (lineHeight !== null) {
-				return [base, row.getBoundingClientRect().height - base];
+				return [base, rowRect.height - base];
 			}
 
-			const range = document.createRange();
 			range.selectNodeContents(row.lastChild ?? row);
 			const content = range.getBoundingClientRect();
+
 			return [base - (content.top - top), content.bottom - top - base];
 		});
+
+		for (const probe of faceProbes) {
+			const face = this.#matchCanvasFace(
+				probe.css,
+				probe.match,
+				probe.span.getBoundingClientRect().width,
+			);
+			let ligatures = this.#ligaturesByFace.get(probe.faceKey);
+
+			if (ligatures === undefined) {
+				const ligRows = ligatureProbeRows.get(probe.faceKey);
+				ligatures = ligRows !== undefined
+					? this.#readLigatures(face.font, ligRows, range)
+					: [];
+				this.#ligaturesByFace.set(probe.faceKey, ligatures);
+			}
+
+			this.#resolved.set(probe.id, { ...face, ligatures });
+		}
 
 		host.remove();
 
 		return result;
 	}
 
-	/** Make font `id` current, as it is drawn, and return its CSS. */
-	#select(id: number): string {
-		const font = this.paintFont(id);
-
+	/** Make font `id` current using its already-resolved canvas font string. */
+	#selectResolved(id: number, font: string): string {
 		if (font !== this.#font) {
 			this.#context.font = font;
 			this.#font = font;
+			let singles = this.#singles.get(font);
+			if (singles === undefined) {
+				singles = new Map();
+				this.#singles.set(font, singles);
+			}
+			this.#currentSingles = singles;
 		}
 
 		return this.#css(id);
@@ -481,44 +531,33 @@ export class CanvasMeasurer implements HostMeasurer {
 			edges.push(this.#edge(segment, end, clusters[index + 1]));
 		}
 
-		splitLigatures(clusters, edges, ligatures);
+		if (ligatures.length > 0) {
+			splitLigatures(clusters, edges, ligatures);
+		}
 		let previous = 0;
 
-		clusters.forEach((cluster, index) => {
+		for (let index = 0; index < clusters.length; index += 1) {
+			const cluster = clusters[index]!;
 			const edge = edges[index] ?? previous;
 			out.push(edge - previous);
 			previous = edge;
 
-			for (let scalars = countScalars(cluster); scalars > 1; scalars -= 1) {
-				out.push(0);
+			if (cluster.length > 1) {
+				for (let scalars = countScalars(cluster); scalars > 1; scalars -= 1) {
+					out.push(0);
+				}
 			}
-		});
+		}
 	}
 
-	/**
-	 * The sequences `canvasFont` draws as ligatures, found by comparing caret
-	 * edges inside each candidate in the DOM (in `css`) with the canvas's, at
-	 * a large size so whole-pixel rectangles barely round.
-	 */
-	#ligatures(canvasFont: string, css: string): Ligature[] {
-		const document = this.#document;
-		const host = document.createElement("div");
-		host.setAttribute("aria-hidden", "true");
-		host.style.cssText =
-			"position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
-		const rows = LIGATURE_CANDIDATES.map((text) => {
-			const row = document.createElement("div");
-			row.style.cssText = `font:${
-				atSize(css, LIGATURE_PROBE_PX)
-			};white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
-			row.textContent = text;
-			host.append(row);
-			return row;
-		});
-		document.body.append(host);
+	#readLigatures(
+		canvasFont: string,
+		rows: readonly HTMLDivElement[],
+		range: Range,
+	): Ligature[] {
 		this.#context.font = atSize(canvasFont, LIGATURE_PROBE_PX);
 		this.#font = "";
-		const range = document.createRange();
+		this.#currentSingles = undefined;
 		const found: Ligature[] = [];
 
 		LIGATURE_CANDIDATES.forEach((text, index) => {
@@ -549,8 +588,6 @@ export class CanvasMeasurer implements HostMeasurer {
 			}
 		});
 
-		host.remove();
-
 		return found;
 	}
 
@@ -572,7 +609,11 @@ export class CanvasMeasurer implements HostMeasurer {
 	/** The grapheme clusters of `segment`. */
 	#clusters(segment: string): string[] {
 		if (isSimple(segment)) {
-			return [...segment];
+			const out = new Array<string>(segment.length);
+			for (let i = 0; i < segment.length; i += 1) {
+				out[i] = segment[i]!;
+			}
+			return out;
 		}
 
 		return Array.from(this.#graphemes.segment(segment), (part) => part.segment);
@@ -580,12 +621,21 @@ export class CanvasMeasurer implements HostMeasurer {
 
 	/** The width of `cluster` on its own in the current font, cached per font. */
 	#alone(cluster: string): number {
-		const key = `${this.#font}\u0000${cluster}`;
-		let width = this.#singles.get(key);
+		let singles = this.#currentSingles;
+		if (singles === undefined) {
+			singles = this.#singles.get(this.#font);
+			if (singles === undefined) {
+				singles = new Map();
+				this.#singles.set(this.#font, singles);
+			}
+			this.#currentSingles = singles;
+		}
+
+		let width = singles.get(cluster);
 
 		if (width === undefined) {
 			width = this.#context.measureText(cluster).width;
-			this.#singles.set(key, width);
+			singles.set(cluster, width);
 		}
 
 		return width;
@@ -613,6 +663,26 @@ export interface Ligature {
 	readonly edges: readonly number[];
 }
 
+const PROBE_TEXT_CSS =
+	"white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0";
+
+function createProbeHost(document: Document): HTMLDivElement {
+	const host = document.createElement("div");
+	host.setAttribute("aria-hidden", "true");
+	host.style.cssText =
+		"position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
+
+	return host;
+}
+
+interface FaceProbe {
+	readonly id: number;
+	readonly css: string;
+	readonly match: RegExpExecArray;
+	readonly faceKey: string;
+	readonly span: HTMLSpanElement;
+}
+
 /** A segment whose advances the DOM supplies, at `at` in the output. */
 interface DomSegment {
 	readonly font: string;
@@ -620,6 +690,37 @@ interface DomSegment {
 	readonly at: number;
 	readonly joined: boolean;
 	readonly width: number | null;
+}
+
+function ligatureMatchesAt(
+	clusters: readonly string[],
+	index: number,
+	text: string,
+): boolean {
+	for (let offset = 0; offset < text.length; offset += 1) {
+		if (clusters[index + offset] !== text[offset]) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/** First ligature in `ligatures` matching `clusters` starting at `index`. */
+function matchLigature(
+	clusters: readonly string[],
+	index: number,
+	ligatures: readonly Ligature[],
+): Ligature | undefined {
+	for (let l = 0; l < ligatures.length; l += 1) {
+		const candidate = ligatures[l]!;
+
+		if (ligatureMatchesAt(clusters, index, candidate.text)) {
+			return candidate;
+		}
+	}
+
+	return undefined;
 }
 
 /**
@@ -632,24 +733,26 @@ export function splitLigatures(
 	edges: number[],
 	ligatures: readonly Ligature[],
 ): void {
-	for (let index = 0; index < clusters.length && ligatures.length > 0;) {
-		const ligature = ligatures.find(({ text }) =>
-			text.split("").every((letter, offset) =>
-				clusters[index + offset] === letter
-			)
-		);
+	if (ligatures.length === 0) {
+		return;
+	}
 
-		if (ligature === undefined) {
+	for (let index = 0; index < clusters.length;) {
+		const matched = matchLigature(clusters, index, ligatures);
+
+		if (matched === undefined) {
 			index += 1;
 			continue;
 		}
 
 		const start = index === 0 ? 0 : edges[index - 1] ?? 0;
-		const last = index + ligature.text.length - 1;
+		const last = index + matched.text.length - 1;
 		const width = (edges[last] ?? start) - start;
-		ligature.edges.forEach((share, offset) => {
-			edges[index + offset] = start + share * width;
-		});
+
+		for (let offset = 0; offset < matched.edges.length; offset += 1) {
+			edges[index + offset] = start + matched.edges[offset]! * width;
+		}
+
 		index = last + 1;
 	}
 }

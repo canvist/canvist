@@ -97,7 +97,7 @@ fn size(property: &str, value: &str) -> bool {
 		.find(|character: char| !character.is_ascii_digit() && character != '.')
 		.unwrap_or(value.len());
 	let (number, unit) = value.split_at(end);
-	let Ok(number) = number.parse::<f64>() else {
+	let Some(number) = canvist_model::parse_finite_f64(number) else {
 		return false;
 	};
 

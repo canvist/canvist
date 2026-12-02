@@ -35,7 +35,6 @@ use crate::ParagraphNavigator;
 use crate::PasteRule;
 use crate::Platform;
 use crate::QuerySpec;
-use crate::RuleInput;
 use crate::Slice;
 use crate::Transcript;
 use crate::UndoHistory;
@@ -100,8 +99,15 @@ impl std::fmt::Debug for Env<'_> {
 #[derive(Default)]
 pub(crate) struct Registry {
 	extensions: Vec<Arc<dyn Extension>>,
+	adorners: Vec<Arc<dyn Extension>>,
 	keymap: Keymap,
 	input_rules: Vec<InputRule>,
+	/// Indices into `input_rules` that always run on any non-alphanumeric char.
+	input_rules_any: Vec<usize>,
+	/// Indices into `input_rules` triggered by whitespace.
+	input_rules_ws: Vec<usize>,
+	/// Indices into `input_rules` triggered by a specific character.
+	input_rules_char: FxHashMap<char, Vec<usize>>,
 	paste_rules: Vec<PasteRule>,
 	/// Every extension's update filters, in registration order.
 	update_filters: Vec<UpdateFilter>,
@@ -142,6 +148,29 @@ impl Registry {
 				.update_filters
 				.extend(extension.update_filters(schema)?);
 			registry.code_blocks.extend(extension.code_blocks(schema)?);
+
+			if extension.adorns() {
+				registry.adorners.push(extension.clone());
+			}
+		}
+
+		for (index, rule) in registry.input_rules.iter().enumerate() {
+			match rule.trigger_spec() {
+				(Some(chars), ..) => {
+					for ch in chars.chars() {
+						registry.input_rules_char.entry(ch).or_default().push(index);
+					}
+				}
+				(None, Some(ch), _) => {
+					registry.input_rules_char.entry(ch).or_default().push(index);
+				}
+				(None, None, true) => {
+					registry.input_rules_ws.push(index);
+				}
+				(None, None, false) => {
+					registry.input_rules_any.push(index);
+				}
+			}
 		}
 
 		registry.extensions = extensions;
@@ -268,7 +297,9 @@ impl EditorBuilder {
 	/// The extensions sorted by priority, highest first.
 	fn sorted(&self) -> Vec<Arc<dyn Extension>> {
 		let mut extensions = self.extensions.clone();
-		extensions.sort_by_key(|extension| std::cmp::Reverse(extension.priority()));
+		canvist_model::sort_small_by_key(&mut extensions, |extension| {
+			std::cmp::Reverse(extension.priority())
+		});
 		extensions
 	}
 
@@ -283,6 +314,28 @@ impl EditorBuilder {
 		Ok(Arc::new(builder.build()?))
 	}
 
+	/// Compile the extensions, schema, keymap, and rules once into a reusable
+	/// [`EditorTemplate`]. Opening documents from a template avoids rebuilding
+	/// the schema, keymaps, and compiled input-rule regular expressions.
+	pub fn compile(self) -> Result<EditorTemplate, EditorError> {
+		let sorted = self.sorted();
+		let schema = Arc::new(
+			sorted
+				.iter()
+				.fold(Schema::builder(), |builder, extension| {
+					extension.schema(builder)
+				})
+				.build()?,
+		);
+		let registry = Arc::new(Registry::new(sorted, &schema, self.platform)?);
+
+		Ok(EditorTemplate {
+			schema,
+			registry,
+			platform: self.platform,
+		})
+	}
+
 	/// Build an editor with an empty document.
 	pub fn build(self) -> Result<Editor, EditorError> {
 		self.build_with(|schema, client| Ok(Document::new(schema, client)))
@@ -291,22 +344,78 @@ impl EditorBuilder {
 	/// Build an editor whose document `content` creates from the schema and
 	/// client id, e.g. with [`Document::from_json`].
 	pub fn build_with(
-		self,
+		mut self,
 		content: impl FnOnce(Arc<Schema>, u32) -> Result<Document, EditorError>,
 	) -> Result<Editor, EditorError> {
-		let schema = self.schema()?;
-		let registry = Registry::new(self.sorted(), &schema, self.platform)?;
-		let state = EditorState::new(content(schema, self.client)?)?;
+		let client = self.client;
 		let history = self
 			.history
+			.take()
 			.unwrap_or_else(|| Box::new(UndoHistory::default()));
+		let template = self.compile()?;
+		let doc = content(template.schema.clone(), client)?;
+		template.open_with_history(doc, history)
+	}
+}
+
+/// A compiled editor configuration (schema, keymap, input/paste rules, and
+/// extension commands) that can be shared across many [`Editor`] instances.
+#[derive(Clone)]
+pub struct EditorTemplate {
+	schema: Arc<Schema>,
+	registry: Arc<Registry>,
+	platform: Platform,
+}
+
+impl std::fmt::Debug for EditorTemplate {
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		formatter
+			.debug_struct("EditorTemplate")
+			.field("platform", &self.platform)
+			.finish_non_exhaustive()
+	}
+}
+
+impl EditorTemplate {
+	/// The compiled schema.
+	#[must_use]
+	pub fn schema(&self) -> &Arc<Schema> {
+		&self.schema
+	}
+
+	/// The platform the key bindings were built for.
+	#[must_use]
+	pub fn platform(&self) -> Platform {
+		self.platform
+	}
+
+	/// Metadata describing every registered extension, cached on first use.
+	#[must_use]
+	pub fn metadata(&self) -> &[ExtensionMeta] {
+		self.registry.metadata(&self.schema)
+	}
+
+	/// Create an [`Editor`] over `doc` using default [`UndoHistory`], sharing
+	/// this template's compiled registry in `O(1)`.
+	pub fn open(&self, doc: Document) -> Result<Editor, EditorError> {
+		self.open_with_history(doc, Box::new(UndoHistory::default()))
+	}
+
+	/// Create an [`Editor`] over `doc` with a custom [`History`].
+	pub fn open_with_history(
+		&self,
+		doc: Document,
+		history: Box<dyn History>,
+	) -> Result<Editor, EditorError> {
+		let state = EditorState::new(doc)?;
 
 		Ok(Editor {
 			state,
 			history,
-			registry,
+			registry: self.registry.clone(),
 			platform: self.platform,
 			last_rule: None,
+			rule_scratch: String::new(),
 		})
 	}
 }
@@ -321,9 +430,10 @@ impl EditorBuilder {
 pub struct Editor {
 	pub(crate) state: EditorState,
 	pub(crate) history: Box<dyn History>,
-	pub(crate) registry: Registry,
+	pub(crate) registry: Arc<Registry>,
 	platform: Platform,
 	pub(crate) last_rule: Option<AppliedRule>,
+	rule_scratch: String,
 }
 
 impl std::fmt::Debug for Editor {
@@ -356,14 +466,19 @@ impl Editor {
 	/// after every update.
 	#[must_use]
 	pub fn adornments(&self) -> Vec<crate::Adornment> {
+		if self.registry.adorners.is_empty() {
+			return Vec::new();
+		}
+
 		let mut adornments: Vec<crate::Adornment> = self
 			.registry
-			.extensions
+			.adorners
 			.iter()
-			.filter(|extension| extension.adorns())
 			.flat_map(|extension| extension.adornments(&self.state))
 			.collect();
-		adornments.sort_by_key(|adornment| (adornment.at.block, adornment.at.offset));
+		canvist_model::sort_small_by_key(&mut adornments, |adornment| {
+			(adornment.at.block, adornment.at.offset)
+		});
 		adornments
 	}
 
@@ -443,7 +558,36 @@ impl Editor {
 		self.finish(update, env.now)
 	}
 
+	fn fill_rule_scratch(&mut self, caret: canvist_model::Point, text: &str) -> Option<u32> {
+		let block_text = self
+			.state
+			.doc()
+			.inline(caret.block)
+			.map(canvist_model::InlineText::as_str)?;
+		let mut window = caret.offset.saturating_sub(crate::RULE_CONTEXT) as usize;
+
+		while !block_text.is_char_boundary(window) {
+			window += 1;
+		}
+
+		let before = block_text.get(window..caret.offset as usize)?;
+		self.rule_scratch.clear();
+		self.rule_scratch.reserve(before.len() + text.len());
+		self.rule_scratch.push_str(before);
+		self.rule_scratch.push_str(text);
+
+		Some(window as u32)
+	}
+
 	fn apply_input_rules(&mut self, text: &str) -> CommandResult {
+		let Some(last) = text.chars().next_back() else {
+			return Ok(None);
+		};
+
+		if self.registry.input_rules.is_empty() || last.is_alphanumeric() {
+			return Ok(None);
+		}
+
 		let Some(caret) = self.state.selection().as_caret() else {
 			return Ok(None);
 		};
@@ -452,12 +596,26 @@ impl Editor {
 			return Ok(None);
 		}
 
-		let Some(input) = RuleInput::new(&self.state, caret, text) else {
+		let registry = self.registry.clone();
+		let mut merge = RuleBucketMerge::new(&registry, last);
+
+		if merge.is_empty() {
+			return Ok(None);
+		}
+
+		let Some(window_u32) = self.fill_rule_scratch(caret, text) else {
 			return Ok(None);
 		};
 
-		for rule in &self.registry.input_rules {
-			let Some(found) = rule.find(&input) else {
+		while let Some(next) = merge.next_index() {
+			let rule = &registry.input_rules[next];
+			let Some(found) = rule.find_triggered(
+				caret.block,
+				window_u32,
+				caret.offset,
+				text,
+				&self.rule_scratch,
+			) else {
 				continue;
 			};
 
@@ -731,4 +889,74 @@ fn first_applying(commands: &[Command], context: &mut Context<'_>) -> CommandRes
 	}
 
 	Ok(None)
+}
+
+/// Three-way sorted merge of candidate input-rule indices (`char`, `ws`, `any`).
+struct RuleBucketMerge<'a> {
+	char_rules: &'a [usize],
+	ws_rules: &'a [usize],
+	any_rules: &'a [usize],
+	i_char: usize,
+	i_ws: usize,
+	i_any: usize,
+}
+
+impl<'a> RuleBucketMerge<'a> {
+	fn new(registry: &'a Registry, last: char) -> Self {
+		let char_rules = registry
+			.input_rules_char
+			.get(&last)
+			.map_or(&[][..], Vec::as_slice);
+		let ws_rules = if last.is_whitespace() {
+			registry.input_rules_ws.as_slice()
+		} else {
+			&[]
+		};
+
+		Self {
+			char_rules,
+			ws_rules,
+			any_rules: registry.input_rules_any.as_slice(),
+			i_char: 0,
+			i_ws: 0,
+			i_any: 0,
+		}
+	}
+
+	fn is_empty(&self) -> bool {
+		self.char_rules.is_empty() && self.ws_rules.is_empty() && self.any_rules.is_empty()
+	}
+
+	fn next_index(&mut self) -> Option<usize> {
+		let next_char = self
+			.char_rules
+			.get(self.i_char)
+			.copied()
+			.unwrap_or(usize::MAX);
+		let next_ws = self.ws_rules.get(self.i_ws).copied().unwrap_or(usize::MAX);
+		let next_any = self
+			.any_rules
+			.get(self.i_any)
+			.copied()
+			.unwrap_or(usize::MAX);
+		let next = next_char.min(next_ws).min(next_any);
+
+		if next == usize::MAX {
+			return None;
+		}
+
+		if next_char == next {
+			self.i_char += 1;
+		}
+
+		if next_ws == next {
+			self.i_ws += 1;
+		}
+
+		if next_any == next {
+			self.i_any += 1;
+		}
+
+		Some(next)
+	}
 }

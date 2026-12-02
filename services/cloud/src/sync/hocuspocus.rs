@@ -243,6 +243,15 @@ impl Connection {
 			.ok_or(None)
 	}
 
+	async fn send_batch(&mut self, frames: impl IntoIterator<Item = Vec<u8>>) -> Step {
+		self.check_expiry()?;
+		self.liveness.sent();
+		socket::send_batch(&mut self.sink, frames)
+			.await
+			.then_some(())
+			.ok_or(None)
+	}
+
 	async fn incoming(&mut self, frame: Option<Result<Message, axum::Error>>) -> Step {
 		self.check_expiry()?;
 		self.liveness.seen();
@@ -297,19 +306,19 @@ impl Connection {
 		let Some(open) = self.documents.get(address) else {
 			return Ok(());
 		};
-		let replies = open
-			.session
-			.handle(&y_message(message_kind, rest))
-			.map_err(|_| Some((codes::INVALID, "malformed message")))?;
 		// A step 1 sent as a `SyncReply` asks for no step 1 in return.
 		let answer_step1 = message_kind == kind::SYNC;
+		let replies = open
+			.session
+			.handle_with_step1(&y_message(message_kind, rest), answer_step1)
+			.map_err(|_| Some((codes::INVALID, "malformed message")))?;
 		let frames: Vec<Vec<u8>> = replies
 			.into_iter()
 			.filter_map(|reply| reply_frame(address, reply, answer_step1))
 			.collect();
 
-		for frame in frames {
-			self.send(frame).await?;
+		if !frames.is_empty() {
+			self.send_batch(frames).await?;
 		}
 
 		Ok(())
@@ -369,7 +378,8 @@ impl Connection {
 		let open = self.documents.keys().next().cloned();
 
 		if let (true, Some(address)) = (self.liveness.is_quiet(), open) {
-			self.send(frame(&address, &protocol::keepalive())).await?;
+			self.send(frame(&address, protocol::KEEPALIVE_FRAME))
+				.await?;
 		}
 
 		self.keep_paused().await
@@ -382,7 +392,8 @@ impl Connection {
 		let addresses: Vec<String> = self.paused.keys().cloned().collect();
 
 		for address in addresses {
-			self.send(frame(&address, &protocol::keepalive())).await?;
+			self.send(frame(&address, protocol::KEEPALIVE_FRAME))
+				.await?;
 			let due = self
 				.paused
 				.get(&address)

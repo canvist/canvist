@@ -38,12 +38,75 @@ pub fn to_markdown(schema: &Schema, slice: &Slice) -> String {
 	blocks(schema, slice.blocks(), "\n\n")
 }
 
+/// Serialize a [`canvist_model::Document`] directly to Markdown without cloning
+/// its text and leaf blocks into an intermediate [`Slice`].
+#[must_use]
+pub fn to_markdown_document(doc: &canvist_model::Document) -> String {
+	let schema = doc.schema();
+	let mut out = String::with_capacity(doc.block_count().saturating_mul(32));
+	let mut previous = None;
+	let mut first = true;
+
+	for &id in doc.children(None) {
+		let Some(block) = doc.block(id) else {
+			continue;
+		};
+		let raw_name = schema.block(block.kind()).name.as_ref();
+		let marker = list_marker(raw_name, previous);
+		let name = gated(raw_name);
+		let text = match (block.content(), name) {
+			(canvist_model::Content::Inline(text), _) => {
+				text_block(schema, name, block.attrs(), text)
+			}
+			(canvist_model::Content::Leaf, "horizontalRule") => "---".to_owned(),
+			(canvist_model::Content::Leaf, "ink") if INK => {
+				doc.tree(id)
+					.map(|tree| super::html_write::to_html(schema, &Slice::new(vec![tree])))
+					.unwrap_or_default()
+			}
+			(canvist_model::Content::Leaf, _) => media(name, block.attrs()),
+			(canvist_model::Content::Blocks(_), _) => {
+				doc.tree(id)
+					.map(|tree| super::markdown_write::block(schema, &tree, marker.unwrap_or('-')))
+					.unwrap_or_default()
+			}
+		};
+
+		if !text.is_empty() {
+			if !first {
+				out.push_str("\n\n");
+			}
+
+			first = false;
+			previous = marker;
+			out.push_str(&text);
+		}
+	}
+
+	out
+}
+
 fn blocks(schema: &Schema, trees: &[BlockTree], separator: &str) -> String {
-	rendered(schema, trees)
-		.into_iter()
-		.map(|(text, _)| text)
-		.collect::<Vec<_>>()
-		.join(separator)
+	let mut out = String::new();
+	let mut previous = None;
+	let mut first = true;
+
+	for tree in trees {
+		let marker = list_marker(schema.block(tree.kind).name.as_ref(), previous);
+		let text = block(schema, tree, marker.unwrap_or('-'));
+
+		if !text.is_empty() {
+			if !first {
+				out.push_str(separator);
+			}
+
+			first = false;
+			previous = marker;
+			out.push_str(&text);
+		}
+	}
+
+	out
 }
 
 /// The non-empty Markdown of each block. Adjacent lists of one family

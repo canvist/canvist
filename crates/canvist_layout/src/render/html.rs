@@ -97,6 +97,19 @@ impl HtmlDocument {
 /// Render `doc` with `theme` as semantic HTML and CSS.
 #[must_use]
 pub fn to_html(doc: &Document, theme: &Arc<Theme>, options: &HtmlOptions) -> HtmlDocument {
+	let (html, styles) = write_html(doc, theme, options.width);
+	let css = stylesheet(&styles, options.width);
+	HtmlDocument { html, css }
+}
+
+/// Render `doc` with `theme` as semantic HTML only, without generating its
+/// stylesheet.
+#[must_use]
+pub fn to_html_fragment(doc: &Document, theme: &Arc<Theme>, options: &HtmlOptions) -> String {
+	write_html(doc, theme, options.width).0
+}
+
+fn write_html(doc: &Document, theme: &Arc<Theme>, width: f32) -> (String, Styles) {
 	let mut writer = Writer {
 		doc,
 		styles: Styles::new(theme.clone(), doc.schema().clone()),
@@ -105,14 +118,9 @@ pub fn to_html(doc: &Document, theme: &Arc<Theme>, options: &HtmlOptions) -> Htm
 		header_scope: None,
 	};
 	writer.out.push_str("<div class=\"cv-doc\">");
-	writer.children(None, None, 0, options.width);
+	writer.children(None, None, 0, width);
 	writer.out.push_str("</div>");
-
-	let css = stylesheet(&writer.styles, options.width);
-	HtmlDocument {
-		html: writer.out,
-		css,
-	}
+	(writer.out, writer.styles)
 }
 
 struct Writer<'a> {
@@ -159,14 +167,7 @@ impl Writer<'_> {
 			let resolved = self.styles.get(style);
 			let margin = previous_after.map_or(0.0, |after: f32| after.max(resolved.space_before));
 			previous_after = Some(resolved.space_after);
-			let marker = marker.map(|kind| {
-				let depth = if kind == MarkerKind::Disclosure {
-					usize::from(open)
-				} else {
-					lists.saturating_sub(1)
-				};
-				(kind, depth)
-			});
+			let marker = marker.map(|kind| (kind, marker_depth(kind, open, lists)));
 			self.block(block, style, margin, marker, (lists, width));
 		}
 	}
@@ -774,6 +775,14 @@ const MOTION_CSS: &str = "@keyframes cv-k-wave{0%,100%{top:0}50%{top:-0.16em}}@k
                           cv-k-rainbow{from{filter:hue-rotate(0deg)}to{filter:\
                           hue-rotate(360deg)}}@media (prefers-reduced-motion:reduce){.cv-doc \
                           [style*=\"cv-k-\"]{animation:none!important}}";
+
+fn marker_depth(kind: MarkerKind, open: bool, lists: usize) -> usize {
+	if kind == MarkerKind::Disclosure {
+		usize::from(open)
+	} else {
+		lists.saturating_sub(1)
+	}
+}
 
 /// The stylesheet for every style `styles` resolved, plus the fixed rules of
 /// the CSS contract.

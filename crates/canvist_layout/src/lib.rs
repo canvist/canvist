@@ -117,6 +117,7 @@ pub use render::HtmlDocument;
 pub use render::HtmlOptions;
 pub use render::css_number;
 pub use render::to_html;
+pub use render::to_html_fragment;
 pub use render::to_svg;
 pub use style::BlockStyle;
 pub use theme::AttrBinding;

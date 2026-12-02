@@ -19,6 +19,11 @@ const PLACEHOLDER_OPACITY = 0.62;
 /** Placeholder text over an empty document. */
 export class Placeholder {
 	readonly #element: HTMLDivElement;
+	#text = "";
+	#visible = false;
+	#left = Number.NaN;
+	#top = Number.NaN;
+	#height = Number.NaN;
 
 	/**
 	 * A placeholder inside `parent` in the body text's CSS `font` and
@@ -45,6 +50,10 @@ export class Placeholder {
 
 	/** The text to show. An empty string shows nothing. */
 	set text(text: string) {
+		if (text === this.#text) {
+			return;
+		}
+		this.#text = text;
 		this.#element.textContent = text;
 	}
 
@@ -55,13 +64,29 @@ export class Placeholder {
 	show(line: DOMRectReadOnly | null): void {
 		const style = this.#element.style;
 
-		if (line === null || this.#element.textContent === "") {
-			style.display = "none";
+		if (line === null || this.#text === "") {
+			if (this.#visible) {
+				style.display = "none";
+				this.#visible = false;
+			}
 			return;
 		}
 
 		// The caret is centred on where text starts.
 		const left = line.x + line.width / 2;
+		if (
+			this.#visible &&
+			this.#left === left &&
+			this.#top === line.y &&
+			this.#height === line.height
+		) {
+			return;
+		}
+
+		this.#visible = true;
+		this.#left = left;
+		this.#top = line.y;
+		this.#height = line.height;
 		Object.assign(style, {
 			display: "block",
 			left: `${left}px`,

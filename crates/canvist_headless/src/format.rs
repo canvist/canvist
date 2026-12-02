@@ -8,7 +8,6 @@ use canvist_extensions::clipboard;
 use canvist_model::BlockTree;
 use canvist_model::Document;
 use canvist_model::Schema;
-use canvist_model::Step;
 use canvist_model::TreeContent;
 use serde_json::Value as Json;
 
@@ -104,13 +103,11 @@ pub(crate) fn read_slice(
 
 /// Write `doc` as `format`.
 pub(crate) fn write(doc: &Document, format: Format) -> String {
-	let schema = doc.schema();
-
 	match format {
-		Format::Json => doc.to_json().to_string(),
-		Format::Html => clipboard::to_html(schema, &whole(doc)),
-		Format::Markdown => clipboard::to_markdown(schema, &whole(doc)),
-		Format::Text => clipboard::to_plain_text(schema, &whole(doc)),
+		Format::Json => doc.to_json_string(),
+		Format::Html => clipboard::to_html_document(doc),
+		Format::Markdown => clipboard::to_markdown_document(doc),
+		Format::Text => clipboard::to_plain_text_document(doc),
 	}
 }
 
@@ -128,18 +125,17 @@ fn whole(doc: &Document) -> Slice {
 /// order. The codecs give slices placeholder ids.
 fn from_slice(schema: &Arc<Schema>, client: u32, slice: Slice) -> Result<Document, HeadlessError> {
 	let mut doc = Document::empty(schema.clone(), client);
-	let blocks = slice
-		.into_blocks()
-		.into_iter()
-		.map(|tree| with_fresh_ids(&mut doc, tree))
-		.collect::<Result<Vec<_>, _>>()?;
+	let raw = slice.into_blocks();
+	let mut blocks = Vec::with_capacity(raw.len());
+
+	for tree in raw {
+		blocks.push(with_fresh_ids(&mut doc, tree)?);
+	}
 
 	if !blocks.is_empty() {
-		doc.apply_steps([Step::InsertBlocks {
-			parent: None,
-			index: 0,
-			blocks,
-		}])?;
+		// Reconstruct via `Document::from_trees` reusing the ids just allocated
+		// so we never clone every block through `Transaction::step`.
+		return Ok(Document::from_trees(schema.clone(), client, blocks)?);
 	}
 
 	Ok(doc)
@@ -149,11 +145,13 @@ fn with_fresh_ids(doc: &mut Document, tree: BlockTree) -> Result<BlockTree, Head
 	let id = doc.allocate_id()?;
 	let content = match tree.content {
 		TreeContent::Blocks(children) => {
-			let children = children
-				.into_iter()
-				.map(|child| with_fresh_ids(doc, child))
-				.collect::<Result<_, _>>()?;
-			TreeContent::Blocks(children)
+			let mut next = Vec::with_capacity(children.len());
+
+			for child in children {
+				next.push(with_fresh_ids(doc, child)?);
+			}
+
+			TreeContent::Blocks(next)
 		}
 		content => content,
 	};

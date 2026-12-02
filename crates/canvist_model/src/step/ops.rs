@@ -24,15 +24,15 @@ fn text_of(doc: &Document, block: BlockId) -> Result<&InlineText, StepError> {
 	found.inline().ok_or(StepError::NotTextBlock(block))
 }
 
-pub(super) fn insert_inline(
+pub(super) fn insert_inline_ref(
 	doc: &mut Document,
 	block: BlockId,
 	offset: u32,
-	content: InlineText,
+	content: &InlineText,
 ) -> Result<Applied, StepError> {
 	text_of(doc, block)?.check_offset(offset)?;
 	let inserted = content.len();
-	doc.inline_mut(block)?.insert(offset, content)?;
+	doc.inline_mut(block)?.insert_ref(offset, content)?;
 
 	let inverse = Step::RemoveInline {
 		block,
@@ -296,6 +296,20 @@ fn check_unique_ids(blocks: &[BlockTree]) -> Result<(), StepError> {
 	duplicate.map_or(Ok(()), |id| Err(StepError::DuplicateId(id)))
 }
 
+pub(super) fn validate_new_trees(
+	doc: &Document,
+	parent: Option<BlockId>,
+	blocks: &[BlockTree],
+) -> Result<(), StepError> {
+	check_unique_ids(blocks)?;
+
+	for tree in blocks {
+		check_new_tree(doc, parent, tree)?;
+	}
+
+	Ok(())
+}
+
 pub(super) fn insert_blocks(
 	doc: &mut Document,
 	parent: Option<BlockId>,
@@ -303,23 +317,16 @@ pub(super) fn insert_blocks(
 	blocks: Vec<BlockTree>,
 ) -> Result<Applied, StepError> {
 	check_index(doc, parent, index, index)?;
-	check_unique_ids(&blocks)?;
+	validate_new_trees(doc, parent, &blocks)?;
 
-	for tree in &blocks {
-		check_new_tree(doc, parent, tree)?;
-	}
-
-	let mut touched = Vec::new();
+	let mut touched = Vec::with_capacity(blocks.len());
 
 	for tree in &blocks {
 		tree.walk(&mut |node| touched.push(node.id));
 	}
 
 	let count = blocks.len();
-
-	for (offset, tree) in blocks.into_iter().enumerate() {
-		doc.insert_tree(parent, index + offset, tree);
-	}
+	doc.insert_trees(parent, index, blocks);
 
 	let inverse = Step::RemoveBlocks {
 		parent,

@@ -61,6 +61,7 @@ pub struct EditorStats {
 pub struct Editor {
 	session: Mutex<Session>,
 	observers: Mutex<Vec<(u64, Arc<dyn EditorObserver>)>>,
+	observer_count: std::sync::atomic::AtomicUsize,
 	next_observer: Mutex<u64>,
 }
 
@@ -121,6 +122,7 @@ impl Editor {
 		Ok(Arc::new(Self {
 			session: Mutex::new(session),
 			observers: Mutex::new(Vec::new()),
+			observer_count: std::sync::atomic::AtomicUsize::new(0),
 			next_observer: Mutex::new(0),
 		}))
 	}
@@ -301,19 +303,25 @@ impl Editor {
 			.lock()
 			.unwrap_or_else(PoisonError::into_inner);
 		*next += 1;
-		self.observers
+		let mut observers = self
+			.observers
 			.lock()
-			.unwrap_or_else(PoisonError::into_inner)
-			.push((*next, observer));
+			.unwrap_or_else(PoisonError::into_inner);
+		observers.push((*next, observer));
+		self.observer_count
+			.store(observers.len(), std::sync::atomic::Ordering::Release);
 		*next
 	}
 
 	/// Stop telling the observer `id` about changes.
 	pub fn remove_observer(&self, id: u64) {
-		self.observers
+		let mut observers = self
+			.observers
 			.lock()
-			.unwrap_or_else(PoisonError::into_inner)
-			.retain(|(observer, _)| *observer != id);
+			.unwrap_or_else(PoisonError::into_inner);
+		observers.retain(|(observer, _)| *observer != id);
+		self.observer_count
+			.store(observers.len(), std::sync::atomic::Ordering::Release);
 	}
 }
 
@@ -337,6 +345,14 @@ impl Editor {
 	/// Run `call` on the session, then tell observers what changed, after
 	/// releasing the lock so they can call back in.
 	pub(crate) fn change<T>(&self, call: impl FnOnce(&mut Session) -> T) -> T {
+		if self
+			.observer_count
+			.load(std::sync::atomic::Ordering::Acquire)
+			== 0
+		{
+			return call(&mut self.lock());
+		}
+
 		let (result, change) = {
 			let mut session = self.lock();
 			let before = session.observed();

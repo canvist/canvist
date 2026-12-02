@@ -54,6 +54,23 @@ pub async fn send(sink: &mut Sink, bytes: impl Into<axum::body::Bytes>) -> bool 
 	sink.send(Message::Binary(bytes.into())).await.is_ok()
 }
 
+/// Feed every binary frame in `messages` and flush the socket once.
+pub async fn send_batch<B: Into<axum::body::Bytes>>(
+	sink: &mut Sink,
+	messages: impl IntoIterator<Item = B>,
+) -> bool {
+	let mut any = false;
+
+	for bytes in messages {
+		if sink.feed(Message::Binary(bytes.into())).await.is_err() {
+			return false;
+		}
+		any = true;
+	}
+
+	!any || sink.flush().await.is_ok()
+}
+
 /// Close with `code` and `reason`.
 pub async fn close(sink: &mut Sink, code: u16, reason: &'static str) {
 	let frame = CloseFrame {

@@ -420,8 +420,8 @@ impl DocumentLayout {
 
 		row.previous = edit.and_then(|edit| {
 			match (previous, layout) {
-				(Some(previous), _) => Some(previous.then(edit)),
-				(None, Some(layout)) => Some(Previous { layout, edit }),
+				(Some(previous), _) => Some(Box::new(previous.then(edit))),
+				(None, Some(layout)) => Some(Box::new(Previous { layout, edit })),
 				(None, None) => None,
 			}
 		});
@@ -552,6 +552,41 @@ impl DocumentLayout {
 			.collect()
 	}
 
+	/// The document-order row index of `id`, in O(1).
+	#[must_use]
+	pub fn block_order(&self, id: BlockId) -> Option<usize> {
+		self.row_index(id)
+	}
+
+	/// Evaluate caret x positions for a batch of `(offset, affinity)` queries
+	/// within `block`, resolving the row and text layout only once.
+	pub fn caret_xs_in_block(
+		&self,
+		block: BlockId,
+		queries: impl IntoIterator<Item = (u32, crate::Affinity)>,
+		out: &mut Vec<f32>,
+	) {
+		let Some(index) = self.row_index(block) else {
+			for _ in queries {
+				out.push(0.0);
+			}
+			return;
+		};
+		let origin_x = self.origin(index).x;
+		let Some(layout) = &self.flat.rows[index].layout else {
+			for _ in queries {
+				out.push(origin_x);
+			}
+			return;
+		};
+		let doc_len = layout.document_len();
+		for (offset, affinity) in queries {
+			let laid_out = layout.laid_out_caret(offset.min(doc_len), affinity);
+			let line = layout.line_index(laid_out, affinity);
+			out.push(origin_x + layout.caret_x(line, laid_out, affinity));
+		}
+	}
+
 	fn rebuild(&mut self, doc: &Document) {
 		let previous = std::mem::take(&mut self.flat);
 		self.flat = rows::flatten(doc, &mut self.styles, self.options.width, previous);
@@ -559,11 +594,9 @@ impl DocumentLayout {
 	}
 
 	fn rebuild_heights(&mut self) {
-		self.heights = Heights::new(
-			(0..self.flat.rows.len())
-				.map(|index| self.flat.extent(index))
-				.collect(),
-		);
+		let flat = &self.flat;
+		self.heights
+			.rebuild_from((0..flat.rows.len()).map(|index| flat.extent(index)));
 	}
 
 	fn forget_layouts(&mut self) {
@@ -635,7 +668,8 @@ impl DocumentLayout {
 			let previous = row
 				.previous
 				.take()
-				.filter(|previous| shown.is_none() && previous.layout.inserted.is_empty());
+				.filter(|previous| shown.is_none() && previous.layout.inserted.is_empty())
+				.map(|previous| *previous);
 			let style = self.styles.get(row.style);
 			let block = text::Block {
 				base: &style.text,
@@ -739,7 +773,7 @@ impl DocumentLayout {
 		let row = &self.flat.rows[index];
 
 		if let Some(marker) = &row.marker {
-			requests.push((row.style, marker.clone()));
+			requests.push((row.style, (**marker).clone()));
 		}
 
 		let mut span = row.span;

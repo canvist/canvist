@@ -43,7 +43,7 @@ const BUNDLED_FONT: &[u8] = include_bytes!("../fonts/AtkinsonHyperlegible-Regula
 #[derive(Debug)]
 pub struct Renderer {
 	theme: Arc<Theme>,
-	measurer: ParleyMeasurer,
+	measurer: Option<ParleyMeasurer>,
 }
 
 impl Default for Renderer {
@@ -62,15 +62,24 @@ impl Renderer {
 	/// A renderer with `theme` and the bundled font.
 	#[must_use]
 	pub fn with_theme(theme: Arc<Theme>) -> Self {
-		let mut measurer = ParleyMeasurer::new();
-		measurer.register_font(BUNDLED_FONT.to_vec());
-		Self { theme, measurer }
+		Self {
+			theme,
+			measurer: None,
+		}
+	}
+
+	fn measurer(&mut self) -> &mut ParleyMeasurer {
+		self.measurer.get_or_insert_with(|| {
+			let mut measurer = ParleyMeasurer::new();
+			measurer.register_font(BUNDLED_FONT.to_vec());
+			measurer
+		})
 	}
 
 	/// Register a TrueType or OpenType font and return the family names it
 	/// added, for themes that name them.
 	pub fn register_font(&mut self, data: Vec<u8>) -> Vec<String> {
-		self.measurer.register_font(data)
+		self.measurer().register_font(data)
 	}
 
 	/// Semantic HTML and its stylesheet, `width` pixels wide. The CSS pins
@@ -92,7 +101,7 @@ impl Renderer {
 		let document = doc.document();
 		let mut layout =
 			DocumentLayout::new(document, self.theme.clone(), LayoutOptions::new(width));
-		layout.layout_all(document, &mut self.measurer)?;
+		layout.layout_all(document, self.measurer())?;
 
 		Ok(layout.display_list(&DisplayOptions::viewport(0.0, layout.height())))
 	}

@@ -29,7 +29,7 @@
 	],
 	"sideEffects": false,
 	"scripts": {
-		"build:wasm": "cd ../.. && wasm-pack build crates/canvist_canvas_wasm --target web --release --out-dir ../../packages/canvist-canvas/wasm --no-pack && rm packages/canvist-canvas/wasm/.gitignore",
+		"build:wasm": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_canvas_wasm --target web --profile wasm-release --out-dir ../../packages/canvist-canvas/wasm --no-pack && rm packages/canvist-canvas/wasm/.gitignore",
 		"check:types": "tsc --noEmit",
 		"build": "tsc -p tsconfig.build.json",
 		"prepack": "npm run build"

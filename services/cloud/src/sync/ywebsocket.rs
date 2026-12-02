@@ -89,13 +89,16 @@ async fn run(app: SharedApp, socket: WebSocket, grant: Grant) {
 		() = socket::expired(grant.expires_at) => Err(End::expired()),
 		result = wait_for_admission(&app, &grant.key, &mut sink, &mut stream, &mut shutdown) => result,
 	};
+
 	let paused = match admitted {
 		Ok(paused) => paused,
 		Err(end) => {
 			end.close(&mut sink).await;
+
 			return;
 		}
 	};
+
 	let joined = app.rooms.join(&grant.key).await;
 	let Ok((room, membership)) = joined.inspect_err(|error| {
 		tracing::error!(document = %grant.key, %error, "could not load document");
@@ -165,9 +168,9 @@ async fn hold(
 	loop {
 		tokio::select! {
 			() = &mut deadline => return Ok(()),
-			_ = keepalive.tick() => send_or_gone(sink, protocol::keepalive()).await?,
+			_ = keepalive.tick() => send_or_gone(sink, protocol::keepalive_bytes()).await?,
 			frame = stream.next() => {
-				if matches!(frame, Some(Ok(Message::Close(_)) | Err(_)) | None) {
+				if is_closed_frame(frame.as_ref()) {
 					return Err(End::Gone);
 				}
 			}
@@ -181,6 +184,10 @@ async fn send_or_gone(sink: &mut Sink, message: impl Into<axum::body::Bytes>) ->
 		.await
 		.then_some(())
 		.ok_or(End::Gone)
+}
+
+fn is_closed_frame(frame: Option<&Result<Message, axum::Error>>) -> bool {
+	matches!(frame, Some(Ok(Message::Close(_)) | Err(_)) | None)
 }
 
 struct Connection {
@@ -245,11 +252,7 @@ impl Connection {
 			greeting.push(self.session.room().step2(&yrs::StateVector::default()));
 		}
 
-		for message in greeting {
-			self.send(message).await?;
-		}
-
-		Ok(())
+		self.send_batch(greeting).await
 	}
 
 	async fn send(&mut self, bytes: impl Into<axum::body::Bytes>) -> Result<(), End> {
@@ -257,11 +260,22 @@ impl Connection {
 		send_or_gone(&mut self.sink, bytes).await
 	}
 
+	async fn send_batch<B: Into<axum::body::Bytes>>(
+		&mut self,
+		messages: impl IntoIterator<Item = B>,
+	) -> Result<(), End> {
+		self.liveness.sent();
+		socket::send_batch(&mut self.sink, messages)
+			.await
+			.then_some(())
+			.ok_or(End::Gone)
+	}
+
 	/// Send a keepalive if the peer has heard nothing for a while, so an idle
 	/// client does not reconnect.
 	async fn keepalive(&mut self) -> Result<(), End> {
 		if self.liveness.is_quiet() {
-			self.send(protocol::keepalive()).await?;
+			self.send(protocol::keepalive_bytes()).await?;
 		}
 
 		Ok(())
@@ -310,21 +324,24 @@ impl Connection {
 			// only prove liveness.
 			Some(Ok(_)) => return Ok(()),
 		};
-		let Ok(replies) = self.session.handle(&bytes) else {
+		let Ok(replies) = self.session.handle_with_step1(&bytes, false) else {
 			return Err(End::Close(codes::INVALID, "malformed message"));
 		};
 
 		// y-websocket peers got step 1 on connect and have no sync status
 		// message, so only y-protocols replies go back.
-		let messages = replies.into_iter().filter_map(|reply| {
-			match reply {
-				Reply::Message(message) => Some(message),
-				Reply::Step1(_) | Reply::SyncStatus(_) => None,
-			}
-		});
+		let mut messages = replies
+			.into_iter()
+			.filter_map(|reply| {
+				match reply {
+					Reply::Message(message) => Some(message),
+					Reply::Step1(_) | Reply::SyncStatus(_) => None,
+				}
+			})
+			.peekable();
 
-		for message in messages {
-			self.send(message).await?;
+		if messages.peek().is_some() {
+			self.send_batch(messages).await?;
 		}
 
 		Ok(())
@@ -333,9 +350,7 @@ impl Connection {
 	async fn outgoing(&mut self, event: Result<Fanout, RecvError>) -> Result<(), End> {
 		match event {
 			Ok(Fanout::Message { from, .. }) if from == Some(self.session.peer()) => Ok(()),
-			Ok(Fanout::Message { message, .. }) => {
-				self.send(axum::body::Bytes::from_owner(message)).await
-			}
+			Ok(Fanout::Message { message, .. }) => self.send(message).await,
 			Ok(Fanout::Closed) => Err(End::Close(codes::NORMAL, "document deleted")),
 			Err(RecvError::Lagged(_)) => {
 				Err(End::Close(codes::TRY_AGAIN, "fell behind; reconnect"))

@@ -19,9 +19,10 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use super::items::Item;
 use super::items::ItemKind;
-use super::items::grapheme_boundaries;
 use super::items::slice;
 use crate::FontId;
 use crate::LayoutError;
@@ -42,6 +43,13 @@ pub(crate) fn touching<'t>(
 ) -> Option<(&'t str, &'t str)> {
 	let left = slice(text, left);
 	let right = slice(text, right);
+	let l_last = *left.as_bytes().last()?;
+	let r_first = *right.as_bytes().first()?;
+
+	if l_last < 0x80 && r_first < 0x80 {
+		return touching_ascii(left, right, l_last, r_first);
+	}
+
 	let ends_apart = left
 		.chars()
 		.next_back()
@@ -52,17 +60,82 @@ pub(crate) fn touching<'t>(
 		return None;
 	}
 
-	let boundaries = grapheme_boundaries(left);
-	let mut start = boundaries.iter().rev();
-	let last = *start.nth(1)? as usize;
-	let end = if left[last..].chars().all(is_space) {
-		*start.next()? as usize
+	let mut rev = left.grapheme_indices(true).rev();
+	let (last, last_str) = rev.next()?;
+	let end = if last_str.chars().all(is_space) {
+		rev.next()?.0
 	} else {
 		last
 	};
-	let first = *grapheme_boundaries(right).get(1)? as usize;
+	let first = right.graphemes(true).next()?.len();
 
 	Some((&left[end..], &right[..first]))
+}
+
+/// Fast path for ASCII boundaries (the overwhelmingly common case).
+fn touching_ascii<'t>(
+	left: &'t str,
+	right: &'t str,
+	l_last: u8,
+	r_first: u8,
+) -> Option<(&'t str, &'t str)> {
+	if (l_last.is_ascii_whitespace() && l_last != b' ') || r_first.is_ascii_whitespace() {
+		return None;
+	}
+
+	let first_end = ascii_right_first_end(right, r_first)?;
+	let end_start = ascii_left_end_start(left, l_last)?;
+
+	Some((&left[end_start..], &right[..first_end]))
+}
+
+fn ascii_right_first_end(right: &str, r_first: u8) -> Option<usize> {
+	let rbytes = right.as_bytes();
+
+	if r_first == b'\r' && rbytes.get(1) == Some(&b'\n') {
+		return Some(2);
+	}
+
+	if rbytes.get(1).is_some_and(|&b| b >= 0x80) {
+		return Some(right.graphemes(true).next()?.len());
+	}
+
+	Some(1)
+}
+
+fn ascii_left_end_start(left: &str, l_last: u8) -> Option<usize> {
+	let lbytes = left.as_bytes();
+
+	if l_last == b' ' {
+		return ascii_before_space(left, lbytes);
+	}
+
+	if l_last == b'\n' && lbytes.len() >= 2 && lbytes[lbytes.len() - 2] == b'\r' {
+		return Some(lbytes.len() - 2);
+	}
+
+	Some(lbytes.len() - 1)
+}
+
+fn ascii_before_space(left: &str, lbytes: &[u8]) -> Option<usize> {
+	if lbytes.len() < 2 {
+		return None;
+	}
+
+	let before = lbytes[lbytes.len() - 2];
+
+	if before >= 0x80 {
+		let mut iter = left.grapheme_indices(true).rev();
+		let _ = iter.next()?;
+
+		return Some(iter.next()?.0);
+	}
+
+	if before == b'\n' && lbytes.len() >= 3 && lbytes[lbytes.len() - 3] == b'\r' {
+		return Some(lbytes.len() - 3);
+	}
+
+	Some(lbytes.len() - 2)
 }
 
 /// A space a font can kern against the next letter: not a tab or a break.
@@ -159,23 +232,22 @@ fn set(text: &str, item: &mut Item, kern: f32) {
 	};
 
 	let source = slice(text, &item.range);
-	let last = grapheme_boundaries(source)
-		.iter()
-		.rev()
-		.nth(1)
-		.copied()
-		.unwrap_or(0) as usize;
-	let index = source[..last].chars().count();
-	let mut advances = measured.advances.to_vec();
+	let last = source
+		.grapheme_indices(true)
+		.next_back()
+		.map_or(0, |(offset, _)| offset);
+	let index = if measured.is_ascii() {
+		last
+	} else {
+		source[..last].chars().count()
+	};
+	let mut advances = measured.char_advances().to_vec();
 
 	if let Some(advance) = advances.get_mut(index) {
 		*advance += delta;
 	}
 
-	*measured = Arc::new(Measured {
-		width: measured.width + delta,
-		advances: advances.into_boxed_slice(),
-	});
+	*measured = Arc::new(Measured::new(source, advances));
 	item.width += delta;
 	item.kern = kern;
 }

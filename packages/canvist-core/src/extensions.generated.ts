@@ -2,765 +2,777 @@
 
 import type { ExtensionDescriptor } from "./types.ts";
 
+/** Build a compact runtime descriptor carrying its full compile-time type. */
+const _e = <T extends ExtensionDescriptor>(
+	name: string,
+	commands: readonly string[] = [],
+	queries: readonly string[] = [],
+): T => ({
+	name,
+	nodes: [],
+	commands: commands.map((n) => ({ name: n })),
+	queries: queries.map((n) => ({ name: n })),
+}) as unknown as T;
+
 /** The `undoInputRule` extension. */
-export const undoInputRule = {
-	"commands": [],
-	"name": "undoInputRule",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+export const undoInputRule = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [];
+	readonly "name": "undoInputRule";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("undoInputRule");
 
 /** The `paragraph` extension. */
-export const paragraph = {
-	"commands": [
+export const paragraph = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Turn the selected text blocks into paragraphs. */
 		{
-			"args": [],
-			"name": "setParagraph"
+			readonly "args": readonly [];
+			readonly "name": "setParagraph";
 		}
-	],
-	"name": "paragraph",
-	"nodes": [
+	];
+	readonly "name": "paragraph";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "paragraph"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "paragraph";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether every selected text block is a paragraph. */
 		{
-			"args": [],
-			"name": "isParagraph",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isParagraph";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("paragraph", ["setParagraph"], ["isParagraph"]);
 
 /** The `doc` extension. */
-export const doc = {
-	"commands": [],
-	"name": "doc",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+export const doc = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [];
+	readonly "name": "doc";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("doc");
 
 /** The `baseKeymap` extension. */
-export const baseKeymap = {
-	"commands": [],
-	"name": "baseKeymap",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+export const baseKeymap = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [];
+	readonly "name": "baseKeymap";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("baseKeymap");
 
 /** The `trailingNode` extension. */
-export const trailingNode = {
-	"commands": [],
-	"name": "trailingNode",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+export const trailingNode = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [];
+	readonly "name": "trailingNode";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("trailingNode");
 
 /** The `heading` extension. */
-export const heading = {
-	"commands": [
+export const heading = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Make the selected text blocks headings of a level, or paragraphs if they already are. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The heading level. */
 				{
-					"name": "level",
-					"type": {
-						"max": 6,
-						"min": 1,
-						"type": "int"
-					}
+					readonly "name": "level";
+					readonly "type": {
+						readonly "max": 6;
+						readonly "min": 1;
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "toggleHeading"
+			];
+			readonly "name": "toggleHeading";
 		},
 		/** Make the selected text blocks headings of a level. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The heading level. */
 				{
-					"name": "level",
-					"type": {
-						"max": 6,
-						"min": 1,
-						"type": "int"
-					}
+					readonly "name": "level";
+					readonly "type": {
+						readonly "max": 6;
+						readonly "min": 1;
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "setHeading"
+			];
+			readonly "name": "setHeading";
 		}
-	],
-	"name": "heading",
-	"nodes": [
+	];
+	readonly "name": "heading";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The heading level. */
 				{
-					"default": 1,
-					"name": "level",
-					"type": {
-						"max": 6,
-						"min": 1,
-						"type": "int"
-					}
+					readonly "default": 1;
+					readonly "name": "level";
+					readonly "type": {
+						readonly "max": 6;
+						readonly "min": 1;
+						readonly "type": "int";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "heading"
+			];
+			readonly "kind": "block";
+			readonly "name": "heading";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The level every selected text block shares, or null if they are not all headings of one level. */
 		{
-			"args": [],
-			"name": "headingLevel",
-			"returns": {
-				"of": {
-					"max": 6,
-					"min": 1,
-					"type": "int"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "headingLevel";
+			readonly "returns": {
+				readonly "of": {
+					readonly "max": 6;
+					readonly "min": 1;
+					readonly "type": "int";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("heading", ["toggleHeading","setHeading"], ["headingLevel"]);
 
 /** The `blockquote` extension. */
-export const blockquote = {
-	"commands": [
+export const blockquote = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Wrap the selected blocks in a quote, or lift them out of one. */
 		{
-			"args": [],
-			"name": "toggleBlockquote"
+			readonly "args": readonly [];
+			readonly "name": "toggleBlockquote";
 		}
-	],
-	"name": "blockquote",
-	"nodes": [
+	];
+	readonly "name": "blockquote";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "blockquote"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "blockquote";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the selection is inside a quote. */
 		{
-			"args": [],
-			"name": "isBlockquote",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isBlockquote";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("blockquote", ["toggleBlockquote"], ["isBlockquote"]);
 
 /** The `codeBlock` extension. */
-export const codeBlock = {
-	"commands": [
+export const codeBlock = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Make the selected text blocks code, or paragraphs if they already are code. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The code's language, such as `rust`. */
 				{
-					"default": null,
-					"name": "language",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "language";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "toggleCodeBlock"
+			];
+			readonly "name": "toggleCodeBlock";
 		},
 		/** Make the selected text blocks code in a language. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The code's language, such as `rust`. */
 				{
-					"default": null,
-					"name": "language",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "language";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"name": "setCodeBlock"
+			];
+			readonly "name": "setCodeBlock";
 		}
-	],
-	"name": "codeBlock",
-	"nodes": [
+	];
+	readonly "name": "codeBlock";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The code's language, such as `rust`. */
 				{
-					"default": null,
-					"name": "language",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "language";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "codeBlock"
+			];
+			readonly "kind": "block";
+			readonly "name": "codeBlock";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the selection is in a code block. */
 		{
-			"args": [],
-			"name": "isCodeBlock",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isCodeBlock";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		},
 		/** The language of the code block holding the selection, or null. */
 		{
-			"args": [],
-			"name": "codeBlockLanguage",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "codeBlockLanguage";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("codeBlock", ["toggleCodeBlock","setCodeBlock"], ["isCodeBlock","codeBlockLanguage"]);
 
 /** The `hardBreak` extension. */
-export const hardBreak = {
-	"commands": [
+export const hardBreak = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert a line break at the selection. */
 		{
-			"args": [],
-			"name": "setHardBreak"
+			readonly "args": readonly [];
+			readonly "name": "setHardBreak";
 		}
-	],
-	"name": "hardBreak",
-	"nodes": [
+	];
+	readonly "name": "hardBreak";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "embed",
-			"name": "hardBreak"
+			readonly "attrs": readonly [];
+			readonly "kind": "embed";
+			readonly "name": "hardBreak";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("hardBreak", ["setHardBreak"]);
 
 /** The `horizontalRule` extension. */
-export const horizontalRule = {
-	"commands": [
+export const horizontalRule = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Insert a horizontal rule at the selection. */
 		{
-			"args": [],
-			"name": "setHorizontalRule"
+			readonly "args": readonly [];
+			readonly "name": "setHorizontalRule";
 		}
-	],
-	"name": "horizontalRule",
-	"nodes": [
+	];
+	readonly "name": "horizontalRule";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "horizontalRule"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "horizontalRule";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("horizontalRule", ["setHorizontalRule"]);
 
 /** The `bulletList` extension. */
-export const bulletList = {
-	"commands": [
+export const bulletList = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Wrap the selection in a bullet list, convert another list into one, or lift it out. */
 		{
-			"args": [],
-			"name": "toggleBulletList"
+			readonly "args": readonly [];
+			readonly "name": "toggleBulletList";
 		}
-	],
-	"name": "bulletList",
-	"nodes": [
+	];
+	readonly "name": "bulletList";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "bulletList"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "bulletList";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the selection is inside a bullet list. */
 		{
-			"args": [],
-			"name": "isBulletList",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isBulletList";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("bulletList", ["toggleBulletList"], ["isBulletList"]);
 
 /** The `orderedList` extension. */
-export const orderedList = {
-	"commands": [
+export const orderedList = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Wrap the selection in an ordered list, convert another list into one, or lift it out. */
 		{
-			"args": [],
-			"name": "toggleOrderedList"
+			readonly "args": readonly [];
+			readonly "name": "toggleOrderedList";
 		},
 		/** Number the ordered list around the selection from a start number. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The number of the first item. */
 				{
-					"name": "start",
-					"type": {
-						"type": "int"
-					}
+					readonly "name": "start";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"name": "setOrderedListStart"
+			];
+			readonly "name": "setOrderedListStart";
 		}
-	],
-	"name": "orderedList",
-	"nodes": [
+	];
+	readonly "name": "orderedList";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The number of the first item. */
 				{
-					"default": 1,
-					"name": "start",
-					"type": {
-						"type": "int"
-					}
+					readonly "default": 1;
+					readonly "name": "start";
+					readonly "type": {
+						readonly "type": "int";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "orderedList"
+			];
+			readonly "kind": "block";
+			readonly "name": "orderedList";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the selection is inside an ordered list. */
 		{
-			"args": [],
-			"name": "isOrderedList",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isOrderedList";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		},
 		/** The start number of the ordered list around the selection, or null. */
 		{
-			"args": [],
-			"name": "orderedListStart",
-			"returns": {
-				"of": {
-					"type": "int"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "orderedListStart";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "int";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("orderedList", ["toggleOrderedList","setOrderedListStart"], ["isOrderedList","orderedListStart"]);
 
 /** The `listItem` extension. */
-export const listItem = {
-	"commands": [
+export const listItem = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Split the item at the caret. */
 		{
-			"args": [],
-			"name": "splitListItem"
+			readonly "args": readonly [];
+			readonly "name": "splitListItem";
 		},
 		/** Nest the selected items in the item before them. */
 		{
-			"args": [],
-			"name": "sinkListItem"
+			readonly "args": readonly [];
+			readonly "name": "sinkListItem";
 		},
 		/** Lift the selected items one level. */
 		{
-			"args": [],
-			"name": "liftListItem"
+			readonly "args": readonly [];
+			readonly "name": "liftListItem";
 		}
-	],
-	"name": "listItem",
-	"nodes": [
+	];
+	readonly "name": "listItem";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "listItem"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "listItem";
 		}
-	],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "queries": readonly [];
+}>("listItem", ["splitListItem","sinkListItem","liftListItem"]);
 
 /** The `taskList` extension. */
-export const taskList = {
-	"commands": [
+export const taskList = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Wrap the selection in a task list, convert another list into one, or lift it out. */
 		{
-			"args": [],
-			"name": "toggleTaskList"
+			readonly "args": readonly [];
+			readonly "name": "toggleTaskList";
 		},
 		/** Check or uncheck the task at the caret. */
 		{
-			"args": [],
-			"name": "toggleTask"
+			readonly "args": readonly [];
+			readonly "name": "toggleTask";
 		},
 		/** Check or uncheck the task at the caret. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** Whether the task is done. */
 				{
-					"name": "checked",
-					"type": {
-						"type": "bool"
-					}
+					readonly "name": "checked";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"name": "setTaskChecked"
+			];
+			readonly "name": "setTaskChecked";
 		},
 		/** Split the item at the caret. */
 		{
-			"args": [],
-			"name": "splitTaskItem"
+			readonly "args": readonly [];
+			readonly "name": "splitTaskItem";
 		},
 		/** Nest the selected items in the item before them. */
 		{
-			"args": [],
-			"name": "sinkTaskItem"
+			readonly "args": readonly [];
+			readonly "name": "sinkTaskItem";
 		},
 		/** Lift the selected items one level. */
 		{
-			"args": [],
-			"name": "liftTaskItem"
+			readonly "args": readonly [];
+			readonly "name": "liftTaskItem";
 		}
-	],
-	"name": "taskList",
-	"nodes": [
+	];
+	readonly "name": "taskList";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "block",
-			"name": "taskList"
+			readonly "attrs": readonly [];
+			readonly "kind": "block";
+			readonly "name": "taskList";
 		},
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** Whether the task is done. */
 				{
-					"default": false,
-					"name": "checked",
-					"type": {
-						"type": "bool"
-					}
+					readonly "default": false;
+					readonly "name": "checked";
+					readonly "type": {
+						readonly "type": "bool";
+					};
 				}
-			],
-			"kind": "block",
-			"name": "taskItem"
+			];
+			readonly "kind": "block";
+			readonly "name": "taskItem";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the selection is inside a task list. */
 		{
-			"args": [],
-			"name": "isTaskList",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isTaskList";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		},
 		/** Whether the task around the selection is checked, or null outside tasks. */
 		{
-			"args": [],
-			"name": "isTaskChecked",
-			"returns": {
-				"of": {
-					"type": "bool"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isTaskChecked";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "bool";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("taskList", ["toggleTaskList","toggleTask","setTaskChecked","splitTaskItem","sinkTaskItem","liftTaskItem"], ["isTaskList","isTaskChecked"]);
 
 /** The `bold` extension. */
-export const bold = {
-	"commands": [
+export const bold = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add the mark to the selection, or remove it if every selected character has it. */
 		{
-			"args": [],
-			"name": "toggleBold"
+			readonly "args": readonly [];
+			readonly "name": "toggleBold";
 		},
 		/** Add the mark to the selection. */
 		{
-			"args": [],
-			"name": "setBold"
+			readonly "args": readonly [];
+			readonly "name": "setBold";
 		},
 		/** Remove the mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetBold"
+			readonly "args": readonly [];
+			readonly "name": "unsetBold";
 		}
-	],
-	"name": "bold",
-	"nodes": [
+	];
+	readonly "name": "bold";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "bold"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "bold";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the mark is active at the selection. */
 		{
-			"args": [],
-			"name": "isBold",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isBold";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("bold", ["toggleBold","setBold","unsetBold"], ["isBold"]);
 
 /** The `italic` extension. */
-export const italic = {
-	"commands": [
+export const italic = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add the mark to the selection, or remove it if every selected character has it. */
 		{
-			"args": [],
-			"name": "toggleItalic"
+			readonly "args": readonly [];
+			readonly "name": "toggleItalic";
 		},
 		/** Add the mark to the selection. */
 		{
-			"args": [],
-			"name": "setItalic"
+			readonly "args": readonly [];
+			readonly "name": "setItalic";
 		},
 		/** Remove the mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetItalic"
+			readonly "args": readonly [];
+			readonly "name": "unsetItalic";
 		}
-	],
-	"name": "italic",
-	"nodes": [
+	];
+	readonly "name": "italic";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "italic"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "italic";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the mark is active at the selection. */
 		{
-			"args": [],
-			"name": "isItalic",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isItalic";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("italic", ["toggleItalic","setItalic","unsetItalic"], ["isItalic"]);
 
 /** The `underline` extension. */
-export const underline = {
-	"commands": [
+export const underline = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add the mark to the selection, or remove it if every selected character has it. */
 		{
-			"args": [],
-			"name": "toggleUnderline"
+			readonly "args": readonly [];
+			readonly "name": "toggleUnderline";
 		},
 		/** Add the mark to the selection. */
 		{
-			"args": [],
-			"name": "setUnderline"
+			readonly "args": readonly [];
+			readonly "name": "setUnderline";
 		},
 		/** Remove the mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetUnderline"
+			readonly "args": readonly [];
+			readonly "name": "unsetUnderline";
 		}
-	],
-	"name": "underline",
-	"nodes": [
+	];
+	readonly "name": "underline";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "underline"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "underline";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the mark is active at the selection. */
 		{
-			"args": [],
-			"name": "isUnderline",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isUnderline";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("underline", ["toggleUnderline","setUnderline","unsetUnderline"], ["isUnderline"]);
 
 /** The `strike` extension. */
-export const strike = {
-	"commands": [
+export const strike = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add the mark to the selection, or remove it if every selected character has it. */
 		{
-			"args": [],
-			"name": "toggleStrike"
+			readonly "args": readonly [];
+			readonly "name": "toggleStrike";
 		},
 		/** Add the mark to the selection. */
 		{
-			"args": [],
-			"name": "setStrike"
+			readonly "args": readonly [];
+			readonly "name": "setStrike";
 		},
 		/** Remove the mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetStrike"
+			readonly "args": readonly [];
+			readonly "name": "unsetStrike";
 		}
-	],
-	"name": "strike",
-	"nodes": [
+	];
+	readonly "name": "strike";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "strike"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "strike";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the mark is active at the selection. */
 		{
-			"args": [],
-			"name": "isStrike",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isStrike";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("strike", ["toggleStrike","setStrike","unsetStrike"], ["isStrike"]);
 
 /** The `code` extension. */
-export const code = {
-	"commands": [
+export const code = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Add the mark to the selection, or remove it if every selected character has it. */
 		{
-			"args": [],
-			"name": "toggleCode"
+			readonly "args": readonly [];
+			readonly "name": "toggleCode";
 		},
 		/** Add the mark to the selection. */
 		{
-			"args": [],
-			"name": "setCode"
+			readonly "args": readonly [];
+			readonly "name": "setCode";
 		},
 		/** Remove the mark from the selection. */
 		{
-			"args": [],
-			"name": "unsetCode"
+			readonly "args": readonly [];
+			readonly "name": "unsetCode";
 		}
-	],
-	"name": "code",
-	"nodes": [
+	];
+	readonly "name": "code";
+	readonly "nodes": readonly [
 		{
-			"attrs": [],
-			"kind": "mark",
-			"name": "code"
+			readonly "attrs": readonly [];
+			readonly "kind": "mark";
+			readonly "name": "code";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** Whether the mark is active at the selection. */
 		{
-			"args": [],
-			"name": "isCode",
-			"returns": {
-				"type": "bool"
-			}
+			readonly "args": readonly [];
+			readonly "name": "isCode";
+			readonly "returns": {
+				readonly "type": "bool";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("code", ["toggleCode","setCode","unsetCode"], ["isCode"]);
 
 /** The `link` extension. */
-export const link = {
-	"commands": [
+export const link = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Link the selection to a URL, or update the link it already has. */
 		{
-			"args": [
+			readonly "args": readonly [
 				/** The link target. */
 				{
-					"name": "href",
-					"type": {
-						"type": "string"
-					}
+					readonly "name": "href";
+					readonly "type": {
+						readonly "type": "string";
+					};
 				}
-			],
-			"name": "setLink"
+			];
+			readonly "name": "setLink";
 		},
 		/** Remove links from the selection. */
 		{
-			"args": [],
-			"name": "unsetLink"
+			readonly "args": readonly [];
+			readonly "name": "unsetLink";
 		}
-	],
-	"name": "link",
-	"nodes": [
+	];
+	readonly "name": "link";
+	readonly "nodes": readonly [
 		{
-			"attrs": [
+			readonly "attrs": readonly [
 				/** The link target. */
 				{
-					"default": null,
-					"name": "href",
-					"type": {
-						"of": {
-							"type": "string"
-						},
-						"type": "nullable"
-					}
+					readonly "default": null;
+					readonly "name": "href";
+					readonly "type": {
+						readonly "of": {
+							readonly "type": "string";
+						};
+						readonly "type": "nullable";
+					};
 				}
-			],
-			"kind": "mark",
-			"name": "link"
+			];
+			readonly "kind": "mark";
+			readonly "name": "link";
 		}
-	],
-	"queries": [
+	];
+	readonly "queries": readonly [
 		/** The href of the link at the selection, or null. */
 		{
-			"args": [],
-			"name": "linkHref",
-			"returns": {
-				"of": {
-					"type": "string"
-				},
-				"type": "nullable"
-			}
+			readonly "args": readonly [];
+			readonly "name": "linkHref";
+			readonly "returns": {
+				readonly "of": {
+					readonly "type": "string";
+				};
+				readonly "type": "nullable";
+			};
 		}
-	]
-} as const satisfies ExtensionDescriptor;
+	];
+}>("link", ["setLink","unsetLink"], ["linkHref"]);
 
 /** The `history` extension. */
-export const history = {
-	"commands": [
+export const history = /* @__PURE__ */ _e<{
+	readonly "commands": readonly [
 		/** Undo the last group of changes. */
 		{
-			"args": [],
-			"name": "undo"
+			readonly "args": readonly [];
+			readonly "name": "undo";
 		},
 		/** Redo the last undone group. */
 		{
-			"args": [],
-			"name": "redo"
+			readonly "args": readonly [];
+			readonly "name": "redo";
 		}
-	],
-	"name": "history",
-	"nodes": [],
-	"queries": []
-} as const satisfies ExtensionDescriptor;
+	];
+	readonly "name": "history";
+	readonly "nodes": readonly [];
+	readonly "queries": readonly [];
+}>("history", ["undo","redo"]);
 
 /** The extensions every engine registers. */
 export const core = [undoInputRule, paragraph, doc, baseKeymap] as const;

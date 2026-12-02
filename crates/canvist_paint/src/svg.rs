@@ -26,6 +26,8 @@ pub struct SvgPainter {
 	size: Size,
 	defs: String,
 	body: String,
+	scratch_path: BezPath,
+	scratch_bytes: Vec<u8>,
 	next_id: usize,
 	/// Returns an `href` for an image: a data URL or a URL the host serves.
 	/// Images without one are left out.
@@ -40,6 +42,8 @@ impl SvgPainter {
 			size,
 			defs: String::new(),
 			body: String::new(),
+			scratch_path: BezPath::new(),
+			scratch_bytes: Vec::new(),
 			next_id: 0,
 			image_href: |_| None,
 		}
@@ -56,103 +60,131 @@ impl SvgPainter {
 	#[must_use]
 	pub fn finish(self) -> String {
 		let (width, height) = (self.size.width, self.size.height);
-		format!(
+		let mut out = String::with_capacity(self.defs.len() + self.body.len() + 128);
+		let _ = write!(
+			out,
 			"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" \
 			 viewBox=\"0 0 {width} {height}\"><defs>{}</defs>{}</svg>",
 			self.defs, self.body
-		)
+		);
+		out
 	}
 
-	fn id(&mut self, prefix: &str) -> String {
+	fn next_num(&mut self) -> usize {
 		self.next_id += 1;
-		format!("{prefix}{}", self.next_id)
+		self.next_id
 	}
 
-	/// A `fill` or `stroke` attribute value for `brush`, adding a gradient to
-	/// the definitions when needed.
-	fn paint(
+	fn format_path(&mut self, path: &BezPath, transform: Affine) {
+		self.scratch_path.truncate(0);
+		self.scratch_path.extend(path.elements().iter().copied());
+		self.scratch_path.apply_affine(transform);
+		self.scratch_bytes.clear();
+		let _ = self.scratch_path.write_to(&mut self.scratch_bytes);
+	}
+
+	fn write_path_to_body(&mut self, path: &BezPath, transform: Affine) {
+		self.format_path(path, transform);
+		self.body
+			.push_str(std::str::from_utf8(&self.scratch_bytes).unwrap_or_default());
+	}
+
+	fn write_path_to_defs(&mut self, path: &BezPath, transform: Affine) {
+		self.format_path(path, transform);
+		self.defs
+			.push_str(std::str::from_utf8(&self.scratch_bytes).unwrap_or_default());
+	}
+
+	/// Prepare a `fill` or `stroke` paint value, appending any gradient
+	/// definition to `self.defs`.
+	fn prepare_paint(
 		&mut self,
 		brush: &Brush,
 		transform: Affine,
 		brush_transform: Option<Affine>,
-	) -> String {
+	) -> PaintRef {
 		match brush {
-			Brush::Solid(color) => solid(*color),
+			Brush::Solid(color) => PaintRef::Solid(*color),
 			Brush::Gradient(gradient) => {
-				let id = self.id("g");
+				let num = self.next_num();
 				let units = transform * brush_transform.unwrap_or(Affine::IDENTITY);
-				self.defs.push_str(&gradient_def(&id, gradient, units));
-				format!("url(#{id})")
+				write_gradient_def(&mut self.defs, num, gradient, units);
+				PaintRef::Gradient(num)
 			}
-			Brush::Image(_) => "none".to_owned(),
+			Brush::Image(_) => PaintRef::None,
+		}
+	}
+}
+
+enum PaintRef {
+	Solid(Color),
+	Gradient(usize),
+	None,
+}
+
+impl std::fmt::Display for PaintRef {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match *self {
+			Self::Solid(color) => FmtColor(color).fmt(f),
+			Self::Gradient(num) => write!(f, "url(#g{num})"),
+			Self::None => f.write_str("none"),
 		}
 	}
 }
 
 impl Painter for SvgPainter {
 	fn fill(&mut self, draw: &Draw<'_>, rule: Fill) {
-		let fill = self.paint(draw.brush, draw.transform, draw.brush_transform);
+		let fill = self.prepare_paint(draw.brush, draw.transform, draw.brush_transform);
 
 		let rule = match rule {
 			Fill::NonZero => "nonzero",
 			Fill::EvenOdd => "evenodd",
 		};
 
-		let _ = write!(
-			self.body,
-			"<path d=\"{}\" fill=\"{fill}\" fill-rule=\"{rule}\"/>",
-			path_data(draw.path, draw.transform)
-		);
+		self.body.push_str("<path d=\"");
+		self.write_path_to_body(draw.path, draw.transform);
+		let _ = write!(self.body, "\" fill=\"{fill}\" fill-rule=\"{rule}\"/>");
 	}
 
 	fn stroke(&mut self, draw: &Draw<'_>, style: &kurbo::Stroke) {
-		let stroke = self.paint(draw.brush, draw.transform, draw.brush_transform);
+		let stroke = self.prepare_paint(draw.brush, draw.transform, draw.brush_transform);
 		let scale = transform_scale(draw.transform);
-		let dashes: Vec<String> = style
-			.dash_pattern
-			.iter()
-			.map(|dash| number(dash * scale))
-			.collect();
-		let dash = if dashes.is_empty() {
-			String::new()
-		} else {
-			format!(" stroke-dasharray=\"{}\"", dashes.join(" "))
-		};
 
+		self.body.push_str("<path d=\"");
+		self.write_path_to_body(draw.path, draw.transform);
 		let _ = write!(
 			self.body,
-			"<path d=\"{}\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{}\"{dash}/>",
-			path_data(draw.path, draw.transform),
-			number(style.width * scale)
+			"\" fill=\"none\" stroke=\"{stroke}\" stroke-width=\"{}\"",
+			FmtNum(style.width * scale)
 		);
+
+		if !style.dash_pattern.is_empty() {
+			write_dash_array(&mut self.body, &style.dash_pattern, scale);
+		}
+
+		self.body.push_str("/>");
 	}
 
 	fn push_layer(&mut self, layer: &Layer<'_>) {
-		let mut attributes = String::new();
+		self.body.push_str("<g");
 
 		if let Some(clip) = layer.clip {
-			let id = self.id("c");
-			let _ = write!(
-				self.defs,
-				"<clipPath id=\"{id}\"><path d=\"{}\"/></clipPath>",
-				path_data(clip, layer.transform)
-			);
-			let _ = write!(attributes, " clip-path=\"url(#{id})\"");
+			let num = self.next_num();
+			let _ = write!(self.defs, "<clipPath id=\"c{num}\"><path d=\"");
+			self.write_path_to_defs(clip, layer.transform);
+			self.defs.push_str("\"/></clipPath>");
+			let _ = write!(self.body, " clip-path=\"url(#c{num})\"");
 		}
 
 		if layer.alpha < 1.0 {
-			let _ = write!(
-				attributes,
-				" opacity=\"{}\"",
-				number(f64::from(layer.alpha))
-			);
+			let _ = write!(self.body, " opacity=\"{}\"", FmtNum(f64::from(layer.alpha)));
 		}
 
 		if let Some(mode) = blend_name(layer.blend) {
-			let _ = write!(attributes, " style=\"mix-blend-mode:{mode}\"");
+			let _ = write!(self.body, " style=\"mix-blend-mode:{mode}\"");
 		}
 
-		let _ = write!(self.body, "<g{attributes}>");
+		self.body.push('>');
 	}
 
 	fn pop_layer(&mut self) {
@@ -167,11 +199,11 @@ impl Painter for SvgPainter {
 			self.body,
 			"<image href=\"{}\" width=\"{}\" height=\"{}\" transform=\"{}\" opacity=\"{}\" \
 			 preserveAspectRatio=\"none\"/>",
-			escape(&href),
+			FmtEscape(&href),
 			image.data.width,
 			image.data.height,
-			matrix(image.transform),
-			number(f64::from(image.alpha))
+			FmtMatrix(image.transform),
+			FmtNum(f64::from(image.alpha))
 		);
 	}
 
@@ -189,44 +221,39 @@ impl Painter for SvgPainter {
 			"<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" \
 			 font-weight=\"{}\"{style} fill=\"{}\" transform=\"{}\" \
 			 xml:space=\"preserve\">{}</text>",
-			number(f64::from(run.x)),
-			number(f64::from(run.baseline)),
-			escape(&font.family),
-			number(f64::from(font.size)),
+			FmtNum(f64::from(run.x)),
+			FmtNum(f64::from(run.baseline)),
+			FmtEscape(&font.family),
+			FmtNum(f64::from(font.size)),
 			font.weight,
-			solid(text.color),
-			matrix(text.transform),
-			escape(run.text())
+			FmtColor(text.color),
+			FmtMatrix(text.transform),
+			FmtEscape(run.text())
 		);
 	}
 
 	fn shadow(&mut self, shadow: &BoxShadow) {
-		let id = self.id("s");
-		let deviation = number(shadow.blur / 2.0);
+		let num = self.next_num();
 		let _ = write!(
 			self.defs,
-			"<filter id=\"{id}\" x=\"-50%\" y=\"-50%\" width=\"200%\" \
-			 height=\"200%\"><feGaussianBlur stdDeviation=\"{deviation}\"/></filter>"
+			"<filter id=\"s{num}\" x=\"-50%\" y=\"-50%\" width=\"200%\" \
+			 height=\"200%\"><feGaussianBlur stdDeviation=\"{}\"/></filter>",
+			FmtNum(shadow.blur / 2.0)
 		);
 		let rect = shadow.rect;
 		let _ = write!(
 			self.body,
 			"<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{}\" \
-			 transform=\"{}\" filter=\"url(#{id})\"/>",
-			number(rect.x0),
-			number(rect.y0),
-			number(rect.width()),
-			number(rect.height()),
-			number(shadow.radius),
-			solid(shadow.color),
-			matrix(shadow.transform)
+			 transform=\"{}\" filter=\"url(#s{num})\"/>",
+			FmtNum(rect.x0),
+			FmtNum(rect.y0),
+			FmtNum(rect.width()),
+			FmtNum(rect.height()),
+			FmtNum(shadow.radius),
+			FmtColor(shadow.color),
+			FmtMatrix(shadow.transform)
 		);
 	}
-}
-
-/// Path data with `transform` applied, so strokes keep their screen width.
-fn path_data(path: &BezPath, transform: Affine) -> String {
-	(transform * path.clone()).to_svg()
 }
 
 fn transform_scale(transform: Affine) -> f64 {
@@ -234,52 +261,79 @@ fn transform_scale(transform: Affine) -> f64 {
 	a.hypot(b)
 }
 
-fn matrix(transform: Affine) -> String {
-	let coeffs = transform.as_coeffs().map(number);
-	format!("matrix({})", coeffs.join(" "))
+struct FmtMatrix(Affine);
+
+impl std::fmt::Display for FmtMatrix {
+	fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		let coeffs = self.0.as_coeffs();
+		write!(
+			out,
+			"matrix({} {} {} {} {} {})",
+			FmtNum(coeffs[0]),
+			FmtNum(coeffs[1]),
+			FmtNum(coeffs[2]),
+			FmtNum(coeffs[3]),
+			FmtNum(coeffs[4]),
+			FmtNum(coeffs[5]),
+		)
+	}
 }
 
-fn solid(color: Color) -> String {
-	let [r, g, b, a] = color.to_rgba8().to_u8_array();
-	format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+struct FmtColor(Color);
+
+impl std::fmt::Display for FmtColor {
+	fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		let [red, green, blue, alpha] = self.0.to_rgba8().to_u8_array();
+		write!(out, "#{red:02x}{green:02x}{blue:02x}{alpha:02x}")
+	}
 }
 
-fn gradient_def(id: &str, gradient: &Gradient, units: Affine) -> String {
-	let stops = gradient.stops.iter().fold(String::new(), |mut out, stop| {
+fn write_gradient_def(out: &mut String, num: usize, gradient: &Gradient, units: Affine) {
+	match gradient.kind {
+		GradientKind::Linear(line) => {
+			let _ = write!(
+				out,
+				"<linearGradient id=\"g{num}\" gradientUnits=\"userSpaceOnUse\" \
+				 gradientTransform=\"{}\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\">",
+				FmtMatrix(units),
+				FmtNum(line.start.x),
+				FmtNum(line.start.y),
+				FmtNum(line.end.x),
+				FmtNum(line.end.y)
+			);
+			write_gradient_stops(out, gradient);
+			out.push_str("</linearGradient>");
+		}
+		GradientKind::Radial(radial) => {
+			let _ = write!(
+				out,
+				"<radialGradient id=\"g{num}\" gradientUnits=\"userSpaceOnUse\" \
+				 gradientTransform=\"{}\" cx=\"{}\" cy=\"{}\" r=\"{}\">",
+				FmtMatrix(units),
+				FmtNum(radial.end_center.x),
+				FmtNum(radial.end_center.y),
+				FmtNum(f64::from(radial.end_radius))
+			);
+			write_gradient_stops(out, gradient);
+			out.push_str("</radialGradient>");
+		}
+		// SVG has no conic gradient; a linear gradient stands in.
+		GradientKind::Sweep(_) => {
+			let _ = write!(out, "<linearGradient id=\"g{num}\">");
+			write_gradient_stops(out, gradient);
+			out.push_str("</linearGradient>");
+		}
+	}
+}
+
+fn write_gradient_stops(out: &mut String, gradient: &Gradient) {
+	for stop in gradient.stops.iter() {
 		let _ = write!(
 			out,
 			"<stop offset=\"{}\" stop-color=\"{}\"/>",
-			number(f64::from(stop.offset)),
-			solid(stop.color.to_alpha_color())
+			FmtNum(f64::from(stop.offset)),
+			FmtColor(stop.color.to_alpha_color())
 		);
-		out
-	});
-	let transform = matrix(units);
-
-	match gradient.kind {
-		GradientKind::Linear(line) => {
-			format!(
-				"<linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" \
-				 gradientTransform=\"{transform}\" x1=\"{}\" y1=\"{}\" x2=\"{}\" \
-				 y2=\"{}\">{stops}</linearGradient>",
-				number(line.start.x),
-				number(line.start.y),
-				number(line.end.x),
-				number(line.end.y)
-			)
-		}
-		GradientKind::Radial(radial) => {
-			format!(
-				"<radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" \
-				 gradientTransform=\"{transform}\" cx=\"{}\" cy=\"{}\" \
-				 r=\"{}\">{stops}</radialGradient>",
-				number(radial.end_center.x),
-				number(radial.end_center.y),
-				number(f64::from(radial.end_radius))
-			)
-		}
-		// SVG has no conic gradient; a linear gradient stands in.
-		GradientKind::Sweep(_) => format!("<linearGradient id=\"{id}\">{stops}</linearGradient>"),
 	}
 }
 
@@ -307,16 +361,60 @@ fn blend_name(blend: peniko::BlendMode) -> Option<&'static str> {
 }
 
 /// A number with at most three decimals, without trailing zeros.
-fn number(value: f64) -> String {
-	let rounded = (value * 1000.0).round() / 1000.0;
-	let text = format!("{rounded}");
+struct FmtNum(f64);
 
-	if text == "-0" { "0".to_owned() } else { text }
+impl std::fmt::Display for FmtNum {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		let rounded = (self.0 * 1000.0).round() / 1000.0;
+		let normalized = if rounded == 0.0 { 0.0 } else { rounded };
+		write!(f, "{normalized}")
+	}
 }
 
-fn escape(text: &str) -> String {
-	text.replace('&', "&amp;")
-		.replace('<', "&lt;")
-		.replace('>', "&gt;")
-		.replace('"', "&quot;")
+fn write_dash_array(out: &mut String, dashes: &[f64], scale: f64) {
+	out.push_str(" stroke-dasharray=\"");
+
+	for (index, dash) in dashes.iter().enumerate() {
+		if index > 0 {
+			out.push(' ');
+		}
+
+		let _ = write!(out, "{}", FmtNum(dash * scale));
+	}
+
+	out.push('"');
+}
+
+struct FmtEscape<'a>(&'a str);
+
+impl std::fmt::Display for FmtEscape<'_> {
+	/// Stream XML-escaped text in contiguous unescaped spans so plain strings
+	/// take a single `write_str` with zero intermediate allocations.
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		let bytes = self.0.as_bytes();
+		let mut last = 0;
+
+		for (i, &b) in bytes.iter().enumerate() {
+			let replacement = match b {
+				b'&' => "&amp;",
+				b'<' => "&lt;",
+				b'>' => "&gt;",
+				b'"' => "&quot;",
+				_ => continue,
+			};
+
+			if last < i {
+				f.write_str(&self.0[last..i])?;
+			}
+
+			f.write_str(replacement)?;
+			last = i + 1;
+		}
+
+		if last < self.0.len() {
+			f.write_str(&self.0[last..])?;
+		}
+
+		Ok(())
+	}
 }

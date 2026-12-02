@@ -21,6 +21,100 @@ use crate::selection::Point;
 use crate::selection::Selection;
 use crate::step::Mapped;
 
+/// Inline-small set of touched block ids, avoiding a `FxHashSet` heap
+/// allocation for the common 1–4 block transaction (typing, split, join).
+#[derive(Debug)]
+#[allow(
+	variant_size_differences,
+	reason = "inline buffer avoids heap-allocating FxHashSet on every single-block edit"
+)]
+enum TouchedSet {
+	Small { buf: [BlockId; 8], len: u8 },
+	Large(FxHashSet<BlockId>),
+}
+
+impl TouchedSet {
+	const fn new() -> Self {
+		Self::Small {
+			buf: [BlockId::new(0, 0); 8],
+			len: 0,
+		}
+	}
+
+	fn extend(&mut self, ids: impl IntoIterator<Item = BlockId>) {
+		let iter = ids.into_iter();
+		let (hint, _) = iter.size_hint();
+
+		if let Self::Small { buf, len } = self
+			&& (*len as usize) + hint > buf.len()
+		{
+			let mut set = FxHashSet::default();
+			set.reserve((*len as usize) + hint);
+			set.extend(buf[..*len as usize].iter().copied());
+			*self = Self::Large(set);
+		}
+
+		if let Self::Large(set) = self {
+			set.reserve(hint);
+			set.extend(iter);
+
+			return;
+		}
+
+		for id in iter {
+			self.insert(id);
+		}
+	}
+
+	fn insert(&mut self, id: BlockId) {
+		let Self::Small { buf, len } = self else {
+			if let Self::Large(set) = self {
+				set.insert(id);
+			}
+
+			return;
+		};
+
+		let n = *len as usize;
+
+		if buf[..n].contains(&id) {
+			return;
+		}
+
+		if n < buf.len() {
+			buf[n] = id;
+			*len += 1;
+
+			return;
+		}
+
+		let mut set = FxHashSet::default();
+		set.reserve(buf.len() * 2);
+		set.extend(buf[..n].iter().copied());
+		set.insert(id);
+		*self = Self::Large(set);
+	}
+
+	fn into_surviving_sorted(self, doc: &Document) -> Vec<BlockId> {
+		let mut touched: Vec<BlockId> = match self {
+			Self::Small { buf, len } => {
+				buf[..len as usize]
+					.iter()
+					.copied()
+					.filter(|&id| doc.contains(id))
+					.collect()
+			}
+			Self::Large(set) => set.into_iter().filter(|&id| doc.contains(id)).collect(),
+		};
+
+		if touched.len() > 1 {
+			crate::sort_block_ids(&mut touched);
+		}
+
+		touched
+	}
+}
+
 /// Applies steps to a document and records what changed.
 ///
 /// Steps are applied eagerly so later steps can inspect the result of earlier
@@ -32,7 +126,7 @@ pub struct Transaction<'doc> {
 	steps: Vec<Step>,
 	inverses: Vec<Step>,
 	maps: Vec<StepMap>,
-	touched: FxHashSet<BlockId>,
+	touched: TouchedSet,
 	structural: bool,
 }
 
@@ -44,7 +138,7 @@ impl<'doc> Transaction<'doc> {
 			steps: Vec::new(),
 			inverses: Vec::new(),
 			maps: Vec::new(),
-			touched: FxHashSet::default(),
+			touched: TouchedSet::new(),
 			structural: false,
 		}
 	}
@@ -63,7 +157,7 @@ impl<'doc> Transaction<'doc> {
 
 	/// Apply one step. On error, nothing changes and earlier steps remain.
 	pub fn step(&mut self, step: Step) -> Result<(), StepError> {
-		let applied = step.clone().apply(self.doc)?;
+		let applied = step.apply_ref(self.doc)?;
 		self.steps.push(step);
 		self.inverses.push(applied.inverse);
 		self.maps.push(applied.map);
@@ -222,9 +316,7 @@ impl<'doc> Transaction<'doc> {
 	/// Finish the transaction and describe what it did.
 	#[must_use]
 	pub fn commit(self) -> Commit {
-		let mut touched: Vec<BlockId> = self.touched.into_iter().collect();
-		touched.retain(|&id| self.doc.contains(id));
-		touched.sort_unstable();
+		let touched = self.touched.into_surviving_sorted(self.doc);
 
 		Commit {
 			steps: self.steps,
@@ -256,6 +348,19 @@ pub struct Commit {
 }
 
 impl Commit {
+	/// A commit that changed nothing, at `version`.
+	#[must_use]
+	pub const fn empty(version: u64) -> Self {
+		Self {
+			steps: Vec::new(),
+			inverses: Vec::new(),
+			maps: Vec::new(),
+			touched: Vec::new(),
+			structural: false,
+			version,
+		}
+	}
+
 	/// Map a point from before the commit to after it.
 	#[must_use]
 	pub fn map(&self, point: Point, bias: Bias) -> Mapped {

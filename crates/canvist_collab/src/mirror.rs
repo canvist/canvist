@@ -144,12 +144,7 @@ impl Mirror {
 		client: u32,
 	) -> Result<(Document, Vec<Repair>), CollabError> {
 		let (blocks, registration) = self.read(txn, root)?;
-		let mut doc = Document::empty(self.schema.clone(), client);
-		doc.apply_steps([Step::InsertBlocks {
-			parent: None,
-			index: 0,
-			blocks,
-		}])?;
+		let doc = Document::from_trees(self.schema.clone(), client, blocks)?;
 		let repairs = repairs_of(&registration);
 		self.reset(registration);
 		Ok((doc, repairs))

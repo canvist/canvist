@@ -12,20 +12,35 @@ pub(crate) struct Heights {
 
 impl Heights {
 	/// Build from row extents in `O(n)`.
+	#[cfg(test)]
 	pub(crate) fn new(values: Vec<i64>) -> Self {
-		let mut tree = vec![0; values.len() + 1];
+		let mut heights = Self::default();
+		heights.rebuild_from(values.into_iter());
+		heights
+	}
 
-		for (index, value) in values.iter().enumerate() {
+	/// Rebuild in place from `extents`, reusing the existing `values` and
+	/// `tree` heap allocations across structural splices.
+	pub(crate) fn rebuild_from(&mut self, extents: impl ExactSizeIterator<Item = i64>) {
+		let len = extents.len();
+		self.values.clear();
+		self.values
+			.reserve(len.saturating_sub(self.values.capacity()));
+		self.values.extend(extents);
+
+		let tree_len = self.values.len() + 1;
+		self.tree.clear();
+		self.tree.resize(tree_len, 0);
+
+		for (index, &value) in self.values.iter().enumerate() {
 			let node = index + 1;
-			tree[node] += value;
+			self.tree[node] += value;
 			let parent = node + lowest_bit(node);
 
-			if parent < tree.len() {
-				tree[parent] += tree[node];
+			if parent < tree_len {
+				self.tree[parent] += self.tree[node];
 			}
 		}
-
-		Self { values, tree }
 	}
 
 	/// The extent of row `index`.

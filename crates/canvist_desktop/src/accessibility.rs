@@ -252,7 +252,15 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 			blocks.extend([anchor.block, head.block]);
 		}
 
-		blocks.sort_by(|&first, &second| position::compare_blocks(doc, first, second));
+		blocks.sort_by(|&first, &second| {
+			match (
+				self.layout.block_order(first),
+				self.layout.block_order(second),
+			) {
+				(Some(a), Some(b)) => a.cmp(&b),
+				_ => position::compare_blocks(doc, first, second),
+			}
+		});
 		blocks.dedup();
 		blocks
 	}
@@ -362,30 +370,36 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 	/// is drawn, relative to the first.
 	fn graphemes(&self, block: BlockId, text: &str, start: u32) -> Graphemes {
 		let mut graphemes = Graphemes::default();
-		let left_edge = self.caret_x(block, start, Affinity::Downstream);
+		let mut queries = Vec::with_capacity(text.len() * 2 + 1);
+		queries.push((start, Affinity::Downstream));
 
 		for (offset, grapheme) in text.grapheme_indices(true) {
 			let from = start + offset as u32;
 			let to = from + grapheme.len() as u32;
-			// Upstream keeps a character that ends the line on this line.
-			let left = self.caret_x(block, from, Affinity::Downstream);
-			let right = self.caret_x(block, to, Affinity::Upstream);
 			graphemes.offsets.push(from);
 			graphemes
 				.lengths
 				.push(grapheme.len().min(usize::from(u8::MAX)) as u8);
+			// Upstream keeps a character that ends the line on this line.
+			queries.push((from, Affinity::Downstream));
+			queries.push((to, Affinity::Upstream));
+		}
+
+		let mut xs = Vec::with_capacity(queries.len());
+		self.layout.caret_xs_in_block(block, queries, &mut xs);
+
+		let left_edge = xs[0];
+		let count = graphemes.offsets.len();
+		graphemes.positions.reserve(count);
+		graphemes.widths.reserve(count);
+
+		for pair in xs[1..].chunks_exact(2) {
+			let (left, right) = (pair[0], pair[1]);
 			graphemes.positions.push(left.min(right) - left_edge);
 			graphemes.widths.push((right - left).abs());
 		}
 
 		graphemes
-	}
-
-	/// The x position of the caret at byte `offset` of `block`.
-	fn caret_x(&self, block: BlockId, offset: u32, affinity: Affinity) -> f32 {
-		self.layout
-			.caret_rect(Caret::with_affinity(Point::new(block, offset), affinity))
-			.map_or(0.0, |rect| rect.x)
 	}
 
 	/// The rectangle a line covers, from the carets at its ends.

@@ -60,6 +60,7 @@
 mod attrs;
 mod block;
 mod document;
+mod float_fmt;
 mod id;
 mod inline;
 mod json;
@@ -82,6 +83,8 @@ pub use block::BlockTree;
 pub use block::Content;
 pub use block::TreeContent;
 pub use document::Document;
+pub use float_fmt::parse_finite_f64;
+pub use float_fmt::write_finite_f64;
 pub use id::BlockId;
 pub use id::IdGenerator;
 pub use id::ParseBlockIdError;
@@ -91,6 +94,8 @@ pub use inline::InlineError;
 pub use inline::InlineText;
 pub use inline::RunRef;
 pub use json::JsonError;
+pub use json::write_json_str;
+pub use json::write_json_value;
 pub use mark::Mark;
 pub use mark::MarkSet;
 pub use savepoint::Savepoint;
@@ -125,3 +130,97 @@ pub use transaction::Commit;
 pub use transaction::Transaction;
 pub use url::is_safe_link_url;
 pub use url::video_kind;
+
+/// Stable insertion sort for small slices.
+///
+/// Avoids monomorphising `core::slice::sort::stable` (driftsort, quicksort,
+/// and smallsort, ~6 KB of Wasm per element type) on tiny collections while
+/// staying faster on short runs.
+pub fn sort_small_by_key<T, K: Ord>(slice: &mut [T], mut key: impl FnMut(&T) -> K) {
+	for i in 1..slice.len() {
+		let mut j = i;
+
+		while j > 0 && key(&slice[j]) < key(&slice[j - 1]) {
+			slice.swap(j - 1, j);
+			j -= 1;
+		}
+	}
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+const SMALL_SORT_LIMIT: usize = 16;
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn sift_down_block_id(slice: &mut [BlockId], mut root: usize, end: usize) {
+	loop {
+		let left = root * 2 + 1;
+
+		if left >= end {
+			break;
+		}
+
+		let right = left + 1;
+		let mut max = root;
+
+		if slice[left] > slice[max] {
+			max = left;
+		}
+
+		if right < end && slice[right] > slice[max] {
+			max = right;
+		}
+
+		if max == root {
+			break;
+		}
+
+		slice.swap(root, max);
+		root = max;
+	}
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn sort_block_ids_compact(ids: &mut [BlockId]) {
+	let len = ids.len();
+
+	if len <= SMALL_SORT_LIMIT {
+		sort_small_by_key(ids, |id| *id);
+
+		return;
+	}
+
+	for start in (0..len / 2).rev() {
+		sift_down_block_id(ids, start, len);
+	}
+
+	for end in (1..len).rev() {
+		ids.swap(0, end);
+		sift_down_block_id(ids, 0, end);
+	}
+}
+
+/// Compact O(N log N) in-place sort for [`BlockId`] slices without
+/// instantiating `core::slice::sort::unstable` (`ipnsort`) on `wasm32`.
+pub fn sort_block_ids(ids: &mut [BlockId]) {
+	#[cfg(target_arch = "wasm32")]
+	{
+		sort_block_ids_compact(ids);
+	}
+
+	#[cfg(not(target_arch = "wasm32"))]
+	{
+		ids.sort_unstable();
+	}
+}
+
+#[cfg(test)]
+mod sort_tests {
+	use super::*;
+
+	#[test]
+	fn compact_sort_matches_std_order() {
+		let mut ids: Vec<BlockId> = (0..40).rev().map(|seq| BlockId::new(1, seq)).collect();
+		sort_block_ids_compact(&mut ids);
+		assert!(ids.windows(2).all(|pair| pair[0] <= pair[1]));
+	}
+}

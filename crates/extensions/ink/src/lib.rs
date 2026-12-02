@@ -303,10 +303,18 @@ fn width_value(width: f32) -> Result<f64, EditorError> {
 		return Err(invalid("`width` must be a positive number"));
 	}
 
-	Ok(width
-		.to_string()
-		.parse::<f64>()
-		.unwrap_or_else(|_| f64::from(width)))
+	const POW10: [f64; 8] = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7];
+	let value = f64::from(width);
+	if value < 1e9 {
+		for factor in POW10 {
+			let rounded = (value * factor).round() / factor;
+			if (rounded as f32).to_bits() == width.to_bits() {
+				return Ok(rounded);
+			}
+		}
+	}
+
+	Ok(value)
 }
 
 /// Drawing `index` of the document, from an `ink` argument.

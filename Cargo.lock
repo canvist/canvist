@@ -921,6 +921,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hmac 0.12.1",
  "reqwest",
+ "rustc-hash 2.1.1",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -957,7 +958,6 @@ version = "0.2.2"
 dependencies = [
  "canvist_model",
  "proptest",
- "regex-lite",
  "rustc-hash 2.1.1",
  "serde_json",
  "thiserror 2.0.18",
@@ -1734,7 +1734,6 @@ dependencies = [
  "canvist_headless",
  "canvist_layout",
  "js-sys",
- "rustc-hash 2.1.1",
  "serde_json",
  "unicode-segmentation",
  "wasm-bindgen",

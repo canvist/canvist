@@ -295,7 +295,9 @@ impl CanvasApp {
 	/// The scene as canonical JSON, to store or to compare peers.
 	#[must_use]
 	pub fn scene_json(&self) -> String {
-		self.app.canvas().state().scene().to_json().to_string()
+		let mut out = String::new();
+		canvist_model::write_json_value(&self.app.canvas().state().scene().to_json(), &mut out);
+		out
 	}
 }
 

@@ -189,16 +189,14 @@ impl PgStore {
 		&self,
 		hash: &KeyHash,
 	) -> Result<Option<(ProjectId, Environment)>, StoreError> {
-		let row = self
-			.pool
-			.get()
-			.await?
-			.query_opt(
+		let client = self.pool.get().await?;
+		let stmt = client
+			.prepare_cached(
 				"SELECT project_id, environment FROM api_keys WHERE hash = $1 AND revoked_at IS \
 				 NULL",
-				&[&hash.as_slice()],
 			)
 			.await?;
+		let row = client.query_opt(&stmt, &[&hash.as_slice()]).await?;
 
 		Ok(row.and_then(|row| {
 			let project: String = row.get(0);
@@ -250,14 +248,14 @@ impl PgStore {
 		project: &ProjectId,
 		environment: &Environment,
 	) -> Result<Option<Webhook>, StoreError> {
-		let row = self
-			.pool
-			.get()
-			.await?
-			.query_opt(
+		let client = self.pool.get().await?;
+		let stmt = client
+			.prepare_cached(
 				"SELECT url, secret FROM webhooks WHERE project_id = $1 AND environment = $2",
-				&[&project.as_str(), &environment.as_str()],
 			)
+			.await?;
+		let row = client
+			.query_opt(&stmt, &[&project.as_str(), &environment.as_str()])
 			.await?;
 
 		Ok(row.map(|row| {
@@ -344,27 +342,35 @@ impl PgStore {
 	}
 
 	/// The admission transaction: documents already active this month pass
-	/// without a lock; new ones take the project's month lock, so two
-	/// documents admitted at once cannot both take a free plan's last slot.
+	/// in a single read query without opening a transaction or taking a lock;
+	/// new ones take the project's month lock, so two documents admitted at
+	/// once cannot both take a free plan's last slot.
 	pub(super) async fn admit(&self, key: &DocumentKey, month: Month) -> Result<Admit, StoreError> {
 		let mut client = self.pool.get().await?;
-		let transaction = client.transaction().await?;
-		let terms = read_terms(&*transaction, &key.project).await?;
 		let month = month.to_string();
 		let ids = document_ids(key);
 		let row: [&(dyn tokio_postgres::types::ToSql + Sync); 4] =
 			[&ids.project, &ids.environment, &month, &ids.name];
-		let active_already = transaction
-			.query_opt(
-				"SELECT 1 FROM active_documents
-				WHERE project_id = $1 AND environment = $2 AND month = $3 AND name = $4",
-				&row,
-			)
+
+		// Single-query fast path: check project terms and active status together
+		// without BEGIN/COMMIT round-trips.
+		let fast_stmt = client
+			.prepare_cached(&format!(
+				"SELECT {TERMS_COLUMNS}, EXISTS(
+					SELECT 1 FROM active_documents
+					WHERE project_id = $1 AND environment = $2 AND month = $3 AND name = $4
+				)
+				FROM projects WHERE id = $1"
+			))
+			.await?;
+		let fast_row = client
+			.query_opt(&fast_stmt, &row)
 			.await?
-			.is_some();
+			.ok_or(StoreError::UnknownProject)?;
+		let terms = terms_from(&fast_row);
+		let active_already: bool = fast_row.get(5);
 
 		if active_already {
-			transaction.commit().await?;
 			return Ok(Admit {
 				admitted: true,
 				new: false,
@@ -373,18 +379,37 @@ impl PgStore {
 			});
 		}
 
-		transaction
-			.execute(
-				"SELECT pg_advisory_xact_lock(hashtextextended($1 || '/' || $2, 0))",
-				&[&ids.project, &month],
-			)
+		let lock_stmt = client
+			.prepare_cached("SELECT pg_advisory_xact_lock(hashtextextended($1 || '/' || $2, 0))")
 			.await?;
-		let active: i64 = transaction
-			.query_one(
+		let count_stmt = client
+			.prepare_cached(
 				"SELECT coalesce(sum(active_documents), 0)::bigint FROM usage
 				WHERE project_id = $1 AND month = $2",
-				&[&ids.project, &month],
 			)
+			.await?;
+		let insert_active_stmt = client
+			.prepare_cached(
+				"INSERT INTO active_documents (project_id, environment, month, name, \
+				 stripe_customer)
+				VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+			)
+			.await?;
+		let bump_usage_stmt = client
+			.prepare_cached(
+				"INSERT INTO usage (project_id, environment, month, active_documents)
+				VALUES ($1, $2, $3, 1)
+				ON CONFLICT (project_id, environment, month)
+				DO UPDATE SET active_documents = usage.active_documents + 1",
+			)
+			.await?;
+
+		let transaction = client.transaction().await?;
+		transaction
+			.execute(&lock_stmt, &[&ids.project, &month])
+			.await?;
+		let active: i64 = transaction
+			.query_one(&count_stmt, &[&ids.project, &month])
 			.await?
 			.get(0);
 		let active = u64::try_from(active).unwrap_or_default();
@@ -402,9 +427,7 @@ impl PgStore {
 		let customer = terms.metered_customer();
 		let inserted = transaction
 			.execute(
-				"INSERT INTO active_documents (project_id, environment, month, name, \
-				 stripe_customer)
-				VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+				&insert_active_stmt,
 				&[row[0], row[1], row[2], row[3], &customer],
 			)
 			.await?
@@ -412,13 +435,7 @@ impl PgStore {
 
 		if inserted {
 			transaction
-				.execute(
-					"INSERT INTO usage (project_id, environment, month, active_documents)
-					VALUES ($1, $2, $3, 1)
-					ON CONFLICT (project_id, environment, month)
-					DO UPDATE SET active_documents = usage.active_documents + 1",
-					&[&ids.project, &ids.environment, &month],
-				)
+				.execute(&bump_usage_stmt, &[&ids.project, &ids.environment, &month])
 				.await?;
 		}
 
@@ -440,12 +457,11 @@ impl PgStore {
 		count: u64,
 	) -> Result<(), StoreError> {
 		let count = i64::try_from(count).unwrap_or(i64::MAX);
+		let client = self.pool.get().await?;
 		// Billable when the project meters usage, as `Terms::metered_customer`
 		// decides.
-		self.pool
-			.get()
-			.await?
-			.execute(
+		let stmt = client
+			.prepare_cached(
 				"INSERT INTO usage (project_id, environment, month, conversions, billable_conversions)
 				SELECT id, $2::text, $3::text, $4::bigint,
 					CASE WHEN plan <> 'hobby' AND stripe_customer IS NOT NULL THEN $4::bigint ELSE 0 END
@@ -453,6 +469,11 @@ impl PgStore {
 				ON CONFLICT (project_id, environment, month)
 				DO UPDATE SET conversions = usage.conversions + EXCLUDED.conversions,
 					billable_conversions = usage.billable_conversions + EXCLUDED.billable_conversions",
+			)
+			.await?;
+		client
+			.execute(
+				&stmt,
 				&[
 					&project.as_str(),
 					&environment.as_str(),
@@ -604,25 +625,25 @@ impl PgStore {
 		project: &ProjectId,
 		month: Month,
 	) -> Result<Vec<UsageRow>, StoreError> {
-		let rows = self
-			.pool
-			.get()
-			.await?
-			.query(
+		let client = self.pool.get().await?;
+		let stmt = client
+			.prepare_cached(
 				"SELECT environment, active_documents, conversions FROM usage
 				WHERE project_id = $1 AND month = $2 ORDER BY environment",
-				&[&project.as_str(), &month.to_string()],
 			)
+			.await?;
+		let rows = client
+			.query(&stmt, &[&project.as_str(), &month.to_string()])
 			.await?;
 
 		Ok(rows
 			.into_iter()
 			.filter_map(|row| {
-				let environment: String = row.get(0);
+				let environment: &str = row.get(0);
 				let active: i64 = row.get(1);
 				let conversions: i64 = row.get(2);
 				Some(UsageRow {
-					environment: Environment::parse(&environment).ok()?,
+					environment: Environment::parse(environment).ok()?,
 					active_documents: u64::try_from(active).ok()?,
 					conversions: u64::try_from(conversions).ok()?,
 				})
@@ -633,27 +654,26 @@ impl PgStore {
 	pub(super) async fn load(&self, key: &DocumentKey) -> Result<StoredDocument, StoreError> {
 		let client = self.pool.get().await?;
 		let ids = document_ids(key);
-		let Some(row) = client
-			.query_opt(
+		let doc_stmt = client
+			.prepare_cached(
 				"SELECT snapshot, snapshot_seq FROM documents
 				WHERE project_id = $1 AND environment = $2 AND name = $3",
-				&ids.params(),
 			)
-			.await?
-		else {
+			.await?;
+		let Some(row) = client.query_opt(&doc_stmt, &ids.params()).await? else {
 			return Ok(StoredDocument::default());
 		};
 		let snapshot: Option<Vec<u8>> = row.get(0);
 		let snapshot_seq: i64 = row.get(1);
 
-		let rows = client
-			.query(
+		let updates_stmt = client
+			.prepare_cached(
 				"SELECT seq, payload FROM document_updates
 				WHERE project_id = $1 AND environment = $2 AND name = $3
 				ORDER BY seq",
-				&ids.params(),
 			)
 			.await?;
+		let rows = client.query(&updates_stmt, &ids.params()).await?;
 		let last_seq = rows.last().map_or(snapshot_seq, |row| row.get(0));
 
 		Ok(StoredDocument {
@@ -674,16 +694,21 @@ impl PgStore {
 		let columns = BatchColumns::from(rows);
 		let mut client = self.pool.get().await?;
 		let transaction = client.transaction().await?;
-		transaction
-			.execute(
+		let upsert_stmt = transaction
+			.prepare_cached(
 				"INSERT INTO documents (project_id, environment, name)
 				SELECT DISTINCT * FROM unnest($1::text[], $2::text[], $3::text[])
 				ON CONFLICT (project_id, environment, name) DO UPDATE SET updated_at = now()",
+			)
+			.await?;
+		transaction
+			.execute(
+				&upsert_stmt,
 				&[&columns.projects, &columns.environments, &columns.names],
 			)
 			.await?;
-		let inserted = transaction
-			.query(
+		let insert_stmt = transaction
+			.prepare_cached(
 				"WITH inserted AS (
 					INSERT INTO document_updates (project_id, environment, name, payload)
 					SELECT p, e, n, b
@@ -694,6 +719,11 @@ impl PgStore {
 				)
 				SELECT project_id, environment, name, count(*), max(seq)
 				FROM inserted GROUP BY project_id, environment, name",
+			)
+			.await?;
+		let inserted = transaction
+			.query(
+				&insert_stmt,
 				&[
 					&columns.projects,
 					&columns.environments,
@@ -736,13 +766,18 @@ impl PgStore {
 		let mut client = self.pool.get().await?;
 		let ids = document_ids(key);
 		let transaction = client.transaction().await?;
-		transaction
-			.execute(
+		let upsert_stmt = transaction
+			.prepare_cached(
 				"INSERT INTO documents (project_id, environment, name, snapshot, snapshot_seq)
 				VALUES ($1, $2, $3, $4, $5)
 				ON CONFLICT (project_id, environment, name)
 				DO UPDATE SET snapshot = EXCLUDED.snapshot, snapshot_seq = EXCLUDED.snapshot_seq,
 					updated_at = now()",
+			)
+			.await?;
+		transaction
+			.execute(
+				&upsert_stmt,
 				&[
 					&ids.project,
 					&ids.environment,
@@ -752,10 +787,15 @@ impl PgStore {
 				],
 			)
 			.await?;
-		transaction
-			.execute(
+		let delete_stmt = transaction
+			.prepare_cached(
 				"DELETE FROM document_updates
 				WHERE project_id = $1 AND environment = $2 AND name = $3 AND seq <= $4",
+			)
+			.await?;
+		transaction
+			.execute(
+				&delete_stmt,
 				&[&ids.project, &ids.environment, &ids.name, &through_seq],
 			)
 			.await?;
@@ -851,13 +891,17 @@ impl PgStore {
 		let times: Vec<i64> = events.iter().map(|event| event.at).collect();
 		let properties: Vec<String> = events
 			.iter()
-			.map(|event| serde_json::Value::Object(event.properties.clone()).to_string())
+			.map(|event| {
+				if event.properties.is_empty() {
+					"{}".to_owned()
+				} else {
+					serde_json::to_string(&event.properties).unwrap_or_else(|_| "{}".to_owned())
+				}
+			})
 			.collect();
-		let inserted = self
-			.pool
-			.get()
-			.await?
-			.execute(
+		let client = self.pool.get().await?;
+		let stmt = client
+			.prepare_cached(
 				"INSERT INTO analytics_events
 					(uuid, name, visitor, session, occurred_at, path, source, device, browser, os, properties)
 				SELECT uuid, name, visitor, session, to_timestamp(at::double precision / 1000),
@@ -866,6 +910,11 @@ impl PgStore {
 					$6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[])
 					AS event(uuid, name, visitor, session, at, path, source, device, browser, os, properties)
 				ON CONFLICT (uuid) DO NOTHING",
+			)
+			.await?;
+		let inserted = client
+			.execute(
+				&stmt,
 				&[
 					&column(|event| Some(&event.uuid)),
 					&column(|event| Some(&event.name)),
@@ -891,11 +940,9 @@ impl PgStore {
 		limit: usize,
 	) -> Result<Vec<Event>, StoreError> {
 		let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-		let rows = self
-			.pool
-			.get()
-			.await?
-			.query(
+		let client = self.pool.get().await?;
+		let stmt = client
+			.prepare_cached(
 				"SELECT uuid, name, visitor, session,
 					(extract(epoch FROM occurred_at) * 1000)::bigint,
 					path, source, device, browser, os, properties::text
@@ -903,15 +950,22 @@ impl PgStore {
 				WHERE occurred_at >= to_timestamp($1::bigint / 1000.0)
 					AND occurred_at < to_timestamp($2::bigint / 1000.0)
 				ORDER BY occurred_at LIMIT $3",
-				&[&period.from, &period.to, &limit],
 			)
+			.await?;
+		let rows = client
+			.query(&stmt, &[&period.from, &period.to, &limit])
 			.await?;
 
 		Ok(rows
 			.iter()
 			.filter_map(|row| {
-				let device: String = row.get(7);
-				let properties: String = row.get(10);
+				let device: &str = row.get(7);
+				let properties: &str = row.get(10);
+				let properties = if properties == "{}" {
+					serde_json::Map::new()
+				} else {
+					serde_json::from_str(properties).unwrap_or_default()
+				};
 				Some(Event {
 					uuid: row.get(0),
 					name: row.get(1),
@@ -920,10 +974,10 @@ impl PgStore {
 					at: row.get(4),
 					path: row.get(5),
 					source: row.get(6),
-					device: Device::parse(&device)?,
+					device: Device::parse(device)?,
 					browser: row.get(8),
 					os: row.get(9),
-					properties: serde_json::from_str(&properties).unwrap_or_default(),
+					properties,
 				})
 			})
 			.collect())

@@ -1,3 +1,4 @@
+import "../styles/sandbox.css";
 import { ConsoleView } from "./console-view.ts";
 import { createCodeEditor } from "./editor.ts";
 import { expectedOutput } from "./expected.ts";

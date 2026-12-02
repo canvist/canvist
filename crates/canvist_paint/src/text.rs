@@ -91,21 +91,23 @@ impl ShapedRun {
 	}
 }
 
-/// What a shaped run is cached by: family, size and letter spacing bits,
-/// weight, italic, and text.
-type ShapeKey = (String, u32, u16, bool, String);
+/// Non-string attributes of a shaped run cache key: font size bits,
+/// letter-spacing bits, weight, and italic flag.
+type StyleKey = (u32, u32, u16, bool);
+type StyleCache = FxHashMap<StyleKey, FxHashMap<String, Arc<[ShapedRun]>>>;
 
 /// Shapes text with registered fonts, caching results by font and text.
 pub struct Shaper {
 	fonts: FontContext,
 	layouts: LayoutContext<()>,
-	cache: FxHashMap<ShapeKey, Arc<[ShapedRun]>>,
+	cache: FxHashMap<String, StyleCache>,
+	cached: usize,
 }
 
 impl std::fmt::Debug for Shaper {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		f.debug_struct("Shaper")
-			.field("cached", &self.cache.len())
+			.field("cached", &self.cached)
 			.finish_non_exhaustive()
 	}
 }
@@ -132,6 +134,7 @@ impl Shaper {
 			},
 			layouts: LayoutContext::new(),
 			cache: FxHashMap::default(),
+			cached: 0,
 		};
 		let families = shaper.register(BUNDLED_FONT.to_vec());
 
@@ -163,6 +166,7 @@ impl Shaper {
 			},
 			layouts: LayoutContext::new(),
 			cache: FxHashMap::default(),
+			cached: 0,
 		};
 		shaper.register(BUNDLED_FONT.to_vec());
 		shaper
@@ -172,6 +176,7 @@ impl Shaper {
 	pub fn register_font(&mut self, data: Vec<u8>) {
 		self.register(data);
 		self.cache.clear();
+		self.cached = 0;
 	}
 
 	fn register(&mut self, data: Vec<u8>) -> Vec<parley::fontique::FamilyId> {
@@ -186,24 +191,37 @@ impl Shaper {
 	/// The glyph runs of `text` in `font`, positioned from the run's origin
 	/// on its baseline. Usually one run; font fallback can split it.
 	pub fn shape(&mut self, font: &FontSpec, text: &str, letter_spacing: f32) -> Arc<[ShapedRun]> {
-		let key = (
-			font.family.to_string(),
-			font.size.to_bits() ^ letter_spacing.to_bits().rotate_left(16),
+		let style_key = (
+			font.size.to_bits(),
+			letter_spacing.to_bits(),
 			font.weight,
 			font.italic,
-			text.to_owned(),
 		);
 
-		if let Some(found) = self.cache.get(&key) {
+		if let Some(found) = self
+			.cache
+			.get(font.family.as_ref())
+			.and_then(|by_style| by_style.get(&style_key))
+			.and_then(|by_text| by_text.get(text))
+		{
 			return found.clone();
 		}
 
-		if self.cache.len() >= CACHE_LIMIT {
+		if self.cached >= CACHE_LIMIT {
 			self.cache.clear();
+			self.cached = 0;
 		}
 
 		let runs: Arc<[ShapedRun]> = self.shape_uncached(font, text, letter_spacing).into();
-		self.cache.insert(key, runs.clone());
+		let by_style = match self.cache.get_mut(font.family.as_ref()) {
+			Some(map) => map,
+			None => self.cache.entry(font.family.to_string()).or_default(),
+		};
+		by_style
+			.entry(style_key)
+			.or_default()
+			.insert(text.to_owned(), runs.clone());
+		self.cached += 1;
 		runs
 	}
 

@@ -5,8 +5,6 @@
 //! `KeyboardEvent.key` values, which every host can produce. `Mod` means
 //! Cmd on Apple platforms and Ctrl elsewhere.
 
-use rustc_hash::FxHashMap;
-
 use crate::Command;
 use crate::EditorError;
 
@@ -51,6 +49,13 @@ impl Modifiers {
 		shift: true,
 		..Self::NONE
 	};
+
+	const fn bucket(self) -> usize {
+		(self.shift as usize)
+			| ((self.ctrl as usize) << 1)
+			| ((self.alt as usize) << 2)
+			| ((self.meta as usize) << 3)
+	}
 }
 
 /// A key press as the host reports it.
@@ -133,7 +138,7 @@ fn normalize(key: &str) -> std::borrow::Cow<'_, str> {
 /// in binding order until one applies.
 #[derive(Clone, Default)]
 pub struct Keymap {
-	bindings: FxHashMap<Modifiers, FxHashMap<Box<str>, Vec<Command>>>,
+	bindings: [Vec<(Box<str>, Vec<Command>)>; 16],
 }
 
 impl Keymap {
@@ -151,12 +156,14 @@ impl Keymap {
 		command: Command,
 	) -> Result<(), EditorError> {
 		let (key, modifiers) = parse_binding(binding, platform)?;
-		self.bindings
-			.entry(modifiers)
-			.or_default()
-			.entry(key.into_boxed_str())
-			.or_default()
-			.push(command);
+		let bucket = &mut self.bindings[modifiers.bucket()];
+
+		if let Some((_, commands)) = bucket.iter_mut().find(|(k, _)| k.as_ref() == key) {
+			commands.push(command);
+		} else {
+			bucket.push((key.into_boxed_str(), vec![command]));
+		}
+
 		Ok(())
 	}
 
@@ -180,16 +187,16 @@ impl Keymap {
 	}
 
 	fn find(&self, modifiers: Modifiers, key: &str) -> &[Command] {
-		self.bindings
-			.get(&modifiers)
-			.and_then(|keys| keys.get(key))
-			.map_or(&[], Vec::as_slice)
+		self.bindings[modifiers.bucket()]
+			.iter()
+			.find(|(k, _)| k.as_ref() == key)
+			.map_or(&[], |(_, commands)| commands.as_slice())
 	}
 }
 
 impl std::fmt::Debug for Keymap {
 	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		let count: usize = self.bindings.values().map(FxHashMap::len).sum();
+		let count: usize = self.bindings.iter().map(Vec::len).sum();
 		formatter
 			.debug_struct("Keymap")
 			.field("keys", &count)

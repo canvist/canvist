@@ -63,7 +63,7 @@
 		"dev": "vite --config tests/vite.config.ts",
 		"build": "tsc -p tsconfig.build.json",
 		"prepack": "npm run build",
-		"size": "vite build --config tests/bundle/vite.config.ts --logLevel error && node scripts/bundle-size.ts --budget 359000"
+		"size": "vite build --config tests/bundle/vite.config.ts --logLevel error && node scripts/bundle-size.ts --budget 334000"
 	},
 	"dependencies": {
 		"@canvist/core": "^0.2.2"

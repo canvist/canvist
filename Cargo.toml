@@ -243,6 +243,7 @@ opt-level = "s"
 [profile.wasm-release]
 inherits = "release"
 opt-level = "s"
+panic = "abort"
 
 # The browser editor trades a little more: `opt-level = "z"` saves 25 KB
 # gzipped over "s" (`@canvist/web`'s `build:wasm`).

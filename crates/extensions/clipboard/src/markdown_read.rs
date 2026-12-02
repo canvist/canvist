@@ -32,7 +32,11 @@ pub fn from_markdown(schema: &Schema, markdown: &str) -> Slice {
 /// Returns [`NestingLimitExceeded`] before excessive nesting can exhaust
 /// the stack, including nesting inside inline syntax and embedded HTML.
 pub fn try_from_markdown(schema: &Schema, markdown: &str) -> Result<Slice, NestingLimitExceeded> {
-	let normalized = markdown.replace("\r\n", "\n").replace('\r', "\n");
+	let normalized: std::borrow::Cow<'_, str> = if markdown.as_bytes().contains(&b'\r') {
+		std::borrow::Cow::Owned(markdown.replace("\r\n", "\n").replace('\r', "\n"))
+	} else {
+		std::borrow::Cow::Borrowed(markdown)
+	};
 	let lines: Vec<&str> = normalized.lines().collect();
 	let mut build = Builder::new(schema);
 	let trees = blocks(&mut build, &lines);
@@ -77,15 +81,27 @@ fn is_rule(line: &str) -> bool {
 	let Some(indent) = marker_indent(line) else {
 		return false;
 	};
-	let compact: String = line[indent..]
-		.chars()
-		.filter(|character| *character != ' ')
-		.collect();
-	let first = compact.chars().next();
+	let mut marker: Option<u8> = None;
+	let mut count = 0usize;
 
-	compact.len() >= 3
-		&& first.is_some_and(|first| matches!(first, '-' | '*' | '_'))
-		&& compact.chars().all(|character| Some(character) == first)
+	for &byte in &line.as_bytes()[indent..] {
+		if byte == b' ' {
+			continue;
+		}
+
+		match marker {
+			None if matches!(byte, b'-' | b'*' | b'_') => {
+				marker = Some(byte);
+				count = 1;
+			}
+			Some(expected) if byte == expected => {
+				count += 1;
+			}
+			_ => return false,
+		}
+	}
+
+	count >= 3
 }
 
 /// An opening code fence: its marker and info string.

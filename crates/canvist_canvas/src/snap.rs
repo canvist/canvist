@@ -103,30 +103,30 @@ impl Snapper {
 	#[must_use]
 	pub fn snap(&self, moving: Rect, tolerance: f64) -> Snap {
 		let x = best(
+			Axis::X,
 			&self.x_lines,
 			[moving.x0, moving.center().x, moving.x1],
 			tolerance,
 		);
 		let y = best(
+			Axis::Y,
 			&self.y_lines,
 			[moving.y0, moving.center().y, moving.y1],
 			tolerance,
 		);
 		let offset = Vec2::new(
-			x.as_ref()
-				.map_or_else(|| self.grid_offset(moving.x0), |found| found.delta),
-			y.as_ref()
-				.map_or_else(|| self.grid_offset(moving.y0), |found| found.delta),
+			x.map_or_else(|| self.grid_offset(moving.x0), |found| found.delta),
+			y.map_or_else(|| self.grid_offset(moving.y0), |found| found.delta),
 		);
 		let moved = moving + offset;
-		let mut guides = Vec::new();
+		let mut guides = Vec::with_capacity(usize::from(x.is_some()) + usize::from(y.is_some()));
 
 		if let Some(found) = x {
-			guides.push(guide(Axis::X, found.line, moved, &found.rects));
+			guides.push(guide(Axis::X, found, moved));
 		}
 
 		if let Some(found) = y {
-			guides.push(guide(Axis::Y, found.line, moved, &found.rects));
+			guides.push(guide(Axis::Y, found, moved));
 		}
 
 		Snap { offset, guides }
@@ -139,16 +139,25 @@ impl Snapper {
 }
 
 /// The closest candidate line to any of `edges`.
+#[derive(Clone, Copy)]
 struct Found {
 	line: f64,
 	delta: f64,
-	rects: Vec<Rect>,
+	from: f64,
+	to: f64,
+}
+
+fn rect_span(axis: Axis, rect: &Rect) -> (f64, f64) {
+	match axis {
+		Axis::X => (rect.y0, rect.y1),
+		Axis::Y => (rect.x0, rect.x1),
+	}
 }
 
 /// The closest candidate line within `tolerance` of any of `edges`, with
-/// every candidate rectangle on that line. `candidates` is sorted by line,
-/// so each edge binary-searches to the start of its window.
-fn best(candidates: &[(f64, Rect)], edges: [f64; 3], tolerance: f64) -> Option<Found> {
+/// the combined span of every candidate rectangle on that line. `candidates`
+/// is sorted by line, so each edge binary-searches to the start of its window.
+fn best(axis: Axis, candidates: &[(f64, Rect)], edges: [f64; 3], tolerance: f64) -> Option<Found> {
 	let mut found: Option<Found> = None;
 
 	for edge in edges {
@@ -158,7 +167,7 @@ fn best(candidates: &[(f64, Rect)], edges: [f64; 3], tolerance: f64) -> Option<F
 			.take_while(|(line, _)| *line <= edge + tolerance);
 
 		for &(line, rect) in window {
-			consider(&mut found, line, line - edge, rect);
+			consider(axis, &mut found, line, line - edge, rect);
 		}
 	}
 
@@ -166,17 +175,22 @@ fn best(candidates: &[(f64, Rect)], edges: [f64; 3], tolerance: f64) -> Option<F
 }
 
 /// Fold one candidate into the best so far: another rectangle on the same
-/// line joins it, and a strictly closer line replaces it.
-fn consider(found: &mut Option<Found>, line: f64, delta: f64, rect: Rect) {
+/// line joins its span, and a strictly closer line replaces it.
+fn consider(axis: Axis, found: &mut Option<Found>, line: f64, delta: f64, rect: Rect) {
 	match found {
-		Some(current) if (current.line - line).abs() < SAME_LINE => current.rects.push(rect),
-
+		Some(current) if (current.line - line).abs() < SAME_LINE => {
+			let (a, b) = rect_span(axis, &rect);
+			current.from = current.from.min(a);
+			current.to = current.to.max(b);
+		}
 		Some(current) if delta.abs() >= current.delta.abs() => {}
 		_ => {
+			let (from, to) = rect_span(axis, &rect);
 			*found = Some(Found {
 				line,
 				delta,
-				rects: vec![rect],
+				from,
+				to,
 			});
 		}
 	}
@@ -184,23 +198,14 @@ fn consider(found: &mut Option<Found>, line: f64, delta: f64, rect: Rect) {
 
 /// A guide through `line` spanning the moving rectangle and every snapped
 /// candidate.
-fn guide(axis: Axis, line: f64, moved: Rect, rects: &[Rect]) -> Guide {
-	let span = |rect: &Rect| {
-		match axis {
-			Axis::X => (rect.y0, rect.y1),
-			Axis::Y => (rect.x0, rect.x1),
-		}
-	};
-	let (from, to) = rects
-		.iter()
-		.map(span)
-		.fold(span(&moved), |(from, to), (a, b)| (from.min(a), to.max(b)));
+fn guide(axis: Axis, found: Found, moved: Rect) -> Guide {
+	let (a, b) = rect_span(axis, &moved);
 
 	Guide {
 		axis,
-		position: line,
-		from,
-		to,
+		position: found.line,
+		from: found.from.min(a),
+		to: found.to.max(b),
 	}
 }
 

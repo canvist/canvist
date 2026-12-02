@@ -57,7 +57,7 @@ pub(crate) struct Local<'a, 'txn> {
 	pub(crate) single_structural: bool,
 	/// Blocks whose current document text is exactly the text each of the
 	/// commit's steps on them saw, so offsets can convert from it directly.
-	pub(crate) settled: FxHashSet<BlockId>,
+	pub(crate) settled: Settled,
 	/// Containers whose type changed while holding hidden children, which
 	/// the new type may allow.
 	pub(crate) retyped: Vec<BlockId>,
@@ -173,7 +173,7 @@ impl<'a> Local<'a, '_> {
 	/// How to convert UTF-8 offsets in `block` for the step being translated.
 	fn offsets(&self, block: BlockId, text: &TextRef) -> Offsets<'a> {
 		let doc: &'a Document = self.doc;
-		let current = doc.inline(block).filter(|_| self.settled.contains(&block));
+		let current = doc.inline(block).filter(|_| self.settled.contains(block));
 
 		match current {
 			Some(inline) => Offsets::Model(inline.as_str()),
@@ -551,10 +551,40 @@ impl Offsets<'_> {
 	}
 }
 
+/// Compact set of blocks whose document text after a commit matches what
+/// every inline step on them saw, avoiding hash-set allocations on the
+/// common single-step keystroke path.
+pub(crate) enum Settled {
+	Empty,
+	One(BlockId),
+	Many(Box<FxHashSet<BlockId>>),
+}
+
+impl Settled {
+	pub(crate) fn contains(&self, block: BlockId) -> bool {
+		match self {
+			Self::Empty => false,
+			Self::One(only) => *only == block,
+			Self::Many(set) => set.contains(&block),
+		}
+	}
+}
+
 /// Blocks whose document text after `steps` is the text every step on them
 /// saw: in a commit without structural steps, the blocks exactly one step
 /// edits.
-pub(crate) fn settled(steps: &[Step]) -> FxHashSet<BlockId> {
+pub(crate) fn settled(steps: &[Step]) -> Settled {
+	if let [step] = steps {
+		return match step {
+			Step::InsertInline { block, .. }
+			| Step::RemoveInline { block, .. }
+			| Step::AddMark { block, .. }
+			| Step::RemoveMark { block, .. }
+			| Step::RestoreMarks { block, .. } => Settled::One(*block),
+			_ => Settled::Empty,
+		};
+	}
+
 	let mut once = FxHashSet::default();
 	let mut again = FxHashSet::default();
 
@@ -566,7 +596,7 @@ pub(crate) fn settled(steps: &[Step]) -> FxHashSet<BlockId> {
 			| Step::RemoveMark { block, .. }
 			| Step::RestoreMarks { block, .. } => *block,
 			Step::SetBlock { .. } => continue,
-			_ => return FxHashSet::default(),
+			_ => return Settled::Empty,
 		};
 
 		if !once.insert(block) {
@@ -574,8 +604,15 @@ pub(crate) fn settled(steps: &[Step]) -> FxHashSet<BlockId> {
 		}
 	}
 
-	once.retain(|block| !again.contains(block));
-	once
+	if !again.is_empty() {
+		once.retain(|block| !again.contains(block));
+	}
+
+	match once.len() {
+		0 => Settled::Empty,
+		1 => Settled::One(*once.iter().next().expect("length checked")),
+		_ => Settled::Many(Box::new(once)),
+	}
 }
 
 /// Whether `step` edits the text of a single block.

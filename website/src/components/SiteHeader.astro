@@ -1,5 +1,5 @@
 ---
-import { GITHUB_URL, lockup } from "../lib/brand.ts";
+import { GITHUB_URL, lockupDef } from "../lib/brand.ts";
 import ThemeToggle from "./ThemeToggle.astro";
 import { routePath } from "../lib/route.ts";
 
@@ -14,7 +14,7 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 ---
 
 <header class="site-header">
-	<a class="site-header__logo" href="/" aria-label="canvist home" set:html={lockup} />
+	<a class="site-header__logo" href="/" aria-label="canvist home" set:html={lockupDef} />
 	<nav class="site-header__nav" aria-label="Main">
 		<ul>
 			{
