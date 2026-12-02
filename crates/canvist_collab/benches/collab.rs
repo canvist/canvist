@@ -1,13 +1,11 @@
 //! Collaboration hot paths.
 //!
-//! - `encode_keystroke`: mirror one typed character into yrs and encode the
-//!   update to broadcast. Budget: 20 µs.
-//! - `apply_remote_keystroke`: integrate a peer's one-character update and
+//! - `encode_keystroke`: mirror one typed character into `canvist_crdt` and
+//!   encode the delta to broadcast. Budget: 20 µs.
+//! - `apply_remote_keystroke`: integrate a peer's one-character delta and
 //!   mirror it into the model. Budget: 20 µs.
-//! - `initial_load`: join a 10,000-paragraph document from its full state.
-//!
-//! The keystroke benchmarks type into one paragraph throughout, so it grows
-//! over a run; converting offsets costs `O(paragraph length)` by design.
+//! - `initial_load`: join a 10,000-paragraph document from its columnar
+//!   snapshot.
 //!
 //! Run with `cargo bench -p canvist_collab`.
 

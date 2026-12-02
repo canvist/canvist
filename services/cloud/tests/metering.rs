@@ -130,19 +130,23 @@ async fn hocuspocus_sessions_pause_without_failing_authentication() {
 	assert_eq!(reader.wait_texts(&["local"]), ["local"]);
 }
 
-/// A v1 update appending one paragraph.
+/// A delta appending one paragraph.
 fn paragraph(client: u64) -> Vec<u8> {
-	use yrs::Array;
-	use yrs::Map;
-	use yrs::MapPrelim;
-	use yrs::Transact;
-
-	let doc = yrs::Doc::with_client_id(client);
-	let blocks = doc.get_or_insert_array("blocks");
-	let mut txn = doc.transact_mut();
-	let block = blocks.push_back(&mut txn, MapPrelim::default());
-	block.insert(&mut txn, "type", "paragraph");
-	txn.encode_update_v1()
+	let mut doc = canvist_crdt::CrdtDoc::new(canvist_crdt::PeerId::new(client).expect("peer"));
+	let block = doc.insert_node(
+		canvist_crdt::NodeId::ROOT,
+		0,
+		100,
+		Some(""),
+		canvist_crdt::Track::Untracked,
+	);
+	doc.set_prop(
+		block,
+		canvist_crdt::PropKey::Slot(101),
+		canvist_crdt::Value::Str("paragraph".to_owned()),
+		canvist_crdt::Track::Untracked,
+	);
+	doc.take_delta()
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -91,14 +91,42 @@ pub enum UndoAction {
 		/// Stream byte offset at insertion time (saved for redo).
 		byte_offset: usize,
 	},
-	/// Reverse a text deletion by re-inserting `text` at `byte_offset`.
+	/// Reverse a text deletion by re-inserting `text` at `anchor` (or `byte_offset`).
 	DeletedText {
 		/// Owning stream id.
 		stream: NodeId,
-		/// Stream byte offset where text was removed.
+		/// Tombstoned operation id tracking the exact position across concurrent edits.
+		anchor: Option<WireOpId>,
+		/// Fallback stream byte offset if `anchor` was epoch-compacted away.
 		byte_offset: usize,
 		/// Removed UTF-8 text.
 		text: String,
+	},
+	/// Reverse an inline embed insertion by deleting `op_id` (redo re-inserts it).
+	InsertedEmbed {
+		/// Owning stream id.
+		stream: NodeId,
+		/// Inserted embed operation id.
+		op_id: WireOpId,
+		/// Embed kind tag.
+		kind: u16,
+		/// Embed attributes payload.
+		attrs: Value,
+		/// Stream byte offset at insertion time.
+		byte_offset: usize,
+	},
+	/// Reverse an inline embed deletion by re-inserting it at `anchor` (or `byte_offset`).
+	DeletedEmbed {
+		/// Owning stream id.
+		stream: NodeId,
+		/// Tombstoned embed operation id tracking exact position across concurrent edits.
+		anchor: Option<WireOpId>,
+		/// Embed kind tag.
+		kind: u16,
+		/// Embed attributes payload.
+		attrs: Value,
+		/// Fallback stream byte offset if `anchor` was compacted away.
+		byte_offset: usize,
 	},
 	/// Reverse a block split by tombstoning `marker_id` and deleting `new_block`.
 	SplitBlock {
@@ -108,8 +136,28 @@ pub enum UndoAction {
 		marker_id: WireOpId,
 		/// Newly created tail block id.
 		new_block: NodeId,
+		/// Parent container of `new_block`.
+		parent: NodeId,
+		/// Node kind of `new_block`.
+		kind: u16,
+		/// Stream-wide byte offset of the split point (for redo).
+		split_offset: usize,
 	},
-	/// Reverse a mark application by emitting the inverse mark operation.
+	/// Reverse a lossless split join by re-splitting `stream` at `split_offset`.
+	JoinedSplit {
+		/// Owning stream id.
+		stream: NodeId,
+		/// Tail block id to resurrect.
+		block_id: NodeId,
+		/// Parent container of `block_id`.
+		parent: NodeId,
+		/// Node kind of `block_id`.
+		kind: u16,
+		/// Stream-wide byte offset of the split point.
+		split_offset: usize,
+	},
+	/// Reverse a mark application by emitting the inverse mark operation over
+	/// the exact original Peritext anchors.
 	AppliedMark {
 		/// Owning stream id.
 		stream: NodeId,
@@ -117,10 +165,10 @@ pub enum UndoAction {
 		kind: u16,
 		/// Mark attributes.
 		attrs: Value,
-		/// Stream byte range start.
-		start: usize,
-		/// Stream byte range end.
-		end: usize,
+		/// Stable Peritext start anchor.
+		start: crate::op::WireAnchor,
+		/// Stable Peritext end anchor.
+		end: crate::op::WireAnchor,
 		/// Expansion rule.
 		expand: Expand,
 		/// Overlap flag.

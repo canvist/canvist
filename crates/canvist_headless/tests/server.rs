@@ -1,4 +1,4 @@
-//! A shared `Doc` as a y-websocket server for `canvist_collab` clients:
+//! A shared `Doc` as a `canvist-sync` server for `canvist_collab` clients:
 //! clients join through it, their edits reach each other through it, and
 //! the server's own edits reach them.
 
@@ -14,16 +14,15 @@ use canvist_headless::canvist_collab::Framing;
 use canvist_headless::canvist_collab::History;
 use canvist_headless::canvist_collab::Presence;
 use canvist_headless::canvist_collab::SyncSession;
-use canvist_headless::canvist_collab::keys;
-use canvist_headless::canvist_collab::yrs;
-use canvist_headless::canvist_collab::yrs::Array;
-use canvist_headless::canvist_collab::yrs::Transact;
-use canvist_headless::canvist_collab::yrs::updates::decoder::Decode;
+use canvist_headless::canvist_collab::canvist_crdt::CrdtDoc;
+use canvist_headless::canvist_collab::canvist_crdt::NodeId;
+use canvist_headless::canvist_collab::canvist_crdt::PeerId;
+use canvist_headless::canvist_collab::canvist_crdt::Track as CrdtTrack;
 use canvist_headless::canvist_model::Document;
 use canvist_headless::canvist_model::MarkSet;
 use canvist_headless::canvist_model::Point;
 
-/// A client: a model document and its y-sync session.
+/// A client: a model document and its sync session.
 struct Client {
 	doc: Document,
 	session: SyncSession,
@@ -38,7 +37,7 @@ impl Client {
 
 		Self {
 			doc: Document::empty(engine.schema().clone(), id),
-			session: SyncSession::new(binding, presence, Framing::YWebsocket),
+			session: SyncSession::new(binding, presence, Framing::Direct),
 			inbox: Vec::new(),
 		}
 	}
@@ -86,7 +85,7 @@ impl Server {
 		let greeting = self.doc.sync_start()?;
 		self.clients[index].inbox.push(greeting);
 
-		for message in self.clients[index].session.open()? {
+		for message in self.clients[index].session.open() {
 			self.receive(index, &message)?;
 		}
 
@@ -124,7 +123,7 @@ impl Server {
 	fn exchange(&mut self, index: usize) -> Result<bool, HeadlessError> {
 		let client = &mut self.clients[index];
 		let inbox = std::mem::take(&mut client.inbox);
-		let mut outgoing = client.session.flush()?;
+		let mut outgoing = client.session.flush();
 
 		for message in &inbox {
 			outgoing.extend(client.session.receive(&mut client.doc, message)?.replies);
@@ -207,23 +206,23 @@ fn a_peer_deleting_every_block_leaves_one_paragraph_everywhere() -> Result<(), H
 	let mut doc = engine.parse(Format::Markdown, "one\n\ntwo")?;
 	doc.share(1_000)?;
 
-	let foreign = yrs::Doc::with_client_id(77);
-	let root = foreign.get_or_insert_array(keys::ROOT);
-	let state = yrs::Update::decode_v1(&doc.encode_state()?).expect("decodes");
-	foreign.transact_mut().apply_update(state).expect("applies");
-	let deletion = {
-		let mut txn = foreign.transact_mut();
-		let length = root.len(&txn);
-		root.remove_range(&mut txn, 0, length);
-		txn.encode_update_v1()
-	};
+	let mut foreign =
+		CrdtDoc::decode_snapshot(PeerId::new(77).expect("peer"), &doc.encode_state()?)
+			.expect("decodes");
+	let root_children: Vec<NodeId> = foreign.tree().children(NodeId::ROOT).collect();
+
+	for child in root_children {
+		foreign.set_deleted(child, true, CrdtTrack::Untracked);
+	}
+
+	let deletion = foreign.take_delta();
 
 	assert!(doc.apply_update(&deletion)?);
 	assert_eq!(doc.to_json()["content"].as_array().map(Vec::len), Some(1));
 	assert!(doc.validate()?.is_valid());
 
 	// The paragraph the server added reaches the peer, so both agree.
-	let mut peer = engine.with_client(9).from_yjs(&doc.encode_state()?, 9)?;
+	let mut peer = engine.with_client(9).from_state(&doc.encode_state()?, 9)?;
 	assert_eq!(peer.to_json(), doc.to_json());
 	assert!(
 		peer.take_updates()?.is_empty(),

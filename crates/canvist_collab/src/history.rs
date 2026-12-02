@@ -4,7 +4,8 @@
 //! and redo. Without collaboration, history can keep each commit's inverse
 //! steps. With collaboration, undoing a step must not revert work
 //! collaborators did since, so the [`Binding`] implements `History` on top
-//! of a yrs `UndoManager` that only tracks local changes.
+//! of [`canvist_crdt::CrdtDoc`]'s GC-safe compensating undo that only tracks
+//! local changes.
 //!
 //! `canvist_core` is expected to own this trait once its history lands;
 //! it lives here until then so the binding can implement it.

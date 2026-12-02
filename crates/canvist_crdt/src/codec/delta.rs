@@ -205,6 +205,7 @@ fn write_op(writer: &mut Writer, operation: &Op) {
 		Op::ApplyMark {
 			stream,
 			mark_id,
+			lamport,
 			kind,
 			attrs,
 			start,
@@ -216,6 +217,7 @@ fn write_op(writer: &mut Writer, operation: &Op) {
 			writer.write_u8(TAG_APPLY_MARK);
 			writer.write_node_id(*stream);
 			writer.write_wire_op_id(*mark_id);
+			writer.write_var_u64(*lamport);
 			writer.write_var_u32(u32::from(*kind));
 			writer.write_value(attrs);
 			writer.write_wire_op_id(start.op_id);
@@ -345,6 +347,7 @@ fn read_insert_node(reader: &mut Reader<'_>) -> Result<Op> {
 fn read_apply_mark(reader: &mut Reader<'_>) -> Result<Op> {
 	let stream = reader.read_node_id()?;
 	let mark_id = reader.read_wire_op_id()?;
+	let lamport = reader.read_var_u64()?;
 	let kind = reader.read_var_u16()?;
 	let attrs = reader.read_value()?;
 	let start_op = reader.read_wire_op_id()?;
@@ -360,6 +363,7 @@ fn read_apply_mark(reader: &mut Reader<'_>) -> Result<Op> {
 	Ok(Op::ApplyMark {
 		stream,
 		mark_id,
+		lamport,
 		kind,
 		attrs,
 		start: WireAnchor::new(start_op, start_bias),

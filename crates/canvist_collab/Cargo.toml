@@ -7,34 +7,34 @@ documentation = "https://docs.rs/canvist_collab"
 edition.workspace = true
 homepage.workspace = true
 include.workspace = true
-keywords = ["text-editor", "collaboration", "crdt", "yjs", "yrs"]
+keywords = ["text-editor", "collaboration", "crdt", "realtime", "canvas"]
 license.workspace = true
 readme = "readme.md"
 repository.workspace = true
 rust-version.workspace = true
-description = "Yjs collaboration for canvist documents: a step-to-yrs binding, the y-sync protocol, awareness, and shared undo"
+description = "Native CRDT collaboration for canvist documents and scenes: step-to-CRDT bindings, canvist-sync protocol, presence, and shared undo"
 
 [features]
 # Scene collaboration: `SceneBinding` for `canvist_scene` scenes.
-scene = ["dep:canvist_scene"]
-# Make `Binding` and `SyncSession` `Send + Sync` (yrs's `sync` feature),
-# for servers that move documents between threads.
-sync = ["yrs/sync"]
+scene = ["dep:canvist_scene", "dep:serde_json"]
+# Backwards-compatible no-op: all `canvist_collab` types are unconditionally
+# `Send + Sync`.
+sync = []
 
 [dependencies]
 canvist_crdt = { workspace = true }
 canvist_model = { workspace = true }
 canvist_scene = { workspace = true, optional = true }
 rustc-hash = { workspace = true, features = ["std"] }
-serde_json = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"], optional = true }
 thiserror = { workspace = true }
-yrs = { workspace = true }
 
 [dev-dependencies]
 canvist_scene = { workspace = true }
 divan = { workspace = true }
 kurbo = { workspace = true, features = ["std"] }
 proptest = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
 
 [[bench]]
 name = "collab"

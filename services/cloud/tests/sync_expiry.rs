@@ -10,19 +10,30 @@ use canvist_cloud::auth::Scope;
 use canvist_cloud::metering::Plan;
 use canvist_cloud::metering::Terms;
 use canvist_cloud::sync::protocol;
+use canvist_crdt::CrdtDoc;
+use canvist_crdt::DecodeLimits;
+use canvist_crdt::NodeId;
+use canvist_crdt::PeerId;
+use canvist_crdt::PropKey;
+use canvist_crdt::SyncMessage;
+use canvist_crdt::Track;
+use canvist_crdt::Value;
+use canvist_crdt::VersionVector;
+use canvist_crdt::protocol::decode_envelope;
+use canvist_crdt::protocol::decode_message;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use support::Fixture;
 use tokio_tungstenite::tungstenite::Message;
-use yrs::StateVector;
-use yrs::encoding::read::Cursor;
-use yrs::encoding::read::Read;
-use yrs::encoding::write::Write;
-use yrs::updates::encoder::Encoder;
-use yrs::updates::encoder::EncoderV1;
 
 type Socket =
 	tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+#[derive(Debug, PartialEq, Eq)]
+enum AuthOutcome {
+	Ok(String),
+	Denied(String),
+}
 
 async fn connect(url: &str) -> Socket {
 	tokio_tungstenite::connect_async(url)
@@ -56,36 +67,27 @@ async fn binary(socket: &mut Socket) -> Vec<u8> {
 	}
 }
 
-fn frame(address: &str, message: &[u8]) -> Vec<u8> {
-	let mut encoder = EncoderV1::new();
-	encoder.write_string(address);
-	let mut bytes = encoder.to_vec();
-	bytes.extend_from_slice(message);
-	bytes
-}
-
-async fn authenticate(socket: &mut Socket, address: &str, token: &str) -> (u8, String) {
-	let mut encoder = EncoderV1::new();
-	encoder.write_var(2_u8);
-	encoder.write_var(0_u8);
-	encoder.write_string(token);
-	send(socket, frame(address, &encoder.to_vec())).await;
+async fn authenticate(socket: &mut Socket, address: &str, token: &str) -> AuthOutcome {
+	send(
+		socket,
+		protocol::envelope(address, SyncMessage::AuthToken(token.to_owned())),
+	)
+	.await;
 	auth_reply(socket, address).await
 }
 
-/// The next auth message for `address`: its kind and reason.
-async fn auth_reply(socket: &mut Socket, address: &str) -> (u8, String) {
+/// The next auth message for `address`.
+async fn auth_reply(socket: &mut Socket, address: &str) -> AuthOutcome {
 	loop {
 		let bytes = binary(socket).await;
-		let mut cursor = Cursor::new(&bytes);
-		let document = cursor.read_string().expect("address").to_owned();
-		let kind: u8 = cursor.read_var().expect("kind");
+		let env = decode_envelope(&bytes, DecodeLimits::relay_default()).expect("envelope");
 
-		if document == address && kind == 2 {
-			return (
-				cursor.read_var().expect("auth kind"),
-				cursor.read_string().expect("reason").to_owned(),
-			);
+		if env.document == address {
+			match env.message {
+				SyncMessage::AuthOk(scope) => return AuthOutcome::Ok(scope),
+				SyncMessage::AuthDenied(reason) => return AuthOutcome::Denied(reason),
+				_ => {}
+			}
 		}
 	}
 }
@@ -146,7 +148,10 @@ async fn assert_expiry(paused: bool) {
 			let token = fixture.token("doc", scope);
 			let socket = if hocuspocus {
 				let mut socket = connect(&fixture.hocuspocus_url()).await;
-				assert_eq!(authenticate(&mut socket, "doc", &token).await.0, 2);
+				assert!(matches!(
+					authenticate(&mut socket, "doc", &token).await,
+					AuthOutcome::Ok(_)
+				));
 				socket
 			} else {
 				let mut socket =
@@ -172,7 +177,10 @@ async fn assert_expiry(paused: bool) {
 	// A newly verified token can sync after the original connection expired.
 	let fresh = fixture.token("doc", Scope::Write);
 	let mut renewed = connect(&fixture.hocuspocus_url()).await;
-	assert_eq!(authenticate(&mut renewed, "doc", &fresh).await.0, 2);
+	assert!(matches!(
+		authenticate(&mut renewed, "doc", &fresh).await,
+		AuthOutcome::Ok(_)
+	));
 	let mut renewed = connect(&format!("{}/doc?token={fresh}", fixture.sync_url())).await;
 	binary(&mut renewed).await;
 }
@@ -192,7 +200,10 @@ async fn hocuspocus_revalidates_cached_open_and_paused_grants() {
 	let fixture = Fixture::start().await;
 	let mut socket = connect(&fixture.hocuspocus_url()).await;
 	let valid = fixture.token("doc", Scope::Write);
-	assert_eq!(authenticate(&mut socket, "doc", &valid).await.0, 2);
+	assert!(matches!(
+		authenticate(&mut socket, "doc", &valid).await,
+		AuthOutcome::Ok(_)
+	));
 	let other = Fixture::start().await;
 
 	for token in [
@@ -201,7 +212,10 @@ async fn hocuspocus_revalidates_cached_open_and_paused_grants() {
 		fixture.token("other", Scope::Write),
 		other.token("doc", Scope::Read),
 	] {
-		assert_eq!(authenticate(&mut socket, "doc", &token).await.0, 1);
+		assert!(matches!(
+			authenticate(&mut socket, "doc", &token).await,
+			AuthOutcome::Denied(_)
+		));
 	}
 
 	fixture
@@ -216,8 +230,14 @@ async fn hocuspocus_revalidates_cached_open_and_paused_grants() {
 		.await
 		.expect("cap documents");
 	let paused = fixture.token("paused", Scope::Write);
-	assert_eq!(authenticate(&mut socket, "paused", &paused).await.0, 2);
-	assert_eq!(authenticate(&mut socket, "paused", "garbage").await.0, 1);
+	assert!(matches!(
+		authenticate(&mut socket, "paused", &paused).await,
+		AuthOutcome::Ok(_)
+	));
+	assert!(matches!(
+		authenticate(&mut socket, "paused", "garbage").await,
+		AuthOutcome::Denied(_)
+	));
 }
 
 #[tokio::test]
@@ -227,28 +247,26 @@ async fn hocuspocus_refresh_replaces_scope_and_expiration() {
 	let old = fixture.token("doc", Scope::Write);
 	assert_eq!(
 		authenticate(&mut socket, "doc", &old).await,
-		(2, "read-write".to_owned())
+		AuthOutcome::Ok("read-write".to_owned())
 	);
 	let fresh = fixture.token_until("doc", Scope::Read, auth::unix_now() + 7200);
 	assert_eq!(
 		authenticate(&mut socket, "doc", &fresh).await,
-		(2, "readonly".to_owned())
+		AuthOutcome::Ok("readonly".to_owned())
 	);
 
-	send(&mut socket, frame("doc", &protocol::update(paragraph()))).await;
+	send(
+		&mut socket,
+		protocol::envelope("doc", SyncMessage::Update(paragraph())),
+	)
+	.await;
 
 	loop {
 		let bytes = binary(&mut socket).await;
-		let mut cursor = Cursor::new(&bytes);
-		cursor.read_string().expect("address");
-		let kind: u8 = cursor.read_var().expect("kind");
+		let env = decode_envelope(&bytes, DecodeLimits::relay_default()).expect("envelope");
 
-		if kind == 8 {
-			assert_eq!(
-				cursor.read_var::<u8>().expect("saved"),
-				0,
-				"refreshed scope prevents writes"
-			);
+		if let SyncMessage::SyncStatus { persisted } = env.message {
+			assert!(!persisted, "refreshed scope prevents writes");
 			break;
 		}
 	}
@@ -256,15 +274,14 @@ async fn hocuspocus_refresh_replaces_scope_and_expiration() {
 	advance(3606).await;
 	send(
 		&mut socket,
-		frame("doc", &protocol::step1(&StateVector::default())),
+		protocol::reframe("doc", &protocol::step1(&VersionVector::default())),
 	)
 	.await;
 	let bytes = binary(&mut socket).await;
-	let mut cursor = Cursor::new(&bytes);
-	assert_eq!(cursor.read_string().expect("address"), "doc");
-	assert_eq!(
-		cursor.read_var::<u8>().expect("kind"),
-		0,
+	let env = decode_envelope(&bytes, DecodeLimits::relay_default()).expect("envelope");
+	assert_eq!(env.document, "doc");
+	assert!(
+		matches!(env.message, SyncMessage::SyncStep2(_)),
 		"fresh token still permits reads after the old deadline"
 	);
 }
@@ -273,14 +290,15 @@ async fn hocuspocus_refresh_replaces_scope_and_expiration() {
 async fn hocuspocus_closes_at_the_earliest_document_expiry() {
 	let fixture = Fixture::start().await;
 	let mut socket = connect(&fixture.hocuspocus_url()).await;
-	assert_eq!(
-		authenticate(&mut socket, "long", &fixture.token("long", Scope::Write))
-			.await
-			.0,
-		2
-	);
+	assert!(matches!(
+		authenticate(&mut socket, "long", &fixture.token("long", Scope::Write)).await,
+		AuthOutcome::Ok(_)
+	));
 	let short = fixture.token_until("short", Scope::Read, auth::unix_now() + 60);
-	assert_eq!(authenticate(&mut socket, "short", &short).await.0, 2);
+	assert!(matches!(
+		authenticate(&mut socket, "short", &short).await,
+		AuthOutcome::Ok(_)
+	));
 	advance(66).await;
 	expired(&mut socket, true).await;
 }
@@ -300,16 +318,14 @@ async fn hocuspocus_refresh_replaces_a_paused_grant() {
 		.await
 		.expect("cap documents");
 	let mut socket = connect(&fixture.hocuspocus_url()).await;
-	assert_eq!(
-		authenticate(&mut socket, "doc", &fixture.token("doc", Scope::Write))
-			.await
-			.0,
-		2
-	);
+	assert!(matches!(
+		authenticate(&mut socket, "doc", &fixture.token("doc", Scope::Write)).await,
+		AuthOutcome::Ok(_)
+	));
 	let short = fixture.token_until("doc", Scope::Read, auth::unix_now() + 60);
 	assert_eq!(
 		authenticate(&mut socket, "doc", &short).await,
-		(2, "readonly".to_owned())
+		AuthOutcome::Ok("readonly".to_owned())
 	);
 	advance(66).await;
 	expired(&mut socket, false).await;
@@ -326,35 +342,37 @@ async fn api_key_connections_have_no_token_expiry() {
 	.await;
 	binary(&mut websocket).await;
 	let mut hocuspocus = connect(&fixture.hocuspocus_url()).await;
-	assert_eq!(
-		authenticate(&mut hocuspocus, "doc", &fixture.api_key)
-			.await
-			.0,
-		2
-	);
+	assert!(matches!(
+		authenticate(&mut hocuspocus, "doc", &fixture.api_key).await,
+		AuthOutcome::Ok(_)
+	));
 	advance(3606).await;
-	let request = protocol::step1(&StateVector::default());
+	let request = protocol::step1(&VersionVector::default());
 	send(&mut websocket, request.clone()).await;
-	send(&mut hocuspocus, frame("doc", &request)).await;
-	assert_eq!(binary(&mut websocket).await[0], 0);
-	let bytes = binary(&mut hocuspocus).await;
-	let mut cursor = Cursor::new(&bytes);
-	assert_eq!(cursor.read_string().expect("address"), "doc");
-	assert_eq!(cursor.read_var::<u8>().expect("kind"), 0);
+	send(&mut hocuspocus, protocol::reframe("doc", &request)).await;
+	assert!(matches!(
+		decode_message(&binary(&mut websocket).await, DecodeLimits::relay_default()),
+		Ok(SyncMessage::SyncStep2(_))
+	));
+	let env = decode_envelope(
+		&binary(&mut hocuspocus).await,
+		DecodeLimits::relay_default(),
+	)
+	.expect("envelope");
+	assert_eq!(env.document, "doc");
+	assert!(matches!(env.message, SyncMessage::SyncStep2(_)));
 }
 
 fn paragraph() -> Vec<u8> {
-	use yrs::Array;
-	use yrs::Map;
-	use yrs::MapPrelim;
-	use yrs::Transact;
-
-	let doc = yrs::Doc::with_client_id(99);
-	let blocks = doc.get_or_insert_array("blocks");
-	let mut txn = doc.transact_mut();
-	let block = blocks.push_back(&mut txn, MapPrelim::default());
-	block.insert(&mut txn, "type", "paragraph");
-	txn.encode_update_v1()
+	let mut doc = CrdtDoc::new(PeerId::new(99).expect("peer"));
+	let block = doc.insert_node(NodeId::ROOT, 0, 100, Some(""), Track::Untracked);
+	doc.set_prop(
+		block,
+		PropKey::Slot(101),
+		Value::Str("paragraph".to_owned()),
+		Track::Untracked,
+	);
+	doc.take_delta()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -362,7 +380,10 @@ async fn hocuspocus_reopens_a_deleted_document_in_a_new_room() {
 	let fixture = Fixture::start().await;
 	let mut socket = connect(&fixture.hocuspocus_url()).await;
 	let token = fixture.token("doc", Scope::Write);
-	assert_eq!(authenticate(&mut socket, "doc", &token).await.0, 2);
+	assert!(matches!(
+		authenticate(&mut socket, "doc", &token).await,
+		AuthOutcome::Ok(_)
+	));
 
 	fixture
 		.api()
@@ -372,13 +393,20 @@ async fn hocuspocus_reopens_a_deleted_document_in_a_new_room() {
 		.expect("deletes");
 	assert_eq!(
 		auth_reply(&mut socket, "doc").await,
-		(1, "document deleted".to_owned())
+		AuthOutcome::Denied("document deleted".to_owned())
 	);
 
-	// A provider created again for the same name authenticates on the same
+	// A client created again for the same name authenticates on the same
 	// socket; its edits must reach a room that is saved and shared.
-	assert_eq!(authenticate(&mut socket, "doc", &token).await.0, 2);
-	send(&mut socket, frame("doc", &protocol::update(paragraph()))).await;
+	assert!(matches!(
+		authenticate(&mut socket, "doc", &token).await,
+		AuthOutcome::Ok(_)
+	));
+	send(
+		&mut socket,
+		protocol::envelope("doc", SyncMessage::Update(paragraph())),
+	)
+	.await;
 	let api = fixture.api();
 	let mut blocks = 0;
 
@@ -399,17 +427,9 @@ async fn hocuspocus_reopens_a_deleted_document_in_a_new_room() {
 	assert_eq!(blocks, 1, "the edit reached the document's live room");
 }
 
-/// The number of blocks in a v1 document state.
-fn block_count(state: &[u8]) -> u32 {
-	use yrs::Array;
-	use yrs::Transact;
-	use yrs::Update;
-	use yrs::updates::decoder::Decode;
-
-	let doc = yrs::Doc::new();
-	let blocks = doc.get_or_insert_array("blocks");
-	doc.transact_mut()
-		.apply_update(Update::decode_v1(state).expect("decodes"))
-		.expect("applies");
-	blocks.len(&doc.transact())
+/// The number of top-level blocks in a CRDT state snapshot.
+fn block_count(state: &[u8]) -> usize {
+	let doc =
+		CrdtDoc::decode_snapshot(PeerId::new(1).expect("peer"), state).expect("decodes snapshot");
+	doc.tree().children(NodeId::ROOT).count()
 }

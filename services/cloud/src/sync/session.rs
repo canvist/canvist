@@ -1,22 +1,21 @@
 //! One peer's session with one room, independent of the transport.
 //!
-//! The session reads y-protocols messages and decides what to apply,
-//! broadcast, and answer. The y-websocket and Hocuspocus transports only
-//! frame the bytes.
+//! The session reads `canvist-sync` v1 messages and decides what to apply,
+//! broadcast, and answer. The direct (`/v1/sync`) and multiplexed
+//! (`/v1/hocuspocus`) transports only frame the bytes.
 
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use canvist_crdt::DecodeLimits;
+use canvist_crdt::SyncMessage;
+use canvist_crdt::codec::DELTA_MAGIC;
+use canvist_crdt::codec::delta::decode_delta;
+use canvist_crdt::decode_version_vector;
+use canvist_crdt::protocol::decode_message;
 use tokio::time::Instant;
-use yrs::StateVector;
-use yrs::encoding::read::Cursor;
-use yrs::sync::Message;
-use yrs::sync::MessageReader;
-use yrs::sync::SyncMessage;
-use yrs::updates::decoder::Decode;
-use yrs::updates::decoder::DecoderV1;
 
 use super::room::Limits;
 use super::room::PeerId;
@@ -29,11 +28,6 @@ use crate::auth::Principal;
 use crate::auth::Scope;
 use crate::names::DocumentKey;
 use crate::names::DocumentName;
-
-/// The most y-protocols messages one frame may carry. y-websocket and
-/// Hocuspocus clients send one message per frame, so a correct client never
-/// comes near sixteen.
-const MAX_FRAME_MESSAGES: usize = 16;
 
 /// Verified access to one document, shared by both transports.
 #[derive(Debug)]
@@ -86,40 +80,19 @@ impl Grant {
 /// What to send back to the peer that sent a message.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
-	/// A y-protocols message.
+	/// A direct `canvist-sync` v1 message frame.
 	Message(Vec<u8>),
-	/// The room's sync step 1, answering the peer's step 1. Hocuspocus peers
-	/// expect it; y-websocket peers already got it on connect.
+	/// The room's sync step 1, answering the peer's step 1 on multiplexed
+	/// connections (direct peers already receive step 1 on connect).
 	Step1(Vec<u8>),
-	/// Whether an update was accepted. Hocuspocus peers use it to track
-	/// unsaved changes; y-websocket has no such message.
+	/// Whether an update was accepted (multiplexed peers track unsaved changes).
 	SyncStatus(bool),
 }
 
 /// A message the session could not read.
 #[derive(Debug, thiserror::Error)]
-#[error("malformed y-protocols message")]
+#[error("malformed canvist-sync message")]
 pub struct Malformed;
-
-/// The replies to one frame, and what the frame has been answered already.
-#[derive(Default)]
-struct Replies {
-	messages: Vec<Reply>,
-	/// The y-protocols bytes the replies hold.
-	bytes: usize,
-	/// Whether the frame has been answered with the document and with
-	/// everyone's presence. Asked again, both would repeat the same bytes.
-	step1_answered: bool,
-	awareness_answered: bool,
-}
-
-impl Replies {
-	/// Keep `reply`, counting the y-protocols bytes it holds.
-	fn push(&mut self, reply: Reply) {
-		self.bytes += reply_bytes(&reply);
-		self.messages.push(reply);
-	}
-}
 
 /// A peer's session with a room.
 #[derive(Debug)]
@@ -166,96 +139,75 @@ impl Session {
 		Ok(())
 	}
 
-	/// What the server sends when a y-websocket peer connects: its state
-	/// vector and everyone's presence.
+	/// What the server sends when a direct peer connects: its version vector
+	/// and everyone's presence.
 	pub fn greeting(&self) -> Vec<Vec<u8>> {
 		std::iter::once(self.room.step1())
 			.chain(self.room.awareness())
 			.collect()
 	}
 
-	/// Handle one frame of y-protocols messages. The frame is refused, as one
-	/// that cannot be read is, when it carries more than `MAX_FRAME_MESSAGES`
-	/// messages or its replies exceed `max_frame_reply_bytes`. Otherwise each
-	/// message is answered in turn, a sync step 1 and an awareness query at
-	/// most once.
+	/// Handle one direct `canvist-sync` v1 binary frame.
 	pub fn handle(&self, frame: &[u8]) -> Result<Vec<Reply>, Malformed> {
 		self.handle_with_step1(frame, true)
 	}
 
-	/// Handle one frame of y-protocols messages, skipping encoding `Reply::Step1`
-	/// when the transport does not send it.
+	/// Handle one direct `canvist-sync` v1 binary frame, skipping encoding
+	/// `Reply::Step1` when the transport does not send it.
 	pub fn handle_with_step1(
 		&self,
 		frame: &[u8],
 		include_step1: bool,
 	) -> Result<Vec<Reply>, Malformed> {
-		let mut decoder = DecoderV1::new(Cursor::new(frame));
-		let mut replies = Replies::default();
-		let max_reply_bytes = self.max_frame_reply_bytes();
-
-		for (index, message) in MessageReader::new(&mut decoder).enumerate() {
-			// Each message is applied or answered separately, so one frame
-			// may not carry more than any client sends.
-			if index == MAX_FRAME_MESSAGES {
-				return Err(Malformed);
-			}
-
-			self.handle_message(message.map_err(|_| Malformed)?, include_step1, &mut replies);
-
-			// Refuse the rest of the frame rather than build more replies.
-			if replies.bytes > max_reply_bytes {
-				return Err(Malformed);
-			}
-		}
-
-		Ok(replies.messages)
+		let message =
+			decode_message(frame, DecodeLimits::relay_default()).map_err(|_| Malformed)?;
+		self.handle_sync_message_with_step1(message, include_step1)
 	}
 
-	fn handle_message(&self, message: Message, include_step1: bool, replies: &mut Replies) {
+	/// Handle one already-decoded [`SyncMessage`].
+	pub fn handle_sync_message(&self, message: SyncMessage) -> Result<Vec<Reply>, Malformed> {
+		self.handle_sync_message_with_step1(message, true)
+	}
+
+	fn handle_sync_message_with_step1(
+		&self,
+		message: SyncMessage,
+		include_step1: bool,
+	) -> Result<Vec<Reply>, Malformed> {
+		let mut replies = Vec::new();
+
 		match message {
-			Message::Sync(SyncMessage::SyncStep1(state)) => {
-				self.answer_step1(&state, include_step1, replies);
+			SyncMessage::SyncStep1(vector_bytes) => {
+				let vector = decode_version_vector(&vector_bytes, DecodeLimits::relay_default())
+					.map_err(|_| Malformed)?;
+				replies.push(Reply::Message(self.room.step2(&vector)));
+
+				if include_step1 {
+					replies.push(Reply::Step1(self.room.step1()));
+				}
 			}
-			Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => {
+			SyncMessage::SyncStep2(update) | SyncMessage::Update(update) => {
 				replies.push(Reply::SyncStatus(self.apply(&update)));
 			}
-			Message::Awareness(update) => self.room.apply_awareness(self.peer, update),
-			Message::AwarenessQuery => self.answer_awareness_query(replies),
-			// Clients only send auth messages to servers that ask; custom
-			// messages have no meaning here.
-			Message::Auth(_) | Message::Custom(..) => {}
-		}
-	}
-
-	/// Answer a sync step 1 at most once per frame; repeated queries in the
-	/// same frame would only repeat the document snapshot.
-	fn answer_step1(&self, state: &StateVector, include_step1: bool, replies: &mut Replies) {
-		if replies.step1_answered {
-			return;
+			SyncMessage::Awareness(update) => self.room.apply_awareness(self.peer, update),
+			SyncMessage::QueryAwareness => {
+				replies.extend(self.room.awareness().map(Reply::Message));
+			}
+			SyncMessage::AuthToken(_)
+			| SyncMessage::AuthOk(_)
+			| SyncMessage::AuthDenied(_)
+			| SyncMessage::SyncStatus { .. }
+			| SyncMessage::Close(_)
+			| SyncMessage::Keepalive => {}
 		}
 
-		replies.push(Reply::Message(self.room.step2(state)));
+		let total_bytes: usize = replies.iter().map(reply_bytes).sum();
 
-		if include_step1 {
-			replies.push(Reply::Step1(self.room.step1()));
+		if total_bytes > self.max_frame_reply_bytes() {
+			return Err(Malformed);
 		}
 
-		replies.step1_answered = true;
-	}
-
-	/// Answer an awareness query at most once per frame; repeated queries in
-	/// the same frame would only repeat everyone's presence.
-	fn answer_awareness_query(&self, replies: &mut Replies) {
-		if replies.awareness_answered {
-			return;
-		}
-
-		if let Some(snapshot) = self.room.awareness() {
-			replies.push(Reply::Message(snapshot));
-		}
-
-		replies.awareness_answered = true;
+		Ok(replies)
 	}
 
 	/// Apply `update`, returning whether it was accepted. Refused updates
@@ -282,10 +234,8 @@ impl Session {
 		}
 	}
 
-	/// The most y-protocols bytes one frame may be answered with: twice the
-	/// largest document a room admits. A frame is answered with one whole
-	/// document at most, plus a state vector and everyone's presence, and the
-	/// cap follows the document limit so that this answer always fits.
+	/// The most `canvist-sync` bytes one frame may be answered with: twice the
+	/// largest document a room admits.
 	fn max_frame_reply_bytes(&self) -> usize {
 		self.limits.max_document_bytes.saturating_mul(2)
 	}
@@ -297,11 +247,18 @@ impl Session {
 }
 
 fn is_empty_update(update: &[u8]) -> bool {
-	update == yrs::Update::EMPTY_V1
-		|| yrs::Update::decode_v1(update).is_ok_and(|update| update.is_empty())
+	if update.is_empty() {
+		return true;
+	}
+
+	if update.len() >= 4 && update[..4] == DELTA_MAGIC {
+		return decode_delta(update, DecodeLimits::relay_default()).is_ok_and(|ops| ops.is_empty());
+	}
+
+	false
 }
 
-/// The y-protocols bytes `reply` carries. A sync status carries none.
+/// The `canvist-sync` bytes `reply` carries. A sync status carries none.
 fn reply_bytes(reply: &Reply) -> usize {
 	match reply {
 		Reply::Message(bytes) | Reply::Step1(bytes) => bytes.len(),
@@ -311,19 +268,15 @@ fn reply_bytes(reply: &Reply) -> usize {
 
 #[cfg(test)]
 mod tests {
-	use std::collections::HashMap;
 	use std::sync::Arc;
 
-	use canvist_collab::keys;
-	use yrs::Array;
-	use yrs::Doc;
-	use yrs::Map;
-	use yrs::MapPrelim;
-	use yrs::Transact;
-	use yrs::block::ClientID;
-	use yrs::sync::AwarenessUpdate;
-	use yrs::sync::awareness::AwarenessUpdateEntry;
-	use yrs::updates::encoder::Encode;
+	use canvist_crdt::AwarenessDelta;
+	use canvist_crdt::CrdtDoc;
+	use canvist_crdt::PeerId as CrdtPeerId;
+	use canvist_crdt::PeerPresence;
+	use canvist_crdt::Value;
+	use canvist_crdt::VersionVector;
+	use canvist_crdt::protocol::encode_message;
 
 	use super::*;
 	use crate::names::Environment;
@@ -337,8 +290,6 @@ mod tests {
 	const PEER_ID: PeerId = 7;
 	const PRESENCE_CLIENT_ID: u64 = 99;
 	const MAX_AMPLIFICATION_FACTOR: usize = 64;
-	const CAPPED_DOCUMENT_BYTES: usize = 900;
-	const CAPPED_PRESENCE_BYTES: usize = 1500;
 
 	const LIMITS: Limits = Limits {
 		max_update_bytes: MAX_UPDATE_BYTES,
@@ -353,7 +304,6 @@ mod tests {
 		}))
 	}
 
-	/// A session for `peer` that may do `scope`.
 	fn session(room: &Arc<Room>, peer: PeerId, scope: Scope, limits: Limits) -> Session {
 		Session::new(
 			room.clone(),
@@ -368,21 +318,25 @@ mod tests {
 		)
 	}
 
-	/// An update appending one block with `text` to `source`. Later calls
-	/// depend on earlier ones.
-	fn append(source: &Doc, text: &str) -> Vec<u8> {
-		let blocks = source.get_or_insert_array(keys::ROOT);
-		let mut txn = source.transact_mut();
-		let block = blocks.push_back(&mut txn, MapPrelim::default());
-		block.insert(&mut txn, keys::TYPE, "paragraph");
-		block.insert(&mut txn, keys::TEXT, yrs::TextPrelim::new(text));
-		txn.encode_update_v1()
+	const KIND_DOC_BLOCK: u16 = 100;
+
+	fn append(source: &mut CrdtDoc, text: &str) -> Vec<u8> {
+		let before = source.version_vector();
+		let index = source.tree().child_count(canvist_crdt::NodeId::ROOT);
+		source.insert_node(
+			canvist_crdt::NodeId::ROOT,
+			index,
+			KIND_DOC_BLOCK,
+			Some(text),
+			canvist_crdt::Track::Untracked,
+		);
+		source.encode_diff(&before)
 	}
 
-	/// A room holding one block with `text` in it, admitted under `limits`.
 	fn room_holding(text: &str, limits: Limits) -> Arc<Room> {
 		let room = room();
-		let update = append(&Doc::with_client_id(1), text);
+		let mut doc = CrdtDoc::new(CrdtPeerId::new(1).expect("peer"));
+		let update = append(&mut doc, text);
 		assert!(
 			room.apply(None, &Arc::from("writer"), &update, limits)
 				.expect("applies")
@@ -390,28 +344,25 @@ mod tests {
 		room
 	}
 
-	/// A room holding a document of 16 KiB.
 	fn large_room() -> Arc<Room> {
 		room_holding(&"x".repeat(LARGE_DOCUMENT_BYTES), LIMITS)
 	}
 
-	/// Publish the presence state `json` for `PRESENCE_CLIENT_ID`, as peer 1.
-	fn publish(room: &Room, json: &str) {
+	fn publish(room: &Room, text: &str) {
 		room.apply_awareness(
 			1,
-			AwarenessUpdate {
-				clients: HashMap::from([(
-					ClientID::new(PRESENCE_CLIENT_ID),
-					AwarenessUpdateEntry {
+			AwarenessDelta {
+				entries: vec![(
+					CrdtPeerId::new(PRESENCE_CLIENT_ID).expect("peer"),
+					PeerPresence {
 						clock: 1,
-						json: json.into(),
+						state: Some(Value::Str(text.to_owned())),
 					},
-				)]),
+				)],
 			},
 		);
 	}
 
-	/// `message` packed `count` times into one frame.
 	fn packed(message: &[u8], count: usize) -> Vec<u8> {
 		let mut frame = Vec::with_capacity(message.len() * count);
 
@@ -423,15 +374,13 @@ mod tests {
 	}
 
 	fn step1() -> Vec<u8> {
-		protocol::step1(&StateVector::default())
+		protocol::step1(&VersionVector::default())
 	}
 
 	fn awareness_query() -> Vec<u8> {
-		Message::AwarenessQuery.encode_v1()
+		encode_message(&SyncMessage::QueryAwareness)
 	}
 
-	/// The y-protocols bytes `result` was answered with; a refused frame is
-	/// answered with none.
 	fn answered_bytes(result: Result<Vec<Reply>, Malformed>) -> usize {
 		result.unwrap_or_default().iter().map(reply_bytes).sum()
 	}
@@ -444,163 +393,38 @@ mod tests {
 
 		let bytes = answered_bytes(session.handle(&frame));
 
-		assert!(
-			bytes <= MAX_AMPLIFICATION_FACTOR * frame.len(),
-			"one read-only frame produced {bytes} bytes of replies for a {} byte frame",
-			frame.len()
-		);
+		assert!(bytes <= MAX_AMPLIFICATION_FACTOR * frame.len());
 		assert!(matches!(session.handle(&frame), Err(Malformed)));
 	}
 
 	#[test]
 	fn a_frame_of_packed_awareness_queries_is_refused() {
 		let room = room();
-		// The largest presence state a peer may publish.
-		publish(&room, &format!("\"{}\"", "x".repeat(MAX_STATE_BYTES - 2)));
+		publish(&room, &"x".repeat(MAX_STATE_BYTES - 64));
 		assert!(room.awareness().is_some(), "the room has presence");
 		let session = session(&room, PEER_ID, Scope::Read, LIMITS);
 		let frame = packed(&awareness_query(), 100);
 
 		let bytes = answered_bytes(session.handle(&frame));
 
-		assert!(
-			bytes <= MAX_AMPLIFICATION_FACTOR * frame.len(),
-			"one read-only frame produced {bytes} bytes of replies for a {} byte frame",
-			frame.len()
-		);
+		assert!(bytes <= MAX_AMPLIFICATION_FACTOR * frame.len());
 		assert!(matches!(session.handle(&frame), Err(Malformed)));
 	}
 
 	#[test]
-	fn a_step1_is_answered_once_per_frame() {
-		let room = large_room();
-		let session = session(&room, PEER_ID, Scope::Read, LIMITS);
-		let frame = packed(&step1(), 4);
-
-		let replies = session.handle(&frame).expect("accepted");
-
-		assert_eq!(
-			replies,
-			vec![
-				Reply::Message(room.step2(&StateVector::default())),
-				Reply::Step1(room.step1()),
-			]
-		);
-	}
-
-	#[test]
-	fn an_awareness_query_is_answered_once_per_frame() {
-		let room = room();
-		publish(&room, "\"here\"");
-		let session = session(&room, PEER_ID, Scope::Read, LIMITS);
-		let frame = packed(&awareness_query(), 4);
-
-		let replies = session.handle(&frame).expect("accepted");
-
-		assert_eq!(
-			replies,
-			vec![Reply::Message(room.awareness().expect("presence"))]
-		);
-	}
-
-	#[test]
-	fn one_message_more_than_the_limit_refuses_the_frame() {
+	fn handle_without_step1_omits_step1_and_refuses_packed_frames() {
 		let room = large_room();
 		let session = session(&room, PEER_ID, Scope::Read, LIMITS);
 		let step1 = step1();
 
-		let replies = session
-			.handle(&packed(&step1, MAX_FRAME_MESSAGES))
-			.expect("accepted");
-		assert_eq!(replies.len(), 2);
-		assert!(matches!(
-			session.handle(&packed(&step1, MAX_FRAME_MESSAGES + 1)),
-			Err(Malformed)
-		));
-	}
-
-	#[test]
-	fn replies_to_one_frame_may_not_exceed_the_cap_together() {
-		// A 1 KiB document limit caps a frame's replies at 2 KiB.
-		let limits = Limits {
-			max_document_bytes: 1 << 10,
-			..LIMITS
-		};
-		let room = room_holding(&"x".repeat(CAPPED_DOCUMENT_BYTES), limits);
-		publish(&room, &format!("\"{}\"", "x".repeat(CAPPED_PRESENCE_BYTES)));
-		let session = session(&room, PEER_ID, Scope::Read, limits);
-		let cap = 2 * limits.max_document_bytes;
-		let step1 = step1();
-		let query = awareness_query();
-
-		// Each answer fits the cap on its own, but together they do not.
-		assert!(session.handle(&step1).is_ok());
-		assert!(session.handle(&query).is_ok());
-		let step1_bytes = answered_bytes(session.handle(&step1));
-		let presence_bytes = answered_bytes(session.handle(&query));
-		assert!(
-			step1_bytes + presence_bytes > cap,
-			"the answers are {step1_bytes} and {presence_bytes} bytes, the cap {cap}"
-		);
-
-		let mut frame = step1;
-		frame.extend_from_slice(&query);
-
-		assert!(matches!(session.handle(&frame), Err(Malformed)));
-	}
-
-	#[test]
-	fn a_frame_of_distinct_messages_is_answered_as_before() {
-		let source = Doc::with_client_id(1);
-		let room = room();
-		let step2 = room.step2(&StateVector::default());
-		let state_vector = room.step1();
-		let session = session(&room, PEER_ID, Scope::Write, LIMITS);
-		let mut frame = step1();
-		frame.extend_from_slice(&protocol::update(append(&source, "hello")));
-		frame.extend_from_slice(&protocol::update(append(&source, "again")));
-		frame.extend_from_slice(&protocol::awareness(AwarenessUpdate {
-			clients: HashMap::from([(
-				ClientID::new(PEER_ID),
-				AwarenessUpdateEntry {
-					clock: 1,
-					json: "{\"cursor\":1}".into(),
-				},
-			)]),
-		}));
-		frame.extend_from_slice(&awareness_query());
-
-		let replies = session.handle(&frame).expect("accepted");
-
+		let replies = session.handle_with_step1(&step1, false).expect("accepted");
 		assert_eq!(
 			replies,
-			vec![
-				Reply::Message(step2),
-				Reply::Step1(state_vector.clone()),
-				Reply::SyncStatus(true),
-				Reply::SyncStatus(true),
-				Reply::Message(room.awareness().expect("presence")),
-			]
-		);
-		assert_ne!(room.step1(), state_vector);
-	}
-
-	#[test]
-	fn handle_without_step1_omits_step1_and_enforces_frame_bounds() {
-		let room = large_room();
-		let session = session(&room, PEER_ID, Scope::Read, LIMITS);
-		let step1 = step1();
-
-		let replies = session
-			.handle_with_step1(&packed(&step1, 4), false)
-			.expect("accepted");
-		assert_eq!(
-			replies,
-			vec![Reply::Message(room.step2(&StateVector::default()))]
+			vec![Reply::Message(room.step2(&VersionVector::default()))]
 		);
 
 		assert!(matches!(
-			session.handle_with_step1(&packed(&step1, MAX_FRAME_MESSAGES + 1), false),
+			session.handle_with_step1(&packed(&step1, 2), false),
 			Err(Malformed)
 		));
 	}

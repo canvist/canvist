@@ -1,4 +1,4 @@
-//! Generates the Yjs payloads embedded in `conformance/fixtures/collab.json`.
+//! Generates the native CRDT payloads embedded in `conformance/fixtures/collab.json`.
 //!
 //! Client ids are fixed, so the output is the same on every run and every
 //! binding reproduces the states the payloads build on. Regenerate with:
@@ -11,28 +11,28 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use canvist_collab::keys;
-use canvist_collab::yrs;
-use canvist_collab::yrs::Array;
-use canvist_collab::yrs::Map;
-use canvist_collab::yrs::Transact;
-use canvist_collab::yrs::sync::Message;
-use canvist_collab::yrs::sync::SyncMessage;
-use canvist_collab::yrs::updates::decoder::Decode;
-use canvist_collab::yrs::updates::encoder::Encode;
+use canvist_collab::canvist_crdt::CrdtDoc;
+use canvist_collab::canvist_crdt::NodeId;
+use canvist_collab::canvist_crdt::PeerId;
+use canvist_collab::canvist_crdt::PropKey;
+use canvist_collab::canvist_crdt::Track as CrdtTrack;
+use canvist_collab::canvist_crdt::Value;
+use canvist_collab::canvist_crdt::VersionVector;
+use canvist_collab::canvist_crdt::encode_version_vector;
+use canvist_collab::protocol::SyncMessage;
+use canvist_collab::protocol::encode_message;
 use canvist_headless::Engine;
 use canvist_headless::Format;
 use canvist_headless::HeadlessError;
 use canvist_headless::Position;
 
-/// The yrs client of the peer whose state `joinState` holds.
 const ORIGIN_CLIENT: u64 = 101;
-/// The yrs client the fixtures share the server document as.
 const SERVER_CLIENT: u64 = 10;
-/// The block-id client and yrs client of the editing peer.
 const PEER_CLIENT: u32 = 20;
-/// The yrs client of the raw Yjs peer that writes a block canvist rejects.
 const FOREIGN_CLIENT: u64 = 77;
+const KIND_DOC_BLOCK: u16 = 100;
+const SLOT_BLOCK_TYPE: u16 = 101;
+const DOC_BLOCK_PEER_FLAG: u64 = 1u64 << 62;
 
 fn print(name: &str, bytes: &[u8]) {
 	println!("{name}: {}", STANDARD.encode(bytes));
@@ -46,8 +46,6 @@ fn print_yjs_fixture_payloads() -> Result<(), HeadlessError> {
 	origin.share(ORIGIN_CLIENT)?;
 	print("joinState", &origin.encode_state()?);
 
-	// The fixture steps recreate this state exactly: "Hello", shared as
-	// `SERVER_CLIENT`. Every update below builds on it.
 	let mut server = engine.parse(Format::Markdown, "Hello")?;
 	server.share(SERVER_CLIENT)?;
 	let state = server.encode_state()?;
@@ -58,11 +56,13 @@ fn print_yjs_fixture_payloads() -> Result<(), HeadlessError> {
 	print("calloutBlock", &rejected_block(&state));
 	print(
 		"syncStep1Empty",
-		&Message::Sync(SyncMessage::SyncStep1(yrs::StateVector::default())).encode_v1(),
+		&encode_message(&SyncMessage::SyncStep1(encode_version_vector(
+			&VersionVector::default(),
+		))),
 	);
 	print(
 		"syncUpdateTypeWorld",
-		&Message::Sync(SyncMessage::Update(typed)).encode_v1(),
+		&encode_message(&SyncMessage::Update(typed)),
 	);
 	Ok(())
 }
@@ -71,7 +71,7 @@ fn print_yjs_fixture_payloads() -> Result<(), HeadlessError> {
 fn peer_updates(state: &[u8]) -> Result<[Vec<u8>; 2], HeadlessError> {
 	let mut peer = Engine::starter_kit()
 		.with_client(PEER_CLIENT)
-		.from_yjs(state, u64::from(PEER_CLIENT))?;
+		.from_state(state, u64::from(PEER_CLIENT))?;
 	peer.select_range(&Position::new([0], 5), &Position::new([0], 5))?;
 	peer.insert_text(" world")?;
 	let typed = peer.take_updates()?;
@@ -89,23 +89,26 @@ fn peer_updates(state: &[u8]) -> Result<[Vec<u8>; 2], HeadlessError> {
 	}
 }
 
-/// A raw Yjs peer inserting a `callout` block, a type the StarterKit lacks.
+/// A raw CRDT peer inserting a `callout` block, a type the StarterKit lacks.
 fn rejected_block(state: &[u8]) -> Vec<u8> {
-	let foreign = yrs::Doc::with_options(yrs::Options {
-		offset_kind: yrs::OffsetKind::Utf16,
-		..yrs::Options::with_client_id(yrs::block::ClientID::new(FOREIGN_CLIENT))
-	});
-	let root = foreign.get_or_insert_array(keys::ROOT);
-	let update = yrs::Update::decode_v1(state).expect("the state decodes");
-	foreign
-		.transact_mut()
-		.apply_update(update)
-		.expect("the state applies");
-
-	let mut txn = foreign.transact_mut();
-	let callout: yrs::MapRef = root.insert(&mut txn, 1, yrs::MapPrelim::default());
-	callout.insert(&mut txn, keys::ID, "1z.0");
-	callout.insert(&mut txn, keys::TYPE, "callout");
-	callout.insert(&mut txn, keys::TEXT, yrs::TextPrelim::new("note"));
-	txn.encode_update_v1()
+	let mut foreign = CrdtDoc::decode_snapshot(PeerId::new(FOREIGN_CLIENT).expect("peer"), state)
+		.expect("the state decodes");
+	let block_peer = PeerId::new(DOC_BLOCK_PEER_FLAG | FOREIGN_CLIENT).expect("peer");
+	let callout_id = NodeId::new(block_peer, 0);
+	let key = foreign.tree().key_at_index(NodeId::ROOT, 1, FOREIGN_CLIENT);
+	foreign.insert_node_with_id(
+		callout_id,
+		NodeId::ROOT,
+		key,
+		KIND_DOC_BLOCK,
+		Some("note"),
+		CrdtTrack::Untracked,
+	);
+	foreign.set_prop(
+		callout_id,
+		PropKey::Slot(SLOT_BLOCK_TYPE),
+		Value::Str("callout".to_owned()),
+		CrdtTrack::Untracked,
+	);
+	foreign.take_delta()
 }

@@ -1,15 +1,9 @@
-//! The Hocuspocus transport: `GET /v1/hocuspocus`.
+//! The multiplexed sync transport: `GET /v1/hocuspocus`.
 //!
-//! A stock `HocuspocusProvider` connects with
-//! `new HocuspocusProvider({ url: "wss://…/v1/hocuspocus", name: "team/notes", token })`.
-//! Every frame starts with the document name, so one socket can carry many
-//! documents. Each document authenticates separately with an auth message
-//! carrying a client token or API key; until then its messages are dropped.
-//!
-//! On top of y-protocols, Hocuspocus adds `SyncReply` (a sync message that
-//! must not be answered with another step 1), `SyncStatus` (whether an
-//! update was saved), and `Close`. Stateless messages are accepted and
-//! ignored.
+//! One WebSocket carries many documents simultaneously using `canvist-sync` v1
+//! [`Envelope`](canvist_crdt::protocol::Envelope) frames (`document` +
+//! [`SyncMessage`]). Each document authenticates separately with
+//! [`SyncMessage::AuthToken`]; until then its messages are dropped.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,16 +14,14 @@ use axum::extract::WebSocketUpgrade;
 use axum::extract::ws::Message;
 use axum::extract::ws::WebSocket;
 use axum::response::Response;
+use canvist_crdt::DecodeLimits;
+use canvist_crdt::SyncMessage;
+use canvist_crdt::VersionVector;
+use canvist_crdt::protocol::decode_envelope;
 use futures_util::StreamExt;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use yrs::StateVector;
-use yrs::encoding::read::Cursor;
-use yrs::encoding::read::Read;
-use yrs::encoding::write::Write;
-use yrs::updates::encoder::Encoder;
-use yrs::updates::encoder::EncoderV1;
 
 use super::protocol;
 use super::room::Fanout;
@@ -48,27 +40,12 @@ use crate::error::ApiError;
 use crate::metering::Admission;
 use crate::names::DocumentName;
 
-/// Hocuspocus message types.
-mod kind {
-	pub(super) const SYNC: u8 = 0;
-	pub(super) const AWARENESS: u8 = 1;
-	pub(super) const AUTH: u8 = 2;
-	pub(super) const QUERY_AWARENESS: u8 = 3;
-	pub(super) const SYNC_REPLY: u8 = 4;
-	pub(super) const STATELESS: u8 = 5;
-	pub(super) const CLOSE: u8 = 7;
-	pub(super) const SYNC_STATUS: u8 = 8;
-	pub(super) const TOKEN: u8 = 0;
-	pub(super) const PERMISSION_DENIED: u8 = 1;
-	pub(super) const AUTHENTICATED: u8 = 2;
-}
-
 /// Documents one socket may have open.
 const MAX_DOCUMENTS: usize = 64;
 /// Frames queued for a socket before it is disconnected as too slow.
 const OUTBOX: usize = 1024;
 
-/// Upgrade to a Hocuspocus session. Authentication happens per document,
+/// Upgrade to a multiplexed sync session. Authentication happens per document,
 /// inside the socket.
 pub async fn connect(
 	State(app): State<SharedApp>,
@@ -92,10 +69,6 @@ struct Paused {
 	grant: Grant,
 	checked: Instant,
 }
-
-/// The stateless message a paused document gets, as JSON. Providers emit it
-/// as a `stateless` event.
-const PAUSED: &str = r#"{"type":"canvist.paused","reason":"document_limit","message":"this project's free plan has reached its monthly active document limit; this document will sync once the limit resets or the plan is upgraded"}"#;
 
 /// Frames for the socket, from forwarders.
 enum Outbox {
@@ -230,8 +203,11 @@ impl Connection {
 		}
 
 		self.close_document(address);
-		let reply = auth_reply(kind::PERMISSION_DENIED, "document deleted");
-		self.send(frame(address, &reply)).await
+		self.send(protocol::envelope(
+			address,
+			SyncMessage::AuthDenied("document deleted".to_owned()),
+		))
+		.await
 	}
 
 	async fn send(&mut self, frame: Vec<u8>) -> Step {
@@ -262,7 +238,6 @@ impl Connection {
 			Some(Ok(_)) => return Ok(()),
 		};
 
-		// One-byte frames are the provider's connection-level ping and pong.
 		if bytes.len() <= 1 {
 			return Ok(());
 		}
@@ -272,21 +247,17 @@ impl Connection {
 
 	async fn dispatch(&mut self, bytes: &[u8]) -> Step {
 		let invalid = Some((codes::INVALID, "malformed message"));
-		let mut cursor = Cursor::new(bytes);
-		let address = cursor.read_string().map_err(|_| invalid)?.to_owned();
-		let message_kind: u8 = cursor.read_var().map_err(|_| invalid)?;
-		let rest = &bytes[cursor.next..];
+		let envelope =
+			decode_envelope(bytes, DecodeLimits::relay_default()).map_err(|_| invalid)?;
 
-		match message_kind {
-			kind::AUTH => self.authenticate(&address, &mut cursor).await,
-			kind::SYNC | kind::SYNC_REPLY | kind::AWARENESS | kind::QUERY_AWARENESS => {
-				self.relay(&address, message_kind, rest).await
-			}
-			kind::CLOSE => {
-				self.close_document(&address);
+		match envelope.message {
+			SyncMessage::AuthToken(token) => self.authenticate(&envelope.document, &token).await,
+			SyncMessage::Close(_) => {
+				self.close_document(&envelope.document);
 				Ok(())
 			}
-			_ => Ok(()),
+			SyncMessage::Keepalive => Ok(()),
+			message => self.relay(&envelope.document, message).await,
 		}
 	}
 
@@ -299,22 +270,19 @@ impl Connection {
 		}
 	}
 
-	/// Hand a y-protocols message to the document's session and send its
-	/// replies. Messages for documents that have not authenticated are
-	/// dropped, as Hocuspocus drops them.
-	async fn relay(&mut self, address: &str, message_kind: u8, rest: &[u8]) -> Step {
+	/// Hand a decoded `canvist-sync` message to the document's session and send
+	/// its replies. Messages for documents that have not authenticated are dropped.
+	async fn relay(&mut self, address: &str, message: SyncMessage) -> Step {
 		let Some(open) = self.documents.get(address) else {
 			return Ok(());
 		};
-		// A step 1 sent as a `SyncReply` asks for no step 1 in return.
-		let answer_step1 = message_kind == kind::SYNC;
 		let replies = open
 			.session
-			.handle_with_step1(&y_message(message_kind, rest), answer_step1)
+			.handle_sync_message(message)
 			.map_err(|_| Some((codes::INVALID, "malformed message")))?;
 		let frames: Vec<Vec<u8>> = replies
 			.into_iter()
-			.filter_map(|reply| reply_frame(address, reply, answer_step1))
+			.map(|reply| reply_frame(address, reply))
 			.collect();
 
 		if !frames.is_empty() {
@@ -324,40 +292,34 @@ impl Connection {
 		Ok(())
 	}
 
-	async fn authenticate(&mut self, address: &str, cursor: &mut Cursor<'_>) -> Step {
-		let invalid = Some((codes::INVALID, "malformed auth message"));
-		let auth_kind: u8 = cursor.read_var().map_err(|_| invalid)?;
-
-		if auth_kind != kind::TOKEN {
-			return Ok(());
-		}
-
-		let token = cursor.read_string().map_err(|_| invalid)?.to_owned();
-
-		match self.open(address, &token).await {
+	async fn authenticate(&mut self, address: &str, token: &str) -> Step {
+		match self.open(address, token).await {
 			Ok(scope) => self.authenticated(address, scope).await,
 			Err(reason) => {
-				let reply = auth_reply(kind::PERMISSION_DENIED, &reason);
-				self.send(frame(address, &reply)).await
+				self.send(protocol::envelope(address, SyncMessage::AuthDenied(reason)))
+					.await
 			}
 		}
 	}
 
-	/// Tell the peer it may sync `address`, then send the room's presence,
-	/// as Hocuspocus does on connect. A paused document is authenticated
-	/// too, so the provider stays happy, and told why it is not syncing.
+	/// Confirm auth for `address`, then send the room's presence. A paused
+	/// document is authenticated too so the client stays connected until the
+	/// limit lifts.
 	async fn authenticated(&mut self, address: &str, scope: Scope) -> Step {
 		let scope = match scope {
 			Scope::Read => "readonly",
 			Scope::Write => "read-write",
 		};
-		self.send(frame(address, &auth_reply(kind::AUTHENTICATED, scope)))
-			.await?;
+		self.send(protocol::envelope(
+			address,
+			SyncMessage::AuthOk(scope.to_owned()),
+		))
+		.await?;
 
 		if self.paused.contains_key(address) {
-			let mut notice = vec![kind::STATELESS];
-			notice.extend(var_string(PAUSED));
-			return self.send(frame(address, &notice)).await;
+			return self
+				.send(protocol::envelope(address, SyncMessage::Keepalive))
+				.await;
 		}
 
 		let awareness = self
@@ -366,19 +328,18 @@ impl Connection {
 			.and_then(|open| open.session.room().awareness());
 
 		match awareness {
-			Some(awareness) => self.send(frame(address, &awareness)).await,
+			Some(awareness) => self.send(protocol::reframe(address, &awareness)).await,
 			None => Ok(()),
 		}
 	}
 
 	/// Send a keepalive if the socket has been quiet, then tend the paused
-	/// documents. The provider times out the whole socket, not a document,
-	/// so one keepalive on any open document's address is enough.
+	/// documents.
 	async fn keep_alive(&mut self) -> Step {
 		let open = self.documents.keys().next().cloned();
 
 		if let (true, Some(address)) = (self.liveness.is_quiet(), open) {
-			self.send(frame(&address, protocol::KEEPALIVE_FRAME))
+			self.send(protocol::envelope(&address, SyncMessage::Keepalive))
 				.await?;
 		}
 
@@ -392,7 +353,7 @@ impl Connection {
 		let addresses: Vec<String> = self.paused.keys().cloned().collect();
 
 		for address in addresses {
-			self.send(frame(&address, protocol::KEEPALIVE_FRAME))
+			self.send(protocol::envelope(&address, SyncMessage::Keepalive))
 				.await?;
 			let due = self
 				.paused
@@ -438,8 +399,8 @@ impl Connection {
 			return Ok(());
 		};
 
-		for message in [room.step1(), room.step2(&StateVector::default())] {
-			self.send(frame(address, &message)).await?;
+		for message in [room.step1(), room.step2(&VersionVector::default())] {
+			self.send(protocol::reframe(address, &message)).await?;
 		}
 
 		Ok(())
@@ -535,34 +496,14 @@ impl Connection {
 	}
 }
 
-/// The y-protocols message inside a Hocuspocus message of `message_kind`.
-/// A `SyncReply` is an ordinary sync message to the session.
-fn y_message(message_kind: u8, rest: &[u8]) -> Vec<u8> {
-	let y_kind = if message_kind == kind::SYNC_REPLY {
-		kind::SYNC
-	} else {
-		message_kind
-	};
-
-	std::iter::once(y_kind)
-		.chain(rest.iter().copied())
-		.collect()
-}
-
-/// The frame carrying `reply`, if Hocuspocus peers expect one.
-fn reply_frame(address: &str, reply: Reply, answer_step1: bool) -> Option<Vec<u8>> {
+/// The multiplexed envelope carrying `reply`.
+fn reply_frame(address: &str, reply: Reply) -> Vec<u8> {
 	match reply {
-		Reply::Message(message) => Some(frame(address, &message)),
-		Reply::Step1(message) => answer_step1.then(|| frame(address, &message)),
-		Reply::SyncStatus(saved) => Some(frame(address, &[kind::SYNC_STATUS, u8::from(saved)])),
+		Reply::Message(message) | Reply::Step1(message) => protocol::reframe(address, &message),
+		Reply::SyncStatus(persisted) => {
+			protocol::envelope(address, SyncMessage::SyncStatus { persisted })
+		}
 	}
-}
-
-/// An auth message of `auth_kind` carrying `text`.
-fn auth_reply(auth_kind: u8, text: &str) -> Vec<u8> {
-	let mut reply = vec![kind::AUTH, auth_kind];
-	reply.extend(var_string(text));
-	reply
 }
 
 /// Copy `room`'s broadcasts for this peer into the socket's outbox.
@@ -576,7 +517,7 @@ async fn forward(
 	loop {
 		let out = match receiver.recv().await {
 			Ok(Fanout::Message { from, message }) if from != Some(peer) => {
-				Outbox::Frame(frame(&address, &message))
+				Outbox::Frame(protocol::reframe(&address, &message))
 			}
 			Ok(Fanout::Message { .. }) => continue,
 			// The connection closes the document, which ends this task.
@@ -595,19 +536,4 @@ async fn forward(
 			return;
 		}
 	}
-}
-
-/// `message` prefixed with the document address.
-fn frame(address: &str, message: &[u8]) -> Vec<u8> {
-	let mut encoder = EncoderV1::new();
-	encoder.write_string(address);
-	let mut frame = encoder.to_vec();
-	frame.extend_from_slice(message);
-	frame
-}
-
-fn var_string(value: &str) -> Vec<u8> {
-	let mut encoder = EncoderV1::new();
-	encoder.write_string(value);
-	encoder.to_vec()
 }

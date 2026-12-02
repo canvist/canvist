@@ -6,13 +6,13 @@ categories = ["text-editors", "network-programming", "web-programming::websocket
 edition.workspace = true
 homepage.workspace = true
 include = ["src/**/*.rs", "migrations/*.sql", "Cargo.toml", "readme.md", "license"]
-keywords = ["text-editor", "collaboration", "yjs", "websocket", "crdt"]
+keywords = ["text-editor", "collaboration", "canvist-sync", "websocket", "crdt"]
 license.workspace = true
 publish = false
 readme = "readme.md"
 repository.workspace = true
 rust-version.workspace = true
-description = "canvist Cloud: a multi-tenant y-sync relay with persistence, metering, and document conversion"
+description = "canvist Cloud: a multi-tenant canvist-sync relay with persistence, metering, and document conversion"
 
 [[bin]]
 name = "canvist-cloud"
@@ -22,6 +22,7 @@ path = "src/main.rs"
 axum = { workspace = true, features = ["http1", "json", "query", "tokio", "ws"] }
 base64 = { workspace = true, features = ["std"] }
 canvist_collab = { workspace = true }
+canvist_crdt = { workspace = true }
 canvist_headless = { workspace = true, features = ["collab", "starter-kit"] }
 deadpool-postgres = { workspace = true, features = ["rt_tokio_1"] }
 futures-util = { workspace = true, features = ["sink", "std"] }
@@ -29,7 +30,7 @@ getrandom = { workspace = true, features = ["std"] }
 hmac = { workspace = true, features = ["std"] }
 reqwest = { workspace = true, features = ["json", "rustls-tls-native-roots"] }
 rustc-hash = { workspace = true }
-serde = { workspace = true, features = ["derive", "std"] }
+serde = { workspace = true, features = ["derive", "rc", "std"] }
 serde_json = { workspace = true, features = ["raw_value", "std"] }
 sha2 = { workspace = true, features = ["std"] }
 thiserror = { workspace = true }
@@ -39,9 +40,9 @@ tokio-util = { workspace = true, features = ["rt"] }
 tower-http = { workspace = true, features = ["compression-br", "compression-gzip", "trace"] }
 tracing = { workspace = true, features = ["std"] }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "json", "std"] }
-yrs = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
+canvist_model = { workspace = true }
 hmac = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

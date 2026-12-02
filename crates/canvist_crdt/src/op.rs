@@ -150,6 +150,8 @@ pub enum Op {
 		stream: NodeId,
 		/// Globally unique mark operation id.
 		mark_id: WireOpId,
+		/// Causal Lamport timestamp ordering mark application across peers.
+		lamport: u64,
 		/// Mark type id.
 		kind: u16,
 		/// Mark attributes.
@@ -201,10 +203,8 @@ impl Op {
 			| Self::SetKind { stamp, .. }
 			| Self::SetProp { stamp, .. }
 			| Self::SplitBlock { stamp, .. } => stamp.lamport,
-			Self::InsertText { .. }
-			| Self::InsertEmbed { .. }
-			| Self::DeleteText { .. }
-			| Self::ApplyMark { .. } => 0,
+			Self::ApplyMark { lamport, .. } => *lamport,
+			Self::InsertText { .. } | Self::InsertEmbed { .. } | Self::DeleteText { .. } => 0,
 		}
 	}
 }

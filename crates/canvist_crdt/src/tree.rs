@@ -421,6 +421,58 @@ impl MovableTree {
 		changed
 	}
 
+	/// Insert a split block node, or resurrect an existing tombstoned split block
+	/// with a fresh `slice_start` marker when re-splitting after a join or undo.
+	#[allow(clippy::too_many_arguments)]
+	pub fn rebind_split_node(
+		&mut self,
+		node_id: NodeId,
+		kind: u16,
+		parent: NodeId,
+		key: FracKey,
+		stamp: LamportStamp,
+		stream: NodeId,
+		slice_start: WireOpId,
+	) -> bool {
+		if !self.nodes.contains_key(&node_id) {
+			return self.insert_node(
+				node_id,
+				kind,
+				parent,
+				key,
+				stamp,
+				Some(stream),
+				Some(slice_start),
+			);
+		}
+
+		let is_deleted = self
+			.nodes
+			.get(&node_id)
+			.is_some_and(|node| node.deleted.value);
+		let mut changed = if is_deleted {
+			self.set_deleted(node_id, false, stamp)
+		} else {
+			false
+		};
+
+		if let Some(node) = self.nodes.get_mut(&node_id) {
+			changed |= node.kind.set(kind, stamp);
+
+			if node.pos_stamp < stamp
+				|| (node.pos_stamp == stamp && node.slice_start != Some(slice_start))
+			{
+				node.stream = Some(stream);
+				node.slice_start = Some(slice_start);
+				changed = true;
+			}
+		}
+
+		changed |= self.apply_move(node_id, parent, key, stamp);
+
+		changed
+	}
+
 	/// Apply a Kleppmann movable-tree reparent/reorder operation.
 	///
 	/// Strictly commutative across peers: if an earlier-timestamped move arrives

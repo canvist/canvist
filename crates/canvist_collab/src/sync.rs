@@ -1,36 +1,25 @@
-//! The y-sync protocol, independent of transport.
+//! The transport-agnostic `canvist-sync` v1 protocol session.
 //!
-//! A [`SyncSession`] turns incoming binary messages into model commits and
-//! replies, and local changes into outgoing messages. The host moves the
-//! bytes over whatever it likes: a WebSocket to a y-websocket or Hocuspocus
-//! server, WebRTC, or a test harness.
+//! A [`SyncSession`] turns incoming binary frames into model commits and
+//! replies, and local changes into outgoing frames. The host moves the bytes
+//! over any transport: a WebSocket, WebRTC data channel, IPC pipe, or an
+//! in-memory test harness.
 //!
-//! The handshake is the standard one: each side sends sync step 1 (its state
-//! vector), answers the other's step 1 with step 2 (everything the other is
-//! missing), and from then on sends each change as an update. Awareness
-//! messages carry [`Presence`] alongside.
-//!
-//! Hocuspocus wraps every y-sync message with the document name and adds an
-//! authentication step; [`Framing::Hocuspocus`] handles both.
+//! The handshake exchanges version vectors (`SyncStep1` → `SyncStep2`), and
+//! subsequent edits stream as compact binary deltas (`Update`) alongside
+//! `O(changed_peers)` presence deltas (`Awareness`).
 
 use std::sync::Arc;
 
+use canvist_crdt::DecodeLimits;
+use canvist_crdt::Envelope;
+use canvist_crdt::SyncMessage;
+use canvist_crdt::decode_version_vector;
+use canvist_crdt::protocol::decode_envelope;
+use canvist_crdt::protocol::encode_envelope;
 use canvist_model::Commit;
 use canvist_model::Document;
 use canvist_model::Selection;
-use yrs::StateVector;
-use yrs::encoding::read::Cursor;
-use yrs::encoding::read::Read;
-use yrs::encoding::write::Write;
-use yrs::sync::AwarenessUpdate;
-use yrs::sync::Message;
-use yrs::sync::MessageReader;
-use yrs::sync::SyncMessage;
-use yrs::updates::decoder::Decode;
-use yrs::updates::decoder::DecoderV1;
-use yrs::updates::encoder::Encode;
-use yrs::updates::encoder::Encoder;
-use yrs::updates::encoder::EncoderV1;
 
 use crate::Binding;
 use crate::CollabError;
@@ -39,50 +28,31 @@ use crate::Encoding;
 use crate::Presence;
 use crate::User;
 
-/// How messages are wrapped on the wire.
+/// How `canvist-sync` v1 messages are framed on the wire.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Framing {
-	/// Plain y-protocols messages, as y-websocket servers expect.
-	YWebsocket,
-	/// Hocuspocus: each message starts with the document name, and the
-	/// session authenticates before syncing.
-	Hocuspocus {
+	/// Single-document socket (empty envelope document name, immediate handshake).
+	Direct,
+	/// Multiplexed authenticated socket: every envelope carries `document`, and
+	/// the session authenticates with `token` before syncing.
+	Multiplexed {
 		/// The document name the server stores this document under.
 		document: Arc<str>,
-		/// The token the server's `onAuthenticate` hook checks; empty when the
-		/// server needs none.
+		/// Bearer or room token verified by the server; empty when unneeded.
 		token: Arc<str>,
 	},
 }
 
-/// Hocuspocus message types beyond the y-protocols ones.
-mod hocuspocus {
-	pub(super) const SYNC: u8 = 0;
-	pub(super) const AWARENESS: u8 = 1;
-	pub(super) const AUTH: u8 = 2;
-	pub(super) const QUERY_AWARENESS: u8 = 3;
-	/// A sync message that must not trigger another step 1.
-	pub(super) const SYNC_REPLY: u8 = 4;
-	/// The server closed the document for this connection.
-	pub(super) const CLOSE: u8 = 7;
-	/// Auth sub-message carrying a token.
-	pub(super) const TOKEN: u8 = 0;
-	/// Auth sub-message denying access, with a reason.
-	pub(super) const PERMISSION_DENIED: u8 = 1;
-	/// Auth sub-message granting access, with a scope.
-	pub(super) const AUTHENTICATED: u8 = 2;
-}
-
-/// The result of handling one incoming message.
+/// The result of handling one incoming binary frame.
 #[derive(Debug)]
 pub struct Received {
 	/// The model commit mirroring remote changes, often empty.
 	pub commit: Commit,
-	/// Messages to send back to the peer, in order.
+	/// Frames to send back to the peer, in order.
 	pub replies: Vec<Vec<u8>>,
 }
 
-/// One connection's worth of y-sync state around a [`Binding`] and its
+/// One connection's worth of `canvist-sync` state around a [`Binding`] and its
 /// [`Presence`].
 #[derive(Debug)]
 pub struct SyncSession {
@@ -90,16 +60,7 @@ pub struct SyncSession {
 	presence: Presence,
 	framing: Framing,
 	synced: bool,
-}
-
-/// What one incoming message asks of the session.
-enum Incoming {
-	/// A y-protocols message.
-	Message(Message),
-	/// Hocuspocus granted access.
-	Authenticated,
-	/// Anything this session has no use for, such as stateless messages.
-	Ignored,
+	limits: DecodeLimits,
 }
 
 impl SyncSession {
@@ -110,11 +71,18 @@ impl SyncSession {
 			presence,
 			framing,
 			synced: false,
+			limits: DecodeLimits::default(),
 		}
 	}
 
+	/// Override the [`DecodeLimits`] enforced on incoming wire frames.
+	pub fn set_decode_limits(&mut self, limits: DecodeLimits) {
+		self.limits = limits;
+		self.binding.crdt_mut().set_decode_limits(limits);
+	}
+
 	/// The binding.
-	pub fn binding(&self) -> &Binding {
+	pub const fn binding(&self) -> &Binding {
 		&self.binding
 	}
 
@@ -124,7 +92,7 @@ impl SyncSession {
 	}
 
 	/// The presence.
-	pub fn presence(&self) -> &Presence {
+	pub const fn presence(&self) -> &Presence {
 		&self.presence
 	}
 
@@ -133,8 +101,8 @@ impl SyncSession {
 		&mut self.presence
 	}
 
-	/// Publish who this peer is and where its selection is in `doc`; the
-	/// next [`SyncSession::flush`] sends it.
+	/// Publish who this peer is and where its selection is in `doc`; the next
+	/// [`SyncSession::flush`] sends it.
 	pub fn set_presence(&mut self, doc: &Document, user: &User, selection: Option<Selection>) {
 		self.presence
 			.set_local((&self.binding, doc), user, selection);
@@ -146,86 +114,107 @@ impl SyncSession {
 	}
 
 	/// Whether the peer has sent everything this session was missing.
-	pub fn is_synced(&self) -> bool {
+	pub const fn is_synced(&self) -> bool {
 		self.synced
 	}
 
-	/// The messages to send once the connection opens.
-	pub fn open(&mut self) -> Result<Vec<Vec<u8>>, CollabError> {
+	/// The frames to send once the connection opens.
+	pub fn open(&mut self) -> Vec<Vec<u8>> {
 		self.synced = false;
 
 		match &self.framing {
-			Framing::YWebsocket => self.greeting(),
-			Framing::Hocuspocus { document, token } => Ok(vec![auth_message(document, token)]),
+			Framing::Direct => self.greeting(),
+			Framing::Multiplexed { token, .. } => {
+				vec![self.frame(SyncMessage::AuthToken(token.to_string()))]
+			}
 		}
 	}
 
-	/// Sync step 1 and this peer's presence.
-	fn greeting(&self) -> Result<Vec<Vec<u8>>, CollabError> {
-		let state = StateVector::decode_v1(&self.binding.state_vector())?;
-		let messages = [
-			Message::Sync(SyncMessage::SyncStep1(state)),
-			Message::Awareness(self.presence.update()?),
-		];
-
-		Ok(messages.iter().map(|message| self.frame(message)).collect())
-	}
-
-	/// Handle one incoming binary message.
+	/// Handle one incoming binary frame.
 	pub fn receive(&mut self, doc: &mut Document, data: &[u8]) -> Result<Received, CollabError> {
 		let mut received = Received {
 			commit: doc.transaction().commit(),
 			replies: Vec::new(),
 		};
+		let envelope = decode_envelope(data, self.limits)?;
 
-		for incoming in self.decode(data)? {
-			self.handle(doc, incoming, &mut received)?;
+		if !self.matches_document(&envelope.document) {
+			return Ok(received);
 		}
+
+		self.handle_message(doc, envelope.message, &mut received)?;
 
 		Ok(received)
 	}
 
-	fn handle(
-		&mut self,
-		doc: &mut Document,
-		incoming: Incoming,
-		received: &mut Received,
-	) -> Result<(), CollabError> {
-		match incoming {
-			Incoming::Message(message) => self.handle_message(doc, message, received),
-			Incoming::Authenticated => {
-				received.replies.extend(self.greeting()?);
-				Ok(())
-			}
-			Incoming::Ignored => Ok(()),
+	/// Frames for everything that changed locally since the last call: document
+	/// updates (local commits, undo, and redo) and changed presence state.
+	pub fn flush(&mut self) -> Vec<Vec<u8>> {
+		let mut messages: Vec<Vec<u8>> = self
+			.binding
+			.take_updates()
+			.into_iter()
+			.map(|update| self.frame(SyncMessage::Update(update)))
+			.collect();
+
+		if let Some(delta) = self.presence.take_local_change() {
+			messages.push(self.frame(SyncMessage::Awareness(delta)));
+		}
+
+		messages
+	}
+
+	fn greeting(&self) -> Vec<Vec<u8>> {
+		let mut frames = vec![self.frame(SyncMessage::SyncStep1(self.binding.state_vector()))];
+		let awareness = self.presence.full_delta();
+
+		if !awareness.is_empty() {
+			frames.push(self.frame(SyncMessage::Awareness(awareness)));
+		}
+
+		frames
+	}
+
+	fn matches_document(&self, document: &str) -> bool {
+		match &self.framing {
+			Framing::Direct => true,
+			Framing::Multiplexed {
+				document: expected, ..
+			} => document == expected.as_ref(),
 		}
 	}
 
 	fn handle_message(
 		&mut self,
 		doc: &mut Document,
-		message: Message,
+		message: SyncMessage,
 		received: &mut Received,
 	) -> Result<(), CollabError> {
 		match message {
-			Message::Sync(SyncMessage::SyncStep1(state)) => {
-				let update = self.binding.encode_diff_from(&state, Encoding::V1);
-				let reply = Message::Sync(SyncMessage::SyncStep2(update));
-				received.replies.push(self.frame(&reply));
+			SyncMessage::SyncStep1(vector_bytes) => {
+				let vector = decode_version_vector(&vector_bytes, self.limits)?;
+				let diff = self.binding.encode_diff_from(&vector);
+				received
+					.replies
+					.push(self.frame(SyncMessage::SyncStep2(diff)));
 			}
-			Message::Sync(SyncMessage::SyncStep2(update)) => {
+			SyncMessage::SyncStep2(update) => {
 				self.apply(doc, &update, received)?;
 				self.synced = true;
 			}
-			Message::Sync(SyncMessage::Update(update)) => self.apply(doc, &update, received)?,
-			Message::Awareness(update) => self.presence.apply_update(update)?,
-			Message::AwarenessQuery => {
-				let reply = Message::Awareness(self.presence.update()?);
-				received.replies.push(self.frame(&reply));
+			SyncMessage::Update(update) => self.apply(doc, &update, received)?,
+			SyncMessage::Awareness(delta) => self.presence.apply_delta(&delta),
+			SyncMessage::QueryAwareness => {
+				let full = self.presence.full_delta();
+				received
+					.replies
+					.push(self.frame(SyncMessage::Awareness(full)));
 			}
-			Message::Auth(Some(reason)) => return Err(CollabError::PermissionDenied(reason)),
-			Message::Auth(None) => {}
-			Message::Custom(tag, _) => return Err(CollabError::UnsupportedMessage(tag)),
+			SyncMessage::AuthOk(_) => received.replies.extend(self.greeting()),
+			SyncMessage::AuthDenied(reason) => return Err(CollabError::PermissionDenied(reason)),
+			SyncMessage::Close(reason) => return Err(CollabError::Closed(reason)),
+			SyncMessage::AuthToken(_) | SyncMessage::SyncStatus { .. } | SyncMessage::Keepalive => {
+			}
 		}
 
 		Ok(())
@@ -243,133 +232,79 @@ impl SyncSession {
 			commit,
 			doc,
 		);
+
 		Ok(())
 	}
 
-	/// Messages for everything that changed locally since the last call:
-	/// document updates (local commits, undo, redo, and repairs) and this
-	/// peer's presence.
-	pub fn flush(&mut self) -> Result<Vec<Vec<u8>>, CollabError> {
-		let mut messages: Vec<Vec<u8>> = self
-			.binding
-			.take_updates()
-			.into_iter()
-			.map(|update| self.frame(&Message::Sync(SyncMessage::Update(update))))
-			.collect();
+	fn frame(&self, message: SyncMessage) -> Vec<u8> {
+		let document = match &self.framing {
+			Framing::Direct => String::new(),
+			Framing::Multiplexed { document, .. } => document.to_string(),
+		};
 
-		if let Some(update) = self.presence.take_local_change()? {
-			messages.push(self.frame(&Message::Awareness(update)));
-		}
-
-		Ok(messages)
+		encode_envelope(&Envelope { document, message })
 	}
-
-	/// Encode `message` with this session's framing.
-	fn frame(&self, message: &Message) -> Vec<u8> {
-		let mut encoder = EncoderV1::new();
-
-		if let Framing::Hocuspocus { document, .. } = &self.framing {
-			encoder.write_string(document);
-		}
-
-		message.encode(&mut encoder);
-		encoder.to_vec()
-	}
-
-	fn decode(&self, data: &[u8]) -> Result<Vec<Incoming>, CollabError> {
-		match &self.framing {
-			Framing::YWebsocket => decode_messages(data),
-			Framing::Hocuspocus { document, .. } => decode_hocuspocus(data, document),
-		}
-	}
-}
-
-/// Every y-protocols message in `data`. y-websocket sends one per frame, but
-/// the protocol allows several back to back.
-fn decode_messages(data: &[u8]) -> Result<Vec<Incoming>, CollabError> {
-	let mut decoder = DecoderV1::new(Cursor::new(data));
-
-	MessageReader::new(&mut decoder)
-		.map(|message| Ok(Incoming::Message(message?)))
-		.collect()
-}
-
-/// One Hocuspocus message, or nothing if it is for another document on a
-/// shared connection.
-fn decode_hocuspocus(data: &[u8], document: &str) -> Result<Vec<Incoming>, CollabError> {
-	let mut decoder = DecoderV1::new(Cursor::new(data));
-
-	if decoder.read_string()? != document {
-		return Ok(Vec::new());
-	}
-
-	let kind: u8 = decoder.read_var()?;
-	let incoming = match kind {
-		hocuspocus::SYNC | hocuspocus::SYNC_REPLY => {
-			Incoming::Message(Message::Sync(SyncMessage::decode(&mut decoder)?))
-		}
-		hocuspocus::AWARENESS => {
-			let update = AwarenessUpdate::decode_v1(decoder.read_buf()?)?;
-			Incoming::Message(Message::Awareness(update))
-		}
-		hocuspocus::QUERY_AWARENESS => Incoming::Message(Message::AwarenessQuery),
-		hocuspocus::AUTH => decode_auth(&mut decoder)?,
-		hocuspocus::CLOSE => {
-			return Err(CollabError::Closed(decoder.read_string()?.to_owned()));
-		}
-		_ => Incoming::Ignored,
-	};
-
-	Ok(vec![incoming])
-}
-
-fn decode_auth(decoder: &mut DecoderV1<'_>) -> Result<Incoming, CollabError> {
-	let kind: u8 = decoder.read_var()?;
-
-	match kind {
-		hocuspocus::AUTHENTICATED => Ok(Incoming::Authenticated),
-		hocuspocus::PERMISSION_DENIED => {
-			Err(CollabError::PermissionDenied(
-				decoder.read_string()?.to_owned(),
-			))
-		}
-		_ => Ok(Incoming::Ignored),
-	}
-}
-
-/// The Hocuspocus authentication message carrying `token`.
-fn auth_message(document: &str, token: &str) -> Vec<u8> {
-	let mut encoder = EncoderV1::new();
-	encoder.write_string(document);
-	encoder.write_var(hocuspocus::AUTH);
-	encoder.write_var(hocuspocus::TOKEN);
-	encoder.write_string(token);
-	encoder.to_vec()
 }
 
 #[cfg(test)]
 mod tests {
+	use std::sync::Arc;
+
+	use canvist_model::BlockSpec;
+	use canvist_model::Schema;
+
 	use super::*;
 
-	#[test]
-	fn hocuspocus_messages_start_with_the_document_name() {
-		let message = auth_message("notes", "secret");
-		let mut decoder = DecoderV1::new(Cursor::new(&message));
-
-		assert_eq!(decoder.read_string().ok(), Some("notes"));
-		assert_eq!(decoder.read_var::<u8>().ok(), Some(hocuspocus::AUTH));
-		assert_eq!(decoder.read_var::<u8>().ok(), Some(hocuspocus::TOKEN));
-		assert_eq!(decoder.read_string().ok(), Some("secret"));
+	fn test_schema() -> Arc<Schema> {
+		Arc::new(
+			Schema::builder()
+				.block(BlockSpec::text("paragraph"))
+				.build()
+				.expect("schema"),
+		)
 	}
 
 	#[test]
-	fn messages_for_other_documents_are_skipped() {
-		let message = auth_message("other", "");
-
-		assert!(
-			decode_hocuspocus(&message, "notes")
-				.expect("decodes")
-				.is_empty()
+	fn multiplexed_open_sends_auth_token_for_document() {
+		let binding = Binding::with_client_id(test_schema(), 1).expect("binding");
+		let presence = Presence::new(&binding);
+		let mut session = SyncSession::new(
+			binding,
+			presence,
+			Framing::Multiplexed {
+				document: Arc::from("notes"),
+				token: Arc::from("secret"),
+			},
 		);
+
+		let frames = session.open();
+		assert_eq!(frames.len(), 1);
+		let env = decode_envelope(&frames[0], DecodeLimits::default()).expect("decodes");
+		assert_eq!(env.document, "notes");
+		assert_eq!(env.message, SyncMessage::AuthToken("secret".to_owned()));
+	}
+
+	#[test]
+	fn multiplexed_messages_for_other_documents_are_skipped() {
+		let schema = test_schema();
+		let mut doc = Document::empty(schema.clone(), 1);
+		let binding = Binding::with_client_id(schema, 1).expect("binding");
+		let presence = Presence::new(&binding);
+		let mut session = SyncSession::new(
+			binding,
+			presence,
+			Framing::Multiplexed {
+				document: Arc::from("notes"),
+				token: Arc::from("secret"),
+			},
+		);
+
+		let foreign = encode_envelope(&Envelope {
+			document: "other".to_owned(),
+			message: SyncMessage::Close("bye".to_owned()),
+		});
+		let received = session.receive(&mut doc, &foreign).expect("ignored");
+		assert!(received.replies.is_empty());
+		assert!(received.commit.is_empty());
 	}
 }

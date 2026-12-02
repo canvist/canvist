@@ -97,6 +97,8 @@ impl Expand {
 pub struct MarkSpan {
 	/// Globally unique operation id of this mark creation/removal.
 	pub id: OpId,
+	/// Causal Lamport timestamp ordering mark application across peers.
+	pub lamport: u64,
 	/// Application-defined mark type id (e.g. bold, italic, link, comment).
 	pub kind: u16,
 	/// Mark attributes (e.g. link `href`, comment thread id, or `Value::Null`).
@@ -240,13 +242,27 @@ pub struct LocalInsertOutcome {
 	pub origin_right: OpId,
 }
 
+/// One removed text or embed run captured for compensating undo.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RemovedInline {
+	/// Removed UTF-8 text snippet.
+	Text(String),
+	/// Removed inline embed.
+	Embed {
+		/// Embed kind tag.
+		kind: u16,
+		/// Embed attributes payload.
+		attrs: Value,
+	},
+}
+
 /// Output of a local deletion: list of `(OpId, clock_len)` spans tombstoned.
 #[derive(Clone, Debug, Default)]
 pub struct LocalDeleteOutcome {
 	/// Concrete CRDT operation spans tombstoned.
 	pub deleted_spans: Vec<(OpId, u32)>,
-	/// Deleted UTF-8 text snippets (for compensating local undo).
-	pub removed_text: Vec<(usize, String)>,
+	/// Deleted text and embed items `(op_id, byte_offset, item)` for compensating undo.
+	pub removed_items: Vec<(OpId, usize, RemovedInline)>,
 }
 
 /// One shared UTF-8 text stream backing a block (and any sibling blocks split
@@ -454,6 +470,40 @@ impl TextStream {
 		fugue::local_insert_split(self, byte_offset, op_id, next_block)
 	}
 
+	/// Perform a local UTF-8 text insertion inside `slice_start`'s slice.
+	pub fn local_insert_text_in_slice(
+		&mut self,
+		slice_start: Option<OpId>,
+		local_offset: usize,
+		op_id: OpId,
+		text: &str,
+	) -> LocalInsertOutcome {
+		fugue::local_insert_text_in_slice(self, slice_start, local_offset, op_id, text)
+	}
+
+	/// Perform a local inline embed insertion inside `slice_start`'s slice.
+	pub fn local_insert_embed_in_slice(
+		&mut self,
+		slice_start: Option<OpId>,
+		local_offset: usize,
+		op_id: OpId,
+		kind: u16,
+		attrs: Value,
+	) -> LocalInsertOutcome {
+		fugue::local_insert_embed_in_slice(self, slice_start, local_offset, op_id, kind, attrs)
+	}
+
+	/// Perform a local split marker insertion inside `slice_start`'s slice.
+	pub fn local_insert_split_in_slice(
+		&mut self,
+		slice_start: Option<OpId>,
+		local_offset: usize,
+		op_id: OpId,
+		next_block: NodeId,
+	) -> LocalInsertOutcome {
+		fugue::local_insert_split_in_slice(self, slice_start, local_offset, op_id, next_block)
+	}
+
 	/// Perform a local UTF-8 deletion of `byte_len` live bytes at `byte_offset`.
 	pub fn local_delete_bytes(
 		&mut self,
@@ -463,9 +513,31 @@ impl TextStream {
 		fugue::local_delete_bytes(self, byte_offset, byte_len)
 	}
 
+	/// Perform a local UTF-8 deletion inside `slice_start`'s slice without crossing
+	/// a `SplitMarker`.
+	pub fn local_delete_bytes_in_slice(
+		&mut self,
+		slice_start: Option<OpId>,
+		local_offset: usize,
+		byte_len: usize,
+	) -> LocalDeleteOutcome {
+		fugue::local_delete_bytes_in_slice(self, slice_start, local_offset, byte_len)
+	}
+
 	/// Resolve a stream-wide live UTF-8 byte offset to a stable [`Anchor`].
 	pub fn anchor_at_offset(&self, byte_offset: usize, bias: Bias) -> Anchor {
 		slices::anchor_at_offset(self, byte_offset, bias)
+	}
+
+	/// Resolve a slice-relative live UTF-8 byte offset to a stable [`Anchor`]
+	/// bounded by the slice's `SplitMarker` boundaries.
+	pub fn anchor_at_slice_offset(
+		&self,
+		slice_start: Option<OpId>,
+		local_offset: usize,
+		bias: Bias,
+	) -> Anchor {
+		slices::anchor_at_slice_offset(self, slice_start, local_offset, bias)
 	}
 
 	/// Resolve a stable [`Anchor`] back to a stream-wide live UTF-8 byte offset.
@@ -477,6 +549,39 @@ impl TextStream {
 	/// the slice starting at `slice_start` (or `None` for the head block).
 	pub fn slice_byte_range(&self, slice_start: Option<OpId>) -> (usize, usize) {
 		slices::slice_byte_range(self, slice_start)
+	}
+
+	/// Return the [`OpId`] of the first live `SplitMarker` terminating the slice
+	/// starting at `slice_start`, if any.
+	pub fn next_split_marker(&self, slice_start: Option<OpId>) -> Option<OpId> {
+		slices::next_split_marker(self, slice_start)
+	}
+
+	/// Zero-copy view of the live UTF-8 text when the stream holds a single
+	/// live contiguous text run with no embeds or split markers (the common
+	/// case for freshly decoded snapshots).
+	pub fn as_contiguous_str(&self) -> Option<&str> {
+		if self.has_split_markers() || self.run_count() != 1 {
+			return None;
+		}
+
+		let leaf = self.nodes.get(self.first_leaf as usize)?.as_leaf();
+		let run = leaf.runs.first()?;
+
+		if run.deleted {
+			return None;
+		}
+
+		match run.kind {
+			RunKind::Text {
+				buf_offset,
+				byte_len,
+			} => {
+				let start = buf_offset as usize;
+				self.buf.get(start..start + byte_len as usize)
+			}
+			RunKind::Embed { .. } | RunKind::SplitMarker { .. } => None,
+		}
 	}
 
 	/// Materialize the live UTF-8 text of the block slice starting at `slice_start`.

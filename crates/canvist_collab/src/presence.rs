@@ -1,44 +1,29 @@
 //! Who else is editing, and where their carets are.
 //!
-//! Presence rides on the Yjs awareness protocol. Each peer publishes a JSON
-//! state shaped like y-prosemirror's, so JavaScript cursor plugins can read
-//! it:
-//!
-//! ```json
-//! {
-//!   "user": { "name": "Ifiok", "color": "#f97316" },
-//!   "cursor": { "anchor": { "item": { "client": 1, "clock": 4 }, "assoc": 0 },
-//!               "head": { "item": { "client": 1, "clock": 4 }, "assoc": 0 } }
-//! }
-//! ```
-//!
-//! Carets are yrs sticky indexes (Yjs relative positions) inside a block's
-//! `Y.Text`, so they stay attached to the same characters while others edit.
-//! `cursor` is `null` when the selection is not a text selection.
+//! Presence rides on [`canvist_crdt::Awareness`], which tracks only peers whose
+//! state changed since the last broadcast (`O(changed_peers)` instead of
+//! re-encoding every connected peer). Carets are UTF-8 native
+//! [`WireAnchor`](canvist_crdt::WireAnchor)s inside a block's
+//! [`TextStream`](canvist_crdt::TextStream), so they stay attached to their
+//! characters while collaborators type or even split blocks.
 
+use std::collections::BTreeMap;
+
+use canvist_crdt::Awareness;
+use canvist_crdt::AwarenessDelta;
+use canvist_crdt::Bias;
+use canvist_crdt::DecodeLimits;
+use canvist_crdt::NodeId as CrdtNodeId;
+use canvist_crdt::PeerId;
+use canvist_crdt::Value as CrdtValue;
+use canvist_crdt::WireAnchor;
+use canvist_crdt::WireOpId;
 use canvist_model::Document;
 use canvist_model::Point;
 use canvist_model::Selection;
-use serde_json::Value as Json;
-use serde_json::json;
-use yrs::Assoc;
-use yrs::BranchID;
-use yrs::IndexedSequence;
-use yrs::StickyIndex;
-use yrs::Transact;
-use yrs::sync::Awareness;
-use yrs::sync::AwarenessUpdate;
-use yrs::sync::time::Clock;
-use yrs::updates::decoder::Decode;
-use yrs::updates::encoder::Encode;
 
 use crate::Binding;
 use crate::CollabError;
-use crate::local::map_ref;
-use crate::registry::Owner;
-use crate::text::Chunks;
-use crate::text::Cursor;
-use crate::tree;
 
 /// How a collaborator appears to others.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +37,7 @@ pub struct User {
 /// Another peer currently connected to the document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Collaborator {
-	/// Their awareness client id (their yrs client id).
+	/// Their awareness client id.
 	pub client_id: u64,
 	/// Who they are, if they said.
 	pub user: Option<User>,
@@ -61,44 +46,37 @@ pub struct Collaborator {
 	pub selection: Option<Selection>,
 }
 
-/// This peer's awareness state and everyone else's.
+/// This peer's presence state and everyone else's.
+#[derive(Clone, Debug)]
 pub struct Presence {
 	awareness: Awareness,
-	changed: bool,
-}
-
-impl std::fmt::Debug for Presence {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("Presence")
-			.field("client_id", &self.awareness.client_id())
-			.field("changed", &self.changed)
-			.finish_non_exhaustive()
-	}
 }
 
 impl Presence {
-	/// Presence for `binding`'s shared document, timed by the system clock.
-	#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+	/// Presence for `binding`'s shared document.
 	pub fn new(binding: &Binding) -> Self {
-		Self::from_awareness(Awareness::new(binding.yrs().clone()))
-	}
-
-	/// Presence timed by `clock`, which returns milliseconds since the Unix
-	/// epoch. WebAssembly hosts pass `Date.now`.
-	pub fn with_clock(binding: &Binding, clock: impl Clock + 'static) -> Self {
-		Self::from_awareness(Awareness::with_clock(binding.yrs().clone(), clock))
-	}
-
-	fn from_awareness(awareness: Awareness) -> Self {
 		Self {
-			awareness,
-			changed: false,
+			awareness: Awareness::new(binding.crdt().local_peer()),
 		}
 	}
 
+	/// Presence for a standalone peer id (e.g. for a canvas scene or server).
+	pub fn with_client_id(client_id: u64) -> Result<Self, CollabError> {
+		let peer = PeerId::new(client_id)?;
+
+		Ok(Self {
+			awareness: Awareness::new(peer),
+		})
+	}
+
 	/// This peer's awareness client id.
-	pub fn client_id(&self) -> u64 {
-		self.awareness.client_id().get()
+	pub const fn client_id(&self) -> u64 {
+		self.awareness.local_peer().get()
+	}
+
+	/// Number of currently active peers (including this peer if published).
+	pub fn active_count(&self) -> usize {
+		self.awareness.active_count()
 	}
 
 	/// Publish who this peer is and where its selection is in `doc`.
@@ -108,122 +86,222 @@ impl Presence {
 		user: &User,
 		selection: Option<Selection>,
 	) {
-		let cursor = selection.and_then(|selection| cursor_json(binding, doc, selection));
-		let state = json!({
-			"user": { "name": user.name, "color": user.color },
-			"cursor": cursor,
-		});
-		self.awareness.set_local_state_raw(state.to_string());
-		self.changed = true;
+		let mut root = BTreeMap::new();
+		root.insert("name".to_owned(), CrdtValue::Str(user.name.clone()));
+		root.insert("color".to_owned(), CrdtValue::Str(user.color.clone()));
+
+		if let Some(cursor) = selection.and_then(|sel| encode_selection(binding, doc, sel)) {
+			root.insert("cursor".to_owned(), cursor);
+		}
+
+		self.awareness.set_local(Some(CrdtValue::Map(root)));
 	}
 
 	/// Withdraw this peer's state, as when leaving the document.
 	pub fn clear_local(&mut self) {
-		self.awareness.clean_local_state();
-		self.changed = true;
+		self.awareness.set_local(None);
 	}
 
 	/// Every other connected peer, with selections resolved against `doc`.
 	pub fn collaborators(&self, binding: &Binding, doc: &Document) -> Vec<Collaborator> {
-		let own = self.awareness.client_id();
 		let mut collaborators: Vec<Collaborator> = self
 			.awareness
-			.iter()
-			.filter(|(client, _)| *client != own)
-			.filter_map(|(client, state)| {
-				let state: Json = serde_json::from_str(state.data.as_deref()?).ok()?;
-				Some(Collaborator {
-					client_id: client.get(),
-					user: user_of(&state),
-					selection: selection_of(binding, doc, &state),
-				})
+			.remotes()
+			.map(|(peer, value)| {
+				Collaborator {
+					client_id: peer.get(),
+					user: decode_user(value),
+					selection: decode_selection(binding, doc, value),
+				}
 			})
 			.collect();
-		collaborators.sort_by_key(|collaborator| collaborator.client_id);
+		collaborators.sort_unstable_by_key(|collaborator| collaborator.client_id);
+
 		collaborators
 	}
 
-	/// Every peer's state, v1 encoded, for a newly connected peer.
-	pub fn encode(&self) -> Result<Vec<u8>, CollabError> {
-		Ok(self.awareness.update()?.encode_v1())
+	/// Every active peer's presence state encoded as binary bytes, for a newly
+	/// connected peer.
+	pub fn encode(&self) -> Vec<u8> {
+		self.awareness.full_delta().encode()
 	}
 
-	/// This peer's state if it changed since the last call, v1 encoded.
-	pub fn take_local_change(&mut self) -> Result<Option<AwarenessUpdate>, CollabError> {
-		if !std::mem::take(&mut self.changed) {
-			return Ok(None);
-		}
+	/// Only peers whose state changed since the last call (`O(changed_peers)`).
+	pub fn take_local_change(&mut self) -> Option<AwarenessDelta> {
+		let delta = self.awareness.take_dirty_delta();
 
-		let own = self.awareness.client_id();
-		Ok(Some(self.awareness.update_with_clients([own])?))
+		(!delta.is_empty()).then_some(delta)
 	}
 
-	/// Merge another peer's v1 encoded awareness update.
+	/// Merge another peer's binary-encoded awareness delta.
 	pub fn apply(&mut self, update: &[u8]) -> Result<(), CollabError> {
-		self.apply_update(AwarenessUpdate::decode_v1(update)?)
+		let delta = AwarenessDelta::decode(update, DecodeLimits::default())?;
+		self.apply_delta(&delta);
+
+		Ok(())
 	}
 
-	pub(crate) fn apply_update(&mut self, update: AwarenessUpdate) -> Result<(), CollabError> {
-		Ok(self.awareness.apply_update(update)?)
+	/// Apply an already-decoded [`AwarenessDelta`].
+	pub fn apply_delta(&mut self, delta: &AwarenessDelta) {
+		let _ = self.awareness.apply_delta(delta);
 	}
 
-	pub(crate) fn update(&self) -> Result<AwarenessUpdate, CollabError> {
-		Ok(self.awareness.update()?)
+	/// Full snapshot delta of all active peers (used when answering a query).
+	pub fn full_delta(&self) -> AwarenessDelta {
+		self.awareness.full_delta()
 	}
 }
 
-fn cursor_json(binding: &Binding, doc: &Document, selection: Selection) -> Option<Json> {
+fn encode_selection(binding: &Binding, doc: &Document, selection: Selection) -> Option<CrdtValue> {
 	let Selection::Text { anchor, head } = selection else {
 		return None;
 	};
-	let anchor = serde_json::to_value(sticky(binding, doc, anchor)?).ok()?;
-	let head = serde_json::to_value(sticky(binding, doc, head)?).ok()?;
-	Some(json!({ "anchor": anchor, "head": head }))
+	let anchor_val = encode_point(binding, doc, anchor)?;
+	let head_val = encode_point(binding, doc, head)?;
+
+	Some(CrdtValue::List(vec![anchor_val, head_val]))
 }
 
-fn user_of(state: &Json) -> Option<User> {
-	let user = state.get("user")?;
+fn encode_point(binding: &Binding, doc: &Document, point: Point) -> Option<CrdtValue> {
+	doc.inline(point.block)?.check_offset(point.offset).ok()?;
+	let crdt_id = binding.mirror().blocks().crdt_of(point.block)?;
+	let (stream_id, wire) =
+		binding
+			.crdt()
+			.relative_anchor(crdt_id, point.offset as usize, Bias::Left)?;
+	let bias_int = i64::from(match wire.bias {
+		Bias::Left => 0u8,
+		Bias::Right => 1u8,
+	});
+
+	Some(CrdtValue::List(vec![
+		CrdtValue::Int(crdt_id.peer.get() as i64),
+		CrdtValue::Int(i64::from(crdt_id.seq)),
+		CrdtValue::Int(stream_id.peer.get() as i64),
+		CrdtValue::Int(i64::from(stream_id.seq)),
+		CrdtValue::Int(wire.op_id.peer.get() as i64),
+		CrdtValue::Int(i64::from(wire.op_id.clock)),
+		CrdtValue::Int(bias_int),
+	]))
+}
+
+fn decode_user(value: &CrdtValue) -> Option<User> {
+	let CrdtValue::Map(map) = value else {
+		return None;
+	};
+	let CrdtValue::Str(name) = map.get("name")? else {
+		return None;
+	};
+	let color = match map.get("color") {
+		Some(CrdtValue::Str(text)) => text.clone(),
+		_ => String::new(),
+	};
+
 	Some(User {
-		name: user.get("name")?.as_str()?.to_owned(),
-		color: user.get("color")?.as_str().unwrap_or_default().to_owned(),
+		name: name.clone(),
+		color,
 	})
 }
 
-fn selection_of(binding: &Binding, doc: &Document, state: &Json) -> Option<Selection> {
-	let cursor = state.get("cursor")?;
-	let anchor: StickyIndex = serde_json::from_value(cursor.get("anchor")?.clone()).ok()?;
-	let head: StickyIndex = serde_json::from_value(cursor.get("head")?.clone()).ok()?;
+fn decode_selection(binding: &Binding, doc: &Document, value: &CrdtValue) -> Option<Selection> {
+	let CrdtValue::Map(map) = value else {
+		return None;
+	};
+	let CrdtValue::List(pair) = map.get("cursor")? else {
+		return None;
+	};
+	let [anchor_val, head_val] = pair.as_slice() else {
+		return None;
+	};
+
 	Some(Selection::text(
-		point(binding, doc, &anchor)?,
-		point(binding, doc, &head)?,
+		decode_point(binding, doc, anchor_val)?,
+		decode_point(binding, doc, head_val)?,
 	))
 }
 
-/// A sticky index for `point`, attached to the character after it.
-pub(crate) fn sticky(binding: &Binding, doc: &Document, point: Point) -> Option<StickyIndex> {
-	let txn = binding.yrs().transact();
-	let block = binding.registry().block(point.block)?;
-	let text = tree::text_of(&map_ref(&txn, &block.map)?, &txn)?;
-	doc.inline(point.block)?.check_offset(point.offset).ok()?;
-	let index = Chunks::read(&text, &txn).utf16_index(point.offset)?;
+fn decode_point(binding: &Binding, doc: &Document, value: &CrdtValue) -> Option<Point> {
+	let CrdtValue::List(fields) = value else {
+		return None;
+	};
+	let [
+		CrdtValue::Int(block_peer),
+		CrdtValue::Int(block_seq),
+		CrdtValue::Int(stream_peer),
+		CrdtValue::Int(stream_seq),
+		CrdtValue::Int(op_peer),
+		CrdtValue::Int(op_clock),
+		CrdtValue::Int(bias_raw),
+	] = fields.as_slice()
+	else {
+		return None;
+	};
 
-	// The end of a text has no character after it; Yjs then anchors to the
-	// text itself, which `from_type` does.
-	text.sticky_index(&txn, index, Assoc::After)
-		.or_else(|| Some(StickyIndex::from_type(&txn, &text, Assoc::After)))
+	let block_crdt = CrdtNodeId::new(PeerId::new(*block_peer as u64).ok()?, *block_seq as u32);
+	let stream_id = CrdtNodeId::new(PeerId::new(*stream_peer as u64).ok()?, *stream_seq as u32);
+	let op_id = if *op_peer == 0 && *op_clock == 0 {
+		WireOpId::ROOT
+	} else {
+		WireOpId::new(PeerId::new(*op_peer as u64).ok()?, *op_clock as u32)
+	};
+	let bias = if *bias_raw == 0 {
+		Bias::Left
+	} else {
+		Bias::Right
+	};
+
+	let abs_offset = binding
+		.crdt()
+		.resolve_anchor(stream_id, WireAnchor::new(op_id, bias))?;
+
+	resolve_slice_point(binding, doc, block_crdt, stream_id, abs_offset)
 }
 
-/// Where `sticky` points in `doc` now.
-pub(crate) fn point(binding: &Binding, doc: &Document, sticky: &StickyIndex) -> Option<Point> {
-	let txn = binding.yrs().transact();
-	let offset = sticky.get_offset(&txn)?;
-	let BranchID::Nested(text) = offset.branch.id() else {
+fn resolve_slice_point(
+	binding: &Binding,
+	doc: &Document,
+	preferred_crdt: CrdtNodeId,
+	stream_id: CrdtNodeId,
+	abs_offset: usize,
+) -> Option<Point> {
+	if let Some(point) = point_in_slice(binding, doc, preferred_crdt, stream_id, abs_offset) {
+		return Some(point);
+	}
+
+	let mut found = None;
+	let _ = binding
+		.mirror()
+		.blocks()
+		.visit_stream_blocks(stream_id, |candidate, _| {
+			if found.is_none() {
+				found = point_in_slice(binding, doc, candidate, stream_id, abs_offset);
+			}
+
+			Ok(())
+		});
+
+	found
+}
+
+fn point_in_slice(
+	binding: &Binding,
+	doc: &Document,
+	crdt_id: CrdtNodeId,
+	stream_id: CrdtNodeId,
+	abs_offset: usize,
+) -> Option<Point> {
+	let block_id = binding.mirror().blocks().block_of(crdt_id)?;
+	let (candidate_stream, start, end) = binding.crdt().block_slice_range(crdt_id)?;
+
+	if candidate_stream != stream_id || abs_offset < start || abs_offset > end {
 		return None;
-	};
-	let Some(Owner::Text(block)) = binding.registry().owner(&text) else {
-		return None;
-	};
-	let mut cursor = Cursor::default();
-	cursor.advance(doc.inline(block)?.as_str(), offset.index)?;
-	Some(Point::new(block, cursor.utf8))
+	}
+
+	let local_offset = u32::try_from(abs_offset - start).ok()?;
+	let inline = doc.inline(block_id)?;
+	let clamped = local_offset.min(inline.len());
+
+	inline.check_offset(clamped).ok()?;
+
+	Some(Point::new(block_id, clamped))
 }

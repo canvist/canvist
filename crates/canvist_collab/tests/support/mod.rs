@@ -3,7 +3,6 @@
 
 #![allow(dead_code)]
 
-pub mod deno;
 pub mod ops;
 
 use std::sync::Arc;

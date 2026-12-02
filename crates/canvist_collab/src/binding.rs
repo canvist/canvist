@@ -1,41 +1,26 @@
-//! The binding between one model document and one yrs document.
+//! The native CRDT binding between one model document and one
+//! [`canvist_crdt::CrdtDoc`].
 
 use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
+use canvist_crdt::CrdtDoc;
+use canvist_crdt::DecodeLimits;
+use canvist_crdt::NodeId as CrdtNodeId;
+use canvist_crdt::PeerId;
+use canvist_crdt::Track as CrdtTrack;
+use canvist_crdt::VersionVector;
 use canvist_model::Commit;
 use canvist_model::Document;
 use canvist_model::Schema;
-use yrs::ArrayRef;
-use yrs::DeepObservable;
-use yrs::Doc;
-use yrs::OffsetKind;
-use yrs::Options;
-use yrs::Origin;
-use yrs::ReadTxn;
-use yrs::StateVector;
-use yrs::Transact;
-use yrs::TransactionMut;
-use yrs::UndoManager;
-use yrs::Update;
-use yrs::block::ClientID;
-use yrs::types::Events;
-use yrs::updates::decoder::Decode;
-use yrs::updates::encoder::Encode;
 
 use crate::CollabError;
-use crate::keys;
-use crate::mirror::LOCAL;
-use crate::mirror::Mirror;
-use crate::mirror::OBSERVER;
-use crate::mirror::REMOTE;
-use crate::mirror::UNTRACKED;
-use crate::mirror::is_local;
-use crate::mirror::lock;
-use crate::mirror::record_events;
-use crate::registry::Registry;
-use crate::remote::Repair;
-use crate::reorder::Reorder;
+use crate::crdt_doc::CrdtDocMirror;
+use crate::crdt_doc::NodeAlloc;
+use crate::crdt_doc::codec::to_crdt_track;
+
+static RANDOM_PEER_COUNTER: AtomicU64 = AtomicU64::new(0xB1D0_0000_0000_0001);
 
 /// How a local commit enters the shared undo history.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,106 +35,123 @@ pub enum Track {
 	Untracked,
 }
 
-/// A Yjs update encoding.
+/// Wire encoding format for shared state and updates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Encoding {
-	/// lib0 v1, used by the y-sync protocol, y-websocket, and Hocuspocus.
+	/// Native `canvist-crdt` binary format (`CVDL` live deltas / `CVSN` columnar
+	/// snapshots).
 	#[default]
 	V1,
-	/// lib0 v2, smaller for documents with long editing histories.
+	/// Compact columnar snapshot format (`CVSN`).
 	V2,
 }
 
-/// Mirrors one [`Document`] into a yrs document and back.
+/// Mirrors one [`Document`] into a native [`CrdtDoc`] and back.
 ///
 /// Local commits go in through [`Binding::apply_local`]; updates from other
 /// peers come in through [`Binding::apply_update`], which returns the model
-/// commit that mirrors them. Updates for other peers, including undo and
-/// automatic repairs, collect in an outbox drained by
-/// [`Binding::take_updates`].
+/// commit that mirrors them. Updates for other peers, including undo and redo,
+/// collect in an outbox drained by [`Binding::take_updates`].
 ///
 /// The binding tracks exactly one document. Changing that document other than
 /// through commits passed to [`Binding::apply_local`] makes the two diverge;
 /// [`Binding::document`] rebuilds the document from the shared state.
 pub struct Binding {
-	doc: Doc,
-	root: ArrayRef,
-	mirror: Mirror,
-	outbox: Arc<Mutex<Vec<Vec<u8>>>>,
-	undo: UndoManager,
-	reorder: Reorder,
+	crdt: CrdtDoc,
+	mirror: CrdtDocMirror,
+	outbox: Vec<Vec<u8>>,
+	/// Set when a remote update failed with [`CollabError::BlockDepthLimit`] so
+	/// a subsequent correcting update reconciles all previously held changes.
+	pending_full_reconcile: bool,
 }
 
 impl std::fmt::Debug for Binding {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("Binding")
-			.field("client_id", &self.doc.client_id())
-			.field("mirror", &self.mirror)
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		formatter
+			.debug_struct("Binding")
+			.field("client_id", &self.client_id())
+			.field("rejected_blocks", &self.rejected_blocks())
 			.finish_non_exhaustive()
 	}
 }
 
 impl Binding {
-	/// A binding over an empty shared document with a random yrs client id.
+	/// A binding over an empty shared document with a unique local peer id.
 	pub fn new(schema: Arc<Schema>) -> Result<Self, CollabError> {
-		Self::with_client_id(schema, ClientID::random().get())
+		Self::with_client_id(schema, next_client_id())
 	}
 
-	/// A binding over an empty shared document with the given yrs client id,
+	/// A binding over an empty shared document with the given non-zero client id,
 	/// which must be unique among peers and never reused with lost state.
 	pub fn with_client_id(schema: Arc<Schema>, client_id: u64) -> Result<Self, CollabError> {
-		let doc = shared_doc(client_id, true);
-		let root = doc.get_or_insert_array(keys::ROOT);
-		let outbox = observe_updates(&doc)?;
-		let undo = undo_manager(&doc, &root);
-		let mirror = Mirror::new(schema);
-		observe_root(&root, &mirror);
+		let peer = PeerId::new(client_id)?;
+		let mut crdt = CrdtDoc::new(peer);
+		crdt.set_track_changes(true);
 
 		Ok(Self {
-			mirror,
-			root,
-			doc,
-			outbox,
-			undo,
-			reorder: Reorder::default(),
+			crdt,
+			mirror: CrdtDocMirror::new(schema, CrdtNodeId::ROOT),
+			outbox: Vec::new(),
+			pending_full_reconcile: false,
 		})
 	}
 
+	/// This peer's non-zero client identifier.
+	pub const fn client_id(&self) -> u64 {
+		self.crdt.local_peer().get()
+	}
+
 	/// The schema documents of this binding use.
-	pub fn schema(&self) -> &Arc<Schema> {
+	pub const fn schema(&self) -> &Arc<Schema> {
 		self.mirror.schema()
 	}
 
-	/// The underlying yrs document, for awareness and custom transports.
-	pub fn yrs(&self) -> &Doc {
-		&self.doc
+	/// Immutable access to the underlying native [`CrdtDoc`].
+	pub const fn crdt(&self) -> &CrdtDoc {
+		&self.crdt
 	}
 
-	/// Write every block of `doc` into the empty shared document, making
-	/// `doc` the tracked document. The first peer of a new document calls
-	/// this; peers that join call [`Binding::document`] after syncing.
+	/// Mutable access to the underlying native [`CrdtDoc`] (for custom tools,
+	/// compaction, or configuring [`DecodeLimits`]).
+	pub fn crdt_mut(&mut self) -> &mut CrdtDoc {
+		&mut self.crdt
+	}
+
+	/// Write every block of `doc` into the empty shared document, making `doc`
+	/// the tracked document. The first peer of a new document calls this; peers
+	/// that join call [`Binding::apply_update`] or [`Binding::document`] after
+	/// syncing.
 	pub fn seed(&mut self, doc: &Document) -> Result<(), CollabError> {
-		let mut txn = self.doc.transact_mut_with(UNTRACKED);
-		self.mirror.seed(&mut txn, &self.root, doc)
+		if self.crdt.tree().node_count() > 0 {
+			return Err(CollabError::NotEmpty);
+		}
+
+		let mut alloc = NodeAlloc::standalone();
+		let mut first_op = true;
+		self.mirror.seed(
+			&mut self.crdt,
+			&mut alloc,
+			doc,
+			CrdtTrack::Untracked,
+			&mut first_op,
+		);
+		self.flush_outbox();
+
+		Ok(())
 	}
 
 	/// Build a document from the shared state, making it the tracked document.
 	/// `client` seeds block id allocation as in [`Document::new`].
 	pub fn document(&mut self, client: u32) -> Result<Document, CollabError> {
-		let txn = self.doc.transact();
-		let (doc, repairs) = self.mirror.document(&txn, &self.root, client)?;
-		drop(txn);
-		self.repair(&repairs);
-		Ok(doc)
+		self.mirror.document(&self.crdt, client)
 	}
 
-	/// Mirror a local commit of the tracked document, which `doc` must be
-	/// in its state right after `commit`.
+	/// Mirror a local commit of the tracked document, which `doc` must be in its
+	/// state right after `commit`.
 	///
-	/// Returns a follow-up commit, usually empty: retyping a container can
-	/// make children visible that the shared document holds but the old
-	/// type did not allow (see [the crate docs](crate#the-yjs-schema)).
-	/// Hosts apply it like a remote change.
+	/// Returns a follow-up commit, usually empty: retyping a container can make
+	/// children visible that the shared document holds but the old type did not
+	/// allow. Hosts apply it like a remote change.
 	pub fn apply_local(
 		&mut self,
 		doc: &mut Document,
@@ -160,267 +162,177 @@ impl Binding {
 			return Ok(Commit::empty(doc.version()));
 		}
 
-		let origin = match track {
-			Track::Step => {
-				self.undo.reset();
-				LOCAL
-			}
-			Track::Merge => LOCAL,
-			Track::Untracked => UNTRACKED,
-		};
-		let mut txn = self.doc.transact_mut_with(origin);
-		let retyped = self.mirror.translate(&mut txn, &self.root, doc, commit)?;
-		drop(txn);
+		let mut alloc = NodeAlloc::standalone();
+		let mut first_op = true;
+		let retyped = self.mirror.translate(
+			&mut self.crdt,
+			&mut alloc,
+			doc,
+			commit,
+			to_crdt_track(track),
+			&mut first_op,
+		)?;
+		self.flush_outbox();
 
-		if retyped.is_empty() {
+		if !retyped {
 			return Ok(Commit::empty(doc.version()));
 		}
 
-		let txn = self.doc.transact();
-		let (follow_up, repairs) = self.mirror.reveal(&txn, &self.root, doc, &retyped)?;
-		drop(txn);
-		self.repair(&repairs);
-		Ok(follow_up)
+		self.mirror.reveal(&self.crdt, doc)
 	}
 
-	/// Integrate an update from another peer and mirror it into `doc`,
-	/// returning the commit that did so.
+	/// Integrate an update from another peer and mirror it into `doc`, returning
+	/// the commit that did so.
 	///
-	/// Updates may arrive in any order and more than once. An update that
-	/// builds on changes not yet received waits inside the binding and is
-	/// applied, with an empty commit returned for now, once they arrive.
-	///
-	/// On error the binding may no longer match `doc`; rebuild it with
-	/// [`Binding::document`].
+	/// Updates may arrive in any order and more than once. An update that builds
+	/// on changes not yet received waits inside the binding and is applied, with
+	/// an empty commit returned for now, once they arrive.
 	///
 	/// Shared trees deeper than [`MAX_BLOCK_DEPTH`](crate::MAX_BLOCK_DEPTH)
-	/// return [`CollabError::BlockDepthLimit`] before the model changes. The
-	/// CRDT retains the update and its events; a later update that restores
-	/// the depth limit can be mirrored, or the binding can be discarded.
+	/// return [`CollabError::BlockDepthLimit`] before the model changes. The CRDT
+	/// retains the update; a later update that restores the depth limit can be
+	/// mirrored, or the binding can be discarded.
 	pub fn apply_update(
 		&mut self,
 		doc: &mut Document,
 		update: &[u8],
-		encoding: Encoding,
+		_encoding: Encoding,
 	) -> Result<Commit, CollabError> {
-		self.reorder.hold(decode_update(update, encoding)?);
-
-		if !integrate_ready(&self.doc, &mut self.reorder)? {
-			return Ok(doc.transaction().commit());
-		}
-
-		self.mirror(doc)
+		self.crdt.apply_update(update)?;
+		self.reconcile_pending(doc)
 	}
 
 	/// Whether updates are waiting for earlier updates that have not arrived.
-	/// Syncing with any peer that has them, as the y-sync handshake does,
-	/// fills the gap.
 	pub fn is_waiting(&self) -> bool {
-		self.reorder.is_waiting()
+		self.crdt.pending_count() > 0
 	}
 
-	/// How many items in the shared document's block arrays the model hides
-	/// because they break the schema: an unknown type, an id that does not parse, the
-	/// wrong content for their type, or a parent that does not allow them
-	/// (see [the crate docs](crate#the-yjs-schema)). Blocks inside a hidden
-	/// block are not counted, nor is inline content shown as U+FFFD.
-	///
-	/// A server checks this after merging updates to find peers writing
-	/// content its schema does not know.
-	pub fn rejected_blocks(&self) -> u32 {
+	/// How many items in the shared document the model hides because they break
+	/// the schema: an unknown type, an invalid id, the wrong content for their
+	/// type, or a parent that does not allow them.
+	pub const fn rejected_blocks(&self) -> u32 {
 		self.mirror.rejected_blocks()
 	}
 
-	/// Translate the recorded yrs events into one model commit.
-	pub(crate) fn mirror(&mut self, doc: &mut Document) -> Result<Commit, CollabError> {
-		let txn = self.doc.transact();
-		let (commit, repairs) = self.mirror.mirror(&txn, &self.root, doc)?;
-		drop(txn);
-		self.repair(&repairs);
-		Ok(commit)
-	}
-
-	/// Delete block maps that lost their block id to another map.
-	fn repair(&mut self, repairs: &[Repair]) {
-		if repairs.is_empty() {
-			return;
-		}
-
-		let mut txn = self.doc.transact_mut_with(UNTRACKED);
-		self.mirror.repair(&mut txn, &self.root, repairs);
-	}
-
-	/// The state vector of the shared document, v1 encoded, for the first
-	/// step of a sync.
+	/// The encoded version vector of the shared document, for the first step of
+	/// a sync.
 	pub fn state_vector(&self) -> Vec<u8> {
-		self.doc.transact().state_vector().encode_v1()
+		self.crdt.encode_version_vector()
 	}
 
-	/// Everything the peer whose v1 state vector is `state_vector` is missing.
+	/// The structured [`VersionVector`] of the shared document.
+	pub fn version_vector(&self) -> VersionVector {
+		self.crdt.version_vector()
+	}
+
+	/// Everything the peer whose encoded version vector is `state_vector` is
+	/// missing.
 	pub fn encode_diff(
 		&self,
 		state_vector: &[u8],
-		encoding: Encoding,
+		_encoding: Encoding,
 	) -> Result<Vec<u8>, CollabError> {
-		let state_vector = StateVector::decode_v1(state_vector)?;
-		Ok(self.encode_diff_from(&state_vector, encoding))
+		let vector = if state_vector.is_empty() {
+			VersionVector::default()
+		} else {
+			canvist_crdt::decode_version_vector(state_vector, DecodeLimits::default())?
+		};
+
+		Ok(self.encode_diff_from(&vector))
 	}
 
-	/// Everything a peer at `state_vector` is missing.
-	pub(crate) fn encode_diff_from(
-		&self,
-		state_vector: &StateVector,
-		encoding: Encoding,
-	) -> Vec<u8> {
-		encode_diff(&self.doc, state_vector, encoding)
+	/// Everything a peer at `version_vector` is missing.
+	pub fn encode_diff_from(&self, version_vector: &VersionVector) -> Vec<u8> {
+		self.crdt.encode_diff(version_vector)
 	}
 
-	/// The whole shared document as one update.
-	pub fn encode_state(&self, encoding: Encoding) -> Vec<u8> {
-		encode_diff(&self.doc, &StateVector::default(), encoding)
+	/// The whole shared document as one deterministic columnar snapshot (`CVSN`).
+	pub fn encode_state(&self, _encoding: Encoding) -> Vec<u8> {
+		self.crdt.encode_snapshot()
 	}
 
-	/// Drain the v1 updates this peer produced (local commits, undo, redo,
-	/// and repairs) for broadcasting.
+	/// Drain the updates this peer produced (local commits, undo, and redo) for
+	/// broadcasting.
 	pub fn take_updates(&mut self) -> Vec<Vec<u8>> {
-		std::mem::take(&mut *lock(&self.outbox))
+		std::mem::take(&mut self.outbox)
 	}
 
 	/// Undo the latest local undo step, returning the commit that mirrors it.
 	pub fn undo(&mut self, doc: &mut Document) -> Result<Option<Commit>, CollabError> {
-		if !self.undo.undo_blocking() {
+		if !self.crdt.undo() {
 			return Ok(None);
 		}
 
-		self.mirror(doc).map(Some)
+		self.flush_outbox();
+		self.reconcile_pending(doc).map(Some)
 	}
 
 	/// Redo the latest undone step, returning the commit that mirrors it.
 	pub fn redo(&mut self, doc: &mut Document) -> Result<Option<Commit>, CollabError> {
-		if !self.undo.redo_blocking() {
+		if !self.crdt.redo() {
 			return Ok(None);
 		}
 
-		self.mirror(doc).map(Some)
+		self.flush_outbox();
+		self.reconcile_pending(doc).map(Some)
 	}
 
 	/// Whether there is a local step to undo.
 	pub fn can_undo(&self) -> bool {
-		self.undo.can_undo()
+		self.crdt.can_undo()
 	}
 
 	/// Whether there is an undone step to redo.
 	pub fn can_redo(&self) -> bool {
-		self.undo.can_redo()
+		self.crdt.can_redo()
 	}
 
-	pub(crate) fn registry(&self) -> &Registry {
-		self.mirror.registry()
+	/// Reclaim dead tombstone text buffers without disrupting collaborative undo.
+	pub fn compact_gc(&mut self) -> usize {
+		self.crdt.compact_gc()
 	}
-}
 
-impl Drop for Binding {
-	fn drop(&mut self) {
-		// The observers only touch state this binding owns. Unsubscribing can
-		// only fail while a transaction is open, which no `&mut self` method
-		// leaves behind, so there is nothing to report here.
-		let _ = self.doc.unobserve_update_v1(OBSERVER);
-		self.root.unobserve_deep(OBSERVER);
+	/// Perform shallow epoch compaction to purge deleted nodes and tombstones.
+	pub fn compact_epoch(&mut self) -> usize {
+		self.crdt.compact_epoch()
 	}
-}
 
-/// Record remote changes inside the root array into the mirror's inbox.
-fn observe_root(root: &ArrayRef, mirror: &Mirror) {
-	let schema = mirror.schema().clone();
-	let inbox = mirror.inbox();
-	root.observe_deep(
-		OBSERVER,
-		move |txn: &TransactionMut<'_>, events: &Events<'_>| {
-			if !is_local(txn) {
-				record_events(txn, events.iter(), &schema, None, &inbox);
-			}
-		},
-	);
-}
+	pub(crate) const fn mirror(&self) -> &CrdtDocMirror {
+		&self.mirror
+	}
 
-/// A yrs document with the options every canvist binding uses. `gc` lets
-/// yrs free deleted content.
-pub(crate) fn shared_doc(client_id: u64, gc: bool) -> Doc {
-	let options = Options {
-		offset_kind: OffsetKind::Utf16,
-		cleanup_formatting: false,
-		skip_gc: !gc,
-		..Options::with_client_id(ClientID::new(client_id))
-	};
-	Doc::with_options(options)
-}
+	fn flush_outbox(&mut self) {
+		let delta = self.crdt.take_delta();
 
-/// Collect every update this peer produces, except integrated remote ones.
-pub(crate) fn observe_updates(doc: &Doc) -> Result<Arc<Mutex<Vec<Vec<u8>>>>, CollabError> {
-	let outbox = Arc::new(Mutex::new(Vec::new()));
-	let sink = outbox.clone();
-	doc.observe_update_v1(OBSERVER, move |txn, event| {
-		if txn.origin() != Some(&Origin::from(REMOTE)) {
-			lock(&sink).push(event.update.clone());
+		if !delta.is_empty() {
+			self.outbox.push(delta);
 		}
-	})
-	.map_err(|_| CollabError::Busy)?;
-	Ok(outbox)
-}
-
-/// An undo manager over `scope` that tracks only local commits.
-pub(crate) fn undo_manager<S: AsRef<yrs::branch::Branch>>(doc: &Doc, scope: &S) -> UndoManager {
-	let options = yrs::undo::Options {
-		// Steps group until `Track::Step` resets the manager, so time plays
-		// no part: the clock is constant and the timeout never expires.
-		capture_timeout_millis: u64::MAX,
-		tracked_origins: [Origin::from(LOCAL)].into_iter().collect(),
-		capture_transaction: None,
-		timestamp: Arc::new(|| 1),
-		init_undo_stack: Vec::new(),
-		init_redo_stack: Vec::new(),
-	};
-	let mut undo = UndoManager::with_options(options);
-	undo.expand_scope(doc, scope);
-	undo
-}
-
-pub(crate) fn decode_update(update: &[u8], encoding: Encoding) -> Result<Update, CollabError> {
-	Ok(match encoding {
-		Encoding::V1 => Update::decode_v1(update)?,
-		Encoding::V2 => Update::decode_v2(update)?,
-	})
-}
-
-/// Integrate every held update whose dependencies are present, in one yrs
-/// transaction. Returns whether any were.
-pub(crate) fn integrate_ready(doc: &Doc, reorder: &mut Reorder) -> Result<bool, CollabError> {
-	if !reorder.is_waiting() {
-		return Ok(false);
 	}
 
-	let mut txn = doc.transact_mut_with(REMOTE);
-	let mut integrated = false;
+	fn reconcile_pending(&mut self, doc: &mut Document) -> Result<Commit, CollabError> {
+		let mut changes = self.crdt.take_changes();
 
-	// One at a time against what the transaction has integrated so far, so
-	// an update yrs keeps pending cannot let a later one overtake it.
-	while reorder.is_waiting() {
-		let Some(update) = reorder.take_next(&txn.state_vector()) else {
-			break;
-		};
-		txn.apply_update(update)?;
-		integrated = true;
-	}
+		if self.pending_full_reconcile {
+			changes.full_sync = true;
+		}
 
-	Ok(integrated)
-}
+		if changes.is_empty() {
+			return Ok(doc.transaction().commit());
+		}
 
-pub(crate) fn encode_diff(doc: &Doc, state_vector: &StateVector, encoding: Encoding) -> Vec<u8> {
-	let txn = doc.transact();
+		match self.mirror.reconcile(&self.crdt, doc, &changes) {
+			Ok(commit) => {
+				self.pending_full_reconcile = false;
 
-	match encoding {
-		Encoding::V1 => txn.encode_state_as_update_v1(state_vector),
-		Encoding::V2 => txn.encode_state_as_update_v2(state_vector),
+				Ok(commit)
+			}
+			Err(CollabError::BlockDepthLimit) => {
+				self.pending_full_reconcile = true;
+
+				Err(CollabError::BlockDepthLimit)
+			}
+			Err(error) => Err(error),
+		}
 	}
 }
 
@@ -437,4 +349,14 @@ pub(crate) fn compose(mut first: Commit, second: Commit, doc: &Document) -> Comm
 
 	first.version = second.version;
 	first
+}
+
+fn next_client_id() -> u64 {
+	let id = RANDOM_PEER_COUNTER.fetch_add(1, Ordering::Relaxed);
+
+	if id == 0 {
+		RANDOM_PEER_COUNTER.fetch_add(1, Ordering::Relaxed)
+	} else {
+		id
+	}
 }

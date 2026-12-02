@@ -619,17 +619,20 @@ impl CrdtDoc {
 			return false;
 		}
 
-		let Some((stream_id, base_offset)) = self.resolve_block_stream_offset(block_id, offset)
-		else {
+		let Some((stream_id, marker)) = self.block_stream_binding(block_id) else {
 			return false;
 		};
 
 		let op_id = self.alloc_clock(text.len() as u32);
-		let outcome = {
+		let (outcome, base_offset) = {
 			let Some(stream) = self.streams.get_mut(&stream_id) else {
 				return false;
 			};
-			stream.local_insert_text(base_offset, op_id, text)
+			let (slice_lo, slice_hi) = stream.slice_byte_range(marker);
+			let clamped_local = offset.min(slice_hi - slice_lo);
+			let outcome = stream.local_insert_text_in_slice(marker, clamped_local, op_id, text);
+
+			(outcome, slice_lo + clamped_local)
 		};
 
 		let wire_id = self.peers.to_wire(op_id);
@@ -666,17 +669,26 @@ impl CrdtDoc {
 		attrs: Value,
 		track: Track,
 	) -> bool {
-		let Some((stream_id, base_offset)) = self.resolve_block_stream_offset(block_id, offset)
-		else {
+		let Some((stream_id, marker)) = self.block_stream_binding(block_id) else {
 			return false;
 		};
 
 		let op_id = self.alloc_clock(1);
-		let outcome = {
+		let (outcome, base_offset) = {
 			let Some(stream) = self.streams.get_mut(&stream_id) else {
 				return false;
 			};
-			stream.local_insert_embed(base_offset, op_id, kind, attrs.clone())
+			let (slice_lo, slice_hi) = stream.slice_byte_range(marker);
+			let clamped_local = offset.min(slice_hi - slice_lo);
+			let outcome = stream.local_insert_embed_in_slice(
+				marker,
+				clamped_local,
+				op_id,
+				kind,
+				attrs.clone(),
+			);
+
+			(outcome, slice_lo + clamped_local)
 		};
 
 		let wire_id = self.peers.to_wire(op_id);
@@ -686,14 +698,14 @@ impl CrdtDoc {
 			origin_left: self.peers.to_wire(outcome.origin_left),
 			origin_right: self.peers.to_wire(outcome.origin_right),
 			kind,
-			attrs,
+			attrs: attrs.clone(),
 		});
 		self.undo.record(
-			UndoAction::InsertedText {
+			UndoAction::InsertedEmbed {
 				stream: stream_id,
-				start_id: wire_id,
-				clock_len: 1,
-				text: EMBED_CHAR.to_string(),
+				op_id: wire_id,
+				kind,
+				attrs,
 				byte_offset: base_offset,
 			},
 			track,
@@ -714,8 +726,7 @@ impl CrdtDoc {
 			return false;
 		}
 
-		let Some((stream_id, base_offset)) = self.resolve_block_stream_offset(block_id, offset)
-		else {
+		let Some((stream_id, marker)) = self.block_stream_binding(block_id) else {
 			return false;
 		};
 
@@ -723,7 +734,7 @@ impl CrdtDoc {
 			let Some(stream) = self.streams.get_mut(&stream_id) else {
 				return false;
 			};
-			stream.local_delete_bytes(base_offset, byte_len)
+			stream.local_delete_bytes_in_slice(marker, offset, byte_len)
 		};
 
 		if outcome.deleted_spans.is_empty() {
@@ -738,15 +749,34 @@ impl CrdtDoc {
 			});
 		}
 
-		for (removed_offset, text) in outcome.removed_text {
-			self.undo.record(
-				UndoAction::DeletedText {
-					stream: stream_id,
-					byte_offset: removed_offset,
-					text,
-				},
-				track,
-			);
+		let mut item_track = track;
+
+		for (op_id, removed_offset, item) in outcome.removed_items {
+			let anchor = Some(self.peers.to_wire(op_id));
+			let action = match item {
+				text::RemovedInline::Text(text) => {
+					UndoAction::DeletedText {
+						stream: stream_id,
+						anchor,
+						byte_offset: removed_offset,
+						text,
+					}
+				}
+				text::RemovedInline::Embed { kind, attrs } => {
+					UndoAction::DeletedEmbed {
+						stream: stream_id,
+						anchor,
+						kind,
+						attrs,
+						byte_offset: removed_offset,
+					}
+				}
+			};
+			self.undo.record(action, item_track);
+
+			if item_track == Track::Step {
+				item_track = Track::Merge;
+			}
 		}
 
 		true
@@ -778,8 +808,7 @@ impl CrdtDoc {
 		new_kind: u16,
 		track: Track,
 	) -> bool {
-		let Some((stream_id, base_offset)) = self.resolve_block_stream_offset(block_id, offset)
-		else {
+		let Some((stream_id, marker)) = self.block_stream_binding(block_id) else {
 			return false;
 		};
 
@@ -793,22 +822,27 @@ impl CrdtDoc {
 		let marker_op = self.alloc_clock(1);
 		let stamp = self.tick_lamport();
 
-		let outcome = {
+		let (outcome, base_offset) = {
 			let Some(stream) = self.streams.get_mut(&stream_id) else {
 				return false;
 			};
-			stream.local_insert_split(base_offset, marker_op, new_block)
+			let (slice_lo, slice_hi) = stream.slice_byte_range(marker);
+			let clamped_local = offset.min(slice_hi - slice_lo);
+			let outcome =
+				stream.local_insert_split_in_slice(marker, clamped_local, marker_op, new_block);
+
+			(outcome, slice_lo + clamped_local)
 		};
 
 		let marker_wire = self.peers.to_wire(marker_op);
-		self.tree.insert_node(
+		self.tree.rebind_split_node(
 			new_block,
 			new_kind,
 			parent,
 			new_key.clone(),
 			stamp,
-			Some(stream_id),
-			Some(marker_wire),
+			stream_id,
+			marker_wire,
 		);
 
 		self.emit_op(Op::SplitBlock {
@@ -827,6 +861,9 @@ impl CrdtDoc {
 				stream: stream_id,
 				marker_id: marker_wire,
 				new_block,
+				parent,
+				kind: new_kind,
+				split_offset: base_offset,
 			},
 			track,
 		);
@@ -834,13 +871,33 @@ impl CrdtDoc {
 		true
 	}
 
+	/// Whether `right_block` is the immediate consecutive split slice right after
+	/// `left_block` on the same [`TextStream`].
+	pub fn is_adjacent_split(&self, left_block: NodeId, right_block: NodeId) -> bool {
+		let Some((left_stream, left_marker)) = self.block_stream_binding(left_block) else {
+			return false;
+		};
+		let Some((right_stream, Some(right_marker))) = self.block_stream_binding(right_block)
+		else {
+			return false;
+		};
+
+		if left_stream != right_stream {
+			return false;
+		}
+
+		self.streams
+			.get(&left_stream)
+			.is_some_and(|stream| stream.next_split_marker(left_marker) == Some(right_marker))
+	}
+
 	/// Join a previously split sibling `next_block` back into its preceding block
 	/// by tombstoning its `SplitMarker` and deleting `next_block` (lossless!).
 	pub fn join_split_block(&mut self, next_block: NodeId, track: Track) -> bool {
-		let Some((stream_id, Some(marker_wire))) = self
+		let Some((stream_id, Some(marker_wire), parent, kind)) = self
 			.tree
 			.get(next_block)
-			.map(|node| (node.stream, node.slice_start))
+			.map(|node| (node.stream, node.slice_start, node.parent, node.kind.value))
 		else {
 			return false;
 		};
@@ -850,6 +907,10 @@ impl CrdtDoc {
 		};
 
 		let marker_op = self.peers.from_wire(marker_wire);
+		let split_offset = self
+			.streams
+			.get(&stream_id)
+			.map_or(0, |stream| stream.slice_byte_range(Some(marker_op)).0);
 
 		if let Some(stream) = self.streams.get_mut(&stream_id) {
 			stream.delete_range_by_id(marker_op, 1);
@@ -860,7 +921,19 @@ impl CrdtDoc {
 			start_id: marker_wire,
 			clock_len: 1,
 		});
-		self.set_deleted(next_block, true, track)
+		let deleted = self.set_deleted(next_block, true, Track::Untracked);
+		self.undo.record(
+			UndoAction::JoinedSplit {
+				stream: stream_id,
+				block_id: next_block,
+				parent,
+				kind,
+				split_offset,
+			},
+			track,
+		);
+
+		deleted
 	}
 
 	/// Apply (add or remove) a Peritext rich-text mark over block-relative UTF-8
@@ -882,45 +955,32 @@ impl CrdtDoc {
 			return false;
 		}
 
-		let Some((stream_id, abs_start)) = self.resolve_block_stream_offset(block_id, start) else {
+		let Some((stream_id, marker)) = self.block_stream_binding(block_id) else {
 			return false;
 		};
-		let abs_end = abs_start + (end - start);
 		let mark_op = self.alloc_clock(1);
-
-		let (start_anchor, end_anchor) = {
-			let Some(stream) = self.streams.get_mut(&stream_id) else {
-				return false;
-			};
-
-			let (start_bias, end_bias) = mark_endpoint_biases(expand);
-			let s_anchor = stream.anchor_at_offset(abs_start, start_bias);
-			let e_anchor = stream.anchor_at_offset(abs_end, end_bias);
-
-			stream.apply_mark(
-				MarkSpan {
-					id: mark_op,
-					kind,
-					attrs: attrs.clone(),
-					start: s_anchor,
-					end: e_anchor,
-					expand,
-					allow_overlap,
-					active,
-				},
-				&self.peers,
-			);
-
-			(s_anchor, e_anchor)
+		let lamport = self.tick_lamport().lamport;
+		let Some((start_anchor, end_anchor)) = self.apply_mark_to_stream(
+			stream_id,
+			marker,
+			(mark_op, lamport),
+			(start, end),
+			(kind, &attrs, expand, allow_overlap, active),
+		) else {
+			return false;
 		};
+
+		let wire_start = WireAnchor::new(self.peers.to_wire(start_anchor.op_id), start_anchor.bias);
+		let wire_end = WireAnchor::new(self.peers.to_wire(end_anchor.op_id), end_anchor.bias);
 
 		self.emit_op(Op::ApplyMark {
 			stream: stream_id,
 			mark_id: self.peers.to_wire(mark_op),
+			lamport,
 			kind,
 			attrs: attrs.clone(),
-			start: WireAnchor::new(self.peers.to_wire(start_anchor.op_id), start_anchor.bias),
-			end: WireAnchor::new(self.peers.to_wire(end_anchor.op_id), end_anchor.bias),
+			start: wire_start,
+			end: wire_end,
 			expand,
 			allow_overlap,
 			active,
@@ -930,8 +990,8 @@ impl CrdtDoc {
 				stream: stream_id,
 				kind,
 				attrs,
-				start: abs_start,
-				end: abs_end,
+				start: wire_start,
+				end: wire_end,
 				expand,
 				allow_overlap,
 				active,
@@ -940,6 +1000,46 @@ impl CrdtDoc {
 		);
 
 		true
+	}
+
+	fn apply_mark_to_stream(
+		&mut self,
+		stream_id: NodeId,
+		marker: Option<OpId>,
+		(mark_op, lamport): (OpId, u64),
+		(start, end): (usize, usize),
+		(kind, attrs, expand, allow_overlap, active): (u16, &Value, Expand, bool, bool),
+	) -> Option<(Anchor, Anchor)> {
+		let stream = self.streams.get_mut(&stream_id)?;
+		let (slice_lo, slice_hi) = stream.slice_byte_range(marker);
+		let slice_len = slice_hi - slice_lo;
+		let local_s = start.min(slice_len);
+		let local_e = end.min(slice_len);
+
+		if local_s >= local_e {
+			return None;
+		}
+
+		let (start_bias, end_bias) = mark_endpoint_biases(expand);
+		let s_anchor = stream.anchor_at_slice_offset(marker, local_s, start_bias);
+		let e_anchor = stream.anchor_at_slice_offset(marker, local_e, end_bias);
+
+		stream.apply_mark(
+			MarkSpan {
+				id: mark_op,
+				lamport,
+				kind,
+				attrs: attrs.clone(),
+				start: s_anchor,
+				end: e_anchor,
+				expand,
+				allow_overlap,
+				active,
+			},
+			&self.peers,
+		);
+
+		Some((s_anchor, e_anchor))
 	}
 
 	/// Read a block's live UTF-8 text (respecting `SplitMarker` slice boundaries).
@@ -982,9 +1082,9 @@ impl CrdtDoc {
 		offset: usize,
 		bias: Bias,
 	) -> Option<(NodeId, WireAnchor)> {
-		let (stream_id, abs_offset) = self.resolve_block_stream_offset(block_id, offset)?;
+		let (stream_id, marker) = self.block_stream_binding(block_id)?;
 		let stream = self.streams.get(&stream_id)?;
-		let anchor = stream.anchor_at_offset(abs_offset, bias);
+		let anchor = stream.anchor_at_slice_offset(marker, offset, bias);
 
 		Some((
 			stream_id,
@@ -992,7 +1092,7 @@ impl CrdtDoc {
 		))
 	}
 
-	/// Resolve a wire anchor back to `(block_id, utf8_byte_offset)` in this document.
+	/// Resolve a wire anchor back to a stream-wide UTF-8 byte offset.
 	pub fn resolve_anchor(&self, stream_id: NodeId, wire: WireAnchor) -> Option<usize> {
 		let stream = self.streams.get(&stream_id)?;
 		let op_id = if wire.op_id.is_root() {
@@ -1003,6 +1103,16 @@ impl CrdtDoc {
 		};
 
 		Some(stream.offset_of_anchor(Anchor::new(op_id, wire.bias)))
+	}
+
+	/// Return `(stream_id, slice_start, slice_end)` in stream-wide UTF-8 bytes
+	/// for a live text block.
+	pub fn block_slice_range(&self, block_id: NodeId) -> Option<(NodeId, usize, usize)> {
+		let (stream_id, marker) = self.block_stream_binding(block_id)?;
+		let stream = self.streams.get(&stream_id)?;
+		let (start, end) = stream.slice_byte_range(marker);
+
+		Some((stream_id, start, end))
 	}
 
 	// -------------------------------------------------------------------------
@@ -1235,13 +1345,10 @@ impl CrdtDoc {
 		LamportStamp::new(self.lamport, self.local_peer)
 	}
 
-	fn next_jitter(&self) -> u64 {
-		// Fast deterministic mix from peer id + clock + lamport for collision resistance.
-		let mixed = self.local_peer.get().wrapping_mul(0x9E37_79B9_7F4A_7C15)
-			^ u64::from(self.next_clock).wrapping_mul(0xBF58_476D_1CE4_E5B9)
-			^ self.lamport;
-
-		mixed ^ (mixed >> 32)
+	const fn next_jitter(&self) -> u64 {
+		// Unique per peer so concurrent peers inserting into the same gap never
+		// collide on identical FracKeys.
+		self.local_peer.get()
 	}
 
 	fn emit_op(&mut self, operation: Op) {
@@ -1273,19 +1380,6 @@ impl CrdtDoc {
 
 		Some((stream_id, marker))
 	}
-
-	fn resolve_block_stream_offset(
-		&self,
-		block_id: NodeId,
-		offset: usize,
-	) -> Option<(NodeId, usize)> {
-		let (stream_id, marker) = self.block_stream_binding(block_id)?;
-		let stream = self.streams.get(&stream_id)?;
-		let (slice_start, slice_end) = stream.slice_byte_range(marker);
-		let clamped = (slice_start + offset).min(slice_end);
-
-		Some((stream_id, clamped))
-	}
 }
 
 const fn mark_endpoint_biases(expand: Expand) -> (Bias, Bias) {
@@ -1299,4 +1393,38 @@ const fn mark_endpoint_biases(expand: Expand) -> (Bias, Bias) {
 	};
 
 	(start_bias, end_bias)
+}
+
+/// Merge multiple binary updates (compact deltas `CVDL` and/or columnar
+/// snapshots `CVSN`) into a single binary update.
+///
+/// When every input is a delta frame, all operations are concatenated directly
+/// into one delta frame without constructing a temporary document. If any input
+/// is a columnar snapshot, the updates are merged into a canonical snapshot.
+pub fn merge_updates(updates: &[&[u8]], limits: DecodeLimits) -> Result<Vec<u8>> {
+	let has_snapshot = updates
+		.iter()
+		.any(|bytes| bytes.len() >= 4 && bytes[..4] == codec::SNAPSHOT_MAGIC);
+
+	if !has_snapshot {
+		let mut ops = Vec::new();
+
+		for bytes in updates {
+			if !bytes.is_empty() {
+				ops.extend(codec::delta::decode_delta(bytes, limits)?);
+			}
+		}
+
+		return Ok(codec::delta::encode_delta(&ops));
+	}
+
+	let peer = PeerId::new(1)?;
+	let mut merged = CrdtDoc::new(peer);
+	merged.set_decode_limits(limits);
+
+	for bytes in updates {
+		merged.apply_update(bytes)?;
+	}
+
+	Ok(merged.encode_snapshot())
 }

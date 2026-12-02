@@ -285,20 +285,21 @@ mod raw {
 		}
 	}
 
-	/// An awareness update setting client `client`'s state to `json`.
+	/// An awareness update setting peer `client`'s state to `json`.
 	pub fn awareness(client: u64, json: &str) -> Vec<u8> {
-		use yrs::block::ClientID;
-		use yrs::sync::AwarenessUpdate;
-		use yrs::sync::awareness::AwarenessUpdateEntry;
+		use canvist_crdt::AwarenessDelta;
+		use canvist_crdt::PeerId;
+		use canvist_crdt::PeerPresence;
+		use canvist_crdt::Value;
 
-		canvist_cloud::sync::protocol::awareness(AwarenessUpdate {
-			clients: std::collections::HashMap::from([(
-				ClientID::new(client),
-				AwarenessUpdateEntry {
+		canvist_cloud::sync::protocol::awareness(AwarenessDelta {
+			entries: vec![(
+				PeerId::new(client).expect("non-zero peer"),
+				PeerPresence {
 					clock: 1,
-					json: json.into(),
+					state: Some(Value::Str(json.to_owned())),
 				},
-			)]),
+			)],
 		})
 	}
 
@@ -309,9 +310,6 @@ mod raw {
 			.expect("sends");
 	}
 }
-
-/// The y-protocols message type of a frame: 1 is awareness.
-const AWARENESS: u8 = 1;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn carets_reach_others_but_are_not_echoed() {
@@ -330,10 +328,17 @@ async fn carets_reach_others_but_are_not_echoed() {
 	)
 	.await;
 
-	let to_bob = raw::next(&mut bob, std::time::Duration::from_secs(2)).await;
-	assert_eq!(
-		to_bob.as_ref().map(|frame| frame[0]),
-		Some(AWARENESS),
+	let to_bob = raw::next(&mut bob, std::time::Duration::from_secs(2))
+		.await
+		.expect("the other peer sees the caret");
+	assert!(
+		matches!(
+			canvist_crdt::protocol::decode_message(
+				&to_bob,
+				canvist_crdt::DecodeLimits::relay_default()
+			),
+			Ok(canvist_crdt::SyncMessage::Awareness(_))
+		),
 		"the other peer sees the caret"
 	);
 	let to_alice = raw::next(&mut alice, std::time::Duration::from_millis(500)).await;

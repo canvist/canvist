@@ -10,9 +10,6 @@ exclude = ["canvist_book"]
 db-path = "~/.cargo/advisory-db"
 db-urls = ["https://github.com/rustsec/advisory-db"]
 ignore = [
-	# `smallstr` is unmaintained; it is a dependency of `yrs` (still in 0.28) with no maintained
-	# replacement upstream. Informational only, no known vulnerability.
-	{ id = "RUSTSEC-2026-0215", reason = "transitive via yrs, no upstream alternative yet" },
 	# `ttf-parser` is unmaintained; it enters through `ab_glyph` in `sctk-adwaita`, the Wayland
 	# window decorations of winit, which `canvist_desktop` uses on Linux.
 	# Informational only, no known vulnerability.

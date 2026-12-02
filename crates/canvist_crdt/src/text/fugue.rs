@@ -5,7 +5,6 @@ use std::cmp::Ordering;
 use crate::peer::NodeId;
 use crate::peer::OpId;
 use crate::peer::PeerTable;
-use crate::text::EMBED_CHAR;
 use crate::text::LocalDeleteOutcome;
 use crate::text::LocalInsertOutcome;
 use crate::text::Run;
@@ -14,20 +13,36 @@ use crate::text::RunPos;
 use crate::text::TextStream;
 use crate::value::Value;
 
-/// Insert UTF-8 `text` locally at live byte offset `byte_offset`.
-///
-/// Coalesces sequential typing into the preceding run in `O(1)` when possible
-/// (without touching `op_index` or allocating new runs).
+/// Insert UTF-8 `text` locally at live byte offset `byte_offset` in the whole stream.
 pub(crate) fn local_insert_text(
 	stream: &mut TextStream,
 	byte_offset: usize,
 	op_id: OpId,
 	text: &str,
 ) -> LocalInsertOutcome {
+	local_insert_text_in_slice(stream, None, byte_offset, op_id, text)
+}
+
+/// Insert UTF-8 `text` locally at slice-relative live byte offset `local_offset`
+/// within the slice starting after `slice_start` (`None` for the head block).
+///
+/// Coalesces sequential typing into the preceding run in `O(1)` when possible
+/// (without touching `op_index` or allocating new runs).
+pub(crate) fn local_insert_text_in_slice(
+	stream: &mut TextStream,
+	slice_start: Option<OpId>,
+	local_offset: usize,
+	op_id: OpId,
+	text: &str,
+) -> LocalInsertOutcome {
 	let (buf_offset, byte_len) = stream.push_text_bytes(text);
 
-	// Fast path: append at end of stream when last run is contiguous.
-	if byte_offset == stream.live_len() && try_fast_append(stream, op_id, buf_offset, byte_len) {
+	// Fast path: append at end of an unsplit stream when last run is contiguous.
+	if slice_start.is_none()
+		&& !stream.has_split_markers()
+		&& local_offset == stream.live_len()
+		&& try_fast_append(stream, op_id, buf_offset, byte_len)
+	{
 		let prev_origin_left = OpId::new(op_id.peer, op_id.clock - 1);
 
 		return LocalInsertOutcome {
@@ -36,7 +51,8 @@ pub(crate) fn local_insert_text(
 		};
 	}
 
-	let (insert_pos, origin_left, origin_right) = prepare_local_insert_point(stream, byte_offset);
+	let (insert_pos, origin_left, origin_right) =
+		prepare_slice_insert_point(stream, slice_start, local_offset);
 
 	// Coalesce into immediately preceding live run when contiguous in both clock and buffer.
 	if try_coalesce_left(
@@ -80,7 +96,20 @@ pub(crate) fn local_insert_embed(
 	kind: u16,
 	attrs: Value,
 ) -> LocalInsertOutcome {
-	let (insert_pos, origin_left, origin_right) = prepare_local_insert_point(stream, byte_offset);
+	local_insert_embed_in_slice(stream, None, byte_offset, op_id, kind, attrs)
+}
+
+/// Insert an inline embed locally at `local_offset` inside `slice_start`'s slice.
+pub(crate) fn local_insert_embed_in_slice(
+	stream: &mut TextStream,
+	slice_start: Option<OpId>,
+	local_offset: usize,
+	op_id: OpId,
+	kind: u16,
+	attrs: Value,
+) -> LocalInsertOutcome {
+	let (insert_pos, origin_left, origin_right) =
+		prepare_slice_insert_point(stream, slice_start, local_offset);
 	let run = Run {
 		op_id,
 		origin_left,
@@ -103,7 +132,20 @@ pub(crate) fn local_insert_split(
 	op_id: OpId,
 	next_block: NodeId,
 ) -> LocalInsertOutcome {
-	let (insert_pos, origin_left, origin_right) = prepare_local_insert_point(stream, byte_offset);
+	local_insert_split_in_slice(stream, None, byte_offset, op_id, next_block)
+}
+
+/// Insert a first-class [`RunKind::SplitMarker`] locally at `local_offset` inside
+/// `slice_start`'s slice.
+pub(crate) fn local_insert_split_in_slice(
+	stream: &mut TextStream,
+	slice_start: Option<OpId>,
+	local_offset: usize,
+	op_id: OpId,
+	next_block: NodeId,
+) -> LocalInsertOutcome {
+	let (insert_pos, origin_left, origin_right) =
+		prepare_slice_insert_point(stream, slice_start, local_offset);
 	let run = Run {
 		op_id,
 		origin_left,
@@ -214,8 +256,12 @@ fn is_coalesceable_left_run(
 	}
 }
 
-fn prepare_local_insert_point(stream: &mut TextStream, byte_offset: usize) -> (RunPos, OpId, OpId) {
-	let (mut leaf_idx, mut index, inner) = stream.seek_live_byte(byte_offset);
+fn prepare_slice_insert_point(
+	stream: &mut TextStream,
+	slice_start: Option<OpId>,
+	local_offset: usize,
+) -> (RunPos, OpId, OpId) {
+	let (mut leaf_idx, mut index, inner) = seek_slice_byte(stream, slice_start, local_offset);
 
 	if inner > 0 {
 		let right_pos = stream.split_run_at(
@@ -249,6 +295,70 @@ fn prepare_local_insert_point(stream: &mut TextStream, byte_offset: usize) -> (R
 		origin_left,
 		origin_right,
 	)
+}
+
+/// Locate `(leaf, index, inner_byte)` for `local_offset` inside `slice_start`'s
+/// slice, never crossing a live `SplitMarker` boundary.
+fn seek_slice_byte(
+	stream: &TextStream,
+	slice_start: Option<OpId>,
+	local_offset: usize,
+) -> (u32, usize, u32) {
+	if slice_start.is_none() && !stream.has_split_markers() {
+		return stream.seek_live_byte(local_offset);
+	}
+
+	let start_pos = match slice_start {
+		None => stream.normalize_pos(stream.first_leaf, 0),
+		Some(marker_id) => {
+			let Some((pos, _)) = stream.find_op(marker_id) else {
+				let last = stream.last_leaf;
+				let count = stream.nodes[last as usize].as_leaf().runs.len();
+
+				return (last, count, 0);
+			};
+			let leaf_len = stream.nodes[pos.leaf as usize].as_leaf().runs.len();
+
+			if pos.index + 1 < leaf_len {
+				Some(RunPos {
+					leaf: pos.leaf,
+					index: pos.index + 1,
+				})
+			} else {
+				stream.normalize_pos(stream.nodes[pos.leaf as usize].as_leaf().next, 0)
+			}
+		}
+	};
+
+	let mut remaining = local_offset as u32;
+	let mut current = start_pos;
+
+	while let Some(pos) = current {
+		let leaf = stream.nodes[pos.leaf as usize].as_leaf();
+		let run = &leaf.runs[pos.index];
+
+		if !run.deleted && matches!(run.kind, RunKind::SplitMarker { .. }) {
+			return (pos.leaf, pos.index, 0);
+		}
+
+		if remaining == 0 {
+			return (pos.leaf, pos.index, 0);
+		}
+
+		let live = run.live_bytes();
+
+		if remaining < live {
+			return (pos.leaf, pos.index, remaining);
+		}
+
+		remaining -= live;
+		current = stream.next_pos(pos);
+	}
+
+	let last = stream.last_leaf;
+	let count = stream.nodes[last as usize].as_leaf().runs.len();
+
+	(last, count, 0)
 }
 
 /// Integrate a remote run using `FugueMax` / YATA conflict resolution.
@@ -529,20 +639,41 @@ pub(crate) fn local_delete_bytes(
 	byte_offset: usize,
 	byte_len: usize,
 ) -> LocalDeleteOutcome {
+	local_delete_bytes_in_slice(stream, None, byte_offset, byte_len)
+}
+
+/// Locally delete `byte_len` live UTF-8 bytes inside `slice_start`'s slice
+/// starting at `local_offset`, never crossing a live `SplitMarker`.
+pub(crate) fn local_delete_bytes_in_slice(
+	stream: &mut TextStream,
+	slice_start: Option<OpId>,
+	local_offset: usize,
+	byte_len: usize,
+) -> LocalDeleteOutcome {
 	let mut outcome = LocalDeleteOutcome::default();
 
 	if byte_len == 0 {
 		return outcome;
 	}
 
+	let (slice_lo, _) = stream.slice_byte_range(slice_start);
 	let mut remaining = byte_len as u32;
-	let (mut leaf_idx, mut index, mut inner) = stream.seek_live_byte(byte_offset);
-	let mut current_offset = byte_offset;
+	let (mut leaf_idx, mut index, mut inner) = seek_slice_byte(stream, slice_start, local_offset);
+	let mut current_offset = slice_lo + local_offset;
 
 	while remaining > 0 {
 		let Some(pos) = stream.normalize_pos(leaf_idx, index) else {
 			break;
 		};
+
+		let hit_split = {
+			let run = &stream.nodes[pos.leaf as usize].as_leaf().runs[pos.index];
+			!run.deleted && matches!(run.kind, RunKind::SplitMarker { .. })
+		};
+
+		if hit_split {
+			break;
+		}
 
 		let consumed = delete_one_local_run(
 			stream,
@@ -603,13 +734,13 @@ fn delete_one_local_run(
 		let _right = stream.split_run_at(pos, remaining);
 	}
 
-	let (run_id, actual_live, actual_clock, deleted_snippet) = extract_run_delete_info(stream, pos);
+	let (run_id, actual_live, actual_clock, deleted_item) = extract_run_delete_info(stream, pos);
 
 	if stream.mark_run_deleted(pos) {
 		outcome.deleted_spans.push((run_id, actual_clock));
 
-		if !deleted_snippet.is_empty() {
-			outcome.removed_text.push((current_offset, deleted_snippet));
+		if let Some(item) = deleted_item {
+			outcome.removed_items.push((run_id, current_offset, item));
 		}
 
 		stream.try_coalesce_tombstone_right(pos);
@@ -624,15 +755,27 @@ fn delete_one_local_run(
 	}
 }
 
-fn extract_run_delete_info(stream: &TextStream, pos: RunPos) -> (OpId, u32, u32, String) {
+fn extract_run_delete_info(
+	stream: &TextStream,
+	pos: RunPos,
+) -> (OpId, u32, u32, Option<crate::text::RemovedInline>) {
 	let run = &stream.nodes[pos.leaf as usize].as_leaf().runs[pos.index];
-	let snippet = match run.kind {
-		RunKind::Text { .. } => stream.run_str(run).to_owned(),
-		RunKind::Embed { .. } => EMBED_CHAR.to_string(),
-		RunKind::SplitMarker { .. } => String::new(),
+	let item = match &run.kind {
+		RunKind::Text { .. } => {
+			let text = stream.run_str(run);
+
+			(!text.is_empty()).then(|| crate::text::RemovedInline::Text(text.to_owned()))
+		}
+		RunKind::Embed { kind, attrs } => {
+			Some(crate::text::RemovedInline::Embed {
+				kind: *kind,
+				attrs: attrs.clone(),
+			})
+		}
+		RunKind::SplitMarker { .. } => None,
 	};
 
-	(run.op_id, run.live_bytes(), run.clock_len(), snippet)
+	(run.op_id, run.live_bytes(), run.clock_len(), item)
 }
 
 /// Delete `clock_len` logical units starting at `start_id` (idempotent).

@@ -356,10 +356,7 @@ fn exchange_presence(peers: &mut [Peer]) -> Result<(), Error> {
 		peer.publish();
 	}
 
-	let states: Vec<Vec<u8>> = peers
-		.iter()
-		.map(|peer| peer.presence.encode())
-		.collect::<Result<_, _>>()?;
+	let states: Vec<Vec<u8>> = peers.iter().map(|peer| peer.presence.encode()).collect();
 
 	for (index, peer) in peers.iter_mut().enumerate() {
 		let others = states.iter().enumerate().filter(|(from, _)| *from != index);
