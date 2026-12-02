@@ -289,6 +289,9 @@ versioned_files = [
 [package."rust:canvist_collab"]
 path = "crates/canvist_collab"
 
+[package."rust:canvist_crdt"]
+path = "crates/canvist_crdt"
+
 [package."rust:canvist_headless"]
 path = "crates/canvist_headless"
 # The `canvist` Dart package's Rust crate builds from crates.io outside this
@@ -664,6 +667,7 @@ packages = [
 	"rust:canvist_canvas_wasm",
 	"rust:canvist_collab",
 	"rust:canvist_core",
+	"rust:canvist_crdt",
 	"rust:canvist_desktop",
 	"rust:canvist_dictation",
 	"rust:canvist_dictation_relay",

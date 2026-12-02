@@ -16,6 +16,7 @@ check crates/canvist_core
 check crates/canvist_extensions
 check crates/extensions
 check crates/canvist_collab
+check crates/canvist_crdt
 check crates/canvist_scene
 check crates/canvist_canvas
 check crates/canvist_canvas_wasm
