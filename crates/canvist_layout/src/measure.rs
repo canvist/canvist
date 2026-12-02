@@ -466,8 +466,8 @@ impl MeasureCache {
 				text.chars().count()
 			};
 			let raw: Vec<f32> = advances.by_ref().take(count).collect();
-			let measured = Measured::new(&text, raw);
-			self.segments[font.index()].insert(text, Arc::new(measured));
+			let entry = Measured::new(&text, raw);
+			self.segments[font.index()].insert(text, Arc::new(entry));
 		}
 
 		Ok(())

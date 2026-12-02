@@ -30,6 +30,7 @@ use rstar::AABB;
 use rstar::RTree;
 use rstar::primitives::GeomWithData;
 use rstar::primitives::Rectangle;
+use rustc_hash::FxBuildHasher;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 
@@ -74,7 +75,7 @@ impl SceneIndex {
 	/// Index every node of `scene`, laying out its text frames.
 	pub fn build(scene: &Scene, texts: &mut TextLayouts) -> Result<Self, LayoutError> {
 		let mut index = Self {
-			nodes: FxHashMap::with_capacity_and_hasher(scene.len(), Default::default()),
+			nodes: FxHashMap::with_capacity_and_hasher(scene.len(), FxBuildHasher),
 			tree: RTree::default(),
 		};
 		let mut entries = Vec::with_capacity(scene.len());

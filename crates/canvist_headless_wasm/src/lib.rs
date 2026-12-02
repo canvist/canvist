@@ -112,7 +112,7 @@ impl WasmEngine {
 
 	/// The registered extensions' metadata as JSON.
 	pub fn metadata(&self) -> String {
-		json_to_string(&self.engine.metadata())
+		json_to_string(self.engine.metadata())
 	}
 
 	/// A document with one empty paragraph.

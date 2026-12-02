@@ -94,12 +94,13 @@ impl ShapedRun {
 /// Non-string attributes of a shaped run cache key: font size bits,
 /// letter-spacing bits, weight, and italic flag.
 type StyleKey = (u32, u32, u16, bool);
+type StyleCache = FxHashMap<StyleKey, FxHashMap<String, Arc<[ShapedRun]>>>;
 
 /// Shapes text with registered fonts, caching results by font and text.
 pub struct Shaper {
 	fonts: FontContext,
 	layouts: LayoutContext<()>,
-	cache: FxHashMap<String, FxHashMap<StyleKey, FxHashMap<String, Arc<[ShapedRun]>>>>,
+	cache: FxHashMap<String, StyleCache>,
 	cached: usize,
 }
 

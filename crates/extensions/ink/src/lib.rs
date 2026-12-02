@@ -308,7 +308,7 @@ fn width_value(width: f32) -> Result<f64, EditorError> {
 	if value < 1e9 {
 		for factor in POW10 {
 			let rounded = (value * factor).round() / factor;
-			if rounded as f32 == width {
+			if (rounded as f32).to_bits() == width.to_bits() {
 				return Ok(rounded);
 			}
 		}

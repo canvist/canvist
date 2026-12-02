@@ -121,6 +121,7 @@ impl Frame {
 
 /// One editor on one canvas.
 #[wasm_bindgen]
+#[allow(clippy::struct_excessive_bools)]
 pub struct WebEditor {
 	engine: Engine,
 	doc: Doc,

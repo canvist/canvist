@@ -170,7 +170,7 @@ async fn hold(
 			() = &mut deadline => return Ok(()),
 			_ = keepalive.tick() => send_or_gone(sink, protocol::keepalive_bytes()).await?,
 			frame = stream.next() => {
-				if is_closed_frame(frame) {
+				if is_closed_frame(frame.as_ref()) {
 					return Err(End::Gone);
 				}
 			}
@@ -186,7 +186,7 @@ async fn send_or_gone(sink: &mut Sink, message: impl Into<axum::body::Bytes>) ->
 		.ok_or(End::Gone)
 }
 
-fn is_closed_frame(frame: Option<Result<Message, axum::Error>>) -> bool {
+fn is_closed_frame(frame: Option<&Result<Message, axum::Error>>) -> bool {
 	matches!(frame, Some(Ok(Message::Close(_)) | Err(_)) | None)
 }
 

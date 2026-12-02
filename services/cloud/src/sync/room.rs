@@ -538,78 +538,20 @@ impl RoomState {
 			return Vec::new();
 		}
 
-		let mut txn = self.doc.transact_mut();
-		let update = if simple_single_client {
-			match self.try_fast_integrate(&mut txn, update, bytes, fingerprint) {
-				Ok(delta) => return delta,
-				Err(update) => update,
-			}
-		} else {
-			update
-		};
-
-		self.integrate_with_reorder(&mut txn, update);
-		let pending = self.reorder.is_waiting() || has_pending_store(&txn);
-		self.sync_retained(pending, bytes, fingerprint);
-
-		txn.encode_update_v1()
-	}
-
-	/// Fast path for a single-client, non-skip, delete-free update whose items
-	/// start right at the document's current clock with nothing pending.
-	/// Integrating it leaves `bytes` itself as the exact v1 delta, avoiding
-	/// `txn.state_vector()` and `txn.encode_update_v1()`.
-	fn try_fast_integrate(
-		&mut self,
-		txn: &mut yrs::TransactionMut<'_>,
-		update: Update,
-		bytes: &[u8],
-		fingerprint: Option<[u8; 32]>,
-	) -> Result<Vec<u8>, Update> {
-		if self.reorder.is_waiting() || has_pending_store(txn) || !update.delete_set().is_empty() {
-			return Err(update);
-		}
-
-		let can_fast = {
-			let lower = update.state_vector_lower();
-			let mut iter = lower.iter();
-			matches!(
-				(iter.next(), iter.next()),
-				(Some((&client, &clock)), None) if clock == txn.before_state().get(&client)
+		let (pending, delta) = {
+			let mut txn = self.doc.transact_mut();
+			integrate_in_txn(
+				&mut txn,
+				&mut self.reorder,
+				simple_single_client,
+				update,
+				bytes,
 			)
 		};
 
-		if !can_fast {
-			return Err(update);
-		}
-
-		let applied_ok = apply_update_logged(txn, update);
-		let pending = has_pending_store(txn);
 		self.sync_retained(pending, bytes, fingerprint);
 
-		if applied_ok && !pending {
-			return Ok(bytes.to_vec());
-		}
-
-		Ok(txn.encode_update_v1())
-	}
-
-	/// Apply `update` directly when ready, or drain it through the reorder
-	/// buffer so out-of-order updates integrate once their predecessors arrive.
-	fn integrate_with_reorder(&mut self, txn: &mut yrs::TransactionMut<'_>, update: Update) {
-		if !self.reorder.is_waiting() && Reorder::is_ready(&update, txn.before_state()) {
-			apply_update_logged(txn, update);
-
-			return;
-		}
-
-		self.reorder.hold(update);
-
-		// Re-read the state after each update, so one that yrs keeps pending
-		// never releases its client's later updates.
-		while let Some(ready) = self.reorder.take_next(&txn.state_vector()) {
-			apply_update_logged(txn, ready);
-		}
+		delta
 	}
 
 	/// Track or clear retained bytes depending on whether anything stays pending.
@@ -721,6 +663,87 @@ fn sync_stored_retained(
 	if !retained.is_empty() {
 		retained.clear();
 		*retained_bytes = 0;
+	}
+}
+
+fn integrate_in_txn(
+	txn: &mut yrs::TransactionMut<'_>,
+	reorder: &mut Reorder,
+	simple_single_client: bool,
+	update: Update,
+	bytes: &[u8],
+) -> (bool, Vec<u8>) {
+	let update = if simple_single_client {
+		match try_fast_integrate(txn, reorder, update, bytes) {
+			Ok(outcome) => return outcome,
+			Err(remaining) => remaining,
+		}
+	} else {
+		update
+	};
+
+	integrate_with_reorder(txn, reorder, update);
+	let pending = reorder.is_waiting() || has_pending_store(txn);
+
+	(pending, txn.encode_update_v1())
+}
+
+/// Fast path for a single-client, non-skip, delete-free update whose items
+/// start right at the document's current clock with nothing pending.
+/// Integrating it leaves `bytes` itself as the exact v1 delta, avoiding
+/// `txn.state_vector()` and `txn.encode_update_v1()`.
+fn try_fast_integrate(
+	txn: &mut yrs::TransactionMut<'_>,
+	reorder: &Reorder,
+	update: Update,
+	bytes: &[u8],
+) -> Result<(bool, Vec<u8>), Update> {
+	if reorder.is_waiting() || has_pending_store(txn) || !update.delete_set().is_empty() {
+		return Err(update);
+	}
+
+	let can_fast = {
+		let lower = update.state_vector_lower();
+		let mut iter = lower.iter();
+		matches!(
+			(iter.next(), iter.next()),
+			(Some((&client, &clock)), None) if clock == txn.before_state().get(&client)
+		)
+	};
+
+	if !can_fast {
+		return Err(update);
+	}
+
+	let applied_ok = apply_update_logged(txn, update);
+	let pending = has_pending_store(txn);
+
+	if applied_ok && !pending {
+		return Ok((false, bytes.to_vec()));
+	}
+
+	Ok((pending, txn.encode_update_v1()))
+}
+
+/// Apply `update` directly when ready, or drain it through the reorder
+/// buffer so out-of-order updates integrate once their predecessors arrive.
+fn integrate_with_reorder(
+	txn: &mut yrs::TransactionMut<'_>,
+	reorder: &mut Reorder,
+	update: Update,
+) {
+	if !reorder.is_waiting() && Reorder::is_ready(&update, txn.before_state()) {
+		apply_update_logged(txn, update);
+
+		return;
+	}
+
+	reorder.hold(update);
+
+	// Re-read the state after each update, so one that yrs keeps pending
+	// never releases its client's later updates.
+	while let Some(ready) = reorder.take_next(&txn.state_vector()) {
+		apply_update_logged(txn, ready);
 	}
 }
 

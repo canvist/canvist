@@ -133,8 +133,8 @@ pub use url::video_kind;
 
 /// Stable insertion sort for small slices.
 ///
-/// Avoids monomorphising `core::slice::sort::stable` (`driftsort` + `quicksort`
-/// + `smallsort`, ~6 KB of Wasm per element type) on tiny collections while
+/// Avoids monomorphising `core::slice::sort::stable` (driftsort, quicksort,
+/// and smallsort, ~6 KB of Wasm per element type) on tiny collections while
 /// staying faster on short runs.
 pub fn sort_small_by_key<T, K: Ord>(slice: &mut [T], mut key: impl FnMut(&T) -> K) {
 	for i in 1..slice.len() {

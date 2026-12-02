@@ -264,17 +264,17 @@ fn transform_scale(transform: Affine) -> f64 {
 struct FmtMatrix(Affine);
 
 impl std::fmt::Display for FmtMatrix {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		let [a, b, c, d, e, g] = self.0.as_coeffs();
+	fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		let coeffs = self.0.as_coeffs();
 		write!(
-			f,
+			out,
 			"matrix({} {} {} {} {} {})",
-			FmtNum(a),
-			FmtNum(b),
-			FmtNum(c),
-			FmtNum(d),
-			FmtNum(e),
-			FmtNum(g)
+			FmtNum(coeffs[0]),
+			FmtNum(coeffs[1]),
+			FmtNum(coeffs[2]),
+			FmtNum(coeffs[3]),
+			FmtNum(coeffs[4]),
+			FmtNum(coeffs[5]),
 		)
 	}
 }
@@ -282,9 +282,9 @@ impl std::fmt::Display for FmtMatrix {
 struct FmtColor(Color);
 
 impl std::fmt::Display for FmtColor {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		let [r, g, b, a] = self.0.to_rgba8().to_u8_array();
-		write!(f, "#{r:02x}{g:02x}{b:02x}{a:02x}")
+	fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		let [red, green, blue, alpha] = self.0.to_rgba8().to_u8_array();
+		write!(out, "#{red:02x}{green:02x}{blue:02x}{alpha:02x}")
 	}
 }
 

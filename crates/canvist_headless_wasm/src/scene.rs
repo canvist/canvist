@@ -90,7 +90,7 @@ impl WasmSceneEngine {
 	/// Tools, commands, node types, and inspector sections, as JSON.
 	#[must_use]
 	pub fn metadata(&self) -> String {
-		json_to_string(&self.engine.metadata())
+		json_to_string(self.engine.metadata())
 	}
 
 	/// A scene with one empty page.

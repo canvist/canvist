@@ -464,19 +464,16 @@ impl TextLayout {
 		let rebroken_len = rebroken.len();
 		let bottom = rebroken.last().map_or(top, |line| line.top + line.height);
 
-		match kept_from {
-			Some(from) => {
-				let rise = bottom - self.lines.get(from).map_or(bottom, |line| line.top);
-				self.lines.splice(first_line..from, rebroken);
+		if let Some(from) = kept_from {
+			let rise = bottom - self.lines.get(from).map_or(bottom, |line| line.top);
+			self.lines.splice(first_line..from, rebroken);
 
-				for line in &mut self.lines[first_line + rebroken_len..] {
-					shift_line_in_place(line, by, rise);
-				}
+			for line in &mut self.lines[first_line + rebroken_len..] {
+				shift_line_in_place(line, by, rise);
 			}
-			None => {
-				self.lines.truncate(first_line);
-				self.lines.extend(rebroken);
-			}
+		} else {
+			self.lines.truncate(first_line);
+			self.lines.extend(rebroken);
 		}
 
 		self.height = self.lines.last().map_or(0.0, |line| line.top + line.height);
