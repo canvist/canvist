@@ -135,6 +135,7 @@ pub use dictation::Settling;
 pub use dictation::Transcript;
 pub use editor::Editor;
 pub use editor::EditorBuilder;
+pub use editor::EditorTemplate;
 pub use editor::Env;
 pub use error::EditorError;
 pub use extension::Binding;

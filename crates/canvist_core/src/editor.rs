@@ -35,7 +35,6 @@ use crate::ParagraphNavigator;
 use crate::PasteRule;
 use crate::Platform;
 use crate::QuerySpec;
-use crate::RuleInput;
 use crate::Slice;
 use crate::Transcript;
 use crate::UndoHistory;
@@ -100,8 +99,15 @@ impl std::fmt::Debug for Env<'_> {
 #[derive(Default)]
 pub(crate) struct Registry {
 	extensions: Vec<Arc<dyn Extension>>,
+	adorners: Vec<Arc<dyn Extension>>,
 	keymap: Keymap,
 	input_rules: Vec<InputRule>,
+	/// Indices into `input_rules` that always run on any non-alphanumeric char.
+	input_rules_any: Vec<usize>,
+	/// Indices into `input_rules` triggered by whitespace.
+	input_rules_ws: Vec<usize>,
+	/// Indices into `input_rules` triggered by a specific character.
+	input_rules_char: FxHashMap<char, Vec<usize>>,
 	paste_rules: Vec<PasteRule>,
 	/// Every extension's update filters, in registration order.
 	update_filters: Vec<UpdateFilter>,
@@ -142,6 +148,29 @@ impl Registry {
 				.update_filters
 				.extend(extension.update_filters(schema)?);
 			registry.code_blocks.extend(extension.code_blocks(schema)?);
+
+			if extension.adorns() {
+				registry.adorners.push(extension.clone());
+			}
+		}
+
+		for (index, rule) in registry.input_rules.iter().enumerate() {
+			match rule.trigger_spec() {
+				(Some(chars), _, _) => {
+					for ch in chars.chars() {
+						registry.input_rules_char.entry(ch).or_default().push(index);
+					}
+				}
+				(None, Some(ch), _) => {
+					registry.input_rules_char.entry(ch).or_default().push(index);
+				}
+				(None, None, true) => {
+					registry.input_rules_ws.push(index);
+				}
+				(None, None, false) => {
+					registry.input_rules_any.push(index);
+				}
+			}
 		}
 
 		registry.extensions = extensions;
@@ -283,6 +312,28 @@ impl EditorBuilder {
 		Ok(Arc::new(builder.build()?))
 	}
 
+	/// Compile the extensions, schema, keymap, and rules once into a reusable
+	/// [`EditorTemplate`]. Opening documents from a template avoids rebuilding
+	/// the schema, keymaps, and compiled input-rule regular expressions.
+	pub fn compile(self) -> Result<EditorTemplate, EditorError> {
+		let sorted = self.sorted();
+		let schema = Arc::new(
+			sorted
+				.iter()
+				.fold(Schema::builder(), |builder, extension| {
+					extension.schema(builder)
+				})
+				.build()?,
+		);
+		let registry = Arc::new(Registry::new(sorted, &schema, self.platform)?);
+
+		Ok(EditorTemplate {
+			schema,
+			registry,
+			platform: self.platform,
+		})
+	}
+
 	/// Build an editor with an empty document.
 	pub fn build(self) -> Result<Editor, EditorError> {
 		self.build_with(|schema, client| Ok(Document::new(schema, client)))
@@ -291,22 +342,78 @@ impl EditorBuilder {
 	/// Build an editor whose document `content` creates from the schema and
 	/// client id, e.g. with [`Document::from_json`].
 	pub fn build_with(
-		self,
+		mut self,
 		content: impl FnOnce(Arc<Schema>, u32) -> Result<Document, EditorError>,
 	) -> Result<Editor, EditorError> {
-		let schema = self.schema()?;
-		let registry = Registry::new(self.sorted(), &schema, self.platform)?;
-		let state = EditorState::new(content(schema, self.client)?)?;
+		let client = self.client;
 		let history = self
 			.history
+			.take()
 			.unwrap_or_else(|| Box::new(UndoHistory::default()));
+		let template = self.compile()?;
+		let doc = content(template.schema.clone(), client)?;
+		template.open_with_history(doc, history)
+	}
+}
+
+/// A compiled editor configuration (schema, keymap, input/paste rules, and
+/// extension commands) that can be shared across many [`Editor`] instances.
+#[derive(Clone)]
+pub struct EditorTemplate {
+	schema: Arc<Schema>,
+	registry: Arc<Registry>,
+	platform: Platform,
+}
+
+impl std::fmt::Debug for EditorTemplate {
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		formatter
+			.debug_struct("EditorTemplate")
+			.field("platform", &self.platform)
+			.finish_non_exhaustive()
+	}
+}
+
+impl EditorTemplate {
+	/// The compiled schema.
+	#[must_use]
+	pub fn schema(&self) -> &Arc<Schema> {
+		&self.schema
+	}
+
+	/// The platform the key bindings were built for.
+	#[must_use]
+	pub fn platform(&self) -> Platform {
+		self.platform
+	}
+
+	/// Metadata describing every registered extension, cached on first use.
+	#[must_use]
+	pub fn metadata(&self) -> &[ExtensionMeta] {
+		self.registry.metadata(&self.schema)
+	}
+
+	/// Create an [`Editor`] over `doc` using default [`UndoHistory`], sharing
+	/// this template's compiled registry in `O(1)`.
+	pub fn open(&self, doc: Document) -> Result<Editor, EditorError> {
+		self.open_with_history(doc, Box::new(UndoHistory::default()))
+	}
+
+	/// Create an [`Editor`] over `doc` with a custom [`History`].
+	pub fn open_with_history(
+		&self,
+		doc: Document,
+		history: Box<dyn History>,
+	) -> Result<Editor, EditorError> {
+		let state = EditorState::new(doc)?;
 
 		Ok(Editor {
 			state,
 			history,
-			registry,
+			registry: self.registry.clone(),
 			platform: self.platform,
 			last_rule: None,
+			rule_scratch: String::new(),
 		})
 	}
 }
@@ -321,9 +428,10 @@ impl EditorBuilder {
 pub struct Editor {
 	pub(crate) state: EditorState,
 	pub(crate) history: Box<dyn History>,
-	pub(crate) registry: Registry,
+	pub(crate) registry: Arc<Registry>,
 	platform: Platform,
 	pub(crate) last_rule: Option<AppliedRule>,
+	rule_scratch: String,
 }
 
 impl std::fmt::Debug for Editor {
@@ -356,11 +464,14 @@ impl Editor {
 	/// after every update.
 	#[must_use]
 	pub fn adornments(&self) -> Vec<crate::Adornment> {
+		if self.registry.adorners.is_empty() {
+			return Vec::new();
+		}
+
 		let mut adornments: Vec<crate::Adornment> = self
 			.registry
-			.extensions
+			.adorners
 			.iter()
-			.filter(|extension| extension.adorns())
 			.flat_map(|extension| extension.adornments(&self.state))
 			.collect();
 		adornments.sort_by_key(|adornment| (adornment.at.block, adornment.at.offset));
@@ -444,6 +555,18 @@ impl Editor {
 	}
 
 	fn apply_input_rules(&mut self, text: &str) -> CommandResult {
+		if self.registry.input_rules.is_empty() {
+			return Ok(None);
+		}
+
+		let Some(last) = text.chars().next_back() else {
+			return Ok(None);
+		};
+
+		if last.is_alphanumeric() {
+			return Ok(None);
+		}
+
 		let Some(caret) = self.state.selection().as_caret() else {
 			return Ok(None);
 		};
@@ -452,12 +575,76 @@ impl Editor {
 			return Ok(None);
 		}
 
-		let Some(input) = RuleInput::new(&self.state, caret, text) else {
+		let registry = self.registry.clone();
+		let char_rules = registry
+			.input_rules_char
+			.get(&last)
+			.map_or(&[][..], Vec::as_slice);
+		let ws_rules = if last.is_whitespace() {
+			registry.input_rules_ws.as_slice()
+		} else {
+			&[]
+		};
+		let any_rules = registry.input_rules_any.as_slice();
+
+		if char_rules.is_empty() && ws_rules.is_empty() && any_rules.is_empty() {
+			return Ok(None);
+		}
+
+		let Some(block_text) = self.state.doc().inline(caret.block).map(|i| i.as_str()) else {
 			return Ok(None);
 		};
 
-		for rule in &self.registry.input_rules {
-			let Some(found) = rule.find(&input) else {
+		let mut window = caret.offset.saturating_sub(crate::RULE_CONTEXT) as usize;
+
+		while !block_text.is_char_boundary(window) {
+			window += 1;
+		}
+
+		let Some(before) = block_text.get(window..caret.offset as usize) else {
+			return Ok(None);
+		};
+
+		self.rule_scratch.clear();
+		self.rule_scratch.reserve(before.len() + text.len());
+		self.rule_scratch.push_str(before);
+		self.rule_scratch.push_str(text);
+
+		let window_u32 = window as u32;
+		let mut i_char = 0;
+		let mut i_ws = 0;
+		let mut i_any = 0;
+
+		loop {
+			let next_char = char_rules.get(i_char).copied().unwrap_or(usize::MAX);
+			let next_ws = ws_rules.get(i_ws).copied().unwrap_or(usize::MAX);
+			let next_any = any_rules.get(i_any).copied().unwrap_or(usize::MAX);
+			let next = next_char.min(next_ws).min(next_any);
+
+			if next == usize::MAX {
+				break;
+			}
+
+			if next_char == next {
+				i_char += 1;
+			}
+
+			if next_ws == next {
+				i_ws += 1;
+			}
+
+			if next_any == next {
+				i_any += 1;
+			}
+
+			let rule = &registry.input_rules[next];
+			let Some(found) = rule.find_triggered(
+				caret.block,
+				window_u32,
+				caret.offset,
+				text,
+				&self.rule_scratch,
+			) else {
 				continue;
 			};
 

@@ -228,6 +228,24 @@ impl InlineText {
 	/// Insert `other` at `offset`.
 	pub fn insert(&mut self, offset: u32, other: Self) -> Result<(), InlineError> {
 		self.check_offset(offset)?;
+
+		if other.text.is_empty() {
+			return Ok(());
+		}
+
+		// Fast path: inserting a single non-embed run whose marks match the
+		// containing or adjacent run needs zero `runs` shifts or clones.
+		if other.runs.len() == 1 && other.runs[0].embed.is_none() {
+			let add_len = other.runs[0].len;
+
+			if let Some(index) = self.find_mergeable_run(offset, &other.runs[0].marks) {
+				self.text.insert_str(offset as usize, &other.text);
+				self.runs[index].len += add_len;
+
+				return Ok(());
+			}
+		}
+
 		let index = self.split_at(offset);
 		let inserted = other.runs.len();
 		self.text.insert_str(offset as usize, &other.text);
@@ -237,9 +255,124 @@ impl InlineText {
 		Ok(())
 	}
 
+	/// Insert a borrowed `other` at `offset` without cloning its text or runs
+	/// on the common single-run fast path.
+	pub(crate) fn insert_ref(&mut self, offset: u32, other: &Self) -> Result<(), InlineError> {
+		self.check_offset(offset)?;
+
+		if other.text.is_empty() {
+			return Ok(());
+		}
+
+		if other.runs.len() == 1 && other.runs[0].embed.is_none() {
+			let add_len = other.runs[0].len;
+
+			if let Some(index) = self.find_mergeable_run(offset, &other.runs[0].marks) {
+				self.text.insert_str(offset as usize, &other.text);
+				self.runs[index].len += add_len;
+
+				return Ok(());
+			}
+		}
+
+		let index = self.split_at(offset);
+		let inserted = other.runs.len();
+		self.text.insert_str(offset as usize, &other.text);
+		self.runs.splice(index..index, other.runs.iter().cloned());
+		self.merge_at(index + inserted);
+		self.merge_at(index);
+		Ok(())
+	}
+
+	/// If inserting a plain run with `marks` at `offset` can grow an existing
+	/// run in place without splitting or shifting `self.runs`, return its index.
+	fn find_mergeable_run(&self, offset: u32, marks: &MarkSet) -> Option<usize> {
+		let mut start = 0;
+
+		for (index, run) in self.runs.iter().enumerate() {
+			let end = start + run.len;
+
+			if offset < start {
+				break;
+			}
+
+			if offset == start {
+				if index > 0 {
+					let prev = &self.runs[index - 1];
+
+					if prev.embed.is_none() && prev.marks == *marks {
+						return Some(index - 1);
+					}
+				}
+
+				if run.embed.is_none() && run.marks == *marks {
+					return Some(index);
+				}
+
+				return None;
+			}
+
+			if offset < end {
+				return (run.embed.is_none() && run.marks == *marks).then_some(index);
+			}
+
+			if offset == end && index + 1 == self.runs.len() {
+				return (run.embed.is_none() && run.marks == *marks).then_some(index);
+			}
+
+			start = end;
+		}
+
+		None
+	}
+
 	/// Remove `range` and return the removed content.
 	pub fn remove(&mut self, range: Range<u32>) -> Result<Self, InlineError> {
 		self.check_range(&range)?;
+
+		if range.start == range.end {
+			return Ok(Self::new());
+		}
+
+		// Fast path: removing a subrange inside a single run needs zero shifts
+		// (or at most one remove + merge if the entire run is removed).
+		let mut start = 0;
+
+		for index in 0..self.runs.len() {
+			let len = self.runs[index].len;
+			let end = start + len;
+
+			if range.start < end {
+				if range.end <= end {
+					let removed_len = range.end - range.start;
+					let text = self.text[range.start as usize..range.end as usize].to_owned();
+					self.text.drain(range.start as usize..range.end as usize);
+
+					let run = if removed_len == len {
+						let removed_run = self.runs.remove(index);
+						self.merge_at(index);
+						removed_run
+					} else {
+						self.runs[index].len = len - removed_len;
+						Run {
+							len: removed_len,
+							marks: self.runs[index].marks.clone(),
+							embed: self.runs[index].embed.clone(),
+						}
+					};
+
+					return Ok(Self {
+						text,
+						runs: vec![run],
+					});
+				}
+
+				break;
+			}
+
+			start = end;
+		}
+
 		let (first, last) = self.split_range(&range);
 		let runs = self.runs.drain(first..last).collect();
 		let text = self
@@ -252,13 +385,37 @@ impl InlineText {
 
 	/// Copy `range` without modifying `self`.
 	pub fn slice(&self, range: Range<u32>) -> Result<Self, InlineError> {
-		let mut copy = self.clone();
-		copy.check_range(&range)?;
-		copy.text.truncate(range.end as usize);
-		copy.split_at(range.end);
-		copy.runs.truncate(copy.run_index_at(range.end));
-		copy.remove(0..range.start)?;
-		Ok(copy)
+		self.check_range(&range)?;
+
+		if range.start == range.end {
+			return Ok(Self::new());
+		}
+
+		let text = self.text[range.start as usize..range.end as usize].to_owned();
+		let mut runs = Vec::new();
+		let mut start = 0;
+
+		for run in &self.runs {
+			let end = start + run.len;
+
+			if end > range.start && start < range.end {
+				let from = start.max(range.start);
+				let to = end.min(range.end);
+				runs.push(Run {
+					len: to - from,
+					marks: run.marks.clone(),
+					embed: run.embed.clone(),
+				});
+			}
+
+			start = end;
+
+			if start >= range.end {
+				break;
+			}
+		}
+
+		Ok(Self { text, runs })
 	}
 
 	/// Split at `offset`, keeping the head and returning the tail.
@@ -268,6 +425,10 @@ impl InlineText {
 
 	/// Append `other` to the end.
 	pub fn append(&mut self, other: Self) {
+		if other.text.is_empty() {
+			return;
+		}
+
 		let index = self.runs.len();
 		self.text.push_str(&other.text);
 		self.runs.extend(other.runs);
@@ -292,12 +453,32 @@ impl InlineText {
 	/// The marks of each run in `range`, as `(len, marks)` pairs that
 	/// [`Self::restore_marks`] can reapply.
 	pub fn mark_runs(&self, range: Range<u32>) -> Result<Vec<(u32, MarkSet)>, InlineError> {
-		let slice = self.slice(range)?;
-		Ok(slice
-			.runs
-			.into_iter()
-			.map(|run| (run.len, run.marks))
-			.collect())
+		self.check_range(&range)?;
+
+		if range.start == range.end {
+			return Ok(Vec::new());
+		}
+
+		let mut out = Vec::new();
+		let mut start = 0;
+
+		for run in &self.runs {
+			let end = start + run.len;
+
+			if end > range.start && start < range.end {
+				let from = start.max(range.start);
+				let to = end.min(range.end);
+				out.push((to - from, run.marks.clone()));
+			}
+
+			start = end;
+
+			if start >= range.end {
+				break;
+			}
+		}
+
+		Ok(out)
 	}
 
 	/// Reapply marks captured by [`Self::mark_runs`], starting at `offset`.
@@ -306,14 +487,54 @@ impl InlineText {
 		offset: u32,
 		runs: &[(u32, MarkSet)],
 	) -> Result<(), InlineError> {
-		let mut start = offset;
+		let mut total = 0u32;
 
-		for (len, marks) in runs {
-			let end = start + len;
-			self.map_marks(start..end, |_| marks.clone())?;
-			start = end;
+		for &(len, _) in runs {
+			total = total.saturating_add(len);
+			self.check_offset(offset + total)?;
 		}
 
+		let range = offset..offset + total;
+		self.check_range(&range)?;
+
+		if runs.is_empty() || total == 0 {
+			return Ok(());
+		}
+
+		let (first, last) = self.split_range(&range);
+		let mut replacement: Vec<Run> = Vec::with_capacity(runs.len().max(last - first));
+		let mut existing = self.runs[first..last].iter();
+		let mut current = existing.next().cloned();
+
+		for (target_len, marks) in runs {
+			let mut remaining = *target_len;
+
+			while remaining > 0 {
+				let Some(mut run) = current.take() else {
+					break;
+				};
+
+				if run.len <= remaining {
+					remaining -= run.len;
+					run.marks = marks.clone();
+					replacement.push(run);
+					current = existing.next().cloned();
+				} else {
+					let head = Run {
+						len: remaining,
+						marks: marks.clone(),
+						embed: run.embed.clone(),
+					};
+					run.len -= remaining;
+					remaining = 0;
+					replacement.push(head);
+					current = Some(run);
+				}
+			}
+		}
+
+		self.runs.splice(first..last, replacement);
+		self.normalize();
 		Ok(())
 	}
 
@@ -323,6 +544,11 @@ impl InlineText {
 		mut map: impl FnMut(&MarkSet) -> MarkSet,
 	) -> Result<(), InlineError> {
 		self.check_range(&range)?;
+
+		if range.start == range.end {
+			return Ok(());
+		}
+
 		let (first, last) = self.split_range(&range);
 
 		for run in &mut self.runs[first..last] {
@@ -339,19 +565,6 @@ impl InlineText {
 			start += run.len;
 			offset < start
 		})
-	}
-
-	/// The index of the first run starting at or after `offset`.
-	fn run_index_at(&self, offset: u32) -> usize {
-		let mut start = 0;
-		self.runs
-			.iter()
-			.position(|run| {
-				let found = start >= offset;
-				start += run.len;
-				found
-			})
-			.unwrap_or(self.runs.len())
 	}
 
 	/// Ensure a run boundary exists at `offset` and return the index of the
@@ -402,16 +615,25 @@ impl InlineText {
 	}
 
 	fn normalize(&mut self) {
-		let mut merged: Vec<Run> = Vec::with_capacity(self.runs.len());
+		let mut write = 0;
 
-		for run in self.runs.drain(..).filter(|run| run.len > 0) {
-			match merged.last_mut() {
-				Some(previous) if previous.merges_with(&run) => previous.len += run.len,
-				_ => merged.push(run),
+		for read in 0..self.runs.len() {
+			if self.runs[read].len == 0 {
+				continue;
+			}
+
+			if write > 0 && self.runs[write - 1].merges_with(&self.runs[read]) {
+				self.runs[write - 1].len += self.runs[read].len;
+			} else {
+				if write != read {
+					self.runs.swap(write, read);
+				}
+
+				write += 1;
 			}
 		}
 
-		self.runs = merged;
+		self.runs.truncate(write);
 	}
 }
 

@@ -147,7 +147,10 @@ impl Document {
 					continue;
 				};
 				let block = self.block(*id)?;
-				stack.push(block.children().iter());
+				let children = block.children();
+				if !children.is_empty() {
+					stack.push(children.iter());
+				}
 				return Some(block);
 			}
 		})
@@ -227,12 +230,45 @@ impl Document {
 	/// the object replacement character.
 	#[must_use]
 	pub fn plain_text(&self) -> String {
-		let texts: Vec<&str> = self
-			.text_blocks()
-			.filter_map(Block::inline)
-			.map(InlineText::as_str)
-			.collect();
-		texts.join("\n")
+		let mut out = String::new();
+		let mut first = true;
+
+		for block in self.text_blocks() {
+			if let Some(text) = block.inline() {
+				if !first {
+					out.push('\n');
+				}
+
+				first = false;
+				out.push_str(text.as_str());
+			}
+		}
+
+		out
+	}
+
+	/// Build a document directly from validated root block trees, skipping
+	/// transaction step cloning and undo bookkeeping.
+	pub fn from_trees(
+		schema: Arc<Schema>,
+		client: u32,
+		blocks: Vec<BlockTree>,
+	) -> Result<Self, StepError> {
+		let mut doc = Self::empty(schema, client);
+		doc.load_trees(blocks)?;
+		Ok(doc)
+	}
+
+	/// Validate and attach root block trees into an empty document.
+	pub(crate) fn load_trees(&mut self, blocks: Vec<BlockTree>) -> Result<(), StepError> {
+		if blocks.is_empty() {
+			return Ok(());
+		}
+
+		crate::step::validate_new_trees(self, None, &blocks)?;
+		self.insert_trees(None, self.root.len(), blocks);
+		self.bump_version();
+		Ok(())
 	}
 
 	/// Allocate a fresh block id for this document's client.
@@ -336,6 +372,35 @@ impl Document {
 
 		if let Ok(children) = self.children_mut(parent) {
 			children.insert(index, id);
+		}
+	}
+
+	/// Insert multiple already validated trees in one splice, avoiding O(K * N)
+	/// repeated shifts of the parent's child list.
+	pub(crate) fn insert_trees(
+		&mut self,
+		parent: Option<BlockId>,
+		index: usize,
+		trees: Vec<BlockTree>,
+	) {
+		if trees.is_empty() {
+			return;
+		}
+
+		self.blocks.reserve(trees.len());
+		let mut ids = Vec::with_capacity(trees.len());
+
+		for tree in trees {
+			ids.push(tree.id);
+			self.attach(parent, tree);
+		}
+
+		if let Ok(children) = self.children_mut(parent) {
+			if index == children.len() {
+				children.extend(ids);
+			} else {
+				children.splice(index..index, ids);
+			}
 		}
 	}
 

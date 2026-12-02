@@ -57,8 +57,46 @@ pub fn to_html(schema: &Schema, slice: &Slice) -> String {
 	html
 }
 
+/// Serialize a [`canvist_model::Document`] directly to HTML without cloning
+/// its blocks into an intermediate [`Slice`].
+#[must_use]
+pub fn to_html_document(doc: &canvist_model::Document) -> String {
+	let mut html = String::with_capacity(doc.block_count().saturating_mul(32));
+
+	for &id in doc.children(None) {
+		write_doc_block(doc, id, &mut html);
+	}
+
+	html
+}
+
 fn attr_int(attrs: &Attrs, key: &str) -> Option<i64> {
 	attrs.get(key).and_then(Value::as_int)
+}
+
+fn write_doc_block(doc: &canvist_model::Document, id: canvist_model::BlockId, html: &mut String) {
+	let Some(block) = doc.block(id) else {
+		return;
+	};
+	let schema = doc.schema();
+	let name = schema.block(block.kind()).name.as_ref();
+
+	match block.content() {
+		canvist_model::Content::Inline(text) => {
+			write_text_block(schema, name, block.attrs(), text, html);
+		}
+		canvist_model::Content::Blocks(children) => {
+			let (open, close) = container_tags(name, block.attrs());
+			html.push_str(&open);
+
+			for &child in children {
+				write_doc_block(doc, child, html);
+			}
+
+			html.push_str(close);
+		}
+		canvist_model::Content::Leaf => write_leaf(name, block.attrs(), html),
+	}
 }
 
 /// One block: a text block, a container around its children, or a leaf.

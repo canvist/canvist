@@ -109,9 +109,11 @@ use canvist_model::TreeContent;
 pub use html_read::from_html;
 pub use html_read::try_from_html;
 pub use html_write::to_html;
+pub use html_write::to_html_document;
 pub use markdown_read::from_markdown;
 pub use markdown_read::try_from_markdown;
 pub use markdown_write::to_markdown;
+pub use markdown_write::to_markdown_document;
 
 /// Maximum active parser levels, shared by nested Markdown blocks,
 /// inline syntax, and embedded HTML. The root reader counts as one level.
@@ -138,17 +140,44 @@ impl std::error::Error for NestingLimitExceeded {}
 /// breaks and other inline embeds dropped.
 #[must_use]
 pub fn to_plain_text(schema: &Schema, slice: &Slice) -> String {
-	let mut lines = Vec::new();
+	let mut out = String::new();
+	let mut first = true;
 
 	for tree in slice.blocks() {
 		tree.walk(&mut |node: &BlockTree| {
 			if let TreeContent::Inline(text) = &node.content {
-				lines.push(tree::plain_text(schema, text));
+				if !first {
+					out.push('\n');
+				}
+
+				first = false;
+				out.push_str(&tree::plain_text(schema, text));
 			}
 		});
 	}
 
-	lines.join("\n")
+	out
+}
+
+/// The document's text without cloning blocks into an intermediate [`Slice`].
+#[must_use]
+pub fn to_plain_text_document(doc: &canvist_model::Document) -> String {
+	let schema = doc.schema();
+	let mut out = String::with_capacity(doc.block_count().saturating_mul(16));
+	let mut first = true;
+
+	for block in doc.text_blocks() {
+		if let Some(text) = block.inline() {
+			if !first {
+				out.push('\n');
+			}
+
+			first = false;
+			out.push_str(&tree::plain_text(schema, text));
+		}
+	}
+
+	out
 }
 
 /// One paragraph per line of `text`.

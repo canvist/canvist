@@ -13,6 +13,25 @@ use unicode_segmentation::UnicodeSegmentation;
 #[must_use]
 pub fn next_grapheme(text: &str, offset: u32) -> Option<u32> {
 	let rest = text.get(offset as usize..)?;
+	let bytes = rest.as_bytes();
+	let first = *bytes.first()?;
+
+	// Fast path: an ASCII byte followed by end-of-string or another ASCII byte
+	// (other than `\r\n`) is always a single-byte extended grapheme cluster.
+	if first < 0x80 {
+		match bytes.get(1) {
+			None => return Some(offset + 1),
+			Some(&next) if next < 0x80 => {
+				if first == b'\r' && next == b'\n' {
+					return Some(offset + 2);
+				}
+
+				return Some(offset + 1);
+			}
+			_ => {}
+		}
+	}
+
 	let cluster = rest.graphemes(true).next()?;
 	Some(offset + cluster.len() as u32)
 }
@@ -21,6 +40,19 @@ pub fn next_grapheme(text: &str, offset: u32) -> Option<u32> {
 #[must_use]
 pub fn prev_grapheme(text: &str, offset: u32) -> Option<u32> {
 	let head = text.get(..offset as usize)?;
+	let bytes = head.as_bytes();
+	let last = *bytes.last()?;
+
+	// Fast path: an ASCII byte at the end of `head` cannot combine with any
+	// preceding non-ASCII character (only `\r\n` joins two ASCII bytes).
+	if last < 0x80 {
+		if last == b'\n' && bytes.len() >= 2 && bytes[bytes.len() - 2] == b'\r' {
+			return Some(offset - 2);
+		}
+
+		return Some(offset - 1);
+	}
+
 	let cluster = head.graphemes(true).next_back()?;
 	Some(offset - cluster.len() as u32)
 }
@@ -56,13 +88,22 @@ fn is_word(segment: &str) -> bool {
 /// The number of grapheme clusters before `offset`.
 #[must_use]
 pub fn column(text: &str, offset: u32) -> usize {
-	text.get(..offset as usize)
-		.map_or(0, |head| head.graphemes(true).count())
+	text.get(..offset as usize).map_or(0, |head| {
+		if head.is_ascii() && !head.as_bytes().contains(&b'\r') {
+			return head.len();
+		}
+
+		head.graphemes(true).count()
+	})
 }
 
 /// The byte offset after `column` grapheme clusters, clamped to the end.
 #[must_use]
 pub fn offset_at_column(text: &str, column: usize) -> u32 {
+	if text.is_ascii() && !text.as_bytes().contains(&b'\r') {
+		return column.min(text.len()) as u32;
+	}
+
 	text.grapheme_indices(true)
 		.nth(column)
 		.map_or(text.len(), |(offset, _)| offset) as u32
