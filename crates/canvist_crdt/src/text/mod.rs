@@ -252,7 +252,7 @@ pub enum RemovedInline {
 		/// Embed kind tag.
 		kind: u16,
 		/// Embed attributes payload.
-		attrs: Value,
+		attrs: Box<Value>,
 	},
 }
 

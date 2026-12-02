@@ -4,7 +4,7 @@ In this guide you add canvist to a Node, Deno, Bun, or Workers project, then loa
 
 `@canvist/headless` is canvist's engine compiled to WebAssembly, with no DOM. Use it in API routes, build scripts, CLIs, tests, and background jobs.
 
-It leaves out what most servers don't need, so its module stays small. Three packages sit beside it, each with its own module: [`@canvist/collab`](../guides/collaboration.md) has the same API plus Yjs collaboration, [`@canvist/ssr`](./ssr.md) renders documents to HTML and SVG, and [`@canvist/scene`](./canvas.md) loads and exports canvas scenes. All of them build on `@canvist/core`, which holds the types and extension descriptors and no WebAssembly.
+It leaves out what most servers don't need, so its module stays small. Three packages sit beside it, each with its own module: [`@canvist/collab`](../guides/collaboration.md) has the same API plus native CRDT collaboration, [`@canvist/ssr`](./ssr.md) renders documents to HTML and SVG, and [`@canvist/scene`](./canvas.md) loads and exports canvas scenes. All of them build on `@canvist/core`, which holds the types and extension descriptors and no WebAssembly.
 
 **Status: available.** The package works today. It goes to npm with the first release; until then, build it from source.
 
@@ -108,5 +108,5 @@ export default {
 ## Next steps
 
 - [Import and export](../guides/import-export.md) JSON, HTML, Markdown, and text.
-- [Collaboration](../guides/collaboration.md): run a y-websocket-compatible endpoint in about 30 lines with `@canvist/collab`.
+- [Collaboration](../guides/collaboration.md): run a `canvist-sync` v1 endpoint in about 30 lines with `@canvist/collab`.
 - [Commands and typed handles](../concepts/commands.md): run, check, and query commands.

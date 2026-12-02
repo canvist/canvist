@@ -1,6 +1,6 @@
 /**
  * A collaborative editor for the collaboration tests, joined to
- * `?room=` on the y-websocket server at `?server=`. `window.editor` is
+ * `?room=` on the `canvist-sync` v1 server at `?server=`. `window.editor` is
  * the editor and `window.connection` its connection, once the room's
  * document has arrived; `window.reconnect()` connects it again, and
  * `window.modifier` is the key `Mod` means.

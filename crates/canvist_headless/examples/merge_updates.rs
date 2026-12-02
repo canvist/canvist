@@ -1,4 +1,4 @@
-//! A server merging two peers' Yjs updates into its copy of a document,
+//! A server merging two peers' CRDT updates into its copy of a document,
 //! checking the result against its schema, and storing it.
 //!
 //! ```sh
@@ -19,8 +19,8 @@ fn main() -> Result<(), HeadlessError> {
 	let state = server.encode_state()?;
 
 	// Two editors join from the stored state and edit concurrently.
-	let mut alice = engine.clone().with_client(2).from_yjs(&state, 2)?;
-	let mut bob = engine.clone().with_client(3).from_yjs(&state, 3)?;
+	let mut alice = engine.clone().with_client(2).from_state(&state, 2)?;
+	let mut bob = engine.clone().with_client(3).from_state(&state, 3)?;
 	let end = Position::new([1], 10);
 	alice.select_range(&end, &end)?;
 	alice.insert_text(" Alice")?;

@@ -769,7 +769,7 @@ fn extract_run_delete_info(
 		RunKind::Embed { kind, attrs } => {
 			Some(crate::text::RemovedInline::Embed {
 				kind: *kind,
-				attrs: attrs.clone(),
+				attrs: Box::new(attrs.clone()),
 			})
 		}
 		RunKind::SplitMarker { .. } => None,

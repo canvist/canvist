@@ -1,6 +1,6 @@
-//! Collaboration, behind the `collab` feature: the editor as a y-sync client
-//! (the protocol y-websocket and Hocuspocus servers speak), which
-//! `@canvist/web/collab` connects to a server over a WebSocket.
+//! Collaboration, behind the `collab` feature: the editor as a `canvist-sync`
+//! v1 client, which `@canvist/web/collab` connects to a server over a
+//! WebSocket.
 //!
 //! The editor joins with no state of its own, so the room's document
 //! replaces whatever it showed. Every remote change comes back as a commit,
@@ -17,7 +17,7 @@ use crate::error::headless;
 
 #[wasm_bindgen]
 impl WebEditor {
-	/// Start joining a shared document as yrs client `client_id`, which must
+	/// Start joining a shared document as non-zero peer `client_id`, which must
 	/// be unique among the room's peers. Returns the message to send the
 	/// server first. The current document stays on screen until the
 	/// server's state arrives in [`WebEditor::receive_sync`].
@@ -40,7 +40,7 @@ impl WebEditor {
 		self.doc.sync_start().map_err(headless)
 	}
 
-	/// Handle one binary y-sync message from the server, as
+	/// Handle one binary `canvist-sync` v1 message from the server, as
 	/// `[replies, changed]`: the messages to send back, and whether the
 	/// document changed, in which case the next frame shows it.
 	#[wasm_bindgen(
@@ -61,8 +61,8 @@ impl WebEditor {
 		Ok(reply(&sync.reply, sync.changed))
 	}
 
-	/// This editor's changes since the last call, as y-sync messages for the
-	/// server.
+	/// This editor's changes since the last call, as `canvist-sync` v1
+	/// messages for the server.
 	#[wasm_bindgen(js_name = flushSync, unchecked_return_type = "Uint8Array[]")]
 	pub fn flush_sync(&mut self) -> JsResult<Array> {
 		if !self.doc.is_shared() {

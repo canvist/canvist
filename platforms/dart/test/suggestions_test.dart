@@ -173,7 +173,7 @@ void main() {
     final a = await atoms();
     final b = await atoms(client: 2);
     final first = a.engine.parse(Format.text, 'Hello world')..share(1);
-    final second = b.engine.fromYjs(first.encodeState(), clientId: 2);
+    final second = b.engine.fromState(first.encodeState(), clientId: 2);
 
     first
       ..select(const Position([0], 5))

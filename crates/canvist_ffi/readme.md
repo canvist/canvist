@@ -28,7 +28,7 @@ An `Editor` is the whole engine without a UI:
 - its [`canvist_layout`](../canvist_layout) layout, with text measured by the platform (`CoreTextMeasurer` on iOS, `PaintMeasurer` on Android);
 - frames that hand the platform a display list to paint, and only what changed;
 - the text model `UITextInput` and `InputConnection` expect: the document as one UTF-16 string, with marked text for IME composition, geometry for carets, selection handles, and candidate windows, and lines and blocks for screen readers;
-- Yjs collaboration, through updates or the y-sync protocol.
+- native CRDT collaboration (`canvist_crdt`), through binary updates or the `canvist-sync` v1 protocol.
 
 Commands are typed: `crates/canvist_ffi/tests/handles.rs` generates Swift and Kotlin handles (`kit.heading.toggleHeading(level: 2)`) from the same metadata the Rust commands check their arguments against.
 

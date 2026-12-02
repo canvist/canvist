@@ -131,15 +131,15 @@ fn start(extensions: &[String], client: u32, apple: bool, load: &Load) -> Result
 		.with_client(client)
 		.with_platform(platform);
 
-	// `yjs` joins a shared document as a peer; every other format loads
-	// into a fresh one.
-	let doc = if load.format == "yjs" {
+	// `state` (or legacy `yjs`) joins a shared document as a peer; every other
+	// format loads into a fresh one.
+	let doc = if matches!(load.format.as_str(), "state" | "yjs") {
 		#[cfg(feature = "collab")]
 		{
 			let state = decode(&load.content)?;
 
 			engine
-				.from_yjs(&state, u64::from(client.max(1)))
+				.from_state(&state, u64::from(client.max(1)))
 				.map_err(|error| error.to_string())?
 		}
 		#[cfg(not(feature = "collab"))]

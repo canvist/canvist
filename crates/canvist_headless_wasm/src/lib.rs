@@ -129,13 +129,41 @@ impl WasmEngine {
 			.map_err(error)
 	}
 
-	/// Join a shared document from v1 Yjs state as yrs client `client_id`.
+	/// Join a shared document from encoded CRDT state as non-zero peer `client_id`.
+	#[cfg(feature = "collab")]
+	#[wasm_bindgen(js_name = fromState)]
+	pub fn from_state(&self, state: &[u8], client_id: u32) -> Result<WasmDoc> {
+		self.engine
+			.from_state(state, u64::from(client_id))
+			.map(WasmDoc::from)
+			.map_err(error)
+	}
+
+	/// Alias for [`WasmEngine::from_state`].
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = fromYjs)]
 	pub fn from_yjs(&self, state: &[u8], client_id: u32) -> Result<WasmDoc> {
+		self.from_state(state, client_id)
+	}
+
+	/// The `canvist-sync` v1 message a client sends to join a room it has no
+	/// state for yet. Pass the server's replies to [`WasmEngine::join_sync`].
+	#[cfg(feature = "collab")]
+	#[wasm_bindgen(js_name = joinMessage)]
+	#[must_use]
+	pub fn join_message(&self) -> Vec<u8> {
+		canvist_headless::join_message()
+	}
+
+	/// Join a shared document from a server's `canvist-sync` v1 message after
+	/// sending [`WasmEngine::join_message`]. Returns `undefined` until the
+	/// server's sync step 2 arrives.
+	#[cfg(feature = "collab")]
+	#[wasm_bindgen(js_name = joinSync)]
+	pub fn join_sync(&self, message: &[u8], client_id: u32) -> Result<Option<WasmDoc>> {
 		self.engine
-			.from_yjs(state, u64::from(client_id))
-			.map(WasmDoc::from)
+			.join_sync(message, u64::from(client_id))
+			.map(|joined| joined.map(|(doc, _)| WasmDoc::from(doc)))
 			.map_err(error)
 	}
 
@@ -283,41 +311,41 @@ impl WasmDoc {
 		json_to_string(&self.doc.snapshot().to_json())
 	}
 
-	/// Start sharing the document as yrs client `client_id`.
+	/// Start sharing the document as non-zero peer `client_id`.
 	#[cfg(feature = "collab")]
 	pub fn share(&mut self, client_id: u32) -> Result<()> {
 		self.doc.share(u64::from(client_id)).map_err(error)
 	}
 
-	/// Apply a v1 Yjs update; returns whether the document changed.
+	/// Apply a binary CRDT update; returns whether the document changed.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = applyUpdate)]
 	pub fn apply_update(&mut self, update: &[u8]) -> Result<bool> {
 		self.doc.apply_update(update).map_err(error)
 	}
 
-	/// The whole shared state as one v1 update.
+	/// The whole shared state as one binary CRDT snapshot.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = encodeState)]
 	pub fn encode_state(&self) -> Result<Vec<u8>> {
 		self.doc.encode_state().map_err(error)
 	}
 
-	/// The v1 state vector.
+	/// The binary version vector.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = stateVector)]
 	pub fn state_vector(&self) -> Result<Vec<u8>> {
 		self.doc.state_vector().map_err(error)
 	}
 
-	/// What a peer at `state_vector` is missing, as one v1 update.
+	/// What a peer at `state_vector` is missing, as one binary CRDT delta.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = encodeDiff)]
 	pub fn encode_diff(&self, state_vector: &[u8]) -> Result<Vec<u8>> {
 		self.doc.encode_diff(state_vector).map_err(error)
 	}
 
-	/// Drain this peer's own v1 updates.
+	/// Drain this peer's own binary CRDT updates.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = takeUpdates, unchecked_return_type = "Uint8Array[]")]
 	pub fn take_updates(&mut self) -> Result<Array> {
@@ -339,15 +367,15 @@ impl WasmDoc {
 		Ok(out)
 	}
 
-	/// The y-sync message to greet a connecting client with.
+	/// The `canvist-sync` v1 message to greet a connecting client with.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = syncStart)]
 	pub fn sync_start(&self) -> Result<Vec<u8>> {
 		self.doc.sync_start().map_err(error)
 	}
 
-	/// Handle a y-sync message: returns `[reply, broadcast, changed]`, the
-	/// messages for the sender, the messages for everyone else, and whether
+	/// Handle a `canvist-sync` v1 message: returns `[reply, broadcast, changed]`,
+	/// the messages for the sender, the messages for everyone else, and whether
 	/// the document changed.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = receiveSync, unchecked_return_type = "[Uint8Array[], Uint8Array[], boolean]")]
@@ -360,7 +388,7 @@ impl WasmDoc {
 		))
 	}
 
-	/// This peer's changes since the last call, as y-sync update messages.
+	/// This peer's changes since the last call, as `canvist-sync` v1 update messages.
 	#[cfg(feature = "collab")]
 	#[wasm_bindgen(js_name = flushSync, unchecked_return_type = "Uint8Array[]")]
 	pub fn flush_sync(&mut self) -> Result<Array> {

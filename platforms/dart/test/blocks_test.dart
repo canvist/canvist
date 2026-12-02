@@ -213,7 +213,7 @@ void main() {
       '> [!NOTE]\n> Careful\n\n'
       '<details open>\n<summary>Sum</summary>\n\nBody\n\n</details>',
     )..share(1);
-    final b = second.engine.fromYjs(a.encodeState(), clientId: 2);
+    final b = second.engine.fromState(a.encodeState(), clientId: 2);
     expect(b.toJson(), a.toJson());
 
     a
@@ -237,7 +237,7 @@ void main() {
       '> [!WARNING]\n> Careful now\n\n'
       '<details>\n<summary>Sum</summary>\n\nBody\$x\$\n\n</details>',
     );
-    final c = first.engine.fromYjs(a.encodeState(), clientId: 3);
+    final c = first.engine.fromState(a.encodeState(), clientId: 3);
     expect(c.toJson(), a.toJson());
     expect(a.validate(), (rejectedBlocks: 0, waiting: false));
   });

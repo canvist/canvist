@@ -285,11 +285,42 @@ final class Engine {
   Doc fromJson(Map<String, Object?> json) =>
       parse(Format.json, jsonEncode(json));
 
-  /// Join a shared document from v1 Yjs [state] as yrs client [clientId].
-  Doc fromYjs(Uint8List state, {required int clientId}) => Doc._(
+  /// The `canvist-sync` v1 message a client sends to join a room it has no
+  /// state for yet. Pass the server's replies to [joinSync].
+  static Uint8List joinMessage() => Uint8List.fromList(const [
+    0x43, 0x56, 0x53, 0x59, // "CVSY"
+    1, // protocol version 1
+    0, // empty document name (direct framing)
+    1, // SyncStep1
+    7, // 7-byte empty version vector
+    0x43, 0x56, 0x56, 0x56, // "CVVV"
+    1, // version 1
+    0, // epoch 0
+    0, // 0 peers
+  ]);
+
+  /// Join a shared document from encoded CRDT [state] as non-zero peer [clientId].
+  Doc fromState(Uint8List state, {required int clientId}) => Doc._(
     _guard(() => _bridge.fromYjs(state: state, clientId: clientId)),
     _registration,
   );
+
+  /// Join a shared document from a server's `canvist-sync` v1 [message] after
+  /// sending [joinMessage]. Returns `null` until sync step 2 arrives.
+  Doc? joinSync(Uint8List message, {required int clientId}) {
+    final payload = _syncStep2Payload(message);
+
+    if (payload == null) {
+      return null;
+    }
+
+    return fromState(payload, clientId: clientId);
+  }
+
+  /// Join a shared document from encoded CRDT [state] as non-zero peer [clientId].
+  @Deprecated('Use fromState instead.')
+  Doc fromYjs(Uint8List state, {required int clientId}) =>
+      fromState(state, clientId: clientId);
 
   /// Recreate a document from [Doc.snapshot] text.
   Doc restore(String snapshot) =>
@@ -297,6 +328,42 @@ final class Engine {
 
   /// Release the engine's memory now rather than when it is collected.
   void dispose() => _bridge.dispose();
+}
+
+/// Extract the state payload from a direct `canvist-sync` v1 SyncStep2 frame,
+/// or return `null` for any other message type.
+Uint8List? _syncStep2Payload(Uint8List message) {
+  // Header: "CVSY" (4) + version (1) + doc_len=0 (1) + tag=2 (SyncStep2).
+  if (message.length < 8 ||
+      message[0] != 0x43 ||
+      message[1] != 0x56 ||
+      message[2] != 0x53 ||
+      message[3] != 0x59 ||
+      message[4] != 1 ||
+      message[5] != 0 ||
+      message[6] != 2) {
+    return null;
+  }
+
+  var offset = 7;
+  var length = 0;
+  var shift = 0;
+
+  while (offset < message.length) {
+    final byte = message[offset++];
+    length |= (byte & 0x7f) << shift;
+    shift += 7;
+
+    if (byte < 0x80) {
+      if (offset + length > message.length) {
+        return null;
+      }
+
+      return Uint8List.sublistView(message, offset, offset + length);
+    }
+  }
+
+  return null;
 }
 
 /// One document and the editor that changes it. Every call is one undo
@@ -407,24 +474,24 @@ final class Doc {
   /// The content and selection as snapshot JSON, for [Engine.restore].
   String snapshot() => _bridge.snapshot();
 
-  /// Start sharing the document as yrs client [clientId].
+  /// Start sharing the document as non-zero peer [clientId].
   void share(int clientId) => _guard(() => _bridge.share(clientId: clientId));
 
-  /// Apply a v1 Yjs update; returns whether the document changed.
+  /// Apply a binary CRDT update; returns whether the document changed.
   bool applyUpdate(Uint8List update) =>
       _guard(() => _bridge.applyUpdate(update: update));
 
-  /// The whole shared state as one v1 update.
+  /// The whole shared state as one binary CRDT snapshot.
   Uint8List encodeState() => _guard(_bridge.encodeState);
 
-  /// The v1 state vector.
+  /// The binary version vector.
   Uint8List stateVector() => _guard(_bridge.stateVector);
 
-  /// Everything a peer at [stateVector] is missing, as one v1 update.
+  /// Everything a peer at [stateVector] is missing, as one binary CRDT delta.
   Uint8List encodeDiff(Uint8List stateVector) =>
       _guard(() => _bridge.encodeDiff(stateVector: stateVector));
 
-  /// Drain this peer's own v1 updates for broadcasting.
+  /// Drain this peer's own binary CRDT updates for broadcasting.
   List<Uint8List> takeUpdates() => _guard(_bridge.takeUpdates);
 
   /// Check the shared state against the schema.
@@ -437,10 +504,10 @@ final class Doc {
     );
   }
 
-  /// The y-sync message to greet a connecting client with.
+  /// The `canvist-sync` v1 message to greet a connecting client with.
   Uint8List syncStart() => _guard(_bridge.syncStart);
 
-  /// Handle one y-sync message from a connection.
+  /// Handle one `canvist-sync` v1 message from a connection.
   SyncReply receiveSync(Uint8List message) {
     final sync = _guard(() => _bridge.receiveSync(message: message));
 
@@ -451,8 +518,8 @@ final class Doc {
     );
   }
 
-  /// This peer's changes since the last call, as y-sync messages for every
-  /// connection.
+  /// This peer's changes since the last call, as `canvist-sync` v1 messages
+  /// for every connection.
   List<Uint8List> flushSync() => _guard(_bridge.flushSync);
 
   /// HTML and the stylesheet that lays it out [width] pixels wide exactly

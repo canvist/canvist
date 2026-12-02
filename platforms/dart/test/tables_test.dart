@@ -258,7 +258,7 @@ void convergesWithPeers() {
       Format.markdown,
       '| a | b |\n| --- | --- |\n| c | d |',
     )..share(1);
-    final b = second.engine.fromYjs(a.encodeState(), clientId: 2);
+    final b = second.engine.fromState(a.encodeState(), clientId: 2);
     expect(b.toJson(), a.toJson());
 
     a
@@ -275,7 +275,7 @@ void convergesWithPeers() {
     fromA.forEach(b.applyUpdate);
 
     expect(a.toJson(), b.toJson());
-    final c = first.engine.fromYjs(a.encodeState(), clientId: 3);
+    final c = first.engine.fromState(a.encodeState(), clientId: 3);
     expect(c.toJson(), a.toJson());
     expect(a.validate(), (rejectedBlocks: 0, waiting: false));
     expect(

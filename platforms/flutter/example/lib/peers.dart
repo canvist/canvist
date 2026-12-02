@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'keys.dart';
 
 /// Two collaborators on one document, joined through an in-memory relay
-/// that delays every Yjs update a little, as a network would. A real app
+/// that delays every CRDT update a little, as a network would. A real app
 /// sends the same updates over a WebSocket (see `doc.receiveSync`).
 final class Peers {
   Peers._(this.you, this.peer, this._ownsPeer) {
@@ -23,7 +23,7 @@ final class Peers {
       _shared[you.doc] = true;
     }
 
-    final doc = you.engine.fromYjs(
+    final doc = you.engine.fromState(
       you.doc.encodeState(),
       clientId: _nextClient++,
     );

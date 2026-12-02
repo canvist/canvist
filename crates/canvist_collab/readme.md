@@ -24,18 +24,16 @@
 
 # canvist_collab
 
-Real-time collaboration for [canvist](https://github.com/canvist/canvist) documents over Yjs, using [`yrs`](https://crates.io/crates/yrs).
+Real-time collaboration for [canvist](https://github.com/canvist/canvist) documents and canvas scenes powered by [`canvist_crdt`](../canvist_crdt) (`#![forbid(unsafe_code)]`).
 
-Most apps add it through [`canvist`](../canvist), the crate to install, as `canvist::collab` behind the `collab` feature: `cargo add canvist --features collab`.
+Most apps add it through [`canvist`](../canvist), the crate to install, as `canvist::collab` and `canvist::crdt` behind the `collab` feature: `cargo add canvist --features collab`.
 
-- **Binding:** mirrors a `canvist_model` document into a yrs document and back. Each model step becomes yrs operations and each remote yrs event becomes steps, so nothing is ever diffed.
-- **Plain Yjs:** the shared document follows a documented schema of `Y.Map` blocks, `Y.Text` with marks as formatting, and nested `Y.Array`s, so JavaScript Yjs peers, y-websocket, and Hocuspocus take part without knowing about canvist.
-- **Robust:** updates may arrive out of order or twice, blocks that break the schema are hidden rather than deleted, and concurrent moves of one block keep a single copy.
-- **Shared undo:** a yrs `UndoManager` that only undoes local changes, behind a `History` trait the editor can swap.
-- **Sync and presence:** a transport-agnostic y-sync session for y-websocket and Hocuspocus servers, and awareness carets that stay on their characters while others type.
+- **Direct step mirroring:** mirrors `canvist_model::Document` and `canvist_scene::Scene` directly into `canvist_crdt::CrdtDoc` and back in native UTF-8 byte offsets without diffing or UTF-16 translation.
+- **Lossless splits & atomic moves:** Notion-style `SplitMarker` splits preserve concurrent typing, deletions, and Peritext marks in the split tail block; Kleppmann `MovableTree` moves eliminate duplicate/evicted blocks and preserve concurrent typing inside moved blocks.
+- **Robust & hardened:** updates may arrive out of order or twice (handled natively by `CrdtDoc` causal buffering), wire frames enforce `DecodeLimits`, and blocks that break the schema are hidden rather than deleted.
+- **Shared undo with O(1) drag coalescing:** `Track::Step` / `Track::Merge` compensating undo reverts only local edits and collapses 100,000-frame canvas drags into a single O(1) undo step with zero snapshot leak.
+- **Sync and scalable presence:** transport-agnostic `canvist-sync` v1 binary sessions (`Framing::Direct` and `Framing::Multiplexed`), and `O(changed_peers)` binary `WireAnchor` presence carets that follow across block splits.
 
-Mirroring a keystroke into a Yjs update takes about 2 µs, and applying a remote keystroke about 2.5 µs, whether the document has 100 blocks or 10,000. Run `cargo bench -p canvist_collab` to reproduce.
-
-The compatibility tests run a real JavaScript Yjs peer under [Deno](https://deno.com), which the devenv shell provides.
+Mirroring a keystroke into a binary CRDT delta takes under 1 µs (~924–1,090 ns) and applying a remote keystroke ~1.0–1.2 µs across 100 to 100,000 blocks (2.8–3.9× faster than `yrs 0.28`); remote canvas drag frames apply in ~500–700 ns (11–16× faster). Run `cargo bench -p canvist_collab` to reproduce.
 
 Shared block trees are limited to 64 levels, counting root blocks as level 1. An update that exceeds this limit returns `CollabError::BlockDepthLimit` before changing the model. The CRDT retains the update; once a peer corrects its nesting, the binding rebuilds the model from the bounded shared state.

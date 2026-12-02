@@ -6,11 +6,11 @@ Read this page to decide whether canvist Cloud is for you, and what it costs. ca
 
 ## What's included
 
-| Service                 | What it does                                                                                  | Status    |
-| ----------------------- | --------------------------------------------------------------------------------------------- | --------- |
-| [Sync](./sync.md)       | A hosted y-websocket and Hocuspocus relay: persistence, client tokens, presence, and webhooks | Available |
-| [Convert](./convert.md) | An HTTP API that converts between JSON, HTML, Markdown, and text                              | Available |
-| History                 | Snapshots, named versions, and restore                                                        | Next      |
+| Service                 | What it does                                                                                                   | Status    |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- | --------- |
+| [Sync](./sync.md)       | A hosted `canvist-sync` relay (single-doc and multiplexed): persistence, client tokens, presence, and webhooks | Available |
+| [Convert](./convert.md) | An HTTP API that converts between JSON, HTML, Markdown, and text                                               | Available |
+| History                 | Snapshots, named versions, and restore                                                                         | Next      |
 
 ## The code is free; you pay for running it
 
@@ -22,4 +22,4 @@ You pay per **monthly active document**: a document that someone opened in a syn
 
 1. Get a project and its API keys.
 2. On your server, [mint a client token](./api.md#tokens) for each user.
-3. Point your Yjs provider at Sync with that token. See [Sync](./sync.md).
+3. Point your canvist collaboration client at Sync with that token. See [Sync](./sync.md).

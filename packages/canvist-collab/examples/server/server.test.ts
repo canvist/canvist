@@ -1,76 +1,70 @@
 /**
- * The example server end to end, under Deno: HTTP conversion, and two plain
- * JavaScript Yjs clients editing one room through the y-sync endpoint.
+ * The example server end to end, under Deno: HTTP conversion, and two native
+ * canvist clients editing one room through the `canvist-sync` v1 endpoint.
  *
  * @module
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import * as decoding from "lib0/decoding";
-import * as encoding from "lib0/encoding";
-import * as sync from "y-protocols/sync";
-import * as Y from "yjs";
-
+import {
+	type CollabDoc,
+	type CollabEngine,
+	createEngine,
+	type StarterKit,
+} from "../../src/mod.ts";
 import { start } from "./main.ts";
 
-const MESSAGE_SYNC = 0;
-
-/** A Yjs client speaking y-websocket's protocol, as `WebsocketProvider` does. */
+/** A native `canvist-sync` v1 client over a WebSocket. */
 class Client {
-	readonly doc = new Y.Doc();
+	doc: CollabDoc<StarterKit> | undefined;
+	readonly #engine: CollabEngine<StarterKit>;
+	readonly #clientId: number;
 	readonly #socket: WebSocket;
 
-	constructor(url: string) {
+	constructor(engine: CollabEngine<StarterKit>, clientId: number, url: string) {
+		this.#engine = engine;
+		this.#clientId = clientId;
 		this.#socket = new WebSocket(url);
 		this.#socket.binaryType = "arraybuffer";
-		this.#socket.onopen = () =>
-			this.#send((encoder) => sync.writeSyncStep1(encoder, this.doc));
+		this.#socket.onopen = () => this.#socket.send(engine.joinMessage());
 		this.#socket.onmessage = (event: MessageEvent<ArrayBuffer>) =>
 			this.#receive(new Uint8Array(event.data));
-		this.doc.on("update", (update: Uint8Array, origin: unknown) => {
-			if (origin !== this) {
-				this.#send((encoder) => sync.writeUpdate(encoder, update));
-			}
-		});
 	}
 
-	/** The text of top-level block `index`. */
-	text(index: number): string {
-		const block = this.doc.getArray<Y.Map<unknown>>("blocks").get(index);
-		return String(block?.get("text") ?? "");
+	text(): string {
+		return this.doc?.export("text") ?? "";
 	}
 
-	type(index: number, at: number, text: string): void {
-		const block = this.doc.getArray<Y.Map<Y.Text>>("blocks").get(index);
-		block?.get("text")?.insert(at, text);
+	type(block: number, at: number, text: string): void {
+		if (this.doc === undefined) {
+			throw new Error("client has not synced yet");
+		}
+
+		this.doc.select({ path: [block], offset: at });
+		this.doc.insertText(text);
+
+		for (const message of this.doc.flushSync()) {
+			this.#socket.send(message);
+		}
 	}
 
 	close(): void {
 		this.#socket.close();
+		this.doc?.[Symbol.dispose]();
 	}
 
 	#receive(data: Uint8Array): void {
-		const decoder = decoding.createDecoder(data);
-
-		if (decoding.readVarUint(decoder) !== MESSAGE_SYNC) {
+		if (this.doc === undefined) {
+			this.doc = this.#engine.joinSync(data, this.#clientId);
 			return;
 		}
 
-		const encoder = encoding.createEncoder();
-		encoding.writeVarUint(encoder, MESSAGE_SYNC);
-		sync.readSyncMessage(decoder, encoder, this.doc, this);
+		const { reply } = this.doc.receiveSync(data);
 
-		if (encoding.length(encoder) > 1) {
-			this.#socket.send(encoding.toUint8Array(encoder));
+		for (const message of reply) {
+			this.#socket.send(message);
 		}
-	}
-
-	#send(write: (encoder: encoding.Encoder) => void): void {
-		const encoder = encoding.createEncoder();
-		encoding.writeVarUint(encoder, MESSAGE_SYNC);
-		write(encoder);
-		this.#socket.send(encoding.toUint8Array(encoder));
 	}
 }
 
@@ -83,7 +77,8 @@ async function until(condition: () => boolean, what: string): Promise<void> {
 	}
 }
 
-test("converts Markdown over HTTP and syncs Yjs clients through a room", async () => {
+test("converts Markdown over HTTP and syncs clients through a room", async () => {
+	using engine = await createEngine();
 	const server = await start(0);
 	const base = `http://localhost:${server.addr.port}`;
 	const clients: Client[] = [];
@@ -103,17 +98,20 @@ test("converts Markdown over HTTP and syncs Yjs clients through a room", async (
 		assert.equal(unknown.status, 400);
 		await unknown.body?.cancel();
 
-		const alice = new Client(`ws://localhost:${server.addr.port}/sync/notes`);
-		const bob = new Client(`ws://localhost:${server.addr.port}/sync/notes`);
+		const url = `ws://localhost:${server.addr.port}/sync/notes`;
+		const alice = new Client(engine, 2, url);
+		const bob = new Client(engine, 3, url);
 		clients.push(alice, bob);
 		await until(
-			() => alice.text(0) === "Shared notes" && bob.text(0) === "Shared notes",
+			() =>
+				alice.text().includes("Shared notes") &&
+				bob.text().includes("Shared notes"),
 			"both clients to sync",
 		);
 
 		alice.type(1, 0, "Alice says hi. ");
 		await until(
-			() => bob.text(1).startsWith("Alice says hi."),
+			() => bob.text().includes("Alice says hi."),
 			"bob to see alice's edit",
 		);
 

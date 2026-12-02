@@ -7,7 +7,7 @@ documentation = "https://docs.rs/canvist"
 edition.workspace = true
 homepage.workspace = true
 include.workspace = true
-keywords = ["text-editor", "rich-text", "prosemirror", "canvas", "yjs"]
+keywords = ["text-editor", "rich-text", "prosemirror", "canvas", "crdt"]
 license.workspace = true
 readme = "readme.md"
 repository.workspace = true
@@ -32,9 +32,9 @@ extras = ["starter-kit", "canvist_extensions/extras", "canvist_headless?/extras"
 # Every extension, with the emoji table compiled in.
 full = ["extras", "canvist_extensions/full", "canvist_headless?/full"]
 
-# `canvist::collab`: Yjs collaboration. With `headless`, a `Doc` is a Yjs peer
-# and a y-sync endpoint.
-collab = ["dep:canvist_collab", "canvist_collab/sync", "canvist_headless?/collab"]
+# `canvist::collab` and `canvist::crdt`: native CRDT collaboration. With
+# `headless`, a `Doc` is a collaborative peer and a `canvist-sync` endpoint.
+collab = ["dep:canvist_collab", "dep:canvist_crdt", "canvist_collab/sync", "canvist_headless?/collab"]
 # `Doc::record_commits`, for hosts that keep a layout of a document other
 # code changes too.
 journal = ["headless", "canvist_headless/journal"]
@@ -56,7 +56,7 @@ layout = [
 parley = ["layout", "canvist_layout/parley"]
 
 # `canvist::scene` and `canvist::canvas`: the design canvas's scene model and
-# its headless interaction core. With `collab`, scenes are Yjs peers.
+# its headless interaction core. With `collab`, scenes are collaborative peers.
 canvas = [
 	"layout",
 	"dep:canvist_canvas",
@@ -78,6 +78,7 @@ headless-scene = ["headless", "png", "canvist_headless/scene"]
 canvist_canvas = { workspace = true, optional = true }
 canvist_collab = { workspace = true, optional = true }
 canvist_core = { workspace = true }
+canvist_crdt = { workspace = true, optional = true }
 # Named by path: the workspace entries enable default features, and these
 # two leave theirs to this crate's features.
 canvist_extensions = { path = "../canvist_extensions", version = "0.2.2", default-features = false }

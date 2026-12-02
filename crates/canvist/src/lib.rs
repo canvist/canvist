@@ -19,7 +19,8 @@
 //! | [`core`]       | `canvist_core`       | always           | The editing engine: state, commands, keymaps, history          |
 //! | [`extensions`] | `canvist_extensions` | always           | The extensions; `starter-kit` (default) turns on TipTap's kit  |
 //! | `headless`     | `canvist_headless`   | `headless`       | Load, edit, and export documents with no UI (default)          |
-//! | `collab`       | `canvist_collab`     | `collab`         | Yjs collaboration: bindings, y-sync, awareness, shared undo    |
+//! | `collab`       | `canvist_collab`     | `collab`         | Native CRDT collaboration: bindings, sync, presence, undo      |
+//! | `crdt`         | `canvist_crdt`       | `collab`         | Native CRDT engine: `FugueMax`, Peritext, `MovableTree`, wire  |
 //! | `layout`       | `canvist_layout`     | `layout`         | Text and block layout, hit testing, display lists, SVG/HTML    |
 //! | `scene`        | `canvist_scene`      | `canvas`         | The design canvas's scene model                                |
 //! | `canvas`       | `canvist_canvas`     | `canvas`         | The canvas's camera, hit testing, selection, handles, tools    |
@@ -30,8 +31,9 @@
 //!
 //! - `extras` and `full`: every extension beyond the StarterKit, with the
 //!   emoji table loaded at runtime (`extras`) or compiled in (`full`).
-//! - `collab`: Yjs collaboration. With `headless`, a document is a Yjs peer
-//!   and a y-sync endpoint.
+//! - `collab`: native CRDT collaboration (`canvist::collab` and
+//!   `canvist::crdt`). With `headless`, a document is a collaborative peer
+//!   and a `canvist-sync` v1 endpoint.
 //! - `journal`: `Doc::record_commits`, for hosts that keep a layout of a
 //!   document other code changes too.
 //! - `ssr`: `headless::Renderer`, which renders the HTML and SVG the canvas
@@ -80,6 +82,9 @@ pub use canvist_canvas as canvas;
 pub use canvist_collab as collab;
 #[doc(inline)]
 pub use canvist_core as core;
+#[cfg(feature = "collab")]
+#[doc(inline)]
+pub use canvist_crdt as crdt;
 #[doc(inline)]
 pub use canvist_extensions as extensions;
 #[cfg(feature = "headless")]

@@ -1,5 +1,5 @@
 /**
- * canvist canvas scenes on a server: load scene JSON or Yjs state, run
+ * canvist canvas scenes on a server: load scene JSON or binary CRDT state, run
  * canvas commands and inspector edits, and export SVG and PNG with the
  * renderer the canvas draws with.
  *
@@ -55,7 +55,7 @@ export function loadScene(source?: WasmSource): Promise<void> {
 
 /** How to create a scene engine. */
 export interface SceneEngineOptions {
-	/** Allocate node ids, and act as Yjs client, as this id. Defaults to 1. */
+	/** Allocate node ids, and act as CRDT peer, as this non-zero id. Defaults to 1. */
 	readonly client?: number;
 	/** Where the scene module comes from; see {@link loadScene}. */
 	readonly wasm?: WasmSource;
@@ -98,9 +98,18 @@ export class SceneEngine {
 		);
 	}
 
-	/** A scene joined from a peer's v1 Yjs state. It is shared, so it produces updates. */
+	/** A scene joined from a peer's encoded CRDT state. It is shared, so it produces updates. */
+	fromState(state: Uint8Array): SceneDoc {
+		return new SceneDoc(this.#wasm.fromState(state), this.#client);
+	}
+
+	/**
+	 * A scene joined from a peer's encoded CRDT state.
+	 *
+	 * @deprecated Use {@link fromState} instead.
+	 */
 	fromYjs(state: Uint8Array): SceneDoc {
-		return new SceneDoc(this.#wasm.fromYjs(state), this.#client);
+		return this.fromState(state);
 	}
 
 	/** Release the engine's memory now rather than when it is collected. */
@@ -179,22 +188,22 @@ export class SceneDoc {
 		return this.#wasm.exportPng(JSON.stringify(options));
 	}
 
-	/** Share the scene as Yjs client `clientId` (the engine's client by default). */
+	/** Share the scene as non-zero peer `clientId` (the engine's client by default). */
 	share(clientId: number = this.#client): void {
 		this.#wasm.share(clientId);
 	}
 
-	/** The whole shared scene as one v1 Yjs update. */
+	/** The whole shared scene as one binary CRDT state snapshot. */
 	encodeState(): Uint8Array {
 		return this.#wasm.encodeState();
 	}
 
-	/** Merge a peer's v1 update; returns whether the scene changed. */
+	/** Merge a peer's binary CRDT update; returns whether the scene changed. */
 	applyUpdate(update: Uint8Array): boolean {
 		return this.#wasm.applyUpdate(update);
 	}
 
-	/** The v1 updates this scene produced since the last call. */
+	/** The binary CRDT updates this scene produced since the last call. */
 	takeUpdates(): Uint8Array[] {
 		return this.#wasm.takeUpdates();
 	}

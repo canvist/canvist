@@ -138,7 +138,7 @@ void tracksComments() {
     final comments = builder.add(Extensions.comments);
     final engine = await builder.build();
     final first = engine.parse(Format.text, 'Shared words here')..share(1);
-    final second = engine.fromYjs(first.encodeState(), clientId: 2);
+    final second = engine.fromState(first.encodeState(), clientId: 2);
     first.takeUpdates();
 
     first

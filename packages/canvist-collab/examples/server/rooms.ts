@@ -1,8 +1,8 @@
 /**
  * Collaborative rooms: one shared canvist document per room, relaying
- * y-sync messages between the WebSocket connections in it. Plain Yjs
- * clients (y-websocket's `WebsocketProvider`) connect without knowing about
- * canvist, and the server keeps a schema-checked document it can read,
+ * `canvist-sync` v1 messages between the WebSocket connections in it. Clients
+ * (`@canvist/web/collab`, `@canvist/collab`, Rust, Dart, Swift, Kotlin) connect
+ * directly while the server keeps a schema-checked document it can read,
  * export, or transform at any time.
  *
  * Nothing here depends on a runtime: give it anything with a `send` method.
@@ -16,7 +16,7 @@ export interface Connection {
 	send(message: Uint8Array): void;
 }
 
-/** The yrs client id the server writes its own changes as. */
+/** The non-zero peer id the server writes its own changes as. */
 const SERVER_CLIENT = 1;
 
 class Room {

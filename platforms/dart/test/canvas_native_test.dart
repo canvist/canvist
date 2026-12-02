@@ -218,7 +218,7 @@ void convergesWithPeers() {
         {'type': 'ink'},
       ],
     })..share(1);
-    final second = engine.fromYjs(first.encodeState(), clientId: 2);
+    final second = engine.fromState(first.encodeState(), clientId: 2);
     first.takeUpdates();
 
     first.run(ink.addInkStroke(ink: 0, points: [1, 2]));

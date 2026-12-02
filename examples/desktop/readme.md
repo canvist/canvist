@@ -25,17 +25,16 @@ A small Markdown editor on [`canvist_desktop`](../../crates/canvist_desktop), fo
 
 - **Toolbar:** headings, bold, italic, strike, code, lists, tasks, quotes, code blocks, undo, and redo. Buttons run the editor's typed StarterKit commands and light up when their format is active at the caret.
 - **Open and save Markdown** with the system's file dialogs, or Cmd-O and Cmd-S (Ctrl elsewhere). Shift-Cmd-S saves as.
-- **Live collaboration** with `--collab`: the document is a y-websocket room's, shared with every other client in it.
+- **Live collaboration** with `--collab`: the document is a `canvist-sync` v1 room's, shared with every other client in it.
 
 ```sh
 cargo run -p canvist_desktop_example -- notes.md
 ```
 
-To collaborate, start a y-websocket server, then open the same room in two windows:
+To collaborate, start a `canvist-sync` v1 server (such as `canvist_cloud` or the TypeScript/Dart example server), then open the same room in two windows:
 
 ```sh
-npx y-websocket
-cargo run -p canvist_desktop_example -- --collab ws://localhost:1234/notes
+cargo run -p canvist_desktop_example -- --collab ws://localhost:8787/sync/notes
 ```
 
 The toolbar is drawn into the same vello scene as the editor, with parley for its labels; `EditorWindow` places the editor below it and routes the window's events.

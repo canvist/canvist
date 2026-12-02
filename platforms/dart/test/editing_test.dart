@@ -155,7 +155,7 @@ void main() {
   test('two peers aligning different blocks converge', () async {
     final (:engine, :kit) = await editingEngine();
     final first = engine.parse(Format.markdown, '# Title\n\nBody')..share(1);
-    final second = engine.fromYjs(first.encodeState(), clientId: 2);
+    final second = engine.fromState(first.encodeState(), clientId: 2);
 
     first
       ..select(const Position([0], 0))

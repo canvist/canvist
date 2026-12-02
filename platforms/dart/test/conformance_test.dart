@@ -93,7 +93,7 @@ void _runCase(Engine engine, Fields testCase) {
 Doc _load(Engine engine, Fields input) => switch (input['format']) {
   null => engine.create(),
   'json' => engine.fromJson(input['content']! as Fields),
-  'yjs' => engine.fromYjs(
+  'state' || 'yjs' => engine.fromState(
     _base64(input['content']),
     clientId: (input['clientId']! as num).toInt(),
   ),
@@ -128,7 +128,7 @@ Doc _runStep(Engine engine, Doc doc, Fields step) {
     case 'snapshotRoundTrip':
       return engine.restore(jsonEncode(jsonDecode(doc.snapshot())));
     case 'rejoin':
-      return engine.fromYjs(
+      return engine.fromState(
         doc.encodeState(),
         clientId: (step['clientId']! as num).toInt(),
       );

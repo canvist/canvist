@@ -208,7 +208,7 @@ void main() {
   test('two peers formatting concurrently converge', () async {
     final (:engine, :kit) = await formattingEngine();
     final first = engine.parse(Format.text, 'Hello world')..share(1);
-    final second = engine.fromYjs(first.encodeState(), clientId: 2);
+    final second = engine.fromState(first.encodeState(), clientId: 2);
 
     first
       ..select(const Position([0], 0), const Position([0], 5))

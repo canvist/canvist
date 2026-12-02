@@ -36,7 +36,7 @@ type Fields = { readonly [key: string]: Json };
 type Every = typeof allExtensions;
 type Kit = Registered<Every>;
 
-/** The Yjs calls `collab` cases make, which only collaborating modules have. */
+/** The collaboration calls `collab` cases make, which only collaborating modules have. */
 interface Shared {
 	share(clientId: number): void;
 	applyUpdate(update: Uint8Array): boolean;
@@ -51,8 +51,20 @@ interface Shared {
 }
 type KitDoc = Doc<Every> & Shared;
 type KitEngine = Engine<Every, KitDoc> & {
+	fromState?(state: Uint8Array, clientId: number): KitDoc;
 	fromYjs(state: Uint8Array, clientId: number): KitDoc;
 };
+
+/** Join a shared document using `fromState` when available. */
+function joinShared(
+	engine: KitEngine,
+	state: Uint8Array,
+	clientId: number,
+): KitDoc {
+	return engine.fromState
+		? engine.fromState(state, clientId)
+		: engine.fromYjs(state, clientId);
+}
 
 /** Creates an engine with the given extensions. */
 type CreateEngine = (extensions: Extensions) => Promise<unknown>;
@@ -156,8 +168,9 @@ function load(engine: KitEngine, input: Fields): KitDoc {
 			return engine.create();
 		case "json":
 			return engine.parse("json", JSON.stringify(input.content));
+		case "state":
 		case "yjs":
-			return engine.fromYjs(base64(input.content), Number(input.clientId));
+			return joinShared(engine, base64(input.content), Number(input.clientId));
 		default:
 			return engine.parse(input.format as Format, String(input.content));
 	}
@@ -181,7 +194,7 @@ function runStep(engine: KitEngine, doc: KitDoc, step: Fields): KitDoc {
 		case "snapshotRoundTrip":
 			return engine.restore(JSON.stringify(JSON.parse(doc.snapshot())));
 		case "rejoin":
-			return engine.fromYjs(doc.encodeState(), Number(step.clientId));
+			return joinShared(engine, doc.encodeState(), Number(step.clientId));
 	}
 
 	const outcome = apply(doc, step);

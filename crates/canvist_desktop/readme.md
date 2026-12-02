@@ -34,7 +34,7 @@ The [canvist](https://github.com/canvist/canvist) rich-text editor for macOS, Wi
 - **Accessibility:** an [AccessKit](https://accesskit.dev) tree of text runs with character positions, so screen readers read, navigate, and select text.
 - **Fonts:** the system's own, plus any loaded from bytes with `register_font`.
 - **Typed commands:** handles from the engine's extensions, so an unregistered extension's commands don't compile.
-- **Collaboration** (`collab` feature): join a y-websocket or Hocuspocus room and edit live.
+- **Collaboration** (`collab` feature): join a `canvist-sync` v1 room and edit live.
 
 ```rust no_run
 use canvist_desktop::DesktopEditor;

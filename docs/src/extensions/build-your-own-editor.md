@@ -70,7 +70,7 @@ To leave a few StarterKit extensions out, list the ones you want instead. In Rus
 
 ## Step 4: a Google Docs-style editor
 
-A Google Docs-style editor adds people editing together. Share the document, and exchange Yjs updates between peers through any Yjs server, or [canvist Cloud](../cloud/readme.md). In TypeScript, collaboration is in `@canvist/collab`, which has the same API as `@canvist/headless` plus Yjs. This example connects two peers directly, so you can run it on its own:
+A Google Docs-style editor adds people editing together. Share the document, and exchange CRDT updates between peers through any `canvist-sync` server, or [canvist Cloud](../cloud/readme.md). In TypeScript, collaboration is in `@canvist/collab`, which has the same API as `@canvist/headless` plus real-time CRDT sync. This example connects two peers directly, so you can run it on its own:
 
 ```ts
 import { createEngine } from "@canvist/collab";
@@ -80,24 +80,24 @@ const doc = alice.parse("markdown", "# Minutes");
 doc.share(1);
 
 // Bob joins from Alice's state with his own client id.
-const bob = alice.fromYjs(doc.encodeState(), 2);
+const bob = alice.fromState(doc.encodeState(), 2);
 bob.select({ path: [0], offset: 7 });
 bob.insertText(" for Monday");
 
-// Bob's changes travel as Yjs updates.
+// Bob's changes travel as binary CRDT updates.
 for (const update of bob.takeUpdates()) doc.applyUpdate(update);
 console.log(doc.export("markdown"));
 // # Minutes for Monday
 ```
 
-In a real app, each peer sends `takeUpdates()` to the server and applies what arrives. [Collaboration](../guides/collaboration.md) shows the full setup with y-websocket, Hocuspocus, and canvist Cloud.
+In a real app, each peer sends `takeUpdates()` to the server and applies what arrives. [Collaboration](../guides/collaboration.md) shows the full setup with `canvist-sync`, self-hosted relays, and canvist Cloud.
 
 What else a Google Docs-style editor needs, and where it stands:
 
 | Feature                        | Status                                                            |
 | ------------------------------ | ----------------------------------------------------------------- |
 | Headings, lists, tasks, quotes | Available: the StarterKit                                         |
-| Real-time collaboration        | Available: Yjs, y-websocket, Hocuspocus, canvist Cloud Sync       |
+| Real-time collaboration        | Available: native `canvist_crdt`, `canvist-sync`, canvist Cloud   |
 | Server-rendered previews       | Available in Rust: [server-side rendering](../quick-start/ssr.md) |
 | Import and export              | Available: JSON, HTML, Markdown, and text; DOCX and PDF later     |
 | Live carets of other people    | Coming with the editor hosts                                      |

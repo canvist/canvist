@@ -22,7 +22,7 @@
 
 # canvist_flutter
 
-canvist's rich-text editor for Flutter. `CanvistEditor` paints a document laid out by canvist's Rust core, with text measured by Flutter's own text engine, so lines wrap exactly where Flutter draws them. It takes the platform's text input, with IME composition, autocorrect, and dictation. Touch devices get selection handles and a toolbar, and desktop gets mouse and keyboard selection. Undo and redo, scrolling, accessibility, and Yjs collaboration are built in. The pure Dart [`canvist`](../dart) engine is re-exported, so the same code runs on your Dart server.
+canvist's rich-text editor for Flutter. `CanvistEditor` paints a document laid out by canvist's Rust core, with text measured by Flutter's own text engine, so lines wrap exactly where Flutter draws them. It takes the platform's text input, with IME composition, autocorrect, and dictation. Touch devices get selection handles and a toolbar, and desktop gets mouse and keyboard selection. Undo and redo, scrolling, accessibility, and native CRDT collaboration are built in. The pure Dart [`canvist`](../dart) engine is re-exported, so the same code runs on your Dart server.
 
 ```sh
 flutter pub add canvist_flutter

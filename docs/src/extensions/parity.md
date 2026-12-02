@@ -114,12 +114,12 @@ The comparison was made against TipTap `@tiptap/core` 3.30.3 and Remirror 3.0.3 
 
 ## Collaboration
 
-| Feature         | TipTap             | Remirror                     | canvist         | Notes                                                                                     |
-| --------------- | ------------------ | ---------------------------- | --------------- | ----------------------------------------------------------------------------------------- |
-| Yjs sync        | Collaboration      | YjsExtension                 | **Built in**    | `canvist_collab` is a plain Yjs peer: y-websocket, Hocuspocus, and JavaScript peers work. |
-| Remote carets   | CollaborationCaret | YjsExtension `cursorBuilder` | **Built in**    | Awareness presence with carets and selections.                                            |
-| Step sync       | —                  | CollaborationExtension       | **Not planned** | Yjs covers it.                                                                            |
-| Hosted provider | Provider (Pro)     | —                            | **Built in**    | canvist Cloud.                                                                            |
+| Feature         | TipTap             | Remirror                     | canvist         | Notes                                                                                                               |
+| --------------- | ------------------ | ---------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| CRDT sync       | Collaboration      | YjsExtension                 | **Built in**    | `canvist_collab` runs canvist's native `canvist_crdt` engine (FugueMax, Peritext, MovableTree) over `canvist-sync`. |
+| Remote carets   | CollaborationCaret | YjsExtension `cursorBuilder` | **Built in**    | Awareness presence with carets and selections.                                                                      |
+| Step sync       | —                  | CollaborationExtension       | **Not planned** | `canvist_crdt` covers it.                                                                                           |
+| Hosted provider | Provider (Pro)     | —                            | **Built in**    | canvist Cloud.                                                                                                      |
 
 ## Host UI
 

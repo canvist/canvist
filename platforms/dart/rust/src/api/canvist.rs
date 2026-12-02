@@ -189,10 +189,10 @@ impl CanvistEngine {
 		Ok(CanvistDoc::from(self.engine.parse(format.into(), input)?))
 	}
 
-	/// Join a shared document from v1 Yjs state as yrs client `client_id`.
+	/// Join a shared document from encoded CRDT state as non-zero peer `client_id`.
 	#[frb(sync)]
 	pub fn from_yjs(&self, state: &[u8], client_id: u32) -> Result<CanvistDoc> {
-		let doc = self.engine.from_yjs(state, u64::from(client_id))?;
+		let doc = self.engine.from_state(state, u64::from(client_id))?;
 		Ok(CanvistDoc::from(doc))
 	}
 
@@ -391,37 +391,37 @@ impl CanvistDoc {
 		self.lock().snapshot().to_json().to_string()
 	}
 
-	/// Start sharing the document as yrs client `client_id`.
+	/// Start sharing the document as non-zero peer `client_id`.
 	#[frb(sync)]
 	pub fn share(&self, client_id: u32) -> Result<()> {
 		Ok(self.lock().share(u64::from(client_id))?)
 	}
 
-	/// Apply a v1 Yjs update; returns whether the document changed.
+	/// Apply a binary CRDT update; returns whether the document changed.
 	#[frb(sync)]
 	pub fn apply_update(&self, update: &[u8]) -> Result<bool> {
 		Ok(self.lock().apply_update(update)?)
 	}
 
-	/// The whole shared state as one v1 update.
+	/// The whole shared state as one binary CRDT snapshot.
 	#[frb(sync)]
 	pub fn encode_state(&self) -> Result<Vec<u8>> {
 		Ok(self.lock().encode_state()?)
 	}
 
-	/// The v1 state vector.
+	/// The binary version vector.
 	#[frb(sync)]
 	pub fn state_vector(&self) -> Result<Vec<u8>> {
 		Ok(self.lock().state_vector()?)
 	}
 
-	/// What a peer at `state_vector` is missing, as one v1 update.
+	/// What a peer at `state_vector` is missing, as one binary CRDT delta.
 	#[frb(sync)]
 	pub fn encode_diff(&self, state_vector: &[u8]) -> Result<Vec<u8>> {
 		Ok(self.lock().encode_diff(state_vector)?)
 	}
 
-	/// Drain this peer's own v1 updates.
+	/// Drain this peer's own binary CRDT updates.
 	#[frb(sync)]
 	pub fn take_updates(&self) -> Result<Vec<Vec<u8>>> {
 		Ok(self.lock().take_updates()?)
@@ -438,13 +438,13 @@ impl CanvistDoc {
 		})
 	}
 
-	/// The y-sync message to greet a connecting client with.
+	/// The `canvist-sync` v1 message to greet a connecting client with.
 	#[frb(sync)]
 	pub fn sync_start(&self) -> Result<Vec<u8>> {
 		Ok(self.lock().sync_start()?)
 	}
 
-	/// Handle one y-sync message from a connection.
+	/// Handle one `canvist-sync` v1 message from a connection.
 	#[frb(sync)]
 	pub fn receive_sync(&self, message: &[u8]) -> Result<DocSyncReply> {
 		let sync = self.lock().receive_sync(message)?;
@@ -456,7 +456,7 @@ impl CanvistDoc {
 		})
 	}
 
-	/// This peer's changes since the last call, as y-sync messages.
+	/// This peer's changes since the last call, as `canvist-sync` v1 messages.
 	#[frb(sync)]
 	pub fn flush_sync(&self) -> Result<Vec<Vec<u8>>> {
 		Ok(self.lock().flush_sync()?)
