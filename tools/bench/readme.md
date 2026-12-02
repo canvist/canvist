@@ -1,6 +1,6 @@
 # Bench tools
 
-Local comparisons of a branch with the commit it merges into: `bench / speed` (`speed.ts`) and `bench / bundle size` (`size.ts`). CI keeps jobs with those names so a required check still reports, and the jobs do not measure anything. `docs/src/guides/performance.md` explains how to read a report and change a threshold; this readme is about the tools themselves.
+Pull-request and local comparisons of a branch with the commit it merges into: `bench / speed` (`speed.ts`) and `bench / bundle size` (`size.ts`). Both run on every pull request and on `main` to catch speed and bundle-size regressions. `docs/src/guides/performance.md` explains how to read a report and change a threshold; this readme is about the tools themselves.
 
 Each tool is a `node` script with three commands:
 
