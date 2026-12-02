@@ -14,17 +14,19 @@
 //! The scan walks the update's structs with yrs's own decoder, so it reads
 //! exactly what yrs would integrate.
 
+use std::sync::Arc;
+
 use canvist_collab::keys;
-use yrs::block::BLOCK_GC_REF_NUMBER;
+use yrs::Any;
+use yrs::ID;
+use yrs::Update;
 use yrs::block::BLOCK_ITEM_DELETED_REF_NUMBER;
 use yrs::block::BLOCK_ITEM_TYPE_REF_NUMBER;
-use yrs::block::BLOCK_SKIP_REF_NUMBER;
-use yrs::block::HAS_ORIGIN;
-use yrs::block::HAS_PARENT_SUB;
-use yrs::block::HAS_RIGHT_ORIGIN;
-use yrs::block::ItemContent;
+use yrs::block::ClientID;
 use yrs::encoding::read::Cursor;
+use yrs::encoding::read::Error as ReadError;
 use yrs::encoding::read::Read;
+use yrs::updates::decoder::Decode;
 use yrs::updates::decoder::Decoder;
 use yrs::updates::decoder::DecoderV1;
 
@@ -51,102 +53,172 @@ pub enum Rejected {
 	DocumentFull,
 }
 
+/// Result of single-pass decoding and validation.
+pub struct DecodedUpdate {
+	/// The decoded yrs update.
+	pub update: Update,
+	/// True when the update has exactly one client block section, no `Skip`
+	/// blocks, and consumed every byte of the input slice.
+	pub simple_single_client: bool,
+}
+
 /// Check `update` against the rules above.
 pub fn check(update: &[u8], max_bytes: usize) -> Result<(), Rejected> {
+	decode_and_check(update, max_bytes).map(|_| ())
+}
+
+/// Decode and validate a v1 `update` in a single pass.
+pub fn decode_and_check(update: &[u8], max_bytes: usize) -> Result<DecodedUpdate, Rejected> {
 	if update.len() > max_bytes {
 		return Err(Rejected::TooLarge(update.len()));
 	}
 
-	scan(update).map_err(|error| {
-		match error {
-			ScanError::Rejected(rejected) => rejected,
-			ScanError::Decode => Rejected::Malformed,
+	let mut decoder = ValidatingDecoder {
+		inner: DecoderV1::new(Cursor::new(update)),
+		last_info: 0,
+		expect_root_name: false,
+		client_sections: 0,
+		has_skip: false,
+		rejected: None,
+	};
+
+	match Update::decode(&mut decoder) {
+		Ok(parsed) => {
+			let exact_eof = decoder.inner.read_to_end().is_ok_and(<[u8]>::is_empty);
+			let simple_single_client =
+				decoder.client_sections == 1 && !decoder.has_skip && exact_eof;
+			Ok(DecodedUpdate {
+				update: parsed,
+				simple_single_client,
+			})
 		}
-	})
+		Err(_) => Err(decoder.rejected.unwrap_or(Rejected::Malformed)),
+	}
 }
 
-enum ScanError {
-	Rejected(Rejected),
-	Decode,
+/// A `DecoderV1` wrapper that validates root names and top-level block types
+/// while `yrs::Update::decode` runs, avoiding a second pass over the bytes.
+struct ValidatingDecoder<'a> {
+	inner: DecoderV1<'a>,
+	last_info: u8,
+	expect_root_name: bool,
+	client_sections: u32,
+	has_skip: bool,
+	rejected: Option<Rejected>,
 }
 
-impl From<yrs::encoding::read::Error> for ScanError {
-	fn from(_: yrs::encoding::read::Error) -> Self {
-		Self::Decode
-	}
-}
-
-fn scan(update: &[u8]) -> Result<(), ScanError> {
-	let mut decoder = DecoderV1::new(Cursor::new(update));
-	let clients: u32 = decoder.read_var()?;
-
-	for _ in 0..clients {
-		let structs: u32 = decoder.read_var()?;
-		decoder.read_client()?;
-		let _clock: u32 = decoder.read_var()?;
-
-		for _ in 0..structs {
-			scan_struct(&mut decoder)?;
-		}
+impl Read for ValidatingDecoder<'_> {
+	#[inline]
+	fn read_exact(&mut self, len: usize) -> Result<&[u8], ReadError> {
+		self.inner.read_exact(len)
 	}
 
-	// The delete set follows; yrs validates it when decoding.
-	Ok(())
-}
-
-fn scan_struct(decoder: &mut DecoderV1<'_>) -> Result<(), ScanError> {
-	let info = decoder.read_info()?;
-
-	match info {
-		BLOCK_SKIP_REF_NUMBER => {
-			let _length: u32 = decoder.read_var()?;
-			return Ok(());
-		}
-		BLOCK_GC_REF_NUMBER => {
-			decoder.read_len()?;
-			return Ok(());
-		}
-		_ => {}
+	#[inline]
+	fn read_u8(&mut self) -> Result<u8, ReadError> {
+		self.inner.read_u8()
 	}
 
-	if info & HAS_ORIGIN != 0 {
-		decoder.read_left_id()?;
-	}
+	#[inline]
+	fn read_string(&mut self) -> Result<&str, ReadError> {
+		let value = self.inner.read_string()?;
 
-	if info & HAS_RIGHT_ORIGIN != 0 {
-		decoder.read_right_id()?;
-	}
+		if self.expect_root_name {
+			self.expect_root_name = false;
 
-	// Items with neither origin carry their parent explicitly; the others
-	// sit next to an existing item and inherit its parent.
-	let explicit_parent = info & (HAS_ORIGIN | HAS_RIGHT_ORIGIN) == 0;
-	let mut in_root = false;
-
-	if explicit_parent {
-		if decoder.read_parent_info()? {
-			let root = decoder.read_string()?;
-
-			if root != keys::ROOT {
-				return Err(ScanError::Rejected(Rejected::ForeignRoot(root.to_owned())));
+			if value != keys::ROOT {
+				self.rejected = Some(Rejected::ForeignRoot(value.to_owned()));
+				return Err(ReadError::UnexpectedValue);
 			}
 
-			in_root = true;
-		} else {
-			decoder.read_left_id()?;
+			if !is_block_content(self.last_info) {
+				self.rejected = Some(Rejected::NotABlock);
+				return Err(ReadError::UnexpectedValue);
+			}
 		}
 
-		if info & HAS_PARENT_SUB != 0 {
-			decoder.read_string()?;
+		Ok(value)
+	}
+}
+
+impl Decoder for ValidatingDecoder<'_> {
+	#[inline]
+	fn reset_ds_cur_val(&mut self) {
+		self.inner.reset_ds_cur_val();
+	}
+
+	#[inline]
+	fn read_ds_clock(&mut self) -> Result<u32, ReadError> {
+		self.inner.read_ds_clock()
+	}
+
+	#[inline]
+	fn read_ds_len(&mut self) -> Result<u32, ReadError> {
+		self.inner.read_ds_len()
+	}
+
+	#[inline]
+	fn read_left_id(&mut self) -> Result<ID, ReadError> {
+		self.inner.read_left_id()
+	}
+
+	#[inline]
+	fn read_right_id(&mut self) -> Result<ID, ReadError> {
+		self.inner.read_right_id()
+	}
+
+	#[inline]
+	fn read_client(&mut self) -> Result<ClientID, ReadError> {
+		self.client_sections = self.client_sections.saturating_add(1);
+		self.inner.read_client()
+	}
+
+	#[inline]
+	fn read_info(&mut self) -> Result<u8, ReadError> {
+		let info = self.inner.read_info()?;
+		if info == yrs::block::BLOCK_SKIP_REF_NUMBER {
+			self.has_skip = true;
 		}
+		self.last_info = info;
+		self.expect_root_name = false;
+		Ok(info)
 	}
 
-	ItemContent::decode(decoder, info).map_err(|_| ScanError::Decode)?;
-
-	if in_root && !is_block_content(info) {
-		return Err(ScanError::Rejected(Rejected::NotABlock));
+	#[inline]
+	fn read_parent_info(&mut self) -> Result<bool, ReadError> {
+		let named = self.inner.read_parent_info()?;
+		self.expect_root_name = named;
+		Ok(named)
 	}
 
-	Ok(())
+	#[inline]
+	fn read_type_ref(&mut self) -> Result<u8, ReadError> {
+		self.inner.read_type_ref()
+	}
+
+	#[inline]
+	fn read_len(&mut self) -> Result<u32, ReadError> {
+		self.inner.read_len()
+	}
+
+	#[inline]
+	fn read_any(&mut self) -> Result<Any, ReadError> {
+		self.inner.read_any()
+	}
+
+	#[inline]
+	fn read_json(&mut self) -> Result<Any, ReadError> {
+		self.inner.read_json()
+	}
+
+	#[inline]
+	fn read_key(&mut self) -> Result<Arc<str>, ReadError> {
+		self.inner.read_key()
+	}
+
+	#[inline]
+	fn read_to_end(&mut self) -> Result<&[u8], ReadError> {
+		self.inner.read_to_end()
+	}
 }
 
 /// Whether content of kind `info` can be a block in `blocks`: a shared type,
@@ -228,6 +300,6 @@ mod tests {
 			Err(Rejected::Malformed)
 		);
 		assert_eq!(check(&[0; 64], 16), Err(Rejected::TooLarge(64)));
-		assert_eq!(check(yrs::Update::EMPTY_V1, 16), Ok(()));
+		assert_eq!(check(Update::EMPTY_V1, 16), Ok(()));
 	}
 }

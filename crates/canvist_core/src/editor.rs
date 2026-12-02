@@ -591,7 +591,12 @@ impl Editor {
 			return Ok(None);
 		}
 
-		let Some(block_text) = self.state.doc().inline(caret.block).map(|i| i.as_str()) else {
+		let Some(block_text) = self
+			.state
+			.doc()
+			.inline(caret.block)
+			.map(canvist_model::InlineText::as_str)
+		else {
 			return Ok(None);
 		};
 

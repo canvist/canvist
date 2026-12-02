@@ -100,6 +100,8 @@ async fn dictation(
 	let max_message = app.config.limits.max_frame_bytes + FRAME_SLACK_BYTES;
 
 	upgrade
+		.read_buffer_size(8 * 1024)
+		.write_buffer_size(8 * 1024)
 		.max_message_size(max_message)
 		.max_frame_size(max_message)
 		.on_upgrade(move |socket| sessions.track_future(session::run(app, socket, auth)))

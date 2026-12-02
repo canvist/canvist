@@ -214,32 +214,29 @@ fn write_block_json(doc: &Document, block: &crate::Block, out: &mut String) {
 fn write_inline_run_json(schema: &Schema, run: &crate::RunRef<'_>, out: &mut String) {
 	out.push('{');
 
-	match run.embed {
-		Some(embed) => {
-			// Sorted keys: "attrs", optional "marks", "type".
-			out.push_str("\"attrs\":");
-			write_attrs_json(&embed.attrs, out);
+	if let Some(embed) = run.embed {
+		// Sorted keys: "attrs", optional "marks", "type".
+		out.push_str("\"attrs\":");
+		write_attrs_json(&embed.attrs, out);
 
-			if !run.marks.is_empty() {
-				out.push_str(",\"marks\":");
-				write_marks_json(schema, run.marks, out);
-			}
-
-			out.push_str(",\"type\":");
-			write_json_str(schema.embed(embed.kind).name.as_ref(), out);
+		if !run.marks.is_empty() {
+			out.push_str(",\"marks\":");
+			write_marks_json(schema, run.marks, out);
 		}
-		None => {
-			// Sorted keys: optional "marks", "text", "type".
-			if !run.marks.is_empty() {
-				out.push_str("\"marks\":");
-				write_marks_json(schema, run.marks, out);
-				out.push(',');
-			}
 
-			out.push_str("\"text\":");
-			write_json_str(run.text, out);
-			out.push_str(",\"type\":\"text\"");
+		out.push_str(",\"type\":");
+		write_json_str(schema.embed(embed.kind).name.as_ref(), out);
+	} else {
+		// Sorted keys: optional "marks", "text", "type".
+		if !run.marks.is_empty() {
+			out.push_str("\"marks\":");
+			write_marks_json(schema, run.marks, out);
+			out.push(',');
 		}
+
+		out.push_str("\"text\":");
+		write_json_str(run.text, out);
+		out.push_str(",\"type\":\"text\"");
 	}
 
 	out.push('}');
@@ -417,18 +414,15 @@ fn inline_to_json(schema: &Schema, text: &InlineText) -> Vec<Json> {
 		.map(|run| {
 			let mut node = Map::new();
 
-			match run.embed {
-				Some(embed) => {
-					node.insert(
-						"type".to_owned(),
-						Json::String(schema.embed(embed.kind).name.to_string()),
-					);
-					node.insert("attrs".to_owned(), Json::Object(attrs_to_json(&embed.attrs)));
-				}
-				None => {
-					node.insert("type".to_owned(), Json::String("text".to_owned()));
-					node.insert("text".to_owned(), Json::String(run.text.to_owned()));
-				}
+			if let Some(embed) = run.embed {
+				node.insert(
+					"type".to_owned(),
+					Json::String(schema.embed(embed.kind).name.to_string()),
+				);
+				node.insert("attrs".to_owned(), Json::Object(attrs_to_json(&embed.attrs)));
+			} else {
+				node.insert("type".to_owned(), Json::String("text".to_owned()));
+				node.insert("text".to_owned(), Json::String(run.text.to_owned()));
 			}
 
 			if !run.marks.is_empty() {

@@ -18,10 +18,11 @@ use super::Event;
 use super::Outbox;
 use super::ProviderError;
 use super::SessionOptions;
-use super::base64_pcm16;
+use super::append_audio_json;
 use super::error_message;
 use super::request;
 use crate::audio::Resampler;
+use crate::audio::encode_pcm16_into;
 use crate::config::ProviderConfig;
 use crate::config::Secret;
 
@@ -43,6 +44,7 @@ pub struct OpenAi {
 	language: Option<String>,
 	resampler: Resampler,
 	resampled: Vec<i16>,
+	pcm_buf: Vec<u8>,
 	/// Client samples appended since the last commit.
 	uncommitted: usize,
 	/// Commits not yet acknowledged with `input_audio_buffer.committed`.
@@ -81,6 +83,7 @@ impl OpenAi {
 			language,
 			resampler: Resampler::new(canvist_dictation::SAMPLE_RATE, PROVIDER_RATE),
 			resampled: Vec::new(),
+			pcm_buf: Vec::new(),
 			uncommitted: 0,
 			pending_commits: 0,
 			next_segment: 0,
@@ -94,7 +97,10 @@ impl OpenAi {
 			return;
 		}
 
-		out.send(&json!({ "type": "input_audio_buffer.commit" }));
+		out.messages
+			.push(tokio_tungstenite::tungstenite::Message::text(
+				r#"{"type":"input_audio_buffer.commit"}"#,
+			));
 		self.uncommitted = 0;
 		self.pending_commits += 1;
 	}
@@ -175,10 +181,8 @@ impl Adapter for OpenAi {
 			return;
 		}
 
-		out.send(&json!({
-			"type": "input_audio_buffer.append",
-			"audio": base64_pcm16(&self.resampled),
-		}));
+		encode_pcm16_into(&self.resampled, &mut self.pcm_buf);
+		append_audio_json(&self.pcm_buf, out);
 		self.uncommitted += samples.len();
 	}
 

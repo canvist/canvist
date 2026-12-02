@@ -17,9 +17,10 @@ use tokio_tungstenite::tungstenite::handshake::client::Request;
 use super::Adapter;
 use super::Outbox;
 use super::ProviderError;
-use super::base64_pcm16;
+use super::append_audio_json;
 use super::error_message;
 use super::request;
+use crate::audio::encode_pcm16_into;
 use crate::config::ProviderConfig;
 use crate::config::Secret;
 
@@ -33,6 +34,8 @@ pub struct Vllm {
 	segment: u32,
 	/// The current segment's deltas.
 	text: String,
+	/// Reusable byte buffer for [`Adapter::audio`].
+	pcm_buf: Vec<u8>,
 	/// When the current segment closes, after a pause.
 	close_at: Option<Instant>,
 	finishing: bool,
@@ -49,6 +52,7 @@ impl Vllm {
 			grace: config.segment_grace,
 			segment: 0,
 			text: String::new(),
+			pcm_buf: Vec::new(),
 			close_at: None,
 			finishing: false,
 			done: false,
@@ -91,10 +95,12 @@ impl Adapter for Vllm {
 	}
 
 	fn audio(&mut self, samples: &[i16], out: &mut Outbox) {
-		out.send(&json!({
-			"type": "input_audio_buffer.append",
-			"audio": base64_pcm16(samples),
-		}));
+		encode_pcm16_into(samples, &mut self.pcm_buf);
+		append_audio_json(&self.pcm_buf, out);
+	}
+
+	fn audio_bytes(&mut self, bytes: axum::body::Bytes, _samples: &[i16], out: &mut Outbox) {
+		append_audio_json(&bytes, out);
 	}
 
 	fn end_of_turn(&mut self, now: Instant, _out: &mut Outbox) {

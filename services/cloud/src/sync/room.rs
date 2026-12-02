@@ -68,7 +68,7 @@ pub enum Fanout {
 		/// The peer the change came from.
 		from: Option<PeerId>,
 		/// The encoded message.
-		message: Arc<[u8]>,
+		message: axum::body::Bytes,
 	},
 	/// The room closed: the document was deleted.
 	Closed,
@@ -122,6 +122,8 @@ struct RoomState {
 	/// these even after Reorder hands an update to yrs, which may retain it.
 	/// Charging the whole batch conservatively also covers partial integration.
 	retained: BTreeMap<[u8; 32], usize>,
+	/// Cached sum of `retained` values for O(1) admission checks.
+	retained_bytes: usize,
 	awareness: AwarenessTable,
 	/// Deltas not yet in the store, oldest first.
 	pending: Vec<Vec<u8>>,
@@ -158,6 +160,7 @@ impl Room {
 				doc: Doc::new(),
 				reorder: Reorder::default(),
 				retained: BTreeMap::new(),
+				retained_bytes: 0,
 				awareness: AwarenessTable::default(),
 				pending: Vec::new(),
 				stored_rows: 0,
@@ -199,16 +202,96 @@ impl Room {
 
 	async fn load_from(&self, store: &Store) -> Result<(), StoreError> {
 		let stored = store.load(&self.key).await?;
-		let mut state = self.lock();
-		let parts: Vec<&Vec<u8>> = stored.snapshot.iter().chain(&stored.updates).collect();
 
-		for bytes in &parts {
-			state.integrate_stored(&self.key, bytes);
+		if stored.is_empty() {
+			let mut state = self.lock();
+			state.stored_rows = 0;
+			state.last_seq = stored.last_seq;
+			state.size = 0;
+			return Ok(());
 		}
 
-		state.stored_rows = stored.updates.len();
-		state.last_seq = stored.last_seq;
-		state.size = parts.iter().map(|part| part.len()).sum();
+		let stored_rows = stored.updates.len();
+		let last_seq = stored.last_seq;
+		let total_bytes: usize = stored
+			.snapshot
+			.as_ref()
+			.map_or(0, Vec::len)
+			+ stored.updates.iter().map(Vec::len).sum::<usize>();
+		let key = self.key.clone();
+
+		// Build the yrs document without holding `self.state` and offload
+		// larger snapshots to the blocking pool so Tokio workers stay responsive.
+		let build_doc = move || {
+			let doc = Doc::new();
+			let mut reorder = Reorder::default();
+			let mut retained = BTreeMap::new();
+			let mut retained_bytes = 0usize;
+
+			{
+				let mut txn = doc.transact_mut();
+
+				for bytes in stored.snapshot.iter().chain(&stored.updates) {
+					let update = match Update::decode_v1(bytes) {
+						Ok(update) => update,
+						Err(error) => {
+							tracing::error!(
+								document = %key,
+								%error,
+								"skipping a stored update that does not decode"
+							);
+							continue;
+						}
+					};
+
+					if !reorder.is_waiting() && Reorder::is_ready(&update, &txn.state_vector()) {
+						if let Err(error) = txn.apply_update(update) {
+							tracing::warn!(%error, "update did not integrate");
+						}
+					} else {
+						reorder.hold(update);
+
+						while let Some(ready) = reorder.take_next(&txn.state_vector()) {
+							if let Err(error) = txn.apply_update(ready) {
+								tracing::warn!(%error, "update did not integrate");
+							}
+						}
+					}
+
+					if reorder.is_waiting()
+						|| txn.store().pending_update().is_some()
+						|| txn.store().pending_ds().is_some()
+					{
+						let fp: [u8; 32] = Sha256::digest(bytes).into();
+						if retained.insert(fp, bytes.len()).is_none() {
+							retained_bytes += bytes.len();
+						}
+					} else if !retained.is_empty() {
+						retained.clear();
+						retained_bytes = 0;
+					}
+				}
+			}
+
+			(doc, reorder, retained, retained_bytes)
+		};
+
+		let (doc, reorder, retained, retained_bytes) = if total_bytes >= 16 * 1024 {
+			tokio::task::spawn_blocking(build_doc)
+				.await
+				.unwrap_or_else(|_| (Doc::new(), Reorder::default(), BTreeMap::new(), 0))
+		} else {
+			build_doc()
+		};
+
+		let mut state = self.lock();
+		state.doc = doc;
+		state.reorder = reorder;
+		state.retained = retained;
+		state.retained_bytes = retained_bytes;
+		state.stored_rows = stored_rows;
+		state.last_seq = last_seq;
+		state.size = total_bytes;
 		Ok(())
 	}
 
@@ -284,19 +367,23 @@ impl Room {
 		update: &[u8],
 		limits: Limits,
 	) -> Result<bool, Rejected> {
-		validate::check(update, limits.max_update_bytes)?;
-		let fingerprint: [u8; 32] = Sha256::digest(update).into();
+		let decoded = validate::decode_and_check(update, limits.max_update_bytes)?;
 		let mut state = self.lock();
 
-		// Replays must not allocate another decoded update or rescan waiters.
-		if state.retained.contains_key(&fingerprint) {
-			return Ok(false);
+		// Only hash for replay deduplication when updates are currently retained;
+		// on the common in-order path `retained` is empty and no SHA-256 is needed.
+		let mut fingerprint = None;
+		if !state.retained.is_empty() {
+			let fp: [u8; 32] = Sha256::digest(update).into();
+			if state.retained.contains_key(&fp) {
+				return Ok(false);
+			}
+			fingerprint = Some(fp);
 		}
 
-		let retained_bytes = state.retained.values().copied().sum::<usize>();
 		let admitted_bytes = state
 			.size
-			.checked_add(retained_bytes)
+			.checked_add(state.retained_bytes)
 			.and_then(|bytes| bytes.checked_add(update.len()));
 
 		if state.retained.len() >= MAX_RETAINED_UPDATES
@@ -305,20 +392,21 @@ impl Room {
 			return Err(Rejected::DocumentFull);
 		}
 
-		let delta = state
-			.integrate(update, fingerprint)
-			.map_err(|_| Rejected::Malformed)?;
+		let delta = state.integrate_decoded(decoded, update, fingerprint);
 
-		if delta.as_slice() == Update::EMPTY_V1 {
+		if delta.is_empty() || delta.as_slice() == Update::EMPTY_V1 {
 			return Ok(false);
 		}
 
 		state.size += delta.len();
 		state.note_change(editor);
-		state.pending.push(delta.clone());
-		// Broadcasting under the lock keeps every peer's order the same as
-		// the document's.
-		self.send(peer, protocol::update(delta));
+		if self.fanout.receiver_count() > 0 {
+			// Broadcasting under the lock keeps every peer's order the same as
+			// the document's.
+			let encoded = protocol::update_bytes(&delta);
+			self.send(peer, encoded);
+		}
+		state.pending.push(delta);
 		Ok(true)
 	}
 
@@ -335,7 +423,7 @@ impl Room {
 		}
 	}
 
-	fn send(&self, from: Option<PeerId>, message: Vec<u8>) {
+	fn send(&self, from: Option<PeerId>, message: impl Into<axum::body::Bytes>) {
 		// No receivers is fine: nobody else is connected.
 		let _ = self.fanout.send(Fanout::Message {
 			from,
@@ -433,6 +521,9 @@ impl Room {
 		let rows = pending
 			.chunks(MERGE_CHUNK)
 			.flat_map(|chunk| {
+				if chunk.len() == 1 {
+					return chunk.to_vec();
+				}
 				yrs::merge_updates_v1(chunk).map_or_else(
 					|error| {
 						tracing::error!(document = %self.key, %error, "merging pending updates failed; storing them one by one");
@@ -485,43 +576,104 @@ impl Room {
 }
 
 impl RoomState {
-	/// Apply `update` through the reorder buffer and return the delta that
+	/// Apply an already-decoded `update` through the reorder buffer (or
+	/// directly on the in-order fast path) and return the delta that
 	/// actually integrated.
-	fn integrate(
+	fn integrate_decoded(
 		&mut self,
+		decoded: validate::DecodedUpdate,
 		bytes: &[u8],
-		fingerprint: [u8; 32],
-	) -> Result<Vec<u8>, yrs::encoding::read::Error> {
-		let update = Update::decode_v1(bytes)?;
-		self.retained.insert(fingerprint, bytes.len());
-		self.reorder.hold(update);
-		let mut txn = self.doc.transact_mut();
+		fingerprint: Option<[u8; 32]>,
+	) -> Vec<u8> {
+		let validate::DecodedUpdate {
+			update,
+			simple_single_client,
+		} = decoded;
 
-		// Re-read the state after each update, so one that yrs keeps pending
-		// never releases its client's later updates.
-		while let Some(ready) = self.reorder.take_next(&txn.state_vector()) {
-			// An update that cannot integrate stays pending inside yrs.
-			if let Err(error) = txn.apply_update(ready) {
-				tracing::warn!(%error, "update did not integrate");
+		if update.is_empty() {
+			return Vec::new();
+		}
+
+		let mut txn = self.doc.transact_mut();
+		let had_pending = self.reorder.is_waiting()
+			|| txn.store().pending_update().is_some()
+			|| txn.store().pending_ds().is_some();
+
+		// Fast path for the common live-keystroke case: a single-client,
+		// non-skip, delete-free update whose items start right at the
+		// document's current clock with nothing pending. Integrating it leaves
+		// `bytes` itself as the exact v1 delta, avoiding both
+		// `txn.state_vector()` and `txn.encode_update_v1()`.
+		if simple_single_client && !had_pending && update.delete_set().is_empty() {
+			let lower = update.state_vector_lower();
+			let mut iter = lower.iter();
+			if let (Some((&client, &clock)), None) = (iter.next(), iter.next()) {
+				let current = txn.before_state().get(&client);
+				if clock == current {
+					let applied_ok = match txn.apply_update(update) {
+						Ok(()) => true,
+						Err(error) => {
+							tracing::warn!(%error, "update did not integrate");
+							false
+						}
+					};
+					let still_clean = txn.store().pending_update().is_none()
+						&& txn.store().pending_ds().is_none();
+
+					if applied_ok && still_clean {
+						if !self.retained.is_empty() {
+							self.retained.clear();
+							self.retained_bytes = 0;
+						}
+						return bytes.to_vec();
+					}
+
+					if !still_clean {
+						let fp = fingerprint.unwrap_or_else(|| Sha256::digest(bytes).into());
+						if self.retained.insert(fp, bytes.len()).is_none() {
+							self.retained_bytes += bytes.len();
+						}
+					} else if !self.retained.is_empty() {
+						self.retained.clear();
+						self.retained_bytes = 0;
+					}
+
+					return txn.encode_update_v1();
+				}
 			}
 		}
 
-		if !self.reorder.is_waiting()
-			&& txn.store().pending_update().is_none()
-			&& txn.store().pending_ds().is_none()
+		if !self.reorder.is_waiting() && Reorder::is_ready(&update, txn.before_state()) {
+			if let Err(error) = txn.apply_update(update) {
+				tracing::warn!(%error, "update did not integrate");
+			}
+		} else {
+			self.reorder.hold(update);
+
+			// Re-read the state after each update, so one that yrs keeps pending
+			// never releases its client's later updates.
+			while let Some(ready) = self.reorder.take_next(&txn.state_vector()) {
+				// An update that cannot integrate stays pending inside yrs.
+				if let Err(error) = txn.apply_update(ready) {
+					tracing::warn!(%error, "update did not integrate");
+				}
+			}
+		}
+
+		if self.reorder.is_waiting()
+			|| txn.store().pending_update().is_some()
+			|| txn.store().pending_ds().is_some()
 		{
+			let fp = fingerprint.unwrap_or_else(|| Sha256::digest(bytes).into());
+			if self.retained.insert(fp, bytes.len()).is_none() {
+				self.retained_bytes += bytes.len();
+			}
+		} else if !self.retained.is_empty() {
 			self.retained.clear();
+			self.retained_bytes = 0;
 		}
 
-		Ok(txn.encode_update_v1())
-	}
-
-	/// Apply a stored update while loading, skipping one that does not
-	/// decode rather than refusing the whole document.
-	fn integrate_stored(&mut self, key: &DocumentKey, bytes: &[u8]) {
-		if let Err(error) = self.integrate(bytes, Sha256::digest(bytes).into()) {
-			tracing::error!(document = %key, %error, "skipping a stored update that does not decode");
-		}
+		txn.encode_update_v1()
 	}
 
 	fn note_change(&mut self, editor: &Arc<str>) {
@@ -535,7 +687,7 @@ impl RoomState {
 		});
 		changes.last = now;
 
-		if changes.editors.len() < MAX_EDITORS {
+		if changes.editors.len() < MAX_EDITORS && !changes.editors.contains(editor) {
 			changes.editors.insert(editor.clone());
 		}
 	}

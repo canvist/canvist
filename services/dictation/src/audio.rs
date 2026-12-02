@@ -16,6 +16,7 @@ pub fn decode_pcm16(bytes: &[u8], samples: &mut Vec<i16>) -> bool {
 		return false;
 	}
 
+	samples.reserve(bytes.len() / BYTES_PER_SAMPLE);
 	samples.extend(
 		bytes
 			.chunks_exact(BYTES_PER_SAMPLE)
@@ -25,12 +26,20 @@ pub fn decode_pcm16(bytes: &[u8], samples: &mut Vec<i16>) -> bool {
 	true
 }
 
+/// Encode `samples` as little-endian PCM16 into `out`, replacing its contents.
+pub fn encode_pcm16_into(samples: &[i16], out: &mut Vec<u8>) {
+	out.clear();
+	out.reserve(samples.len() * BYTES_PER_SAMPLE);
+	for &sample in samples {
+		out.extend_from_slice(&sample.to_le_bytes());
+	}
+}
+
 /// Encode `samples` as little-endian PCM16.
 pub fn encode_pcm16(samples: &[i16]) -> Vec<u8> {
-	samples
-		.iter()
-		.flat_map(|sample| sample.to_le_bytes())
-		.collect()
+	let mut out = Vec::with_capacity(samples.len() * BYTES_PER_SAMPLE);
+	encode_pcm16_into(samples, &mut out);
+	out
 }
 
 /// A streaming linear-interpolation resampler between two integer rates.
@@ -77,34 +86,91 @@ impl Resampler {
 			return;
 		};
 
-		// The frame as interpolation sees it: the previous frame's last
-		// sample at index 0, when there is one, then this frame.
+		let step = self.step;
+		let scale = self.scale;
 		let offset = usize::from(self.previous.is_some());
-		let available = (input.len() + offset) as u64;
-		let sample = |index: u64| -> i64 {
-			let index = index as usize;
+		let available = input.len() + offset;
 
-			match (self.previous, index.checked_sub(offset)) {
-				(Some(previous), None) => i64::from(previous),
-				(_, Some(index)) => i64::from(input[index]),
-				(None, None) => 0,
+		output.reserve((input.len() as u64 * scale / step) as usize + 1);
+
+		let mut idx = (self.position / scale) as usize;
+		let mut frac = self.position % scale;
+
+		// Handle the cross-frame boundary between `previous` and `input[0]`
+		// outside the inner loop so the inner loop indexes `input` directly.
+		if let Some(previous) = self.previous {
+			let from = i64::from(previous);
+			let to = i64::from(input[0]);
+			let diff = to - from;
+			while idx == 0 && 1 < available {
+				let interpolated = if frac == 0 {
+					previous
+				} else {
+					(from + diff * frac as i64 / scale as i64) as i16
+				};
+				output.push(interpolated);
+				frac += step;
+				if frac >= scale {
+					if step <= scale {
+						idx += 1;
+						frac -= scale;
+					} else {
+						idx += (frac / scale) as usize;
+						frac %= scale;
+					}
+				}
 			}
-		};
-
-		output.reserve((input.len() as u64 * self.scale / self.step) as usize + 1);
-
-		while self.position / self.scale + 1 < available {
-			let index = self.position / self.scale;
-			let fraction = (self.position % self.scale) as i64;
-			let from = sample(index);
-			let to = sample(index + 1);
-			let interpolated = from + (to - from) * fraction / self.scale as i64;
-			output.push(interpolated as i16);
-			self.position += self.step;
 		}
 
+		let mut in_idx = idx.saturating_sub(offset);
+		let limit = input.len() - 1;
+
+		if scale == 3 && step == 2 {
+			// Fast path for 16 kHz -> 24 kHz: constant divisor (magic multiply)
+			// and branch-light step increment.
+			while in_idx < limit {
+				let from = input[in_idx];
+				let interpolated = if frac == 0 {
+					from
+				} else {
+					let from = i64::from(from);
+					let to = i64::from(input[in_idx + 1]);
+					(from + (to - from) * frac as i64 / 3) as i16
+				};
+				output.push(interpolated);
+				frac += 2;
+				if frac >= 3 {
+					in_idx += 1;
+					frac -= 3;
+				}
+			}
+		} else {
+			while in_idx < limit {
+				let from = input[in_idx];
+				let interpolated = if frac == 0 {
+					from
+				} else {
+					let from = i64::from(from);
+					let to = i64::from(input[in_idx + 1]);
+					(from + (to - from) * frac as i64 / scale as i64) as i16
+				};
+				output.push(interpolated);
+				frac += step;
+				if frac >= scale {
+					if step <= scale {
+						in_idx += 1;
+						frac -= scale;
+					} else {
+						in_idx += (frac / scale) as usize;
+						frac %= scale;
+					}
+				}
+			}
+		}
+
+		let final_idx = if idx < offset { idx } else { in_idx + offset };
 		// Re-anchor on this frame's last sample, which becomes index 0.
-		self.position -= (available - 1) * self.scale;
+		self.position = ((final_idx - (available - 1)) as u64) * scale + frac;
 		self.previous = Some(last);
 	}
 }

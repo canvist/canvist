@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use serde::Deserialize;
+#[cfg(test)]
 use serde_json::json;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
@@ -126,16 +127,26 @@ impl Adapter for Deepgram {
 		self.last_sent = Instant::now();
 	}
 
+	fn needs_vad(&self) -> bool {
+		false
+	}
+
 	fn audio(&mut self, samples: &[i16], out: &mut Outbox) {
 		out.messages.push(Message::binary(encode_pcm16(samples)));
+		self.last_sent = Instant::now();
+	}
+
+	fn audio_bytes(&mut self, bytes: axum::body::Bytes, _samples: &[i16], out: &mut Outbox) {
+		out.messages.push(Message::Binary(bytes));
 		self.last_sent = Instant::now();
 	}
 
 	fn end_of_turn(&mut self, _now: Instant, _out: &mut Outbox) {}
 
 	fn finish(&mut self, out: &mut Outbox) {
-		out.send(&json!({ "type": "Finalize" }));
-		out.send(&json!({ "type": "CloseStream" }));
+		out.messages.push(Message::text(r#"{"type":"Finalize"}"#));
+		out.messages
+			.push(Message::text(r#"{"type":"CloseStream"}"#));
 		self.finishing = true;
 	}
 
@@ -165,7 +176,7 @@ impl Adapter for Deepgram {
 			return;
 		}
 
-		out.send(&json!({ "type": "KeepAlive" }));
+		out.messages.push(Message::text(r#"{"type":"KeepAlive"}"#));
 		self.last_sent = now;
 	}
 

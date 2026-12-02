@@ -213,6 +213,7 @@ pub(crate) const fn doc(text: &'static str) -> &'static str {
 impl Field {
 	/// A required argument.
 	#[must_use]
+	#[allow(clippy::inline_always)]
 	#[inline(always)]
 	pub const fn required(name: &'static str, ty: ValueType, doc: &'static str) -> Self {
 		Self {
@@ -225,6 +226,7 @@ impl Field {
 
 	/// An optional argument or an attribute, with its default.
 	#[must_use]
+	#[allow(clippy::inline_always)]
 	#[inline(always)]
 	pub fn optional(
 		name: &'static str,

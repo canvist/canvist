@@ -124,6 +124,7 @@ impl std::fmt::Debug for CommandSpec {
 
 impl CommandSpec {
 	/// A command whose behaviour depends on its arguments.
+	#[allow(clippy::inline_always)]
 	#[inline(always)]
 	pub fn new(
 		name: &'static str,
@@ -146,6 +147,7 @@ impl CommandSpec {
 
 	/// A command without arguments.
 	#[must_use]
+	#[allow(clippy::inline_always)]
 	#[inline(always)]
 	pub fn simple(name: &'static str, doc: &'static str, command: Command) -> Self {
 		Self::simple_inner(name, crate::meta::doc(doc), command)
@@ -198,6 +200,7 @@ impl std::fmt::Debug for QuerySpec {
 
 impl QuerySpec {
 	/// A query returning a value of type `returns`.
+	#[allow(clippy::inline_always)]
 	#[inline(always)]
 	pub fn new(
 		name: &'static str,

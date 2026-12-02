@@ -217,10 +217,10 @@ impl std::fmt::Debug for InputRule {
 }
 
 fn compile(pattern: &str) -> Result<Regex, EditorError> {
-	Regex::new(pattern).map_err(|error| {
+	Regex::new(pattern).map_err(|reason| {
 		EditorError::InvalidPattern {
 			pattern: pattern.to_owned(),
-			reason: error.to_string(),
+			reason,
 		}
 	})
 }

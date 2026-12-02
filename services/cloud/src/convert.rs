@@ -20,7 +20,7 @@ use canvist_headless::HeadlessError;
 use canvist_headless::canvist_extensions::StarterKitHandles;
 use serde::Deserialize;
 use serde::Serialize;
-use serde_json::Value as Json;
+use serde_json::value::RawValue;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
 
@@ -39,8 +39,19 @@ pub struct ConvertRequest {
 	/// The output's format.
 	pub to: String,
 	/// The input: a string, or for `json` a ProseMirror JSON object (or a
-	/// string holding one).
-	pub input: Json,
+	/// string holding one). Kept raw so JSON inputs are never parsed into a
+	/// DOM and re-serialized before `canvist_headless` parses them.
+	pub input: Box<RawValue>,
+}
+
+/// A conversion's serialized output: raw JSON for `json`, a string otherwise.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum ConvertOutput {
+	/// Pre-serialized ProseMirror JSON object from `canvist_headless`.
+	Json(Box<RawValue>),
+	/// Plain string output (HTML, Markdown, or text).
+	Text(String),
 }
 
 /// A conversion's result.
@@ -49,11 +60,13 @@ pub struct ConvertResponse {
 	/// The output's format.
 	pub format: &'static str,
 	/// The output: a JSON object for `json`, a string otherwise.
-	pub output: Json,
+	pub output: ConvertOutput,
 }
 
 /// What a conversion reads.
 enum Source {
+	/// Raw JSON input passed directly without intermediate DOM parsing.
+	RawJson(Box<RawValue>),
 	/// Text in a format.
 	Text(Format, String),
 	/// A stored document's Yjs state.
@@ -123,8 +136,8 @@ impl Conversion<'_> {
 	) -> Result<ConvertResponse, ApiError> {
 		let from = parse_format(&request.from)?;
 		let to = parse_format(&request.to)?;
-		let input = input_text(from, request.input)?;
-		self.run(Source::Text(from, input), to).await
+		let source = input_source(from, request.input)?;
+		self.run(source, to).await
 	}
 
 	/// Export a stored document's Yjs `state` as `to`.
@@ -167,15 +180,27 @@ fn convert_blocking(
 	engine: &Engine<StarterKitHandles>,
 	source: Source,
 	to: Format,
-) -> Result<Json, HeadlessError> {
+) -> Result<ConvertOutput, HeadlessError> {
 	let doc = match source {
+		Source::RawJson(raw) => engine.parse(Format::Json, raw.get())?,
 		Source::Text(from, input) => engine.parse(from, &input)?,
 		Source::Yjs(state) => engine.from_yjs(&state, READER_CLIENT)?,
 	};
 
 	Ok(match to {
-		Format::Json => doc.to_json(),
-		_ => Json::String(doc.export(to)),
+		Format::Json => {
+			let json = doc.export(Format::Json);
+			if let Ok(raw) = RawValue::from_string(json) {
+				ConvertOutput::Json(raw)
+			} else {
+				let fallback =
+					serde_json::to_string(&doc.to_json()).expect("Value always serializes");
+				ConvertOutput::Json(
+					RawValue::from_string(fallback).expect("serialized JSON is valid"),
+				)
+			}
+		}
+		_ => ConvertOutput::Text(doc.export(to)),
 	})
 }
 
@@ -187,11 +212,17 @@ fn parse_format(name: &str) -> Result<Format, ApiError> {
 	})
 }
 
-/// The input as text: JSON objects are serialized, strings pass through.
-fn input_text(from: Format, input: Json) -> Result<String, ApiError> {
-	match (from, input) {
-		(_, Json::String(text)) => Ok(text),
-		(Format::Json, object @ Json::Object(_)) => Ok(object.to_string()),
+/// Classify raw JSON input without parsing a JSON object into a `serde_json::Value` DOM.
+fn input_source(from: Format, input: Box<RawValue>) -> Result<Source, ApiError> {
+	let first = input.get().trim_start().as_bytes().first().copied();
+
+	match (from, first) {
+		(_, Some(b'"')) => {
+			let text: String = serde_json::from_str(input.get())
+				.map_err(|_| ApiError::bad_request("input string is not valid JSON"))?;
+			Ok(Source::Text(from, text))
+		}
+		(Format::Json, Some(b'{')) => Ok(Source::RawJson(input)),
 		_ => {
 			Err(ApiError::bad_request(
 				"input must be a string, or an object for json",
@@ -228,7 +259,17 @@ fn busy() -> ApiError {
 mod tests {
 	use std::time::Duration;
 
+	use serde_json::Value as Json;
+
 	use super::*;
+
+	fn raw(value: &Json) -> Box<RawValue> {
+		RawValue::from_string(value.to_string()).expect("valid raw json")
+	}
+
+	fn to_value(output: &ConvertOutput) -> Json {
+		serde_json::to_value(output).expect("serializes")
+	}
 
 	#[test]
 	fn timed_out_work_keeps_capacity_until_the_blocking_task_finishes() {
@@ -258,7 +299,7 @@ mod tests {
 				.convert(ConvertRequest {
 					from: "text".to_owned(),
 					to: "html".to_owned(),
-					input: Json::String("hello".to_owned()),
+					input: raw(&Json::String("hello".to_owned())),
 				})
 				.await
 				.expect_err("queued work times out");
@@ -285,12 +326,13 @@ mod tests {
 	}
 
 	fn text(from: Format, input: &str, to: Format) -> Json {
-		convert_blocking(
+		let output = convert_blocking(
 			&Engine::starter_kit(),
 			Source::Text(from, input.to_owned()),
 			to,
 		)
-		.expect("converts")
+		.expect("converts");
+		to_value(&output)
 	}
 
 	#[test]
@@ -317,11 +359,11 @@ mod tests {
 
 	#[test]
 	fn inputs_must_be_strings_or_json_objects() {
-		assert!(input_text(Format::Markdown, Json::Bool(true)).is_err());
-		assert!(input_text(Format::Markdown, serde_json::json!({ "a": 1 })).is_err());
-		assert_eq!(
-			input_text(Format::Json, serde_json::json!({ "type": "doc" })).ok(),
-			Some(r#"{"type":"doc"}"#.to_owned())
-		);
+		assert!(input_source(Format::Markdown, raw(&Json::Bool(true))).is_err());
+		assert!(input_source(Format::Markdown, raw(&serde_json::json!({ "a": 1 }))).is_err());
+		match input_source(Format::Json, raw(&serde_json::json!({ "type": "doc" }))) {
+			Ok(Source::RawJson(raw)) => assert_eq!(raw.get(), r#"{"type":"doc"}"#),
+			_ => panic!("expected RawJson"),
+		}
 	}
 }

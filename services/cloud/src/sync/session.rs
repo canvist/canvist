@@ -150,21 +150,37 @@ impl Session {
 
 	/// Handle one frame of y-protocols messages.
 	pub fn handle(&self, frame: &[u8]) -> Result<Vec<Reply>, Malformed> {
+		self.handle_with_step1(frame, true)
+	}
+
+	/// Handle one frame of y-protocols messages, skipping encoding `Reply::Step1`
+	/// when the transport does not send it.
+	pub fn handle_with_step1(
+		&self,
+		frame: &[u8],
+		include_step1: bool,
+	) -> Result<Vec<Reply>, Malformed> {
 		let mut decoder = DecoderV1::new(Cursor::new(frame));
 		let mut replies = Vec::new();
 
 		for message in MessageReader::new(&mut decoder) {
-			self.handle_message(message.map_err(|_| Malformed)?, &mut replies);
+			self.handle_message(
+				message.map_err(|_| Malformed)?,
+				include_step1,
+				&mut replies,
+			);
 		}
 
 		Ok(replies)
 	}
 
-	fn handle_message(&self, message: Message, replies: &mut Vec<Reply>) {
+	fn handle_message(&self, message: Message, include_step1: bool, replies: &mut Vec<Reply>) {
 		match message {
 			Message::Sync(SyncMessage::SyncStep1(state)) => {
 				replies.push(Reply::Message(self.room.step2(&state)));
-				replies.push(Reply::Step1(self.room.step1()));
+				if include_step1 {
+					replies.push(Reply::Step1(self.room.step1()));
+				}
 			}
 			Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => {
 				replies.push(Reply::SyncStatus(self.apply(&update)));
@@ -208,5 +224,6 @@ impl Session {
 }
 
 fn is_empty_update(update: &[u8]) -> bool {
-	yrs::Update::decode_v1(update).is_ok_and(|update| update.is_empty())
+	update == yrs::Update::EMPTY_V1
+		|| yrs::Update::decode_v1(update).is_ok_and(|update| update.is_empty())
 }

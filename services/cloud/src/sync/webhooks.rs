@@ -303,18 +303,24 @@ async fn attempt_delivery(
 pub fn sign(secret: &str, timestamp: u64, body: &str) -> String {
 	let mut mac =
 		Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC accepts keys of any length");
-	mac.update(format!("{timestamp}.{body}").as_bytes());
-	format!("t={timestamp},v1={}", hex(&mac.finalize().into_bytes()))
+	let ts = timestamp.to_string();
+	mac.update(ts.as_bytes());
+	mac.update(b".");
+	mac.update(body.as_bytes());
+	format!("t={ts},v1={}", hex(&mac.finalize().into_bytes()))
 }
 
 /// Lowercase hex.
 pub(crate) fn hex(bytes: &[u8]) -> String {
-	use std::fmt::Write;
+	const HEX: &[u8; 16] = b"0123456789abcdef";
+	let mut out = String::with_capacity(bytes.len() * 2);
 
-	bytes.iter().fold(String::new(), |mut out, byte| {
-		let _ = write!(out, "{byte:02x}");
-		out
-	})
+	for &byte in bytes {
+		out.push(HEX[(byte >> 4) as usize] as char);
+		out.push(HEX[(byte & 0x0f) as usize] as char);
+	}
+
+	out
 }
 
 fn unix_millis(time: SystemTime) -> u64 {

@@ -88,7 +88,7 @@ pub fn router(app: SharedApp) -> Router {
 		.route("/", get(index))
 		.route("/healthz", get(health))
 		.route("/readyz", get(ready))
-		.route("/v1/usage", get(usage))
+		.route("/v1/usage", get(usage).layer(compression()))
 		.route(
 			"/v1/events",
 			post(ingest).layer(body_limit(MAX_BATCH_BYTES)),
@@ -111,7 +111,7 @@ pub fn router(app: SharedApp) -> Router {
 	}
 
 	router
-		.merge(crate::admin::routes())
+		.merge(crate::admin::routes().layer(compression()))
 		.layer(body_limit(max_body))
 		.layer(tower_http::trace::TraceLayer::new_for_http())
 		.with_state(app)

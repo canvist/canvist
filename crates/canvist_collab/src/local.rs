@@ -173,7 +173,7 @@ impl<'a> Local<'a, '_> {
 	/// How to convert UTF-8 offsets in `block` for the step being translated.
 	fn offsets(&self, block: BlockId, text: &TextRef) -> Offsets<'a> {
 		let doc: &'a Document = self.doc;
-		let current = doc.inline(block).filter(|_| self.settled.contains(&block));
+		let current = doc.inline(block).filter(|_| self.settled.contains(block));
 
 		match current {
 			Some(inline) => Offsets::Model(inline.as_str()),
@@ -561,11 +561,11 @@ pub(crate) enum Settled {
 }
 
 impl Settled {
-	pub(crate) fn contains(&self, block: &BlockId) -> bool {
+	pub(crate) fn contains(&self, block: BlockId) -> bool {
 		match self {
 			Self::Empty => false,
-			Self::One(only) => only == block,
-			Self::Many(set) => set.contains(block),
+			Self::One(only) => *only == block,
+			Self::Many(set) => set.contains(&block),
 		}
 	}
 }

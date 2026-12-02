@@ -108,6 +108,12 @@ impl Reorder {
 	pub fn is_waiting(&self) -> bool {
 		!self.held.is_empty()
 	}
+
+	/// Whether `update` can apply directly to a document with `state`.
+	#[must_use]
+	pub fn is_ready(update: &Update, state: &StateVector) -> bool {
+		is_ready(update, state)
+	}
 }
 
 /// Whether every item `update` adds continues its client's history, and

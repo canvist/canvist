@@ -5,9 +5,8 @@
 //! numbers; server events are counted on their own, so a browser can never
 //! inflate them.
 
-use std::collections::HashMap;
-use std::collections::HashSet;
-
+use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
 use serde::Serialize;
 
 use super::Device;
@@ -120,49 +119,107 @@ pub struct Count {
 	pub visitors: u64,
 }
 
+type TallyMap<'a> = FxHashMap<&'a str, (u64, FxHashSet<&'a str>)>;
+
+#[inline]
+fn record<'a>(map: &mut TallyMap<'a>, key: &'a str, visitor: &'a str) {
+	let (count, visitors) = map.entry(key).or_default();
+	*count += 1;
+	visitors.insert(visitor);
+}
+
 impl Report {
 	/// Count `events` over `period`, comparing with the period before.
 	/// Events outside both are ignored.
 	pub fn build(events: &[Event], period: Period, truncated: bool) -> Self {
-		let current: Vec<&Event> = events
-			.iter()
-			.filter(|event| period.contains(event.at))
+		let previous_period = period.before();
+		let day_count = ((period.to - period.from).max(0) / DAY_MILLIS) as usize;
+
+		let mut day_visitors: Vec<FxHashSet<&str>> = (0..day_count)
+			.map(|_| FxHashSet::default())
 			.collect();
-		let previous: Vec<&Event> = events
-			.iter()
-			.filter(|event| period.before().contains(event.at))
+		let mut day_pageviews: Vec<u64> = vec![0; day_count];
+
+		let mut current_visitors: FxHashSet<&str> = FxHashSet::default();
+		let mut current_sessions: FxHashMap<&str, Session<'_>> = FxHashMap::default();
+		let mut current_pageviews = 0_u64;
+
+		let mut prev_visitors: FxHashSet<&str> = FxHashSet::default();
+		let mut prev_sessions: FxHashMap<&str, Session<'_>> = FxHashMap::default();
+		let mut prev_pageviews = 0_u64;
+
+		let mut pages: TallyMap<'_> = FxHashMap::default();
+		let mut devices: TallyMap<'_> = FxHashMap::default();
+		let mut browsers: TallyMap<'_> = FxHashMap::default();
+		let mut site_events: TallyMap<'_> = FxHashMap::default();
+		let mut server_events: TallyMap<'_> = FxHashMap::default();
+
+		for event in events {
+			if period.contains(event.at) {
+				let visitor = event.visitor.as_str();
+
+				if event.device == Device::Server {
+					record(&mut server_events, &event.name, visitor);
+					continue;
+				}
+
+				current_visitors.insert(visitor);
+				update_session(&mut current_sessions, event);
+
+				let is_pageview = event.name == PAGEVIEW;
+				let day_index = ((event.at - period.from) / DAY_MILLIS) as usize;
+				if let Some(set) = day_visitors.get_mut(day_index) {
+					set.insert(visitor);
+					if is_pageview {
+						day_pageviews[day_index] += 1;
+					}
+				}
+
+				if is_pageview {
+					current_pageviews += 1;
+					record(&mut pages, event.path.as_deref().unwrap_or(""), visitor);
+					record(&mut devices, event.device.as_str(), visitor);
+					record(&mut browsers, event.browser.as_deref().unwrap_or(""), visitor);
+				} else {
+					record(&mut site_events, &event.name, visitor);
+				}
+			} else if previous_period.contains(event.at) && event.device != Device::Server {
+				prev_visitors.insert(&event.visitor);
+				update_session(&mut prev_sessions, event);
+				if event.name == PAGEVIEW {
+					prev_pageviews += 1;
+				}
+			}
+		}
+
+		let mut source_counts: TallyMap<'_> = FxHashMap::default();
+		for session in current_sessions.values() {
+			let source = session.first.source.as_deref().unwrap_or(DIRECT);
+			record(&mut source_counts, source, &session.first.visitor);
+		}
+
+		let days = (0..day_count)
+			.map(|index| {
+				Day {
+					day: period.from + (index as i64) * DAY_MILLIS,
+					visitors: day_visitors[index].len() as u64,
+					pageviews: day_pageviews[index],
+				}
+			})
 			.collect();
-		let browser = || {
-			current
-				.iter()
-				.copied()
-				.filter(|event| event.device != Device::Server)
-		};
-		let pageviews = || browser().filter(|event| event.name == PAGEVIEW);
 
 		Self {
 			from: period.from,
 			to: period.to,
-			summary: summarize(&current),
-			previous: summarize(&previous),
-			days: days(period, &current),
-			pages: tally(pageviews().map(|event| (event.path.clone().unwrap_or_default(), event))),
-			sources: sources(browser()),
-			devices: tally(pageviews().map(|event| (event.device.as_str().to_owned(), event))),
-			browsers: tally(
-				pageviews().map(|event| (event.browser.clone().unwrap_or_default(), event)),
-			),
-			site_events: tally(
-				browser()
-					.filter(|event| event.name != PAGEVIEW)
-					.map(|event| (event.name.clone(), event)),
-			),
-			server_events: tally(
-				current
-					.iter()
-					.filter(|event| event.device == Device::Server)
-					.map(|event| (event.name.clone(), *event)),
-			),
+			summary: finish_summary(&current_sessions, current_visitors.len() as u64, current_pageviews),
+			previous: finish_summary(&prev_sessions, prev_visitors.len() as u64, prev_pageviews),
+			days,
+			pages: finish_tally(pages),
+			sources: finish_tally(source_counts),
+			devices: finish_tally(devices),
+			browsers: finish_tally(browsers),
+			site_events: finish_tally(site_events),
+			server_events: finish_tally(server_events),
 			truncated,
 		}
 	}
@@ -176,54 +233,47 @@ struct Session<'a> {
 	events: u64,
 }
 
-fn sessions<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Session<'a>> {
-	let mut sessions: HashMap<&str, Session<'a>> = HashMap::new();
+#[inline]
+fn update_session<'a>(sessions: &mut FxHashMap<&'a str, Session<'a>>, event: &'a Event) {
+	let Some(id) = event.session.as_deref() else {
+		return;
+	};
+	let session = sessions.entry(id).or_insert(Session {
+		first: event,
+		last_at: event.at,
+		pageviews: 0,
+		events: 0,
+	});
 
-	for event in events {
-		let Some(id) = event.session.as_deref() else {
-			continue;
-		};
-		let session = sessions.entry(id).or_insert(Session {
-			first: event,
-			last_at: event.at,
-			pageviews: 0,
-			events: 0,
-		});
-
-		if event.at < session.first.at {
-			session.first = event;
-		}
-
-		session.last_at = session.last_at.max(event.at);
-		session.events += 1;
-		session.pageviews += u64::from(event.name == PAGEVIEW);
+	if event.at < session.first.at {
+		session.first = event;
 	}
 
-	sessions.into_values().collect()
+	session.last_at = session.last_at.max(event.at);
+	session.events += 1;
+	session.pageviews += u64::from(event.name == PAGEVIEW);
 }
 
-fn summarize(events: &[&Event]) -> Summary {
-	let browser = || {
-		events
-			.iter()
-			.copied()
-			.filter(|event| event.device != Device::Server)
-	};
-	let sessions = sessions(browser());
+fn finish_summary(
+	sessions: &FxHashMap<&str, Session<'_>>,
+	visitors: u64,
+	pageviews: u64,
+) -> Summary {
 	let count = sessions.len() as u64;
-	let bounced = sessions
-		.iter()
-		.filter(|session| session.pageviews == 1 && session.events == 1)
-		.count() as u64;
-	let seconds: i64 = sessions
-		.iter()
-		.map(|session| (session.last_at - session.first.at) / 1000)
-		.sum();
+	let mut bounced = 0_u64;
+	let mut seconds = 0_i64;
+
+	for session in sessions.values() {
+		if session.pageviews == 1 && session.events == 1 {
+			bounced += 1;
+		}
+		seconds += (session.last_at - session.first.at) / 1000;
+	}
 
 	Summary {
-		visitors: distinct(browser()),
+		visitors,
 		sessions: count,
-		pageviews: browser().filter(|event| event.name == PAGEVIEW).count() as u64,
+		pageviews,
 		bounce_rate: if count == 0 {
 			0.0
 		} else {
@@ -236,76 +286,24 @@ fn summarize(events: &[&Event]) -> Summary {
 	}
 }
 
-fn days(period: Period, events: &[&Event]) -> Vec<Day> {
-	(period.from..period.to)
-		.step_by(DAY_MILLIS as usize)
-		.map(|day| {
-			let today = Period {
-				from: day,
-				to: day + DAY_MILLIS,
-			};
-			let browser = || {
-				events
-					.iter()
-					.copied()
-					.filter(move |event| event.device != Device::Server && today.contains(event.at))
-			};
-			Day {
-				day,
-				visitors: distinct(browser()),
-				pageviews: browser().filter(|event| event.name == PAGEVIEW).count() as u64,
+/// Rank tallied rows most frequent first, allocating Strings only for the top rows.
+fn finish_tally(counts: TallyMap<'_>) -> Vec<Count> {
+	let mut entries: Vec<(&str, u64, u64)> = counts
+		.into_iter()
+		.map(|(key, (count, visitors))| (key, count, visitors.len() as u64))
+		.collect();
+	entries.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(right.0)));
+	entries.truncate(TOP);
+	entries
+		.into_iter()
+		.map(|(key, count, visitors)| {
+			Count {
+				key: key.to_owned(),
+				count,
+				visitors,
 			}
 		})
 		.collect()
-}
-
-/// Sessions per source, by each session's first event.
-fn sources<'a>(events: impl Iterator<Item = &'a Event>) -> Vec<Count> {
-	tally(sessions(events).into_iter().map(|session| {
-		let source = session
-			.first
-			.source
-			.clone()
-			.unwrap_or_else(|| DIRECT.to_owned());
-		(source, session.first)
-	}))
-}
-
-fn distinct<'a>(events: impl Iterator<Item = &'a Event>) -> u64 {
-	events
-		.map(|event| event.visitor.as_str())
-		.collect::<HashSet<_>>()
-		.len() as u64
-}
-
-/// Count rows by key, with distinct visitors, most frequent first.
-fn tally<'a>(rows: impl Iterator<Item = (String, &'a Event)>) -> Vec<Count> {
-	let mut counts: HashMap<String, (u64, HashSet<&str>)> = HashMap::new();
-
-	for (key, event) in rows {
-		let (count, visitors) = counts.entry(key).or_default();
-		*count += 1;
-		visitors.insert(&event.visitor);
-	}
-
-	let mut rows: Vec<Count> = counts
-		.into_iter()
-		.map(|(key, (count, visitors))| {
-			Count {
-				key,
-				count,
-				visitors: visitors.len() as u64,
-			}
-		})
-		.collect();
-	rows.sort_by(|left, right| {
-		right
-			.count
-			.cmp(&left.count)
-			.then_with(|| left.key.cmp(&right.key))
-	});
-	rows.truncate(TOP);
-	rows
 }
 
 #[cfg(test)]

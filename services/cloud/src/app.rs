@@ -2,9 +2,13 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+use std::time::Instant;
 
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
+use rustc_hash::FxHashMap;
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 use tokio_util::task::task_tracker::TaskTrackerToken;
@@ -14,6 +18,7 @@ use crate::api::RateLimit;
 use crate::auth;
 use crate::auth::Access;
 use crate::auth::AuthError;
+use crate::auth::KeyHash;
 use crate::auth::Principal;
 use crate::auth::TokenSigner;
 use crate::config::Config;
@@ -24,9 +29,16 @@ use crate::metering::Meter;
 use crate::metering::Month;
 use crate::metering::stripe::StripeClient;
 use crate::names::DocumentKey;
+use crate::names::Environment;
+use crate::names::ProjectId;
 use crate::store::Store;
 use crate::store::StoreError;
 use crate::sync::Rooms;
+
+/// How long a verified API key stays cached in memory before re-checking the store.
+const API_KEY_CACHE_TTL: Duration = Duration::from_secs(30);
+/// Maximum verified API keys cached per instance.
+const API_KEY_CACHE_MAX: usize = 4_096;
 
 /// Shared server state.
 #[derive(Debug)]
@@ -49,6 +61,8 @@ pub struct App {
 	pub admins: Admins,
 	/// How many analytics batches one address may send.
 	events: RateLimit,
+	/// Short-lived cache of verified API keys to avoid a store round-trip per REST request.
+	api_keys: Mutex<FxHashMap<KeyHash, (ProjectId, Environment, Instant)>>,
 	shutdown: watch::Receiver<bool>,
 	sockets: TaskTracker,
 }
@@ -71,6 +85,7 @@ impl App {
 			stripe: config.stripe.clone().map(StripeClient::new),
 			admins: Admins::new(&config),
 			events: RateLimit::events(),
+			api_keys: Mutex::default(),
 			config,
 			store,
 			rooms,
@@ -124,11 +139,48 @@ impl App {
 	pub async fn authenticate(&self, credential: &str) -> Result<Principal, ApiError> {
 		if auth::is_api_key(credential) {
 			let hash = auth::hash_api_key(credential);
+			let now = Instant::now();
+
+			if let Some((project, environment)) = {
+				let cache = self
+					.api_keys
+					.lock()
+					.unwrap_or_else(std::sync::PoisonError::into_inner);
+				cache
+					.get(&hash)
+					.filter(|(_, _, expires)| *expires > now)
+					.map(|(project, environment, _)| (project.clone(), environment.clone()))
+			} {
+				return Ok(Principal {
+					project,
+					environment,
+					access: Access::Key,
+				});
+			}
+
 			let (project, environment) = self
 				.store
 				.find_api_key(&hash)
 				.await?
 				.ok_or(AuthError::Invalid)?;
+
+			{
+				let mut cache = self
+					.api_keys
+					.lock()
+					.unwrap_or_else(std::sync::PoisonError::into_inner);
+				if cache.len() >= API_KEY_CACHE_MAX {
+					cache.retain(|_, (_, _, expires)| *expires > now);
+					if cache.len() >= API_KEY_CACHE_MAX {
+						cache.clear();
+					}
+				}
+				cache.insert(
+					hash,
+					(project.clone(), environment.clone(), now + API_KEY_CACHE_TTL),
+				);
+			}
+
 			return Ok(Principal {
 				project,
 				environment,

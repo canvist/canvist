@@ -1,4 +1,4 @@
-//! Compact, linear-time PikeVM regular expression engine for input and paste
+//! Compact, linear-time `PikeVM` regular expression engine for input and paste
 //! rules.
 //!
 //! Supports the full syntax extensions use (anchors `^`/`$`, `.`, literals,
@@ -375,9 +375,8 @@ impl<'a> Parser<'a> {
 				&& self.chars.get(self.pos + 1).is_some_and(|&next| next != ']')
 			{
 				self.next(); // consume '-'
-				let end = match self.parse_class_item()? {
-					ClassItem::Single(c) => c,
-					_ => return Err("invalid character class range".to_owned()),
+				let ClassItem::Single(end) = self.parse_class_item()? else {
+					return Err("invalid character class range".to_owned());
 				};
 				if end < start {
 					return Err("character class range out of order".to_owned());
@@ -477,27 +476,12 @@ fn compile_expr(expr: &Expr, out: &mut Vec<Inst>) {
 				compile_expr(body, out);
 			}
 
-			match max {
-				Some(upper) => {
-					for _ in *min..*upper {
-						let split_pc = out.len();
-						out.push(Inst::Split(0, 0));
-						let body_start = out.len();
-						compile_expr(body, out);
-						let after = out.len();
-						out[split_pc] = if *greedy {
-							Inst::Split(body_start, after)
-						} else {
-							Inst::Split(after, body_start)
-						};
-					}
-				}
-				None => {
+			if let Some(upper) = max {
+				for _ in *min..*upper {
 					let split_pc = out.len();
 					out.push(Inst::Split(0, 0));
 					let body_start = out.len();
 					compile_expr(body, out);
-					out.push(Inst::Jmp(split_pc));
 					let after = out.len();
 					out[split_pc] = if *greedy {
 						Inst::Split(body_start, after)
@@ -505,6 +489,18 @@ fn compile_expr(expr: &Expr, out: &mut Vec<Inst>) {
 						Inst::Split(after, body_start)
 					};
 				}
+			} else {
+				let split_pc = out.len();
+				out.push(Inst::Split(0, 0));
+				let body_start = out.len();
+				compile_expr(body, out);
+				out.push(Inst::Jmp(split_pc));
+				let after = out.len();
+				out[split_pc] = if *greedy {
+					Inst::Split(body_start, after)
+				} else {
+					Inst::Split(after, body_start)
+				};
 			}
 		}
 	}
@@ -560,7 +556,7 @@ impl Regex {
 		}
 	}
 
-	/// Execute the PikeVM starting at byte offset `start_from` in `text`.
+	/// Execute the `PikeVM` starting at byte offset `start_from` in `text`.
 	/// Returns leftmost-first match with capture slots when `track_captures` is
 	/// true, or an empty `Captures` on match when false.
 	fn run(&self, text: &str, start_from: usize, track_captures: bool) -> Option<Captures> {
