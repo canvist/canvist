@@ -147,8 +147,10 @@ pub fn sort_small_by_key<T, K: Ord>(slice: &mut [T], mut key: impl FnMut(&T) -> 
 	}
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 const SMALL_SORT_LIMIT: usize = 16;
 
+#[cfg(any(target_arch = "wasm32", test))]
 fn sift_down_block_id(slice: &mut [BlockId], mut root: usize, end: usize) {
 	loop {
 		let left = root * 2 + 1;
@@ -177,9 +179,8 @@ fn sift_down_block_id(slice: &mut [BlockId], mut root: usize, end: usize) {
 	}
 }
 
-/// Compact O(N log N) in-place sort for [`BlockId`] slices without
-/// instantiating `core::slice::sort::unstable` (`ipnsort`).
-pub fn sort_block_ids(ids: &mut [BlockId]) {
+#[cfg(any(target_arch = "wasm32", test))]
+fn sort_block_ids_compact(ids: &mut [BlockId]) {
 	let len = ids.len();
 
 	if len <= SMALL_SORT_LIMIT {
@@ -195,5 +196,31 @@ pub fn sort_block_ids(ids: &mut [BlockId]) {
 	for end in (1..len).rev() {
 		ids.swap(0, end);
 		sift_down_block_id(ids, 0, end);
+	}
+}
+
+/// Compact O(N log N) in-place sort for [`BlockId`] slices without
+/// instantiating `core::slice::sort::unstable` (`ipnsort`) on `wasm32`.
+pub fn sort_block_ids(ids: &mut [BlockId]) {
+	#[cfg(target_arch = "wasm32")]
+	{
+		sort_block_ids_compact(ids);
+	}
+
+	#[cfg(not(target_arch = "wasm32"))]
+	{
+		ids.sort_unstable();
+	}
+}
+
+#[cfg(test)]
+mod sort_tests {
+	use super::*;
+
+	#[test]
+	fn compact_sort_matches_std_order() {
+		let mut ids: Vec<BlockId> = (0..40).rev().map(|seq| BlockId::new(1, seq)).collect();
+		sort_block_ids_compact(&mut ids);
+		assert!(ids.windows(2).all(|pair| pair[0] <= pair[1]));
 	}
 }

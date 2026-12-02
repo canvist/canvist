@@ -42,7 +42,26 @@ impl TouchedSet {
 	}
 
 	fn extend(&mut self, ids: impl IntoIterator<Item = BlockId>) {
-		for id in ids {
+		let iter = ids.into_iter();
+		let (hint, _) = iter.size_hint();
+
+		if let Self::Small { buf, len } = self
+			&& (*len as usize) + hint > buf.len()
+		{
+			let mut set = FxHashSet::default();
+			set.reserve((*len as usize) + hint);
+			set.extend(buf[..*len as usize].iter().copied());
+			*self = Self::Large(set);
+		}
+
+		if let Self::Large(set) = self {
+			set.reserve(hint);
+			set.extend(iter);
+
+			return;
+		}
+
+		for id in iter {
 			self.insert(id);
 		}
 	}

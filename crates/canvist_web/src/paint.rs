@@ -69,9 +69,6 @@ extern "C" {
 	fn set_word_spacing(this: &TextContext, value: &str);
 
 	#[wasm_bindgen(method, setter = letterSpacing)]
-	fn set_letter_spacing(this: &TextContext, value: &str);
-
-	#[wasm_bindgen(method, setter = letterSpacing)]
 	fn set_letter_spacing_val(this: &TextContext, value: &JsValue);
 
 	#[wasm_bindgen(method, setter = direction)]
@@ -472,7 +469,8 @@ impl Painter {
 		if letter_spacing == 0.0 {
 			text.set_letter_spacing_val(&self.cache.zero_spacing);
 		} else {
-			text.set_letter_spacing(&format!("{}px", canvist_layout::css_number(letter_spacing)));
+			let value = format!("{}px", canvist_layout::css_number(letter_spacing));
+			text.set_letter_spacing_val(&JsValue::from_str(&value));
 		}
 
 		self.cache.state.letter_spacing = Some(spacing);
@@ -548,9 +546,10 @@ impl Painter {
 	fn checkbox(&mut self, rect: Rect, checked: bool) {
 		let rect = self.snap(rect);
 		self.cache.state.fill = None;
+		let text: &TextContext = self.context.unchecked_ref();
 
 		if checked {
-			self.context.set_fill_style_str(CHECKBOX_FILL);
+			text.set_fill_style_val(&JsValue::from_str(CHECKBOX_FILL));
 			self.fill_rect(rect, CHECKBOX_RADIUS as f32);
 		}
 
@@ -561,7 +560,8 @@ impl Painter {
 			rect.width - 1.0,
 			rect.height - 1.0,
 		);
-		self.context.set_stroke_style_str(CHECKBOX_BORDER);
+		let text: &TextContext = self.context.unchecked_ref();
+		text.set_stroke_style_val(&JsValue::from_str(CHECKBOX_BORDER));
 		self.context.set_line_width(1.0);
 		self.rounded_path(inner, CHECKBOX_RADIUS as f32 - 0.5);
 		self.context.stroke();

@@ -187,20 +187,17 @@ export class CanvasMeasurer implements HostMeasurer {
 			})),
 		];
 
-		// Collect every font id used in this batch that hasn't been resolved yet,
-		// so box metrics, face resolution, and ligature detection share ONE DOM
-		// append/layout/remove pass instead of 2N+1 sequential reflows.
-		const unresolvedIds: number[] = [];
-		const seenUnresolved = new Set<number>();
+		const unresolved = new Set<number>();
+
 		for (let i = 0; i < fonts.length; i += 1) {
 			const id = fonts[i] ?? 0;
-			if (!this.#resolved.has(id) && !seenUnresolved.has(id)) {
-				seenUnresolved.add(id);
-				unresolvedIds.push(id);
+
+			if (!this.#resolved.has(id)) {
+				unresolved.add(id);
 			}
 		}
 
-		for (const box of this.#probeAndResolve(boxes, unresolvedIds)) {
+		for (const box of this.#probeAndResolve(boxes, unresolved)) {
 			out.push(box[0], box[1]);
 		}
 
@@ -304,16 +301,13 @@ export class CanvasMeasurer implements HostMeasurer {
 		}
 
 		const document = this.#document;
-		const host = document.createElement("div");
-		host.setAttribute("aria-hidden", "true");
-		host.style.cssText =
-			"position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
+		const host = createProbeHost(document);
 		const spans = segments.map(({ font, segment }) => {
 			const span = document.createElement("div");
-			span.style.cssText =
-				`font:${font};white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
+			span.style.cssText = `font:${font};${PROBE_TEXT_CSS}`;
 			span.textContent = segment;
 			host.append(span);
+
 			return span;
 		});
 		document.body.append(host);
@@ -390,52 +384,46 @@ export class CanvasMeasurer implements HostMeasurer {
 	 */
 	#probeAndResolve(
 		boxes: readonly { font: string; lineHeight: number | null }[],
-		unresolvedIds: readonly number[],
+		unresolvedIds: Iterable<number>,
 	): [number, number][] {
-		if (boxes.length === 0 && unresolvedIds.length === 0) {
+		const ids = Array.isArray(unresolvedIds)
+			? unresolvedIds
+			: Array.from(unresolvedIds);
+
+		if (boxes.length === 0 && ids.length === 0) {
 			return [];
 		}
 
 		const document = this.#document;
-		const host = document.createElement("div");
-		host.setAttribute("aria-hidden", "true");
-		host.style.cssText =
-			"position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
+		const host = createProbeHost(document);
 
 		const rows = boxes.map(({ font, lineHeight }) => {
 			const row = document.createElement("div");
-			// Unitless, as the server-rendered CSS writes it: browsers round a
-			// length and a multiple of the font size to layout units differently.
 			row.style.cssText = `font:${font};line-height:${
 				lineHeight ?? "normal"
-			};white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
+			};${PROBE_TEXT_CSS}`;
 			const baseline = document.createElement("span");
 			baseline.style.cssText = "display:inline-block;width:0;height:0";
 			row.append(baseline, "x");
 			host.append(row);
+
 			return { row, baseline };
 		});
 
-		interface FaceProbe {
-			readonly id: number;
-			readonly css: string;
-			readonly match: RegExpExecArray;
-			readonly faceKey: string;
-			readonly span: HTMLSpanElement;
-		}
 		const faceProbes: FaceProbe[] = [];
 		const ligatureProbeRows = new Map<string, HTMLDivElement[]>();
 
-		for (const id of unresolvedIds) {
+		for (const id of ids) {
 			const css = this.#css(id);
 			const match = /^(\S+ \S+ \S+px) (.+)$/.exec(css);
+
 			if (match === null) {
 				this.#resolved.set(id, { font: css, domWidths: false, ligatures: [] });
 				continue;
 			}
+
 			const span = document.createElement("span");
-			span.style.cssText =
-				`white-space:pre;font:${css};font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
+			span.style.cssText = `font:${css};${PROBE_TEXT_CSS}`;
 			span.textContent = RESOLUTION_SAMPLE;
 			host.append(span);
 
@@ -445,15 +433,17 @@ export class CanvasMeasurer implements HostMeasurer {
 			if (
 				!this.#ligaturesByFace.has(faceKey) && !ligatureProbeRows.has(faceKey)
 			) {
-				const ligRows = LIGATURE_CANDIDATES.map((text) => {
-					const row = document.createElement("div");
-					row.style.cssText =
-						`font:${faceKey};white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0`;
-					row.textContent = text;
-					host.append(row);
-					return row;
-				});
-				ligatureProbeRows.set(faceKey, ligRows);
+				ligatureProbeRows.set(
+					faceKey,
+					LIGATURE_CANDIDATES.map((text) => {
+						const row = document.createElement("div");
+						row.style.cssText = `font:${faceKey};${PROBE_TEXT_CSS}`;
+						row.textContent = text;
+						host.append(row);
+
+						return row;
+					}),
+				);
 			}
 		}
 
@@ -472,13 +462,18 @@ export class CanvasMeasurer implements HostMeasurer {
 
 			range.selectNodeContents(row.lastChild ?? row);
 			const content = range.getBoundingClientRect();
+
 			return [base - (content.top - top), content.bottom - top - base];
 		});
 
 		for (const probe of faceProbes) {
-			const domWidth = probe.span.getBoundingClientRect().width;
-			const face = this.#matchCanvasFace(probe.css, probe.match, domWidth);
+			const face = this.#matchCanvasFace(
+				probe.css,
+				probe.match,
+				probe.span.getBoundingClientRect().width,
+			);
 			let ligatures = this.#ligaturesByFace.get(probe.faceKey);
+
 			if (ligatures === undefined) {
 				const ligRows = ligatureProbeRows.get(probe.faceKey);
 				ligatures = ligRows !== undefined
@@ -486,6 +481,7 @@ export class CanvasMeasurer implements HostMeasurer {
 					: [];
 				this.#ligaturesByFace.set(probe.faceKey, ligatures);
 			}
+
 			this.#resolved.set(probe.id, { ...face, ligatures });
 		}
 
@@ -665,6 +661,26 @@ export interface Ligature {
 	readonly text: string;
 	/** Each inner caret edge, as a share of the ligature's width. */
 	readonly edges: readonly number[];
+}
+
+const PROBE_TEXT_CSS =
+	"white-space:pre;width:max-content;font-kerning:normal;font-variant:normal;letter-spacing:0;word-spacing:0";
+
+function createProbeHost(document: Document): HTMLDivElement {
+	const host = document.createElement("div");
+	host.setAttribute("aria-hidden", "true");
+	host.style.cssText =
+		"position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
+
+	return host;
+}
+
+interface FaceProbe {
+	readonly id: number;
+	readonly css: string;
+	readonly match: RegExpExecArray;
+	readonly faceKey: string;
+	readonly span: HTMLSpanElement;
 }
 
 /** A segment whose advances the DOM supplies, at `at` in the output. */

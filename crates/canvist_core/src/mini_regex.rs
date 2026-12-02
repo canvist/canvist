@@ -13,6 +13,37 @@ use std::ops::Range;
 /// Maximum repetition count allowed in `{n,m}` quantifiers.
 const MAX_REPEAT: usize = 64;
 
+/// Upper exclusive bound of ASCII bytes tracked in `StartSet`'s bitmask.
+const ASCII_LIMIT: u8 = 128;
+
+/// Compact set of characters that can begin a match of an anchored pattern.
+#[derive(Clone, Copy, Debug)]
+struct StartSet {
+	ascii: u128,
+	non_ascii: bool,
+	nullable: bool,
+}
+
+impl StartSet {
+	const EMPTY: Self = Self {
+		ascii: 0,
+		non_ascii: false,
+		nullable: true,
+	};
+
+	fn allows_start(self, text: &str) -> bool {
+		if self.nullable {
+			return true;
+		}
+
+		match text.as_bytes().first() {
+			None => false,
+			Some(&byte) if byte < ASCII_LIMIT => (self.ascii & (1u128 << byte)) != 0,
+			Some(_) => self.non_ascii,
+		}
+	}
+}
+
 /// A compiled regular expression.
 #[derive(Clone, Debug)]
 pub(crate) struct Regex {
@@ -21,6 +52,8 @@ pub(crate) struct Regex {
 	classes: Vec<CharClass>,
 	slots: usize,
 	anchored_start: bool,
+	start_set: StartSet,
+	required_byte: Option<u8>,
 }
 
 /// Capture ranges from one match, indexed by capture group (0 = whole match).
@@ -542,6 +575,144 @@ fn compile_repeat(body: &Expr, min: usize, max: Option<usize>, greedy: bool, out
 	out[split_pc] = split_inst(greedy, body_start, out.len());
 }
 
+fn start_set_for_class(class: &CharClass) -> StartSet {
+	let mut ascii = 0u128;
+
+	for byte in 0..ASCII_LIMIT {
+		if class.matches(char::from(byte)) {
+			ascii |= 1u128 << byte;
+		}
+	}
+
+	let non_ascii = class.negated
+		|| class.items.iter().any(|item| {
+			matches!(
+				*item,
+				ClassItem::NotSpace | ClassItem::NotDigit | ClassItem::NotWord
+			) || matches!(*item, ClassItem::Single(ch) if !ch.is_ascii())
+				|| matches!(*item, ClassItem::Range(_, end) if !end.is_ascii())
+		});
+
+	StartSet {
+		ascii,
+		non_ascii,
+		nullable: false,
+	}
+}
+
+fn merge_start_sets(first: StartSet, second: StartSet) -> StartSet {
+	StartSet {
+		ascii: first.ascii | second.ascii,
+		non_ascii: first.non_ascii || second.non_ascii,
+		nullable: first.nullable || second.nullable,
+	}
+}
+
+fn compute_start_set(expr: &Expr, classes: &[CharClass]) -> StartSet {
+	match expr {
+		Expr::Empty | Expr::AnchorStart | Expr::AnchorEnd => StartSet::EMPTY,
+		Expr::Char(ch) if ch.is_ascii() => {
+			StartSet {
+				ascii: 1u128 << (*ch as u32),
+				non_ascii: false,
+				nullable: false,
+			}
+		}
+		Expr::Char(_) => {
+			StartSet {
+				ascii: 0,
+				non_ascii: true,
+				nullable: false,
+			}
+		}
+		Expr::Any => {
+			StartSet {
+				ascii: !0u128 ^ (1u128 << u32::from(b'\n')),
+				non_ascii: true,
+				nullable: false,
+			}
+		}
+		Expr::Class(idx) => start_set_for_class(&classes[*idx]),
+		Expr::Group { body, .. } => compute_start_set(body, classes),
+		Expr::Concat(items) => compute_concat_start_set(items, classes),
+		Expr::Alt(branches) => {
+			branches.iter().fold(
+				StartSet {
+					ascii: 0,
+					non_ascii: false,
+					nullable: false,
+				},
+				|acc, branch| merge_start_sets(acc, compute_start_set(branch, classes)),
+			)
+		}
+		Expr::Repeat { body, min, .. } => {
+			let mut set = compute_start_set(body, classes);
+
+			if *min == 0 {
+				set.nullable = true;
+			}
+
+			set
+		}
+	}
+}
+
+fn compute_concat_start_set(items: &[Expr], classes: &[CharClass]) -> StartSet {
+	let mut acc = StartSet::EMPTY;
+
+	for item in items {
+		let next = compute_start_set(item, classes);
+		acc.ascii |= next.ascii;
+		acc.non_ascii |= next.non_ascii;
+
+		if !next.nullable {
+			acc.nullable = false;
+
+			return acc;
+		}
+	}
+
+	acc
+}
+
+const RARITY_PUNCTUATION: u8 = 3;
+const RARITY_ALNUM: u8 = 2;
+const RARITY_OTHER: u8 = 1;
+
+/// Rank candidate required literal bytes so rare markdown punctuation beats
+/// common spaces or letters.
+fn byte_rarity(byte: u8) -> u8 {
+	if byte.is_ascii_punctuation() {
+		RARITY_PUNCTUATION
+	} else if byte.is_ascii_alphanumeric() {
+		RARITY_ALNUM
+	} else {
+		RARITY_OTHER
+	}
+}
+
+fn compute_required_byte(expr: &Expr) -> Option<u8> {
+	match expr {
+		Expr::Char(ch) if ch.is_ascii() => Some(*ch as u8),
+		Expr::Group { body, .. } => compute_required_byte(body),
+		Expr::Repeat { body, min, .. } if *min > 0 => compute_required_byte(body),
+		Expr::Concat(items) => {
+			items
+				.iter()
+				.filter_map(compute_required_byte)
+				.max_by_key(|&byte| byte_rarity(byte))
+		}
+		Expr::Alt(branches) => {
+			let first = compute_required_byte(branches.first()?)?;
+			branches[1..]
+				.iter()
+				.all(|branch| compute_required_byte(branch) == Some(first))
+				.then_some(first)
+		}
+		_ => None,
+	}
+}
+
 fn is_anchored_start(expr: &Expr) -> bool {
 	match expr {
 		Expr::AnchorStart => true,
@@ -556,6 +727,12 @@ impl Regex {
 	pub(crate) fn new(pattern: &str) -> Result<Self, String> {
 		let (expr, classes, captures) = Parser::new(pattern).parse()?;
 		let anchored_start = is_anchored_start(&expr);
+		let start_set = if anchored_start {
+			compute_start_set(&expr, &classes)
+		} else {
+			StartSet::EMPTY
+		};
+		let required_byte = compute_required_byte(&expr);
 		let mut program = Vec::new();
 		program.push(Inst::Save(0));
 		compile_expr(&expr, &mut program);
@@ -568,6 +745,8 @@ impl Regex {
 			classes,
 			slots: captures * 2,
 			anchored_start,
+			start_set,
+			required_byte,
 		})
 	}
 
@@ -601,10 +780,25 @@ impl Regex {
 		}
 	}
 
+	/// Fast zero-allocation rejection using the compiled start-byte mask and
+	/// required literal byte before spawning `PikeVM` state.
+	fn prefilter_rejects(&self, text: &str, start_from: usize) -> bool {
+		if self.anchored_start && start_from == 0 && !self.start_set.allows_start(text) {
+			return true;
+		}
+
+		self.required_byte
+			.is_some_and(|required| !text.as_bytes()[start_from..].contains(&required))
+	}
+
 	/// Execute the `PikeVM` starting at byte offset `start_from` in `text`.
 	/// Returns leftmost-first match with capture slots when `track_captures` is
 	/// true, or an empty `Captures` on match when false.
 	fn run(&self, text: &str, start_from: usize, track_captures: bool) -> Option<Captures> {
+		if self.prefilter_rejects(text, start_from) {
+			return None;
+		}
+
 		let mut current: Vec<(usize, Vec<Option<usize>>)> = Vec::new();
 		let mut next: Vec<(usize, Vec<Option<usize>>)> = Vec::new();
 		let mut stack: Vec<(usize, Vec<Option<usize>>)> = Vec::new();
@@ -645,33 +839,22 @@ impl Regex {
 			epoch = advance_epoch(epoch, &mut visited);
 			next.clear();
 
-			for (pc, slots) in current.drain(..) {
-				let inst = &self.program[pc];
-
-				if matches!(inst, Inst::Match) {
-					if !track_captures {
-						return Some(Captures { slots: Vec::new() });
-					}
-
-					best = Some(slots);
-					break;
+			if let Some(matched) = self.step_threads(
+				&mut current,
+				&mut next,
+				&mut stack,
+				next_char,
+				next_pos,
+				text.len(),
+				&mut visited,
+				epoch,
+				track_captures,
+			) {
+				if !track_captures {
+					return Some(Captures { slots: Vec::new() });
 				}
 
-				if let Some(ch) = next_char
-					&& self.inst_matches_char(inst, ch)
-				{
-					self.add_thread(
-						&mut next,
-						&mut stack,
-						pc + 1,
-						next_pos,
-						text.len(),
-						slots,
-						&mut visited,
-						epoch,
-						track_captures,
-					);
-				}
+				best = Some(matched);
 			}
 
 			std::mem::swap(&mut current, &mut next);
@@ -679,10 +862,51 @@ impl Regex {
 			if next_char.is_none() {
 				break;
 			}
+
 			pos = next_pos;
 		}
 
 		best.map(|slots| Captures { slots })
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn step_threads(
+		&self,
+		current: &mut Vec<(usize, Vec<Option<usize>>)>,
+		next: &mut Vec<(usize, Vec<Option<usize>>)>,
+		stack: &mut Vec<(usize, Vec<Option<usize>>)>,
+		next_char: Option<char>,
+		next_pos: usize,
+		text_len: usize,
+		visited: &mut [u32],
+		epoch: u32,
+		track_captures: bool,
+	) -> Option<Vec<Option<usize>>> {
+		for (inst_idx, slots) in current.drain(..) {
+			let inst = &self.program[inst_idx];
+
+			if matches!(inst, Inst::Match) {
+				return Some(slots);
+			}
+
+			if let Some(ch) = next_char
+				&& self.inst_matches_char(inst, ch)
+			{
+				self.add_thread(
+					next,
+					stack,
+					inst_idx + 1,
+					next_pos,
+					text_len,
+					slots,
+					visited,
+					epoch,
+					track_captures,
+				);
+			}
+		}
+
+		None
 	}
 
 	#[allow(clippy::too_many_arguments)]
