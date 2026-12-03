@@ -256,8 +256,19 @@ fn prepare_local_insert_point(stream: &mut TextStream, byte_offset: usize) -> (R
 /// Guarantees Strong Eventual Consistency (identical final text regardless of
 /// delivery order) and maximal non-interleaving of concurrent insertions.
 pub(crate) fn integrate_run(stream: &mut TextStream, run: Run, peers: &PeerTable) -> bool {
+	integrate_run_at_offset(stream, run, peers, false).is_some()
+}
+
+/// Integrate a remote run and, when `compute_offset` is true, return the exact
+/// stream-wide live UTF-8 byte offset where it landed in `O(log runs)`.
+pub(crate) fn integrate_run_at_offset(
+	stream: &mut TextStream,
+	run: Run,
+	peers: &PeerTable,
+	compute_offset: bool,
+) -> Option<usize> {
 	if stream.find_op(run.op_id).is_some() {
-		return false;
+		return None;
 	}
 
 	let insert_pos = if let Some(fast) = try_right_boundary_fast_path(stream, &run, peers) {
@@ -275,6 +286,12 @@ pub(crate) fn integrate_run(stream: &mut TextStream, run: Run, peers: &PeerTable
 		)
 	};
 
+	let live_offset = if compute_offset {
+		stream.live_byte_of_pos(insert_pos, 0)
+	} else {
+		0
+	};
+
 	// Coalesce contiguous remote appends in place when safe.
 	if let RunKind::Text {
 		buf_offset,
@@ -290,12 +307,12 @@ pub(crate) fn integrate_run(stream: &mut TextStream, run: Run, peers: &PeerTable
 			buf_offset,
 			byte_len,
 		) {
-		return true;
+		return Some(live_offset);
 	}
 
 	stream.insert_run_at(insert_pos, run);
 
-	true
+	Some(live_offset)
 }
 
 /// Fast path for streams receiving many concurrent insertions with identical

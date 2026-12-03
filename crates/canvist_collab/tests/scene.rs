@@ -408,8 +408,13 @@ fn a_lent_text_frame_receives_remote_typing() -> TestResult {
 
 #[test]
 fn unknown_types_and_rejected_props_are_ignored_and_kept() -> TestResult {
-	use yrs::Map;
-	use yrs::Transact;
+	use canvist_collab::scene::keys;
+	use canvist_crdt::FracKey as CrdtFracKey;
+	use canvist_crdt::NodeId as CrdtNodeId;
+	use canvist_crdt::PeerId;
+	use canvist_crdt::PropKey as CrdtPropKey;
+	use canvist_crdt::Track as CrdtTrack;
+	use canvist_crdt::Value as CrdtValue;
 
 	let (mut ada, mut grace) = pair();
 	let page = ada.page();
@@ -419,19 +424,42 @@ fn unknown_types_and_rejected_props_are_ignored_and_kept() -> TestResult {
 	// A peer with a richer schema writes a node type and a value this one
 	// does not accept.
 	{
-		let doc = ada.binding.yrs();
-		let nodes = doc.get_or_insert_map("nodes");
-		let mut txn = doc.transact_mut();
-		let Some(yrs::Out::YMap(node)) = nodes.get(&txn, &shape.to_string()) else {
-			panic!("shape map");
-		};
-		let Some(yrs::Out::YMap(props)) = node.get(&txn, "props") else {
-			panic!("props map");
-		};
-		props.insert(&mut txn, "opacity", 7.5);
-		props.insert(&mut txn, "name", "renamed");
-		let blob: yrs::MapRef = nodes.insert(&mut txn, "9.0", yrs::MapPrelim::default());
-		blob.insert(&mut txn, "type", "hologram");
+		let crdt = ada.binding.crdt_mut();
+		let shape_crdt = CrdtNodeId::new(
+			PeerId::new(u64::from(shape.client()) + 1).expect("non-zero"),
+			shape.seq(),
+		);
+		let page_crdt = CrdtNodeId::new(
+			PeerId::new(u64::from(page.client()) + 1).expect("non-zero"),
+			page.seq(),
+		);
+		crdt.set_prop(
+			shape_crdt,
+			CrdtPropKey::Slot(keys::SLOT_OPACITY),
+			CrdtValue::Float(7.5),
+			CrdtTrack::Untracked,
+		);
+		crdt.set_prop(
+			shape_crdt,
+			CrdtPropKey::Slot(keys::SLOT_NAME),
+			CrdtValue::Str("renamed".to_owned()),
+			CrdtTrack::Untracked,
+		);
+		let blob_id = CrdtNodeId::new(PeerId::new(10).expect("non-zero"), 0);
+		crdt.insert_node_with_id(
+			blob_id,
+			page_crdt,
+			CrdtFracKey::from_parts(0, b"a9".to_vec()),
+			keys::KIND_CUSTOM_SCENE,
+			None,
+			CrdtTrack::Untracked,
+		);
+		crdt.set_prop(
+			blob_id,
+			CrdtPropKey::Slot(keys::SLOT_TYPE_NAME),
+			CrdtValue::Str("hologram".to_owned()),
+			CrdtTrack::Untracked,
+		);
 	}
 
 	for update in ada.binding.take_updates() {
@@ -450,10 +478,8 @@ fn unknown_types_and_rejected_props_are_ignored_and_kept() -> TestResult {
 	Ok(())
 }
 
-/// Two peers that seed the same scene under the same client id give every
-/// prop the same item id, so when one edits a prop the other applies the
-/// edit to that prop. (Their bytes can still differ: yrs encodes an
-/// object value's keys in hash order.)
+/// Two peers that seed the same scene under the same client id produce
+/// byte-identical deterministic columnar snapshots and converge on subsequent edits.
 #[test]
 fn seeding_the_same_scene_is_deterministic() -> TestResult {
 	let schema = schema();
@@ -481,8 +507,12 @@ fn seeding_the_same_scene_is_deterministic() -> TestResult {
 		binding.seed(&scene)?;
 		Ok(binding.encode_state(Encoding::V1))
 	};
-	let mut ada = Peer::join(&schema, 2, &seed()?);
-	let mut grace = Peer::join(&schema, 3, &seed()?);
+	let first_bytes = seed()?;
+	let second_bytes = seed()?;
+	assert_eq!(first_bytes, second_bytes);
+
+	let mut ada = Peer::join(&schema, 2, &first_bytes);
+	let mut grace = Peer::join(&schema, 3, &second_bytes);
 	let edits = [
 		Prop::Name("Moon".into()),
 		Prop::Transform(Affine::translate((40.0, 0.0))),
@@ -492,8 +522,6 @@ fn seeding_the_same_scene_is_deterministic() -> TestResult {
 		Prop::Fills(Arc::new([Paint::solid(Color::rgb(59, 44, 245))])),
 	];
 
-	// Were any two seeded keys swapped, editing one of them would land on
-	// the other for Grace.
 	for prop in edits {
 		ada.edit(|transaction| transaction.set(star, prop))?;
 		let updates = ada.binding.take_updates();
@@ -501,5 +529,55 @@ fn seeding_the_same_scene_is_deterministic() -> TestResult {
 		assert_eq!(grace.scene.to_json(), ada.scene.to_json());
 	}
 
+	Ok(())
+}
+
+#[test]
+fn thousand_frame_drag_has_zero_snapshot_leak_and_single_undo() -> TestResult {
+	let (mut ada, mut grace) = pair();
+	let page = ada.page();
+	let shape = ada.edit(|t| rect(t, page, "dragged"));
+	sync(&mut ada, &mut grace);
+
+	let mut after_frame_1 = 0usize;
+
+	for frame in 1..=1_000 {
+		let mut txn = ada.scene.transaction();
+		txn.set(
+			shape,
+			Prop::Transform(Affine::translate((
+				f64::from(frame),
+				f64::from(frame) * 0.5,
+			))),
+		)?;
+		let commit = txn.commit();
+		let track = if frame == 1 {
+			Track::Step
+		} else {
+			Track::Merge
+		};
+		ada.binding.apply_local(&mut ada.scene, &commit, track)?;
+		let updates = ada.binding.take_updates();
+		grace.receive(&updates);
+
+		if frame == 1 {
+			after_frame_1 = ada.binding.encode_state(Encoding::V1).len();
+		}
+	}
+
+	let after = ada.binding.encode_state(Encoding::V1).len();
+	assert!(
+		after.saturating_sub(after_frame_1) <= 8,
+		"drag leaked snapshot bytes: after_frame_1={after_frame_1} after={after}"
+	);
+	assert_eq!(ada.scene.to_json(), grace.scene.to_json());
+
+	ada.binding.undo(&mut ada.scene, None)?;
+	sync(&mut ada, &mut grace);
+	assert_eq!(
+		ada.scene.node(shape).expect("shape").props().transform,
+		Affine::IDENTITY
+	);
+	assert_eq!(ada.scene.to_json(), grace.scene.to_json());
 	Ok(())
 }

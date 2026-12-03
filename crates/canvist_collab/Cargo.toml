@@ -22,6 +22,7 @@ scene = ["dep:canvist_scene"]
 sync = ["yrs/sync"]
 
 [dependencies]
+canvist_crdt = { workspace = true }
 canvist_model = { workspace = true }
 canvist_scene = { workspace = true, optional = true }
 rustc-hash = { workspace = true, features = ["std"] }
@@ -38,6 +39,11 @@ proptest = { workspace = true, features = ["std"] }
 [[bench]]
 name = "collab"
 harness = false
+
+[[bench]]
+name = "scene"
+harness = false
+required-features = ["scene"]
 
 [[test]]
 name = "scene"
