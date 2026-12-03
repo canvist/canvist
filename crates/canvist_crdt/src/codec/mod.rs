@@ -292,6 +292,49 @@ impl Writer {
 	}
 }
 
+/// Exact LEB128 byte length of an unsigned 64-bit integer.
+pub(crate) const fn var_u64_len(mut value: u64) -> usize {
+	let mut len = 1usize;
+
+	while value >= 0x80 {
+		value >>= 7;
+		len += 1;
+	}
+
+	len
+}
+
+const fn var_i64_len(value: i64) -> usize {
+	let zigzag = ((value << 1) ^ (value >> 63)) as u64;
+	var_u64_len(zigzag)
+}
+
+/// Exact encoded wire size of `value` without allocating.
+pub(crate) fn encoded_value_size(value: &Value) -> usize {
+	match value {
+		Value::Null => 1,
+		Value::Bool(_) => 2,
+		Value::Int(number) => 1 + var_i64_len(*number),
+		Value::Float(_) => 1 + 8,
+		Value::Str(text) => 1 + var_u64_len(text.len() as u64) + text.len(),
+		Value::Bytes(blob) => 1 + var_u64_len(blob.len() as u64) + blob.len(),
+		Value::Transform(_) => 1 + 6 * 8,
+		Value::Size(..) => 1 + 2 * 8,
+		Value::Color(_) => 1 + 4,
+		Value::List(items) => {
+			1 + var_u64_len(items.len() as u64)
+				+ items.iter().map(encoded_value_size).sum::<usize>()
+		}
+		Value::Map(entries) => {
+			1 + var_u64_len(entries.len() as u64)
+				+ entries
+					.iter()
+					.map(|(k, v)| var_u64_len(k.len() as u64) + k.len() + encoded_value_size(v))
+					.sum::<usize>()
+		}
+	}
+}
+
 /// Budget-enforced binary LEB128 reader.
 pub(crate) struct Reader<'a> {
 	data: &'a [u8],

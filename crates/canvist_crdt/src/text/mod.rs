@@ -621,8 +621,15 @@ impl TextStream {
 		slices::canonical_runs(self)
 	}
 
-	/// Verify internal peer type import usage cleanly.
-	pub(crate) fn _peer_marker(_: PeerIdx) {}
+	/// Mark every [`PeerIdx`] still referenced by runs or marks in this stream.
+	pub(crate) fn collect_referenced_peers(&self, used: &mut [bool]) {
+		slices::collect_referenced_peers(self, used);
+	}
+
+	/// Rewrite every internal [`PeerIdx`] in this stream through `remap`.
+	pub(crate) fn remap_peers(&mut self, remap: &[PeerIdx]) {
+		slices::remap_peers(self, remap);
+	}
 }
 
 struct RunIter<'a> {

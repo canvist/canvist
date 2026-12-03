@@ -256,7 +256,8 @@ impl Connection {
 			);
 		}
 
-		self.send_batch(greeting).await
+		self.send_batch(greeting.into_iter().map(axum::body::Bytes::from_owner))
+			.await
 	}
 
 	async fn send(&mut self, bytes: impl Into<axum::body::Bytes>) -> Result<(), End> {

@@ -224,6 +224,21 @@ impl AwarenessDelta {
 	}
 }
 
+/// Exact wire byte size of a single-entry [`AwarenessDelta`] for `(peer_id, presence)`
+/// without allocating or cloning the presence payload.
+pub fn encoded_presence_size(peer_id: PeerId, presence: &PeerPresence) -> usize {
+	let entry_bytes = crate::codec::var_u64_len(peer_id.get())
+		+ crate::codec::var_u64_len(u64::from(presence.clock))
+		+ 1
+		+ presence
+			.state
+			.as_ref()
+			.map_or(0, crate::codec::encoded_value_size);
+
+	// 1 byte for the entry-count varint (`1`).
+	1 + entry_bytes
+}
+
 fn write_awareness_delta(writer: &mut Writer, delta: &AwarenessDelta) {
 	writer.write_var_usize(delta.entries.len());
 

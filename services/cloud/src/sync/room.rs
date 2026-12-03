@@ -46,15 +46,19 @@ use crate::store::StoreError;
 pub type PeerId = u64;
 
 /// Messages queued per peer before a slow peer is disconnected to resync.
-/// The ring is allocated up front, about 64 bytes a slot, so it is a fixed
-/// cost of every loaded room: 128 slots is 8 KiB.
-const FANOUT_CAPACITY: usize = 128;
+/// Sized to match `hocuspocus::OUTBOX` (`1,024`) so multi-agent bursts do not
+/// trigger lag-disconnect storms on slower subscribers.
+const FANOUT_CAPACITY: usize = 1_024;
 /// Pending updates merged into one stored row, at most.
 const MERGE_CHUNK: usize = 64;
 /// Editors named in one webhook, at most.
 const MAX_EDITORS: usize = 32;
-/// Bound readiness scans even when each retained update is tiny.
-const MAX_RETAINED_UPDATES: usize = 128;
+/// Bound readiness scans even when each retained update is tiny, while giving
+/// concurrent multi-agent swarms 8× more out-of-order headroom.
+const MAX_RETAINED_UPDATES: usize = 1_024;
+/// Peer table threshold above which compaction runs `compact_epoch()` even with
+/// connected peers so ephemeral agent churn never hits `DecodeLimits::max_peers`.
+const EPOCH_COMPACT_PEER_THRESHOLD: usize = 50_000;
 
 /// What a room sends its peers.
 #[derive(Clone, Debug)]
@@ -113,6 +117,14 @@ impl std::fmt::Debug for Room {
 	}
 }
 
+#[derive(Default)]
+enum AwarenessCache {
+	#[default]
+	Uncached,
+	Empty,
+	Encoded(Arc<[u8]>),
+}
+
 struct RoomState {
 	doc: CrdtDoc,
 	/// Input charges since the last time `doc.pending_count()` drained to zero.
@@ -135,6 +147,12 @@ struct RoomState {
 	/// The month this document was last admitted for, so sessions after
 	/// the first skip the store.
 	admitted: Option<Month>,
+	/// Cached encoded `SyncStep1` frame invalidated on document mutation.
+	cached_step1: Option<Arc<[u8]>>,
+	/// Cached encoded full `SyncStep2` snapshot for empty/stale joiners.
+	cached_full_step2: Option<Arc<[u8]>>,
+	/// Cached encoded awareness snapshot invalidated on presence mutation.
+	cached_awareness: AwarenessCache,
 }
 
 /// A peer's membership of a room.
@@ -170,6 +188,9 @@ impl Room {
 				idle_since: Some(Instant::now()),
 				changes: None,
 				admitted: None,
+				cached_step1: None,
+				cached_full_step2: None,
+				cached_awareness: AwarenessCache::Uncached,
 			}),
 			fanout,
 			loaded: OnceCell::new(),
@@ -253,14 +274,23 @@ impl Room {
 
 	/// Count `peer` out and withdraw its presence.
 	pub fn leave(&self, peer: PeerId) {
-		let mut state = self.lock();
+		let removal = {
+			let mut state = self.lock();
+			let removal = state.awareness.remove_peer(peer);
 
-		if let Some(removal) = state.awareness.remove_peer(peer) {
+			if removal.is_some() {
+				state.cached_awareness = AwarenessCache::Uncached;
+			}
+
+			if self.peers.fetch_sub(1, Ordering::SeqCst) == 1 {
+				state.idle_since = Some(Instant::now());
+			}
+
+			removal
+		};
+
+		if let Some(removal) = removal {
 			self.send(None, protocol::awareness(removal));
-		}
-
-		if self.peers.fetch_sub(1, Ordering::SeqCst) == 1 {
-			state.idle_since = Some(Instant::now());
 		}
 	}
 
@@ -279,20 +309,58 @@ impl Room {
 		self.peers.load(Ordering::SeqCst)
 	}
 
-	/// Sync step 1 carrying the room's version vector.
-	pub fn step1(&self) -> Vec<u8> {
-		protocol::step1(&self.lock().doc.version_vector())
+	/// Sync step 1 carrying the room's version vector, cached across concurrent
+	/// joiners until the document changes.
+	pub fn step1(&self) -> Arc<[u8]> {
+		let mut state = self.lock();
+
+		if let Some(cached) = &state.cached_step1 {
+			return Arc::clone(cached);
+		}
+
+		let encoded: Arc<[u8]> = protocol::step1(&state.doc.version_vector()).into();
+		state.cached_step1 = Some(Arc::clone(&encoded));
+		encoded
 	}
 
-	/// Sync step 2: what a peer with `state` is missing.
-	pub fn step2(&self, state: &VersionVector) -> Vec<u8> {
-		let update = self.lock().doc.encode_diff(state);
-		protocol::step2(update)
+	/// Sync step 2: what a peer with `state` is missing. Empty or pre-epoch
+	/// joiners share a cached full snapshot frame zero-copy.
+	pub fn step2(&self, remote: &VersionVector) -> Arc<[u8]> {
+		let mut state = self.lock();
+
+		if remote.is_empty() || remote.epoch < state.doc.epoch() {
+			if let Some(cached) = &state.cached_full_step2 {
+				return Arc::clone(cached);
+			}
+
+			let encoded: Arc<[u8]> = protocol::step2(state.doc.encode_snapshot()).into();
+			state.cached_full_step2 = Some(Arc::clone(&encoded));
+			return encoded;
+		}
+
+		protocol::step2(state.doc.encode_diff(remote)).into()
 	}
 
-	/// Every peer's presence, if anyone published some.
-	pub fn awareness(&self) -> Option<Vec<u8>> {
-		self.lock().awareness.snapshot().map(protocol::awareness)
+	/// Active peer presence snapshot, cached across concurrent joiners until
+	/// awareness changes.
+	pub fn awareness(&self) -> Option<Arc<[u8]>> {
+		let mut state = self.lock();
+
+		match &state.cached_awareness {
+			AwarenessCache::Encoded(cached) => return Some(Arc::clone(cached)),
+			AwarenessCache::Empty => return None,
+			AwarenessCache::Uncached => {}
+		}
+
+		let encoded = state
+			.awareness
+			.snapshot()
+			.map(|delta| Arc::<[u8]>::from(protocol::awareness(delta)));
+		state.cached_awareness = match &encoded {
+			Some(bytes) => AwarenessCache::Encoded(Arc::clone(bytes)),
+			None => AwarenessCache::Empty,
+		};
+		encoded
 	}
 
 	/// The whole document as one columnar snapshot (`CVSN`).
@@ -312,40 +380,12 @@ impl Room {
 		validate::check(update, limits.max_update_bytes)?;
 		let mut state = self.lock();
 
-		// Only hash for replay deduplication when updates are currently retained;
-		// on the common in-order path `retained` is empty and no SHA-256 is needed.
-		let mut fingerprint = None;
-
-		if !state.retained.is_empty() {
-			let fp: [u8; 32] = Sha256::digest(update).into();
-
-			if state.retained.contains_key(&fp) {
-				return Ok(false);
-			}
-
-			fingerprint = Some(fp);
-		}
-
-		let admitted_bytes = state
-			.size
-			.checked_add(state.retained_bytes)
-			.and_then(|bytes| bytes.checked_add(update.len()));
-
-		if state.retained.len() >= MAX_RETAINED_UPDATES
-			|| admitted_bytes.is_none_or(|bytes| bytes > limits.max_document_bytes)
-		{
-			return Err(Rejected::DocumentFull);
-		}
-
-		let delta = state
-			.integrate(update, fingerprint)
-			.map_err(|_| Rejected::Malformed)?;
-
-		if delta.is_empty() {
+		let Some(delta) = state.admit_and_integrate(update, limits)? else {
 			return Ok(false);
-		}
+		};
 
 		state.size += delta.len();
+		state.invalidate_doc_caches();
 		state.note_change(editor);
 
 		if self.fanout.receiver_count() > 0 {
@@ -359,12 +399,62 @@ impl Room {
 		Ok(true)
 	}
 
-	/// Merge `peer`'s awareness `update` and broadcast what changed to the
-	/// other peers without echoing back to the sender.
-	pub fn apply_awareness(&self, peer: PeerId, update: AwarenessDelta) {
-		let mut state = self.lock();
+	/// Apply a batch of updates (e.g. a concurrent multi-agent burst) under one
+	/// room lock and broadcast a single coalesced delta frame instead of `N`
+	/// individual frames.
+	pub fn apply_batch(
+		&self,
+		peer: Option<PeerId>,
+		editor: &Arc<str>,
+		updates: &[&[u8]],
+		limits: Limits,
+	) -> Result<bool, Rejected> {
+		for &update in updates {
+			validate::check(update, limits.max_update_bytes)?;
+		}
 
-		if let Some(accepted) = state.awareness.apply(peer, update) {
+		let mut state = self.lock();
+		let mut integrated = Vec::new();
+
+		for &update in updates {
+			if let Some(delta) = state.admit_and_integrate(update, limits)? {
+				integrated.push(delta);
+			}
+		}
+
+		if integrated.is_empty() {
+			return Ok(false);
+		}
+
+		let merged = coalesce_deltas(integrated);
+		state.size += merged.len();
+		state.invalidate_doc_caches();
+		state.note_change(editor);
+
+		if self.fanout.receiver_count() > 0 {
+			let encoded = protocol::update_bytes(&merged);
+			self.send(peer, encoded);
+		}
+
+		state.pending.push(merged);
+		Ok(true)
+	}
+
+	/// Merge `peer`'s awareness `update` and broadcast what changed to the
+	/// other peers without holding the document mutex during fanout.
+	pub fn apply_awareness(&self, peer: PeerId, update: AwarenessDelta) {
+		let accepted = {
+			let mut state = self.lock();
+			let accepted = state.awareness.apply(peer, update);
+
+			if accepted.is_some() {
+				state.cached_awareness = AwarenessCache::Uncached;
+			}
+
+			accepted
+		};
+
+		if let Some(accepted) = accepted {
 			self.send(Some(peer), protocol::awareness(accepted));
 		}
 	}
@@ -537,13 +627,19 @@ impl Room {
 
 	/// Fold the stored updates into a snapshot of the current state. The
 	/// caller holds the persist claim.
+	///
+	/// Reclaims dead text bytes via live-safe `compact_gc()`, and runs full
+	/// `compact_epoch()` (pruning dead ephemeral peer IDs from `PeerTable` and
+	/// `VersionVector`) when no peers are connected or when ephemeral churn
+	/// crosses [`EPOCH_COMPACT_PEER_THRESHOLD`].
 	pub(super) async fn compact(&self, store: &Store) -> Result<(), StoreError> {
 		if self.is_closed() {
 			return Ok(());
 		}
 
 		let (snapshot, through) = {
-			let state = self.lock();
+			let mut state = self.lock();
+			state.compact_in_memory(self.peers() == 0);
 			(state.doc.encode_snapshot(), state.last_seq)
 		};
 		store.compact(&self.key, &snapshot, through).await?;
@@ -554,7 +650,68 @@ impl Room {
 	}
 }
 
+fn coalesce_deltas(mut deltas: Vec<Vec<u8>>) -> Vec<u8> {
+	if deltas.len() == 1 {
+		return deltas.pop().unwrap_or_default();
+	}
+
+	let slices: Vec<&[u8]> = deltas.iter().map(Vec::as_slice).collect();
+	canvist_crdt::merge_updates(&slices, DecodeLimits::relay_default())
+		.unwrap_or_else(|_| deltas.pop().unwrap_or_default())
+}
+
 impl RoomState {
+	fn invalidate_doc_caches(&mut self) {
+		self.cached_step1 = None;
+		self.cached_full_step2 = None;
+	}
+
+	fn compact_in_memory(&mut self, room_is_idle: bool) {
+		if room_is_idle || self.doc.peer_count() > EPOCH_COMPACT_PEER_THRESHOLD {
+			self.doc.compact_epoch();
+			self.invalidate_doc_caches();
+		} else if self.doc.compact_gc() > 0 {
+			self.invalidate_doc_caches();
+		}
+	}
+
+	fn admit_and_integrate(
+		&mut self,
+		update: &[u8],
+		limits: Limits,
+	) -> Result<Option<Vec<u8>>, Rejected> {
+		// Only hash for replay deduplication when updates are currently retained;
+		// on the common in-order path `retained` is empty and no SHA-256 is needed.
+		let mut fingerprint = None;
+
+		if !self.retained.is_empty() {
+			let fp: [u8; 32] = Sha256::digest(update).into();
+
+			if self.retained.contains_key(&fp) {
+				return Ok(None);
+			}
+
+			fingerprint = Some(fp);
+		}
+
+		let admitted_bytes = self
+			.size
+			.checked_add(self.retained_bytes)
+			.and_then(|bytes| bytes.checked_add(update.len()));
+
+		if self.retained.len() >= MAX_RETAINED_UPDATES
+			|| admitted_bytes.is_none_or(|bytes| bytes > limits.max_document_bytes)
+		{
+			return Err(Rejected::DocumentFull);
+		}
+
+		let delta = self
+			.integrate(update, fingerprint)
+			.map_err(|_| Rejected::Malformed)?;
+
+		Ok((!delta.is_empty()).then_some(delta))
+	}
+
 	/// Apply `bytes` into `self.doc` and return the delta that integrated (or
 	/// empty if nothing changed / everything is waiting on causal prerequisites).
 	fn integrate(
@@ -866,5 +1023,123 @@ mod tests {
 			room.lock().doc.block_text(block).as_deref(),
 			Some("hello world")
 		);
+	}
+
+	#[test]
+	fn burst_of_500_agent_updates_does_not_lag_fanout() {
+		let mut seed = doc(1);
+		let (block, first) = create_block(&mut seed, "seed");
+		let room = room();
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+
+		let mut subscriber = room.join();
+		let agent_burst = 500usize;
+
+		for idx in 0..agent_burst {
+			let delta = append_text(&mut seed, block, "x");
+			assert_eq!(apply(&room, &delta, LIMITS), Ok(true));
+			assert!(idx < FANOUT_CAPACITY);
+		}
+
+		for _ in 0..agent_burst {
+			let received = subscriber.receiver.try_recv();
+			assert!(
+				matches!(received, Ok(Fanout::Message { .. })),
+				"subscriber must not lag on a 500-agent burst: {received:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn cached_greetings_and_full_step2_share_arc_until_mutation() {
+		let mut seed = doc(1);
+		let (block, first) = create_block(&mut seed, "hello");
+		let room = room();
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+
+		let step1_a = room.step1();
+		let step1_b = room.step1();
+		assert!(Arc::ptr_eq(&step1_a, &step1_b));
+
+		let empty_vv = VersionVector::default();
+		let step2_a = room.step2(&empty_vv);
+		let step2_b = room.step2(&empty_vv);
+		assert!(Arc::ptr_eq(&step2_a, &step2_b));
+
+		let second = append_text(&mut seed, block, " world");
+		assert_eq!(apply(&room, &second, LIMITS), Ok(true));
+
+		let step1_c = room.step1();
+		let step2_c = room.step2(&empty_vv);
+		assert!(!Arc::ptr_eq(&step1_a, &step1_c));
+		assert!(!Arc::ptr_eq(&step2_a, &step2_c));
+	}
+
+	#[test]
+	fn apply_batch_coalesces_multi_agent_burst_into_one_fanout_frame() {
+		let mut seed = doc(1);
+		let (block, first) = create_block(&mut seed, "doc:");
+		let snap = seed.encode_snapshot();
+		let room = room();
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+
+		let mut subscriber = room.join();
+		let mut agent_deltas = Vec::new();
+
+		for agent_id in 2..=21u64 {
+			let mut agent =
+				CrdtDoc::decode_snapshot(CrdtPeerId::new(agent_id).expect("peer"), &snap)
+					.expect("decode");
+			agent.insert_text(block, 4, &format!("[A{agent_id}]"), Track::Untracked);
+			agent_deltas.push(agent.take_delta());
+		}
+
+		let slices: Vec<&[u8]> = agent_deltas.iter().map(Vec::as_slice).collect();
+		let editor = Arc::from("agent-orchestrator");
+		assert_eq!(room.apply_batch(None, &editor, &slices, LIMITS), Ok(true));
+
+		assert!(matches!(
+			subscriber.receiver.try_recv(),
+			Ok(Fanout::Message { .. })
+		));
+		assert!(subscriber.receiver.try_recv().is_err());
+
+		let final_text = room.lock().doc.block_text(block).expect("text");
+
+		for agent_id in 2..=21u64 {
+			assert!(final_text.contains(&format!("[A{agent_id}]")));
+		}
+	}
+
+	#[test]
+	fn idle_compaction_prunes_ephemeral_agent_peers() {
+		let mut seed = doc(1);
+		let (block, first) = create_block(&mut seed, "");
+		let snap = seed.encode_snapshot();
+		let room = room();
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+
+		for agent_id in 10..60u64 {
+			let mut agent =
+				CrdtDoc::decode_snapshot(CrdtPeerId::new(agent_id).expect("peer"), &snap)
+					.expect("decode");
+			agent.insert_text(block, 0, "a", Track::Untracked);
+			assert_eq!(apply(&room, &agent.take_delta(), LIMITS), Ok(true));
+		}
+
+		assert!(room.lock().doc.peer_count() >= 51);
+
+		// Delete all ephemeral agent text, then run idle compaction.
+		let delete_delta = {
+			let mut state = room.lock();
+			let len = state.doc.block_text(block).map_or(0, |s| s.len());
+			state.doc.delete_text(block, 0, len, Track::Untracked);
+			state.doc.take_delta()
+		};
+		assert!(!delete_delta.is_empty());
+
+		room.lock().compact_in_memory(true);
+		assert_eq!(room.lock().doc.peer_count(), 1);
+		assert_eq!(room.lock().doc.epoch(), 1);
 	}
 }
