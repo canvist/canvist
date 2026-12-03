@@ -530,9 +530,8 @@ async fn delete_document(
 ) -> Result<StatusCode, ApiError> {
 	let principal = app.server_principal(&headers).await?;
 	let key = document_key(&principal, &name)?;
-	app.rooms.discard(&key);
 
-	if app.store.delete(&key).await? {
+	if app.rooms.delete(&key).await? {
 		Ok(StatusCode::NO_CONTENT)
 	} else {
 		Err(ApiError::not_found("no such document"))
