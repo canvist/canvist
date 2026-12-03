@@ -398,7 +398,7 @@ impl VersionVector {
 			.iter()
 			.map(|(&peer, &clock)| (peer, clock))
 			.collect();
-		list.sort_unstable_by_key(|&(peer, _)| peer);
+		crate::sort::sort_unstable_by_key(&mut list, |&(peer, _)| peer);
 
 		list
 	}

@@ -1110,7 +1110,10 @@ impl CrdtDoc {
 			origin_left: left,
 			origin_right: right,
 			deleted: false,
-			kind: text::RunKind::Embed { kind, attrs },
+			kind: text::RunKind::Embed {
+				kind,
+				attrs: Box::new(attrs),
+			},
 		};
 		let changed = text_stream.integrate_run(run, &self.peers);
 

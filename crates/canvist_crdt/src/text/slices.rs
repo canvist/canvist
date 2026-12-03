@@ -1,8 +1,6 @@
 //! Relative anchors, Notion-style `SplitMarker` block slicing, Peritext rich-text
 //! marks, canonical snapshot coalescing, and live/epoch tombstone compaction.
 
-use rustc_hash::FxHashSet;
-
 use crate::peer::NONE_INDEX;
 use crate::peer::OpId;
 use crate::peer::PeerIdx;
@@ -386,7 +384,7 @@ fn collect_live_embed(run: &Run, offset: &mut usize, embeds: &mut Vec<ResolvedEm
 				op_id: run.op_id,
 				offset: *offset,
 				kind: *kind,
-				attrs: attrs.clone(),
+				attrs: (**attrs).clone(),
 			});
 			*offset += EMBED_UTF8_BYTES as usize;
 
@@ -456,7 +454,7 @@ pub(crate) fn slice_marks(
 	}
 
 	active_exclusive.extend(active_overlapping);
-	active_exclusive.sort_by(|left, right| {
+	crate::sort::sort_unstable_by(&mut active_exclusive, |left, right| {
 		(left.start, left.end, left.kind)
 			.cmp(&(right.start, right.end, right.kind))
 			.then_with(|| peers.cmp_op_id(left.id, right.id))
@@ -671,7 +669,7 @@ pub(crate) fn compact_gc(stream: &mut TextStream) -> usize {
 /// tombstone are re-anchored to their immediate surviving predecessor (or
 /// `OpId::ROOT`), allowing dead ephemeral peers to be pruned cleanly.
 pub(crate) fn purge_tombstones(stream: &mut TextStream) -> usize {
-	let pinned: FxHashSet<OpId> = stream
+	let pinned: Vec<OpId> = stream
 		.marks
 		.iter()
 		.flat_map(|mark| [mark.start.op_id, mark.end.op_id])
@@ -699,7 +697,7 @@ pub(crate) fn purge_tombstones(stream: &mut TextStream) -> usize {
 	reclaimed
 }
 
-fn should_keep_during_purge(run: &Run, pinned: &FxHashSet<OpId>) -> bool {
+fn should_keep_during_purge(run: &Run, pinned: &[OpId]) -> bool {
 	!run.deleted
 		|| matches!(run.kind, RunKind::SplitMarker { .. })
 		|| pinned.iter().any(|&op| run.contains_op(op))

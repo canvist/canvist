@@ -8,11 +8,9 @@
 //! using Kleppmann's undo-do-redo move log ordered by [`LamportStamp`], so any
 //! delivery permutation converges to the exact same acyclic tree.
 
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
-
 use rustc_hash::FxHashMap;
 
+use crate::collections::ChildSet;
 use crate::frac::FracKey;
 use crate::peer::LamportStamp;
 use crate::peer::NodeId;
@@ -84,7 +82,7 @@ pub struct TreeNode {
 	/// Fast sorted integer-keyed properties (zero extra allocation on drag updates).
 	pub fast_props: Vec<(u16, LwwRegister<Value>)>,
 	/// Canonically ordered string-keyed attributes.
-	pub named_props: BTreeMap<String, LwwRegister<Value>>,
+	pub named_props: Vec<(String, LwwRegister<Value>)>,
 }
 
 impl TreeNode {
@@ -117,7 +115,11 @@ impl TreeNode {
 
 	/// Look up a string-keyed attribute.
 	pub fn named_prop(&self, name: &str) -> Option<&Value> {
-		let value = &self.named_props.get(name)?.value;
+		let idx = self
+			.named_props
+			.binary_search_by(|(key, _)| key.as_str().cmp(name))
+			.ok()?;
+		let value = &self.named_props[idx].1.value;
 
 		if value.is_null() {
 			return None;
@@ -128,14 +130,17 @@ impl TreeNode {
 
 	/// Set a string-keyed attribute with LWW timestamp check.
 	pub fn set_named_prop(&mut self, name: String, value: Value, stamp: LamportStamp) -> bool {
-		if let Some(existing) = self.named_props.get_mut(&name) {
-			return existing.set(value, stamp);
+		match self
+			.named_props
+			.binary_search_by(|(key, _)| key.as_str().cmp(name.as_str()))
+		{
+			Ok(idx) => self.named_props[idx].1.set(value, stamp),
+			Err(idx) => {
+				self.named_props
+					.insert(idx, (name, LwwRegister::new(value, stamp)));
+				true
+			}
 		}
-
-		self.named_props
-			.insert(name, LwwRegister::new(value, stamp));
-
-		true
 	}
 
 	/// Look up either a fast slot or named property.
@@ -177,7 +182,7 @@ pub struct MovableTree {
 	/// Every known node (live and tombstoned).
 	pub nodes: FxHashMap<NodeId, TreeNode>,
 	/// Ordered live children per parent (`NodeId::ROOT` holds top-level nodes).
-	children: FxHashMap<NodeId, BTreeSet<(FracKey, NodeId)>>,
+	children: FxHashMap<NodeId, ChildSet>,
 	/// Move history ordered strictly ascending by `stamp` for commutative replay.
 	move_log: Vec<MoveEntry>,
 	/// Maximum move log size retained in memory.
@@ -234,14 +239,13 @@ impl MovableTree {
 
 	/// Number of live children directly under `parent`.
 	pub fn child_count(&self, parent: NodeId) -> usize {
-		self.children.get(&parent).map_or(0, BTreeSet::len)
+		self.children.get(&parent).map_or(0, ChildSet::len)
 	}
 
 	/// Return the `index`-th live child of `parent`, if in bounds.
 	pub fn child_at(&self, parent: NodeId, index: usize) -> Option<NodeId> {
 		self.children
 			.get(&parent)?
-			.iter()
 			.nth(index)
 			.map(|(_, child_id)| *child_id)
 	}
@@ -266,15 +270,14 @@ impl MovableTree {
 			return FracKey::between_with_jitter(last, None, jitter);
 		}
 
-		let mut iter = siblings.iter().skip(index - 1);
-		let left = iter.next().map(|(key, _)| key);
-		let right = iter.next().map(|(key, _)| key);
+		let left = siblings.nth(index - 1).map(|(key, _)| key);
+		let right = siblings.nth(index).map(|(key, _)| key);
 
 		FracKey::between_with_jitter(left, right, jitter)
 	}
 
 	/// Generate a [`FracKey`] immediately after `sibling_id` under `parent` in
-	/// `O(log siblings)` time using a `BTreeSet` range query.
+	/// `O(log siblings)` time.
 	pub fn key_after(&self, parent: NodeId, sibling_id: NodeId, jitter: u64) -> FracKey {
 		let Some(sibling_key) = self.nodes.get(&sibling_id).map(|node| &node.key) else {
 			return self.key_at_index(parent, usize::MAX, jitter);
@@ -285,13 +288,7 @@ impl MovableTree {
 		};
 
 		let anchor = (sibling_key.clone(), sibling_id);
-		let next_key = siblings
-			.range((
-				std::ops::Bound::Excluded(anchor),
-				std::ops::Bound::Unbounded,
-			))
-			.next()
-			.map(|(key, _)| key);
+		let next_key = siblings.next_after(&anchor).map(|(key, _)| key);
 
 		FracKey::between_with_jitter(Some(sibling_key), next_key, jitter)
 	}
@@ -308,13 +305,7 @@ impl MovableTree {
 		};
 
 		let anchor = (sibling_key.clone(), sibling_id);
-		let prev_key = siblings
-			.range((
-				std::ops::Bound::Unbounded,
-				std::ops::Bound::Excluded(anchor),
-			))
-			.next_back()
-			.map(|(key, _)| key);
+		let prev_key = siblings.prev_before(&anchor).map(|(key, _)| key);
 
 		FracKey::between_with_jitter(prev_key, Some(sibling_key), jitter)
 	}
@@ -385,7 +376,7 @@ impl MovableTree {
 			stream,
 			slice_start,
 			fast_props: Vec::new(),
-			named_props: BTreeMap::new(),
+			named_props: Vec::new(),
 		};
 
 		self.link(target_parent, key, node_id);
@@ -748,7 +739,7 @@ impl MovableTree {
 	/// Return all node ids sorted canonically by `NodeId` for deterministic encoding.
 	pub fn sorted_node_ids(&self) -> Vec<NodeId> {
 		let mut ids: Vec<NodeId> = self.nodes.keys().copied().collect();
-		ids.sort_unstable();
+		crate::sort::sort_unstable(&mut ids);
 
 		ids
 	}

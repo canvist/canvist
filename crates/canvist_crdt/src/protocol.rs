@@ -355,7 +355,7 @@ impl Awareness {
 			}
 		}
 
-		entries.sort_unstable_by_key(|(peer_id, _)| *peer_id);
+		crate::sort::sort_unstable_by_key(&mut entries, |(peer_id, _)| *peer_id);
 
 		AwarenessDelta { entries }
 	}
@@ -368,7 +368,7 @@ impl Awareness {
 			.filter(|(_, entry)| entry.state.is_some())
 			.map(|(&peer_id, entry)| (peer_id, entry.clone()))
 			.collect();
-		entries.sort_unstable_by_key(|(peer_id, _)| *peer_id);
+		crate::sort::sort_unstable_by_key(&mut entries, |(peer_id, _)| *peer_id);
 
 		AwarenessDelta { entries }
 	}

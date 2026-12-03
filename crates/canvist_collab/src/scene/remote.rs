@@ -352,7 +352,7 @@ impl Reconciler<'_> {
 	fn plan_structure(&self, scene: &Scene, dirty_nodes: &FxHashSet<NodeId>) -> StructurePlan {
 		let affected = self.collect_affected_closure(scene, dirty_nodes);
 		let mut sorted: Vec<NodeId> = affected.into_iter().collect();
-		sorted.sort_unstable();
+		canvist_crdt::sort::sort_unstable(&mut sorted);
 
 		let mut cache: FxHashMap<NodeId, Option<Placement>> = FxHashMap::default();
 		let mut plan = StructurePlan::default();
@@ -464,7 +464,9 @@ impl Reconciler<'_> {
 		}
 
 		let mut order = inserts.to_vec();
-		order.sort_by_key(|&id| (placement_depth(id, placed), id));
+		canvist_crdt::sort::sort_unstable_by_key(&mut order, |&id| {
+			(placement_depth(id, placed), id)
+		});
 		let client = transaction.scene().client();
 		let records = order
 			.into_iter()
@@ -537,7 +539,7 @@ impl Reconciler<'_> {
 			.copied()
 			.filter(|id| !inserted.contains(id) && transaction.scene().contains(*id))
 			.collect();
-		targets.sort_unstable();
+		canvist_crdt::sort::sort_unstable(&mut targets);
 		targets.dedup();
 
 		for id in targets {
@@ -590,7 +592,7 @@ impl Reconciler<'_> {
 		lent: &mut Option<&mut (dyn LentText + 'l)>,
 	) -> Result<(), CollabError> {
 		let mut frame_ids: Vec<NodeId> = text_frames.keys().copied().collect();
-		frame_ids.sort_unstable();
+		canvist_crdt::sort::sort_unstable(&mut frame_ids);
 
 		for frame_id in frame_ids {
 			if inserted.contains(&frame_id) {
@@ -699,7 +701,7 @@ fn all_prop_keys(left: &Props, right: &Props) -> Vec<canvist_scene::PropKey> {
 			.chain(right.overrides.keys())
 			.map(|(target, key)| canvist_scene::PropKey::Override(*target, Box::new(key.clone()))),
 	);
-	keys.sort();
+	canvist_crdt::sort::sort_unstable(&mut keys);
 	keys.dedup();
 
 	keys

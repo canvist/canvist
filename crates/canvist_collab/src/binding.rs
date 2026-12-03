@@ -343,7 +343,7 @@ pub(crate) fn compose(mut first: Commit, second: Commit, doc: &Document) -> Comm
 	first.maps.extend(second.maps);
 	first.touched.extend(second.touched);
 	first.touched.retain(|&id| doc.contains(id));
-	first.touched.sort_unstable();
+	canvist_crdt::sort::sort_unstable(&mut first.touched);
 	first.touched.dedup();
 	first.structural |= second.structural;
 

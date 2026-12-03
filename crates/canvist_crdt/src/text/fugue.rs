@@ -115,7 +115,10 @@ pub(crate) fn local_insert_embed_in_slice(
 		origin_left,
 		origin_right,
 		deleted: false,
-		kind: RunKind::Embed { kind, attrs },
+		kind: RunKind::Embed {
+			kind,
+			attrs: Box::new(attrs),
+		},
 	};
 	stream.insert_run_at(insert_pos, run);
 
@@ -769,7 +772,7 @@ fn extract_run_delete_info(
 		RunKind::Embed { kind, attrs } => {
 			Some(crate::text::RemovedInline::Embed {
 				kind: *kind,
-				attrs: Box::new(attrs.clone()),
+				attrs: attrs.clone(),
 			})
 		}
 		RunKind::SplitMarker { .. } => None,
