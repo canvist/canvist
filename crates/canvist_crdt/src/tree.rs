@@ -11,6 +11,9 @@
 use rustc_hash::FxHashMap;
 
 use crate::collections::ChildSet;
+pub use crate::collections::NamedProps;
+pub use crate::collections::NamedPropsIntoIter;
+pub use crate::collections::NamedPropsIter;
 use crate::frac::FracKey;
 use crate::peer::LamportStamp;
 use crate::peer::NodeId;
@@ -82,7 +85,7 @@ pub struct TreeNode {
 	/// Fast sorted integer-keyed properties (zero extra allocation on drag updates).
 	pub fast_props: Vec<(u16, LwwRegister<Value>)>,
 	/// Canonically ordered string-keyed attributes.
-	pub named_props: Vec<(String, LwwRegister<Value>)>,
+	pub named_props: NamedProps,
 }
 
 impl TreeNode {
@@ -115,11 +118,7 @@ impl TreeNode {
 
 	/// Look up a string-keyed attribute.
 	pub fn named_prop(&self, name: &str) -> Option<&Value> {
-		let idx = self
-			.named_props
-			.binary_search_by(|(key, _)| key.as_str().cmp(name))
-			.ok()?;
-		let value = &self.named_props[idx].1.value;
+		let value = &self.named_props.get(name)?.value;
 
 		if value.is_null() {
 			return None;
@@ -130,17 +129,7 @@ impl TreeNode {
 
 	/// Set a string-keyed attribute with LWW timestamp check.
 	pub fn set_named_prop(&mut self, name: String, value: Value, stamp: LamportStamp) -> bool {
-		match self
-			.named_props
-			.binary_search_by(|(key, _)| key.as_str().cmp(name.as_str()))
-		{
-			Ok(idx) => self.named_props[idx].1.set(value, stamp),
-			Err(idx) => {
-				self.named_props
-					.insert(idx, (name, LwwRegister::new(value, stamp)));
-				true
-			}
-		}
+		self.named_props.set(name, value, stamp)
 	}
 
 	/// Look up either a fast slot or named property.
@@ -376,7 +365,7 @@ impl MovableTree {
 			stream,
 			slice_start,
 			fast_props: Vec::new(),
-			named_props: Vec::new(),
+			named_props: NamedProps::new(),
 		};
 
 		self.link(target_parent, key, node_id);
@@ -761,5 +750,100 @@ impl MovableTree {
 		if siblings.is_empty() {
 			self.children.remove(&parent);
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::peer::PeerId;
+
+	const FRESH_PROP_COUNT: usize = 2_048;
+	const TEST_NODE_KIND: u16 = 100;
+
+	fn make_test_tree(node_id: NodeId, stamp: LamportStamp) -> MovableTree {
+		let mut tree = MovableTree::new();
+		tree.insert_node(
+			node_id,
+			TEST_NODE_KIND,
+			NodeId::ROOT,
+			FracKey::from_index(0),
+			stamp,
+			None,
+			None,
+		);
+
+		tree
+	}
+
+	fn sample_named_props(peer: PeerId) -> Vec<(String, Value, LamportStamp)> {
+		(0..FRESH_PROP_COUNT)
+			.map(|idx| {
+				(
+					format!("attr_{idx:05}"),
+					Value::Int(idx as i64),
+					LamportStamp::new((idx + 2) as u64, peer),
+				)
+			})
+			.collect()
+	}
+
+	fn assert_named_props_lookup_and_order(
+		node: &TreeNode,
+		entries: &[(String, Value, LamportStamp)],
+	) {
+		for (name, expected_value, expected_stamp) in entries {
+			assert_eq!(node.named_prop(name), Some(expected_value));
+			let reg = node.named_props.get(name).expect("register");
+			assert_eq!(&reg.value, expected_value);
+			assert_eq!(reg.stamp, *expected_stamp);
+		}
+
+		assert_eq!(node.named_prop("absent"), None);
+
+		let iterated_keys: Vec<&str> = node
+			.named_props
+			.iter()
+			.map(|(name, _)| name.as_str())
+			.collect();
+		let expected_keys: Vec<&str> = entries.iter().map(|(name, ..)| name.as_str()).collect();
+		assert_eq!(iterated_keys, expected_keys);
+
+		let borrowed_keys: Vec<&str> = (&node.named_props)
+			.into_iter()
+			.map(|(name, _)| name.as_str())
+			.collect();
+		assert_eq!(borrowed_keys, expected_keys);
+	}
+
+	#[test]
+	fn node_named_props_match_across_ascending_and_descending_inserts() {
+		let peer = PeerId::new(1).expect("peer");
+		let node_id = NodeId::new(peer, 1);
+		let init_stamp = LamportStamp::new(1, peer);
+		let entries = sample_named_props(peer);
+
+		let mut asc_tree = make_test_tree(node_id, init_stamp);
+		let mut desc_tree = make_test_tree(node_id, init_stamp);
+
+		for (name, value, stamp) in &entries {
+			assert!(asc_tree.set_prop(node_id, PropKey::Name(name.clone()), value.clone(), *stamp));
+		}
+
+		for (name, value, stamp) in entries.iter().rev() {
+			assert!(desc_tree.set_prop(
+				node_id,
+				PropKey::Name(name.clone()),
+				value.clone(),
+				*stamp,
+			));
+		}
+
+		let asc_node = asc_tree.get(node_id).expect("asc node");
+		let desc_node = desc_tree.get(node_id).expect("desc node");
+
+		assert_eq!(asc_node.named_props.len(), FRESH_PROP_COUNT);
+		assert_eq!(asc_node.named_props, desc_node.named_props);
+		assert_named_props_lookup_and_order(desc_node, &entries);
 	}
 }

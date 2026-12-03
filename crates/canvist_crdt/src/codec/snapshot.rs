@@ -38,6 +38,7 @@ use crate::text::RunKind;
 use crate::text::TextStream;
 use crate::tree::LwwRegister;
 use crate::tree::MovableTree;
+use crate::tree::NamedProps;
 use crate::tree::TreeNode;
 
 const RUN_TAG_TEXT: u8 = 0;
@@ -595,6 +596,52 @@ fn read_tree_nodes(
 	Ok(tree)
 }
 
+/// Sort `(key, value)` pairs by key in ascending order, keeping the last
+/// entry whenever a key repeats.
+///
+/// Fast-paths input that is already strictly ascending with no extra allocation.
+fn sort_and_dedup_last<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
+	let already_sorted = entries.windows(2).all(|pair| {
+		record_intake_work(1);
+		pair[0].0 < pair[1].0
+	});
+
+	if already_sorted {
+		return entries;
+	}
+
+	let mut indexed: Vec<(K, usize, V)> = entries
+		.into_iter()
+		.enumerate()
+		.map(|(pos, (key, value))| {
+			record_intake_work(1);
+
+			(key, pos, value)
+		})
+		.collect();
+
+	crate::sort::sort_unstable_by(&mut indexed, |left, right| {
+		record_intake_work(1);
+		left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1))
+	});
+
+	let mut deduped: Vec<(K, V)> = Vec::with_capacity(indexed.len());
+
+	for (key, _, value) in indexed {
+		record_intake_work(1);
+
+		if let Some(last) = deduped.last_mut()
+			&& last.0 == key
+		{
+			last.1 = value;
+		} else {
+			deduped.push((key, value));
+		}
+	}
+
+	deduped
+}
+
 fn read_stream_directory(
 	reader: &mut Reader<'_>,
 	peers: &PeerTable,
@@ -610,21 +657,11 @@ fn read_stream_directory(
 		let seq = reader.read_var_u32()?;
 		let stream_id = NodeId::new(resolve_peer(peers, peer_slot)?, seq);
 		let range = reader.read_bytes_range()?;
-
-		if ranges
-			.last()
-			.is_none_or(|&(last_id, _)| last_id < stream_id)
-		{
-			ranges.push((stream_id, range));
-		} else {
-			match ranges.binary_search_by_key(&stream_id, |&(id, _)| id) {
-				Ok(idx) => ranges[idx].1 = range,
-				Err(idx) => ranges.insert(idx, (stream_id, range)),
-			}
-		}
+		record_intake_work(1);
+		ranges.push((stream_id, range));
 	}
 
-	Ok(ranges)
+	Ok(sort_and_dedup_last(ranges))
 }
 
 fn resolve_peer(peers: &PeerTable, slot: u32) -> Result<PeerId> {
@@ -762,17 +799,14 @@ fn read_node_fast_props(
 	Ok(fast_props)
 }
 
-fn read_node_named_props(
-	reader: &mut Reader<'_>,
-	peers: &PeerTable,
-) -> Result<Vec<(String, LwwRegister<crate::value::Value>)>> {
+fn read_node_named_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<NamedProps> {
 	let named_count = reader.read_var_usize()?;
 	DecodeLimits::check(
 		"node_named_props",
 		named_count,
 		reader.limits().max_collection_len,
 	)?;
-	let mut named_props: Vec<(String, LwwRegister<crate::value::Value>)> =
+	let mut entries: Vec<(String, LwwRegister<crate::value::Value>)> =
 		Vec::with_capacity(named_count.min(reader.remaining()));
 
 	for _ in 0..named_count {
@@ -781,21 +815,11 @@ fn read_node_named_props(
 		let lamport = reader.read_var_u64()?;
 		let peer = resolve_peer(peers, reader.read_var_u32()?)?;
 		let reg = LwwRegister::new(value, LamportStamp::new(lamport, peer));
-
-		if named_props
-			.last()
-			.is_none_or(|(last_name, _)| last_name.as_str() < name.as_str())
-		{
-			named_props.push((name, reg));
-		} else {
-			match named_props.binary_search_by(|(key, _)| key.as_str().cmp(name.as_str())) {
-				Ok(idx) => named_props[idx].1 = reg,
-				Err(idx) => named_props.insert(idx, (name, reg)),
-			}
-		}
+		record_intake_work(1);
+		entries.push((name, reg));
 	}
 
-	Ok(named_props)
+	Ok(NamedProps::from_sorted_unique(sort_and_dedup_last(entries)))
 }
 
 fn decode_stream_chunk(
@@ -964,4 +988,321 @@ fn read_anchor_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<Ancho
 	let bias = reader.read_bias()?;
 
 	Ok(Anchor::new(resolve_op(peers, peer_slot, clock)?, bias))
+}
+
+#[cfg(test)]
+thread_local! {
+	static INTAKE_WORK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn reset_intake_work() {
+	INTAKE_WORK_STEPS.with(|steps| steps.set(0));
+}
+
+#[cfg(test)]
+fn intake_work() -> usize {
+	INTAKE_WORK_STEPS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn record_intake_work(count: usize) {
+	INTAKE_WORK_STEPS.with(|steps| steps.set(steps.get() + count));
+}
+
+#[cfg(not(test))]
+#[inline]
+const fn record_intake_work(_count: usize) {}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::frac::FracKey;
+	use crate::value::Value;
+
+	const TEST_NODE_KIND: u16 = 100;
+	const SMALL_ENTRY_COUNT: usize = 256;
+	const LARGE_ENTRY_COUNT: usize = 1024;
+	const MAX_STEPS_PER_N_LOG_N: usize = 8;
+
+	fn encode_text_stream_payload(text: &str) -> Vec<u8> {
+		let mut chunk = Writer::new(text.len() + 16);
+		chunk.write_str(text);
+
+		if text.is_empty() {
+			chunk.write_var_usize(0);
+		} else {
+			chunk.write_var_usize(1);
+			chunk.write_u8(RUN_TAG_TEXT);
+			chunk.write_var_u32(1);
+			chunk.write_var_u32(1);
+			chunk.write_var_u32(text.len() as u32);
+		}
+
+		chunk.write_var_usize(0);
+
+		chunk.into_vec()
+	}
+
+	fn write_test_header_and_peer(writer: &mut Writer) {
+		writer.write_raw(&SNAPSHOT_MAGIC);
+		writer.write_u8(FORMAT_VERSION);
+		writer.write_var_u64(0);
+		writer.write_var_u64(1);
+
+		// One peer in the peer table: PeerId(1) at slot 1.
+		writer.write_var_usize(1);
+		writer.write_var_u64(1);
+		writer.write_var_u32(1);
+	}
+
+	fn encode_snapshot_with_named_props(entries: &[(String, i64, u64)]) -> Vec<u8> {
+		let mut writer = Writer::new(entries.len() * 24 + 64);
+		write_test_header_and_peer(&mut writer);
+
+		// One root-level node carrying `entries` as named_props.
+		writer.write_var_usize(1);
+		writer.write_var_u32(1);
+		writer.write_var_u32(1);
+		writer.write_var_u32(u32::from(TEST_NODE_KIND));
+		writer.write_var_u64(1);
+		writer.write_var_u32(1);
+
+		writer.write_var_u32(0);
+		writer.write_var_u32(0);
+		writer.write_frac_key(&FracKey::from_index(0));
+		writer.write_var_u64(1);
+		writer.write_var_u32(1);
+
+		writer.write_u8(0);
+		writer.write_var_u64(0);
+		writer.write_var_usize(0);
+
+		writer.write_var_usize(entries.len());
+
+		for (name, val, lamport) in entries {
+			writer.write_str(name);
+			writer.write_value(&Value::Int(*val));
+			writer.write_var_u64(*lamport);
+			writer.write_var_u32(1);
+		}
+
+		// Empty stream directory.
+		writer.write_var_usize(0);
+
+		writer.into_vec()
+	}
+
+	fn encode_snapshot_with_streams(entries: &[(u32, &str)]) -> Vec<u8> {
+		let mut writer = Writer::new(entries.len() * 24 + 64);
+		write_test_header_and_peer(&mut writer);
+
+		// No tree nodes.
+		writer.write_var_usize(0);
+
+		writer.write_var_usize(entries.len());
+
+		for &(seq, text) in entries {
+			let payload = encode_text_stream_payload(text);
+			writer.write_var_u32(1);
+			writer.write_var_u32(seq);
+			writer.write_bytes(&payload);
+		}
+
+		writer.into_vec()
+	}
+
+	fn max_allowed_steps(count: usize) -> usize {
+		let log2_ceil = usize::BITS - (count - 1).leading_zeros();
+
+		MAX_STEPS_PER_N_LOG_N * count * (log2_ceil as usize)
+	}
+
+	#[test]
+	fn stream_directory_intake_work_is_bounded_for_descending_keys() {
+		let peer = PeerId::new(1).expect("peer");
+
+		for count in [SMALL_ENTRY_COUNT, LARGE_ENTRY_COUNT] {
+			let ascending: Vec<(u32, &str)> = (0..count as u32).map(|seq| (seq, "")).collect();
+			let descending: Vec<(u32, &str)> = ascending.iter().copied().rev().collect();
+
+			let asc_bytes = encode_snapshot_with_streams(&ascending);
+			let desc_bytes = encode_snapshot_with_streams(&descending);
+
+			reset_intake_work();
+			let asc_snap =
+				LazySnapshot::open(peer, &asc_bytes, DecodeLimits::relay_default()).expect("asc");
+			let asc_steps = intake_work();
+
+			reset_intake_work();
+			let desc_snap =
+				LazySnapshot::open(peer, &desc_bytes, DecodeLimits::relay_default()).expect("desc");
+			let desc_steps = intake_work();
+
+			let budget = max_allowed_steps(count);
+			assert_eq!(asc_snap.unhydrated_stream_count(), count);
+			assert_eq!(desc_snap.unhydrated_stream_count(), count);
+			assert!(
+				asc_steps <= budget,
+				"ascending stream directory at n={count} took {asc_steps} steps (budget {budget})"
+			);
+			assert!(
+				desc_steps <= budget,
+				"descending stream directory at n={count} took {desc_steps} steps (budget \
+				 {budget})"
+			);
+		}
+	}
+
+	#[test]
+	fn named_props_intake_work_is_bounded_for_descending_keys() {
+		let peer = PeerId::new(1).expect("peer");
+
+		for count in [SMALL_ENTRY_COUNT, LARGE_ENTRY_COUNT] {
+			let ascending: Vec<(String, i64, u64)> = (0..count)
+				.map(|idx| (format!("prop_{idx:05}"), idx as i64, (idx + 1) as u64))
+				.collect();
+			let descending: Vec<(String, i64, u64)> = ascending.iter().cloned().rev().collect();
+
+			let asc_bytes = encode_snapshot_with_named_props(&ascending);
+			let desc_bytes = encode_snapshot_with_named_props(&descending);
+
+			reset_intake_work();
+			let asc_doc =
+				decode_snapshot(peer, &asc_bytes, DecodeLimits::relay_default()).expect("asc");
+			let asc_steps = intake_work();
+
+			reset_intake_work();
+			let desc_doc =
+				decode_snapshot(peer, &desc_bytes, DecodeLimits::relay_default()).expect("desc");
+			let desc_steps = intake_work();
+
+			let budget = max_allowed_steps(count);
+			let node_id = NodeId::new(peer, 1);
+			assert_eq!(
+				asc_doc.tree().get(node_id).expect("node").named_props.len(),
+				count
+			);
+			assert_eq!(
+				desc_doc
+					.tree()
+					.get(node_id)
+					.expect("node")
+					.named_props
+					.len(),
+				count
+			);
+			assert!(
+				asc_steps <= budget,
+				"ascending named_props at n={count} took {asc_steps} steps (budget {budget})"
+			);
+			assert!(
+				desc_steps <= budget,
+				"descending named_props at n={count} took {desc_steps} steps (budget {budget})"
+			);
+		}
+	}
+
+	const ALPHA_VAL: i64 = 10;
+	const BETA_VAL: i64 = 20;
+	const GAMMA_VAL: i64 = 30;
+	const STALE_ALPHA_VAL: i64 = 111;
+	const STALE_GAMMA_VAL: i64 = 999;
+	const ALPHA_LAMPORT: u64 = 5;
+	const BETA_LAMPORT: u64 = 4;
+	const GAMMA_LAMPORT: u64 = 3;
+	const STALE_ALPHA_LAMPORT: u64 = 88;
+	const STALE_GAMMA_LAMPORT: u64 = 99;
+
+	fn collect_decoded_named_props(doc: &CrdtDoc, node_id: NodeId) -> Vec<(String, Value, u64)> {
+		doc.tree()
+			.get(node_id)
+			.expect("node")
+			.named_props
+			.iter()
+			.map(|(name, reg)| (name.clone(), reg.value.clone(), reg.stamp.lamport))
+			.collect()
+	}
+
+	#[test]
+	fn named_props_intake_matches_across_key_orders_and_duplicate_keys() {
+		let peer = PeerId::new(1).expect("peer");
+		let node_id = NodeId::new(peer, 1);
+
+		let ordered_props = vec![
+			("alpha".to_owned(), ALPHA_VAL, ALPHA_LAMPORT),
+			("beta".to_owned(), BETA_VAL, BETA_LAMPORT),
+			("gamma".to_owned(), GAMMA_VAL, GAMMA_LAMPORT),
+		];
+		let unordered_with_dups = vec![
+			("gamma".to_owned(), STALE_GAMMA_VAL, STALE_GAMMA_LAMPORT),
+			("alpha".to_owned(), STALE_ALPHA_VAL, STALE_ALPHA_LAMPORT),
+			("beta".to_owned(), BETA_VAL, BETA_LAMPORT),
+			("gamma".to_owned(), GAMMA_VAL, GAMMA_LAMPORT),
+			("alpha".to_owned(), ALPHA_VAL, ALPHA_LAMPORT),
+		];
+
+		let asc_doc = decode_snapshot(
+			peer,
+			&encode_snapshot_with_named_props(&ordered_props),
+			DecodeLimits::relay_default(),
+		)
+		.expect("asc props");
+		let dup_doc = decode_snapshot(
+			peer,
+			&encode_snapshot_with_named_props(&unordered_with_dups),
+			DecodeLimits::relay_default(),
+		)
+		.expect("dup props");
+
+		assert_eq!(
+			collect_decoded_named_props(&asc_doc, node_id),
+			collect_decoded_named_props(&dup_doc, node_id),
+		);
+	}
+
+	#[test]
+	fn stream_directory_intake_matches_across_key_orders_and_duplicate_keys() {
+		let peer = PeerId::new(1).expect("peer");
+		let ordered_streams = [(1, "one"), (2, "two"), (3, "three")];
+		let unordered_streams = [
+			(3, "stale-three"),
+			(1, "stale-one"),
+			(2, "two"),
+			(3, "three"),
+			(1, "one"),
+		];
+
+		let mut asc_lazy = LazySnapshot::open(
+			peer,
+			&encode_snapshot_with_streams(&ordered_streams),
+			DecodeLimits::relay_default(),
+		)
+		.expect("asc streams");
+		let mut dup_lazy = LazySnapshot::open(
+			peer,
+			&encode_snapshot_with_streams(&unordered_streams),
+			DecodeLimits::relay_default(),
+		)
+		.expect("dup streams");
+
+		assert_eq!(asc_lazy.unhydrated_stream_count(), ordered_streams.len());
+		assert_eq!(dup_lazy.unhydrated_stream_count(), ordered_streams.len());
+
+		for (seq, expected) in ordered_streams {
+			let stream_id = NodeId::new(peer, seq);
+			let asc_text = asc_lazy
+				.hydrate_stream(stream_id)
+				.expect("hydrate asc")
+				.expect("asc stream")
+				.slice_text(None);
+			let dup_text = dup_lazy
+				.hydrate_stream(stream_id)
+				.expect("hydrate dup")
+				.expect("dup stream")
+				.slice_text(None);
+			assert_eq!(asc_text, expected);
+			assert_eq!(dup_text, expected);
+		}
+	}
 }

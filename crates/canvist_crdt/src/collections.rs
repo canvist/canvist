@@ -11,11 +11,16 @@ use std::collections::BTreeMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::BTreeSet;
 #[cfg(not(target_arch = "wasm32"))]
+use std::collections::btree_map::Entry;
+#[cfg(not(target_arch = "wasm32"))]
 use std::ops::Bound;
 
 use crate::frac::FracKey;
+use crate::peer::LamportStamp;
 use crate::peer::NodeId;
 use crate::peer::OpId;
+use crate::tree::LwwRegister;
+use crate::value::Value;
 
 /// Ordered map from run starting [`OpId`] to its B+ tree leaf index.
 #[derive(Clone, Debug, Default)]
@@ -353,6 +358,242 @@ impl ChunkedChildSet {
 	}
 }
 
+/// Canonically ordered string-keyed LWW properties on a [`TreeNode`](crate::TreeNode).
+///
+/// Backed by `BTreeMap` on native targets for `O(log N)` insertion regardless of
+/// key order, and by a compact sorted vector on `wasm32` to avoid extra B-tree
+/// monomorphizations in browser bundles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NamedProps {
+	#[cfg(not(target_arch = "wasm32"))]
+	inner: BTreeMap<String, LwwRegister<Value>>,
+	#[cfg(target_arch = "wasm32")]
+	inner: VecNamedProps,
+}
+
+impl NamedProps {
+	/// Create an empty property map.
+	pub const fn new() -> Self {
+		Self {
+			#[cfg(not(target_arch = "wasm32"))]
+			inner: BTreeMap::new(),
+			#[cfg(target_arch = "wasm32")]
+			inner: VecNamedProps::new(),
+		}
+	}
+
+	/// Build from entries that are already strictly sorted with unique keys.
+	pub(crate) fn from_sorted_unique(entries: Vec<(String, LwwRegister<Value>)>) -> Self {
+		Self {
+			#[cfg(not(target_arch = "wasm32"))]
+			inner: entries.into_iter().collect(),
+			#[cfg(target_arch = "wasm32")]
+			inner: VecNamedProps::from_sorted_unique(entries),
+		}
+	}
+
+	/// Number of stored named properties.
+	pub fn len(&self) -> usize {
+		self.inner.len()
+	}
+
+	/// Whether no named properties are stored.
+	pub fn is_empty(&self) -> bool {
+		self.inner.is_empty()
+	}
+
+	/// Look up a register by attribute name.
+	pub fn get(&self, name: &str) -> Option<&LwwRegister<Value>> {
+		self.inner.get(name)
+	}
+
+	/// Insert or update a named property with LWW timestamp precedence.
+	pub fn set(&mut self, name: String, value: Value, stamp: LamportStamp) -> bool {
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			match self.inner.entry(name) {
+				Entry::Occupied(mut existing) => existing.get_mut().set(value, stamp),
+				Entry::Vacant(vacant) => {
+					vacant.insert(LwwRegister::new(value, stamp));
+
+					true
+				}
+			}
+		}
+
+		#[cfg(target_arch = "wasm32")]
+		{
+			self.inner.set(name, value, stamp)
+		}
+	}
+
+	/// Iterate over `(name, register)` pairs in ascending lexicographical key order.
+	pub fn iter(&self) -> NamedPropsIter<'_> {
+		NamedPropsIter {
+			inner: self.inner.iter(),
+		}
+	}
+}
+
+/// Ordered iterator over borrowed `(name, register)` entries in [`NamedProps`].
+#[derive(Debug)]
+pub struct NamedPropsIter<'a> {
+	#[cfg(not(target_arch = "wasm32"))]
+	inner: std::collections::btree_map::Iter<'a, String, LwwRegister<Value>>,
+	#[cfg(target_arch = "wasm32")]
+	inner: std::slice::Iter<'a, (String, LwwRegister<Value>)>,
+}
+
+impl<'a> Iterator for NamedPropsIter<'a> {
+	type Item = (&'a String, &'a LwwRegister<Value>);
+
+	fn next(&mut self) -> Option<Self::Item> {
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			self.inner.next()
+		}
+
+		#[cfg(target_arch = "wasm32")]
+		{
+			self.inner.next().map(|(key, value)| (key, value))
+		}
+	}
+
+	fn size_hint(&self) -> (usize, Option<usize>) {
+		self.inner.size_hint()
+	}
+}
+
+impl ExactSizeIterator for NamedPropsIter<'_> {
+	fn len(&self) -> usize {
+		self.inner.len()
+	}
+}
+
+/// Owning ordered iterator over `(name, register)` entries in [`NamedProps`].
+#[derive(Debug)]
+pub struct NamedPropsIntoIter {
+	#[cfg(not(target_arch = "wasm32"))]
+	inner: std::collections::btree_map::IntoIter<String, LwwRegister<Value>>,
+	#[cfg(target_arch = "wasm32")]
+	inner: std::vec::IntoIter<(String, LwwRegister<Value>)>,
+}
+
+impl Iterator for NamedPropsIntoIter {
+	type Item = (String, LwwRegister<Value>);
+
+	fn next(&mut self) -> Option<Self::Item> {
+		self.inner.next()
+	}
+
+	fn size_hint(&self) -> (usize, Option<usize>) {
+		self.inner.size_hint()
+	}
+}
+
+impl ExactSizeIterator for NamedPropsIntoIter {
+	fn len(&self) -> usize {
+		self.inner.len()
+	}
+}
+
+impl<'a> IntoIterator for &'a NamedProps {
+	type IntoIter = NamedPropsIter<'a>;
+	type Item = (&'a String, &'a LwwRegister<Value>);
+
+	fn into_iter(self) -> Self::IntoIter {
+		self.iter()
+	}
+}
+
+impl IntoIterator for NamedProps {
+	type IntoIter = NamedPropsIntoIter;
+	type Item = (String, LwwRegister<Value>);
+
+	fn into_iter(self) -> Self::IntoIter {
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			NamedPropsIntoIter {
+				inner: self.inner.into_iter(),
+			}
+		}
+
+		#[cfg(target_arch = "wasm32")]
+		{
+			NamedPropsIntoIter {
+				inner: self.inner.entries.into_iter(),
+			}
+		}
+	}
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Clone, Debug, Default, PartialEq)]
+struct VecNamedProps {
+	entries: Vec<(String, LwwRegister<Value>)>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl VecNamedProps {
+	const fn new() -> Self {
+		Self {
+			entries: Vec::new(),
+		}
+	}
+
+	const fn from_sorted_unique(entries: Vec<(String, LwwRegister<Value>)>) -> Self {
+		Self { entries }
+	}
+
+	const fn len(&self) -> usize {
+		self.entries.len()
+	}
+
+	const fn is_empty(&self) -> bool {
+		self.entries.is_empty()
+	}
+
+	fn get(&self, name: &str) -> Option<&LwwRegister<Value>> {
+		let idx = self
+			.entries
+			.binary_search_by(|(key, _)| key.as_str().cmp(name))
+			.ok()?;
+
+		Some(&self.entries[idx].1)
+	}
+
+	fn set(&mut self, name: String, value: Value, stamp: LamportStamp) -> bool {
+		if let Some(last) = self.entries.last_mut() {
+			if name.as_str() > last.0.as_str() {
+				self.entries.push((name, LwwRegister::new(value, stamp)));
+
+				return true;
+			}
+
+			if name.as_str() == last.0.as_str() {
+				return last.1.set(value, stamp);
+			}
+		}
+
+		match self
+			.entries
+			.binary_search_by(|(key, _)| key.as_str().cmp(name.as_str()))
+		{
+			Ok(idx) => self.entries[idx].1.set(value, stamp),
+			Err(idx) => {
+				self.entries
+					.insert(idx, (name, LwwRegister::new(value, stamp)));
+
+				true
+			}
+		}
+	}
+
+	fn iter(&self) -> std::slice::Iter<'_, (String, LwwRegister<Value>)> {
+		self.entries.iter()
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use std::collections::BTreeMap;
@@ -475,5 +716,63 @@ mod tests {
 			chunked.iter().cloned().collect::<Vec<_>>(),
 			btree.iter().cloned().collect::<Vec<_>>()
 		);
+	}
+
+	const NAMED_PROP_SAMPLE_COUNT: usize = 64;
+	const STALE_LAMPORTS: u64 = 1;
+	const FRESH_LAMPORTS: u64 = 100;
+	const OVERWRITE_PROP_VALUE: i64 = 999;
+
+	#[test]
+	fn vec_named_props_matches_btree_map() {
+		let peer = PeerId::new(3).expect("peer");
+		let mut vec_props = VecNamedProps::new();
+		let mut btree = BTreeMap::new();
+
+		assert!(vec_props.is_empty());
+
+		for idx in (0..NAMED_PROP_SAMPLE_COUNT).rev() {
+			let key = format!("attr_{idx:03}");
+			let stamp = LamportStamp::new((idx + 2) as u64, peer);
+			let val = Value::Int(idx as i64);
+
+			assert!(vec_props.set(key.clone(), val.clone(), stamp));
+			btree.insert(key, LwwRegister::new(val, stamp));
+		}
+
+		// Stale stamp on an existing key is rejected; newer stamp updates.
+		let stale = LamportStamp::new(STALE_LAMPORTS, peer);
+		let fresh = LamportStamp::new(FRESH_LAMPORTS, peer);
+		assert!(!vec_props.set("attr_010".to_owned(), Value::Int(-1), stale));
+		assert!(vec_props.set(
+			"attr_010".to_owned(),
+			Value::Int(OVERWRITE_PROP_VALUE),
+			fresh,
+		));
+		btree.insert(
+			"attr_010".to_owned(),
+			LwwRegister::new(Value::Int(OVERWRITE_PROP_VALUE), fresh),
+		);
+
+		// Tail fast-path append and tail update.
+		assert!(vec_props.set("zzz".to_owned(), Value::Int(1), stale));
+		assert!(vec_props.set("zzz".to_owned(), Value::Int(2), fresh));
+		btree.insert("zzz".to_owned(), LwwRegister::new(Value::Int(2), fresh));
+
+		assert!(!vec_props.is_empty());
+		assert_eq!(vec_props.len(), btree.len());
+
+		for (key, reg) in &btree {
+			assert_eq!(vec_props.get(key), Some(reg));
+		}
+
+		assert_eq!(vec_props.get("missing"), None);
+
+		let collected: Vec<(String, LwwRegister<Value>)> = vec_props.iter().cloned().collect();
+		let expected: Vec<(String, LwwRegister<Value>)> = btree.into_iter().collect();
+		assert_eq!(collected, expected);
+
+		let rebuilt = VecNamedProps::from_sorted_unique(collected);
+		assert_eq!(rebuilt, vec_props);
 	}
 }
