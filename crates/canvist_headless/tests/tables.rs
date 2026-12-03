@@ -366,4 +366,23 @@ mod ssr {
 		assert!(html.contains(" rowspan=\"2\""), "{html}");
 		Ok(())
 	}
+
+	/// Regression: a table of wide cells over many plain rows once built a
+	/// grid sized by the spans, however small the table. Parsing it and
+	/// laying it out now finishes, and pasting it back out keeps the table.
+	#[test]
+	fn a_table_of_wide_cells_over_many_rows_parses_and_lays_out() -> Result<(), HeadlessError> {
+		let wide = "<td colspan=\"1000\">x</td>".repeat(20);
+		let plain = "<tr><td>x</td></tr>".repeat(100);
+		let doc = engine(1).parse(
+			Format::Html,
+			&format!("<table><tr>{wide}</tr>{plain}</table>"),
+		)?;
+		let html = Renderer::new().html(&doc, 480.0).html;
+
+		assert!(html.contains("<table "), "{html}");
+		let exported = doc.export(Format::Html);
+		assert!(exported.contains("<table"), "{exported}");
+		Ok(())
+	}
 }

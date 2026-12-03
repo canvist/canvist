@@ -125,6 +125,7 @@ pub use table::GridCell;
 pub use table::GridRect;
 pub use table::MAX_COLSPAN;
 pub use table::MAX_ROWSPAN;
+pub use table::MAX_TABLE_SLOTS;
 pub use table::TableMap;
 pub use transaction::Commit;
 pub use transaction::Transaction;
