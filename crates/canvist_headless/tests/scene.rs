@@ -221,6 +221,56 @@ fn failures_carry_stable_codes() -> TestResult {
 	Ok(())
 }
 
+#[test]
+fn an_export_beyond_the_pixel_budget_is_refused() -> TestResult {
+	let doc = doc()?;
+	// The poster's page is 300×200 world units, so a scale of 24 asks for a
+	// 7200×4800 raster: 34,560,000 pixels, more than one raster may hold.
+	let options = ExportOptions {
+		scale: 24.0,
+		..ExportOptions::default()
+	};
+
+	assert!(matches!(
+		doc.export_png(&options),
+		Err(HeadlessError::Paint(_))
+	));
+	Ok(())
+}
+
+#[test]
+fn an_export_the_rasteriser_cannot_render_is_refused() -> TestResult {
+	let doc = doc()?;
+	// A scale of 218.2 asks for a 65,460-pixel-wide raster: still inside 16
+	// bits, but beyond the 65,408 `vello_cpu` can span. It is refused, never
+	// a panic mid-render.
+	let options = ExportOptions {
+		scale: 218.2,
+		..ExportOptions::default()
+	};
+
+	assert!(matches!(
+		doc.export_png(&options),
+		Err(HeadlessError::Paint(_))
+	));
+	Ok(())
+}
+
+#[test]
+fn an_export_inside_the_budget_still_renders() -> TestResult {
+	let doc = doc()?;
+	let options = ExportOptions {
+		scale: 2.0,
+		..ExportOptions::default()
+	};
+
+	let png = doc.export_png(&options)?;
+
+	assert!(png.starts_with(PNG_SIGNATURE));
+	assert_eq!(png_size(&png), Some((600, 400)));
+	Ok(())
+}
+
 #[cfg(feature = "collab")]
 #[test]
 fn a_shared_scene_syncs_with_a_peer() -> TestResult {
