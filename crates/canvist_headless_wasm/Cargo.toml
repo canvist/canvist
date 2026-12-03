@@ -17,20 +17,24 @@ description = "wasm-bindgen bindings for canvist_headless with no DOM, for Node,
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = []
-# Yjs collaboration, for `@canvist/collab`: join, merge, and serve shared
+default = ["document"]
+# Document editing (`WasmEngine` and `WasmDoc`), for `@canvist/headless` and
+# `@canvist/collab`. Disabled by `@canvist/ssr` and `@canvist/scene` so their
+# modules only link the entry points they export.
+document = []
+# Collaboration, for `@canvist/collab`: join, merge, and serve shared
 # documents without native thread locks on single-threaded wasm32.
-collab = ["canvist_headless/collab-local"]
+collab = ["document", "canvist_headless/collab-local"]
 # Canvas scenes, for `@canvist/scene`: a separate, larger module, so the
-# document modules stay small. Scenes are Yjs peers.
-scene = ["collab", "canvist_headless/scene"]
+# document modules stay small. Scenes are CRDT peers.
+scene = ["canvist_headless/collab-local", "canvist_headless/scene"]
 # Server-side rendering, for `@canvist/ssr`: a separate module that renders
 # HTML, CSS, and SVG with parley and its own fonts.
 ssr = ["canvist_headless/ssr"]
 # Every extension, for `@canvist/headless/full`: a second module, so the
 # StarterKit module stays small. The emoji table is not compiled in;
 # `loadEmoji` supplies it.
-full = ["canvist_headless/extras", "dep:canvist_extensions"]
+full = ["document", "canvist_headless/extras", "dep:canvist_extensions"]
 
 [dependencies]
 canvist_extensions = { workspace = true, optional = true, features = ["emoji"] }
