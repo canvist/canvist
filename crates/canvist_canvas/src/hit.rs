@@ -86,7 +86,7 @@ pub fn marquee(scene: &Scene, index: &SceneIndex, rect: Rect, mode: MarqueeMode)
 		.collect();
 	// Drop targets inside other targets before sorting, so the sort only
 	// sees what is picked.
-	let mut picked: Vec<NodeId> = targets
+	let picked: Vec<NodeId> = targets
 		.iter()
 		.copied()
 		.filter(|&id| {
@@ -95,8 +95,24 @@ pub fn marquee(scene: &Scene, index: &SceneIndex, rect: Rect, mode: MarqueeMode)
 				.any(|ancestor| targets.contains(&ancestor))
 		})
 		.collect();
-	picked.sort_by_cached_key(|&id| order_key(scene, id));
-	picked
+
+	#[cfg(not(target_arch = "wasm32"))]
+	{
+		let mut picked = picked;
+		picked.sort_by_cached_key(|&id| order_key(scene, id));
+		picked
+	}
+
+	#[cfg(target_arch = "wasm32")]
+	{
+		let mut keyed: Vec<_> = picked
+			.into_iter()
+			.map(|id| (order_key(scene, id), id))
+			.collect();
+		canvist_scene::sort::sort_unstable_by(&mut keyed, |left, right| left.0.cmp(&right.0));
+
+		keyed.into_iter().map(|(_, id)| id).collect()
+	}
 }
 
 /// Whether the node and every ancestor are visible and unlocked.

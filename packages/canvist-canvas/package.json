@@ -29,7 +29,7 @@
 	],
 	"sideEffects": false,
 	"scripts": {
-		"build:wasm": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_canvas_wasm --target web --profile wasm-release --out-dir ../../packages/canvist-canvas/wasm --no-pack && rm packages/canvist-canvas/wasm/.gitignore",
+		"build:wasm": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_canvas_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-canvas/wasm --no-pack && rm packages/canvist-canvas/wasm/.gitignore && cd packages/canvist-canvas && node ../../tools/wasm/optimize-wasm.ts wasm/canvist_canvas_wasm_bg.wasm",
 		"check:types": "tsc --noEmit",
 		"build": "tsc -p tsconfig.build.json",
 		"prepack": "npm run build"
@@ -38,6 +38,7 @@
 		"@canvist/core": "^0.2.2"
 	},
 	"devDependencies": {
+		"binaryen": "^132.0.0",
 		"typescript": "^7.0.2"
 	}
 }

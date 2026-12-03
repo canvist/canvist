@@ -148,7 +148,7 @@
 			"build": [
 				{
 					"cwd": "packages/canvist-canvas",
-					"run": "deno task build:wasm"
+					"run": "(npm ci || npm install --no-audit --no-fund --package-lock=false) && npm run build:wasm"
 				}
 			]
 		},

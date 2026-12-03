@@ -81,8 +81,8 @@ impl Snapper {
 			y_lines.extend([bounds.y0, bounds.center().y, bounds.y1].map(|y| (y, bounds)));
 		}
 
-		x_lines.sort_by(|a, b| a.0.total_cmp(&b.0));
-		y_lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+		canvist_scene::sort::sort_unstable_by(&mut x_lines, |a, b| a.0.total_cmp(&b.0));
+		canvist_scene::sort::sort_unstable_by(&mut y_lines, |a, b| a.0.total_cmp(&b.0));
 
 		Self {
 			x_lines,

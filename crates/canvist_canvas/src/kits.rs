@@ -415,7 +415,9 @@ fn wrap(state: &mut CanvasState, kind: &str, props: Props) -> Result<NodeId, Can
 	let scene = state.scene();
 	let mut nodes = state.selection().nodes().to_vec();
 	let parent = shared_parent(state, &nodes)?;
-	nodes.sort_by(|&a, &b| crate::hit::paint_order(scene, a, b));
+	canvist_scene::sort::sort_unstable_by(&mut nodes, |&a, &b| {
+		crate::hit::paint_order(scene, a, b)
+	});
 	let top = nodes
 		.iter()
 		.filter_map(|&id| scene.index_in_parent(id))

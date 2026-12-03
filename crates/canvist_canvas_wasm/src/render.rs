@@ -1,12 +1,11 @@
 //! Putting frames on a `<canvas>`: vello on WebGPU where the browser has
-//! it, `vello_cpu` and `putImageData` everywhere else.
+//! it, direct Canvas2D painting everywhere else.
 //!
 //! vello renders into a storage texture, which a blit copies to the
 //! canvas's surface: browsers do not offer storage binding on canvas
-//! textures. The CPU path rasterises into an RGBA buffer and hands it to
-//! Canvas2D. Both paint the same [`App::paint`] calls.
+//! textures. The CPU fallback draws directly through [`Canvas2dPainter`] onto
+//! the canvas's 2D context. Both paint the same [`App::paint`] calls.
 
-use canvist_paint::CpuPainter;
 use canvist_paint::Quality;
 use canvist_paint::VelloPainter;
 use vello::AaConfig;
@@ -14,15 +13,14 @@ use vello::AaSupport;
 use vello::RenderParams;
 use vello::Renderer;
 use vello::RendererOptions;
-use wasm_bindgen::Clamped;
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::JsValue;
 use web_sys::CanvasRenderingContext2d;
 use web_sys::HtmlCanvasElement;
-use web_sys::ImageData;
 use wgpu::CurrentSurfaceTexture;
 
 use crate::App;
+use crate::canvas2d::Canvas2dPainter;
 
 /// A frame size in device pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,9 +40,6 @@ pub enum RenderError {
 	/// vello could not build its pipelines or render.
 	#[error("vello failed: {0}")]
 	Vello(#[from] vello::Error),
-	/// The CPU rasteriser rejected the frame size.
-	#[error(transparent)]
-	Cpu(#[from] canvist_paint::CpuError),
 	/// A Canvas2D call failed.
 	#[error("Canvas2D failed: {0}")]
 	Canvas(String),
@@ -60,7 +55,7 @@ impl From<JsValue> for RenderError {
 pub enum Backend {
 	/// vello on WebGPU.
 	Gpu(Box<GpuRenderer>),
-	/// `vello_cpu` and Canvas2D.
+	/// Direct Canvas2D fallback.
 	Cpu(Box<CpuRenderer>),
 }
 
@@ -104,7 +99,11 @@ impl Backend {
 
 		match self {
 			Self::Gpu(gpu) => gpu.render(app, size, scale, quality),
-			Self::Cpu(cpu) => cpu.render(app, size, scale, quality),
+			Self::Cpu(cpu) => {
+				cpu.render(app, size, scale, quality);
+
+				Ok(())
+			}
 		}
 	}
 }
@@ -265,10 +264,9 @@ impl GpuRenderer {
 	}
 }
 
-/// `vello_cpu` and Canvas2D.
+/// Direct Canvas2D fallback renderer.
 pub struct CpuRenderer {
-	context: CanvasRenderingContext2d,
-	painter: CpuPainter,
+	painter: Canvas2dPainter,
 }
 
 impl CpuRenderer {
@@ -278,30 +276,14 @@ impl CpuRenderer {
 			.ok_or_else(|| RenderError::Canvas("the canvas has no 2d context".into()))?
 			.dyn_into::<CanvasRenderingContext2d>()
 			.map_err(|_| RenderError::Canvas("the 2d context has the wrong type".into()))?;
-		let mut painter = CpuPainter::new(canvas.width(), canvas.height())?;
-		painter
-			.shaper_mut()
-			.register_font(canvist_paint::BUNDLED_FONT.to_vec());
 
-		Ok(Self { context, painter })
+		Ok(Self {
+			painter: Canvas2dPainter::new(context),
+		})
 	}
 
-	fn render(
-		&mut self,
-		app: &App,
-		size: Pixels,
-		scale: f64,
-		quality: Quality,
-	) -> Result<(), RenderError> {
-		self.painter.reset(size.width, size.height)?;
-
+	fn render(&mut self, app: &App, size: Pixels, scale: f64, quality: Quality) {
+		self.painter.reset(size.width, size.height);
 		app.paint(&mut self.painter, scale, quality);
-		// The background is opaque, so premultiplied and straight alpha
-		// agree and the buffer goes to Canvas2D as it is.
-		let pixels = self.painter.render_rgba8();
-		let image =
-			ImageData::new_with_u8_clamped_array_and_sh(Clamped(&pixels), size.width, size.height)?;
-		self.context.put_image_data(&image, 0.0, 0.0)?;
-		Ok(())
 	}
 }

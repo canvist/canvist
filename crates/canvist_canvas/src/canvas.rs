@@ -308,7 +308,7 @@ impl Canvas {
 	pub fn metadata(&self) -> Json {
 		let schema = self.state.scene().schema();
 		let mut commands: Vec<&Command> = self.commands.values().collect();
-		commands.sort_by(|a, b| a.name.cmp(&b.name));
+		canvist_scene::sort::sort_unstable_by(&mut commands, |a, b| a.name.cmp(&b.name));
 
 		let extensions: Vec<&str> = self
 			.extensions

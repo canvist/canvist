@@ -1,6 +1,6 @@
 {
 	"tasks": {
-		"build:wasm": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_canvas_wasm --target web --profile wasm-release --out-dir ../../packages/canvist-canvas/wasm --no-pack && rm packages/canvist-canvas/wasm/.gitignore",
+		"build:wasm": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_canvas_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-canvas/wasm --no-pack && rm packages/canvist-canvas/wasm/.gitignore && cd packages/canvist-canvas && node ../../tools/wasm/optimize-wasm.ts wasm/canvist_canvas_wasm_bg.wasm",
 		"build:demo": "deno bundle --platform browser --external '../wasm/*' -o demo/main.js demo/main.ts",
 		"build": "deno task build:wasm && deno task build:demo",
 		"demo": "deno task build:demo && deno run --allow-read --allow-net tests/server.ts",
