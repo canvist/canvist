@@ -37,6 +37,7 @@ COPY platforms/dart/rust platforms/dart/rust
 COPY services/cloud services/cloud
 COPY services/dictation services/dictation
 COPY tools/footage tools/footage
+COPY tools/wasm tools/wasm
 COPY packages/canvist-core packages/canvist-core
 COPY packages/canvist-headless packages/canvist-headless
 COPY packages/canvist-collab packages/canvist-collab
