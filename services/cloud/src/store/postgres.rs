@@ -683,6 +683,25 @@ impl PgStore {
 		})
 	}
 
+	/// Whether any snapshot or update row is stored for `key`, without
+	/// reading document bytes.
+	pub(super) async fn exists(&self, key: &DocumentKey) -> Result<bool, StoreError> {
+		let client = self.pool.get().await?;
+		let ids = document_ids(key);
+		let stmt = client
+			.prepare_cached(
+				"SELECT EXISTS(
+					SELECT 1 FROM documents
+					WHERE project_id = $1 AND environment = $2 AND name = $3
+				) OR EXISTS(
+					SELECT 1 FROM document_updates
+					WHERE project_id = $1 AND environment = $2 AND name = $3
+				)",
+			)
+			.await?;
+		Ok(client.query_one(&stmt, &ids.params()).await?.get(0))
+	}
+
 	/// Two statements for the whole batch: upsert the documents (each
 	/// once, as `ON CONFLICT DO UPDATE` may touch a row only once per
 	/// statement), then insert the updates in input order, so one

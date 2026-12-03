@@ -20,6 +20,7 @@ use crate::auth::Access;
 use crate::auth::AuthError;
 use crate::auth::KeyHash;
 use crate::auth::Principal;
+use crate::auth::Scope;
 use crate::auth::TokenSigner;
 use crate::config::Config;
 use crate::convert::Converter;
@@ -115,14 +116,22 @@ impl App {
 		self.events.take(address)
 	}
 
-	/// Whether `key` may sync this month, counting it as active if it is
-	/// new. A loaded room remembers its month, so later sessions skip the
-	/// store.
-	pub async fn admit(&self, key: &DocumentKey) -> Result<Admission, StoreError> {
+	/// Whether a session with `scope` on `key` may sync this month, counting
+	/// the document as active if it is new. A loaded room remembers its month,
+	/// so later sessions skip the store.
+	///
+	/// A read-only session cannot create or modify a document, so opening an
+	/// unknown name that is not active yet and has no stored state is admitted
+	/// without calling the meter or recording usage.
+	pub async fn admit(&self, key: &DocumentKey, scope: Scope) -> Result<Admission, StoreError> {
 		let month = Month::current();
 		let room = self.rooms.get(key);
 
 		if room.as_ref().is_some_and(|room| room.is_admitted(month)) {
+			return Ok(Admission::Admitted);
+		}
+
+		if scope == Scope::Read && !self.store.exists(key).await? {
 			return Ok(Admission::Admitted);
 		}
 

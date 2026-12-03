@@ -380,6 +380,14 @@ impl Store {
 		}
 	}
 
+	/// Whether anything is stored for `key`, without reading document bytes.
+	pub async fn exists(&self, key: &DocumentKey) -> Result<bool, StoreError> {
+		match self {
+			Self::Memory(store) => Ok(store.exists(key)),
+			Self::Postgres(store) => store.exists(key).await,
+		}
+	}
+
 	/// Append a v1 update to `key` and return its sequence number.
 	pub async fn append(&self, key: &DocumentKey, update: &[u8]) -> Result<i64, StoreError> {
 		let appended = self.append_batch(&[(key, update)]).await?;
