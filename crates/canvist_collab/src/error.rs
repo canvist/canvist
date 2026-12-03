@@ -29,34 +29,18 @@ pub enum CollabError {
 	Offset {
 		/// The text block.
 		block: BlockId,
-		/// The offending offset, in the units of the side that produced it.
+		/// The offending offset, in UTF-8 bytes.
 		offset: u32,
 	},
 	/// The model and the shared document disagree about block structure.
 	#[error("the document and the shared document have diverged")]
 	Diverged,
-	/// yrs returned a root type where it creates nested ones. This would be
-	/// a yrs defect.
-	#[error("expected a nested shared type")]
-	RootType,
-	/// Another yrs transaction was open on the shared document.
-	#[error("the shared document is busy with another transaction")]
-	Busy,
 	/// The shared document already has content.
 	#[error("the shared document already has content")]
 	NotEmpty,
 	/// A native CRDT payload or operation failed.
 	#[error(transparent)]
 	Crdt(#[from] canvist_crdt::CrdtError),
-	/// A binary payload could not be decoded.
-	#[error("malformed payload: {0}")]
-	Decode(#[from] yrs::encoding::read::Error),
-	/// A Yjs update could not be integrated.
-	#[error("invalid update: {0}")]
-	Update(#[from] yrs::error::UpdateError),
-	/// Awareness state could not be encoded or applied.
-	#[error("awareness: {0}")]
-	Awareness(#[from] yrs::sync::awareness::Error),
 	/// A peer denied access to the document.
 	#[error("permission denied: {0}")]
 	PermissionDenied(String),

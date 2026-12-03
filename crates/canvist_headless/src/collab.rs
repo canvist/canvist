@@ -1,24 +1,23 @@
-//! Collaboration: a document as a Yjs peer, and a y-sync endpoint for
-//! servers.
+//! Collaboration: a document as a native `canvist_crdt` peer, and a
+//! `canvist-sync` v1 endpoint for servers.
 //!
-//! A shared [`Doc`] mirrors every change into a yrs document through a
-//! [`Binding`], so local commands become Yjs updates and Yjs updates from
-//! other peers change the document. [`Doc::receive_sync`] speaks the y-sync
-//! protocol that y-websocket clients use, from the server's side: it answers
-//! the sender and says what to relay to every other connection.
+//! A shared [`Doc`] mirrors every change into a native CRDT document through a
+//! [`Binding`], so local commands become compact binary deltas and updates from
+//! other peers change the document. [`Doc::receive_sync`] speaks the
+//! `canvist-sync` v1 protocol from the server's side: it answers the sender and
+//! says what to relay to every other connection.
 
 use canvist_collab::Binding;
 use canvist_collab::CollabError;
 use canvist_collab::Encoding;
 use canvist_collab::Track;
-use canvist_collab::yrs::StateVector;
-use canvist_collab::yrs::encoding::read::Cursor;
-use canvist_collab::yrs::sync::Message;
-use canvist_collab::yrs::sync::MessageReader;
-use canvist_collab::yrs::sync::SyncMessage;
-use canvist_collab::yrs::updates::decoder::Decode;
-use canvist_collab::yrs::updates::decoder::DecoderV1;
-use canvist_collab::yrs::updates::encoder::Encode;
+use canvist_collab::canvist_crdt::DecodeLimits;
+use canvist_collab::canvist_crdt::VersionVector;
+use canvist_collab::canvist_crdt::codec::delta;
+use canvist_collab::canvist_crdt::encode_version_vector;
+use canvist_collab::protocol::SyncMessage;
+use canvist_collab::protocol::decode_message;
+use canvist_collab::protocol::encode_message;
 use canvist_core::KeyPress;
 use canvist_core::Update;
 use canvist_core::parse_binding;
@@ -31,21 +30,20 @@ use crate::Doc;
 use crate::Engine;
 use crate::HeadlessError;
 
-/// A Yjs update that changes nothing: no structs and no deletions.
-const EMPTY_UPDATE: [u8; 2] = [0, 0];
-
 /// The History extension's keys and whether each redoes. A shared document
 /// answers them, and its `undo` and `redo` commands, with the shared
 /// history, which never reverts a collaborator's work.
 const HISTORY_KEYS: [(&str, bool); 3] = [("Mod-z", false), ("Mod-Shift-z", true), ("Mod-y", true)];
 
-/// The y-sync message a client sends to join a shared document it has no
-/// state for: sync step 1 with an empty state vector, which a server
+/// The `canvist-sync` v1 message a client sends to join a shared document it
+/// has no state for: sync step 1 with an empty version vector, which a server
 /// answers with the whole document in sync step 2. Pass that answer to
 /// [`Engine::join_sync`].
 #[must_use]
 pub fn join_message() -> Vec<u8> {
-	Message::Sync(SyncMessage::SyncStep1(StateVector::default())).encode_v1()
+	let empty_vv = encode_version_vector(&VersionVector::default());
+
+	encode_message(&SyncMessage::SyncStep1(empty_vv))
 }
 
 /// What to send after [`Doc::receive_sync`] handled a message.
@@ -80,13 +78,13 @@ impl Validation {
 }
 
 impl<H: Copy> Engine<H> {
-	/// Join a shared document from Yjs `state` (v1 encoded, such as
-	/// `Y.encodeStateAsUpdate` returns) as yrs client `client_id`, which
-	/// must be unique among peers.
+	/// Join a shared document from encoded collaborative `state` (such as
+	/// [`Doc::encode_state`] returns) as peer `client_id`, which must be
+	/// non-zero and unique among peers.
 	///
 	/// A canvist document always has a block, so joining an empty shared
 	/// document writes one empty paragraph into it.
-	pub fn from_yjs(&self, state: &[u8], client_id: u64) -> Result<Doc, HeadlessError> {
+	pub fn from_state(&self, state: &[u8], client_id: u64) -> Result<Doc, HeadlessError> {
 		let mut binding = Binding::with_client_id(self.schema().clone(), client_id)?;
 		let mut doc = Document::empty(self.schema().clone(), self.client());
 		binding.apply_update(&mut doc, state, Encoding::V1)?;
@@ -97,11 +95,15 @@ impl<H: Copy> Engine<H> {
 		Ok(shared)
 	}
 
-	/// Join a shared document from a server's y-sync `message`, after
-	/// sending it [`join_message`]: the document, joined as yrs client
-	/// `client_id`, once the message holds sync step 2, with the rest of
-	/// the message handled as [`Doc::receive_sync`] would. `None` while it
-	/// doesn't: what arrives before step 2 is already part of it.
+	/// Alias for [`Engine::from_state`].
+	pub fn from_yjs(&self, state: &[u8], client_id: u64) -> Result<Doc, HeadlessError> {
+		self.from_state(state, client_id)
+	}
+
+	/// Join a shared document from a server's `canvist-sync` `message`, after
+	/// sending it [`join_message`]: the document, joined as peer `client_id`,
+	/// once the message holds sync step 2. Returns `None` while it doesn't:
+	/// what arrives before step 2 is already part of it.
 	///
 	/// Joining an empty shared document writes one empty paragraph into it,
 	/// which [`Doc::flush_sync`] then sends.
@@ -110,32 +112,23 @@ impl<H: Copy> Engine<H> {
 		message: &[u8],
 		client_id: u64,
 	) -> Result<Option<(Doc, SyncReply)>, HeadlessError> {
-		let mut messages = decode(message)?.into_iter();
-		let Some(state) = messages.by_ref().find_map(|message| {
-			match message {
-				Message::Sync(SyncMessage::SyncStep2(state)) => Some(state),
-				_ => None,
-			}
-		}) else {
+		let decoded =
+			decode_message(message, DecodeLimits::default()).map_err(CollabError::from)?;
+		let SyncMessage::SyncStep2(state) = decoded else {
 			return Ok(None);
 		};
 
-		let mut doc = self.from_yjs(&state, client_id)?;
-		let mut sync = SyncReply::default();
+		let doc = self.from_state(&state, client_id)?;
 
-		for message in messages {
-			doc.handle(message, &mut sync, &mut Vec::new())?;
-		}
-
-		Ok(Some((doc, sync)))
+		Ok(Some((doc, SyncReply::default())))
 	}
 }
 
 impl Doc {
-	/// Start sharing this document as yrs client `client_id`: its content
-	/// becomes the shared state, which other peers join from
-	/// [`Doc::encode_state`] or through [`Doc::receive_sync`]. This peer is
-	/// the first, so nothing waits in [`Doc::take_updates`] afterwards.
+	/// Start sharing this document as peer `client_id`: its content becomes the
+	/// shared state, which other peers join from [`Doc::encode_state`] or
+	/// through [`Doc::receive_sync`]. This peer is the first, so nothing waits
+	/// in [`Doc::take_updates`] afterwards.
 	pub fn share(&mut self, client_id: u64) -> Result<(), HeadlessError> {
 		if self.shared.is_some() {
 			return Err(HeadlessError::AlreadyShared);
@@ -156,17 +149,16 @@ impl Doc {
 		self.shared.is_some()
 	}
 
-	/// Integrate a v1 Yjs update from another peer. Updates may arrive in
-	/// any order and more than once. Returns whether the document changed.
+	/// Integrate a binary update from another peer. Updates may arrive in any
+	/// order and more than once. Returns whether the document changed.
 	pub fn apply_update(&mut self, update: &[u8]) -> Result<bool, HeadlessError> {
 		Ok(self.integrate(update)?.doc_changed())
 	}
 
 	/// [`Doc::apply_update`], returning the editor update it made.
 	fn integrate(&mut self, update: &[u8]) -> Result<Update, HeadlessError> {
-		// A collaborator's change takes no time here: servers such as
-		// y-websocket's echo each update to its sender, and advancing the
-		// clock for the echo would split the sender's typing into undo steps.
+		// A collaborator's change takes no time here: echoing an update to its
+		// sender must not split the sender's typing into separate undo steps.
 		let mut env = canvist_core::Env::headless(self.clock);
 		let binding = self.shared.as_mut().ok_or(HeadlessError::NotShared)?;
 		let update = self.editor.apply_external(&mut env, |doc| {
@@ -178,24 +170,24 @@ impl Doc {
 		Ok(update)
 	}
 
-	/// The whole shared state as one v1 update, to persist or to send to a
-	/// peer that is joining.
+	/// The whole shared state as one deterministic snapshot, to persist or send
+	/// to a peer that is joining.
 	pub fn encode_state(&self) -> Result<Vec<u8>, HeadlessError> {
 		Ok(self.binding()?.encode_state(Encoding::V1))
 	}
 
-	/// The v1 state vector, which a peer answers with what this one lacks.
+	/// The encoded version vector, which a peer answers with what this one lacks.
 	pub fn state_vector(&self) -> Result<Vec<u8>, HeadlessError> {
 		Ok(self.binding()?.state_vector())
 	}
 
-	/// Everything a peer at v1 `state_vector` is missing, as one v1 update.
+	/// Everything a peer at `state_vector` is missing, as one update.
 	pub fn encode_diff(&self, state_vector: &[u8]) -> Result<Vec<u8>, HeadlessError> {
 		Ok(self.binding()?.encode_diff(state_vector, Encoding::V1)?)
 	}
 
-	/// Drain the v1 updates this peer produced (local commands, undo, and
-	/// repairs) for broadcasting.
+	/// Drain the binary updates this peer produced (local commands, undo, and
+	/// redo) for broadcasting.
 	pub fn take_updates(&mut self) -> Result<Vec<Vec<u8>>, HeadlessError> {
 		Ok(self.binding_mut()?.take_updates())
 	}
@@ -210,16 +202,15 @@ impl Doc {
 		})
 	}
 
-	/// The y-sync message to send a client when it connects: sync step 1,
-	/// which asks for whatever this document is missing.
+	/// The `canvist-sync` message to send a client when it connects: sync step
+	/// 1, asking for whatever this document is missing.
 	pub fn sync_start(&self) -> Result<Vec<u8>, HeadlessError> {
-		let state =
-			StateVector::decode_v1(&self.binding()?.state_vector()).map_err(CollabError::from)?;
-		Ok(Message::Sync(SyncMessage::SyncStep1(state)).encode_v1())
+		let state = self.binding()?.state_vector();
+
+		Ok(encode_message(&SyncMessage::SyncStep1(state)))
 	}
 
-	/// Handle one binary y-sync message (as y-websocket frames them) from a
-	/// client connection.
+	/// Handle one binary `canvist-sync` v1 message from a client connection.
 	///
 	/// - Sync step 1 is answered with the updates the client lacks.
 	/// - Sync step 2 and updates are applied and relayed to the other
@@ -239,14 +230,13 @@ impl Doc {
 	) -> Result<(SyncReply, Vec<Commit>), HeadlessError> {
 		let mut sync = SyncReply::default();
 		let mut commits = Vec::new();
+		let decoded =
+			decode_message(message, DecodeLimits::default()).map_err(CollabError::from)?;
+		self.handle(decoded, &mut sync, &mut commits)?;
 
-		for message in decode(message)? {
-			self.handle(message, &mut sync, &mut commits)?;
-		}
-
-		let repairs = self.flush_sync()?;
-		sync.reply.extend(repairs.iter().cloned());
-		sync.broadcast.extend(repairs);
+		let follow_ups = self.flush_sync()?;
+		sync.reply.extend(follow_ups.iter().cloned());
+		sync.broadcast.extend(follow_ups);
 		Ok((sync, commits))
 	}
 
@@ -283,31 +273,31 @@ impl Doc {
 		(self.shared.is_some() && registered).then_some(redo)
 	}
 
-	/// The local changes since the last call as y-sync update messages for
-	/// every connection. Call it after running commands on a shared
+	/// The local changes since the last call as `canvist-sync` update messages
+	/// for every connection. Call it after running commands on a shared
 	/// document.
 	pub fn flush_sync(&mut self) -> Result<Vec<Vec<u8>>, HeadlessError> {
 		Ok(self
 			.take_updates()?
 			.into_iter()
-			.map(|update| Message::Sync(SyncMessage::Update(update)).encode_v1())
+			.map(|update| encode_message(&SyncMessage::Update(update)))
 			.collect())
 	}
 
 	fn handle(
 		&mut self,
-		message: Message,
+		message: SyncMessage,
 		sync: &mut SyncReply,
 		commits: &mut Vec<Commit>,
 	) -> Result<(), HeadlessError> {
 		match message {
-			Message::Sync(SyncMessage::SyncStep1(state)) => {
-				let diff = self.encode_diff(&state.encode_v1())?;
+			SyncMessage::SyncStep1(state) => {
+				let diff = self.encode_diff(&state)?;
 				sync.reply
-					.push(Message::Sync(SyncMessage::SyncStep2(diff)).encode_v1());
+					.push(encode_message(&SyncMessage::SyncStep2(diff)));
 			}
-			Message::Sync(SyncMessage::SyncStep2(update) | SyncMessage::Update(update)) => {
-				if update != EMPTY_UPDATE {
+			SyncMessage::SyncStep2(update) | SyncMessage::Update(update) => {
+				if !is_empty_update(&update) {
 					let applied = self.integrate(&update)?;
 
 					if applied.doc_changed() {
@@ -316,14 +306,20 @@ impl Doc {
 					}
 
 					sync.broadcast
-						.push(Message::Sync(SyncMessage::Update(update)).encode_v1());
+						.push(encode_message(&SyncMessage::Update(update)));
 				}
 			}
-			Message::Awareness(update) => {
-				sync.broadcast.push(Message::Awareness(update).encode_v1());
+			SyncMessage::Awareness(delta) => {
+				sync.broadcast
+					.push(encode_message(&SyncMessage::Awareness(delta)));
 			}
-			Message::AwarenessQuery | Message::Auth(_) => {}
-			Message::Custom(tag, _) => return Err(CollabError::UnsupportedMessage(tag).into()),
+			SyncMessage::QueryAwareness
+			| SyncMessage::AuthToken(_)
+			| SyncMessage::AuthOk(_)
+			| SyncMessage::AuthDenied(_)
+			| SyncMessage::SyncStatus { .. }
+			| SyncMessage::Close(_)
+			| SyncMessage::Keepalive => {}
 		}
 
 		Ok(())
@@ -391,11 +387,14 @@ impl Doc {
 	}
 }
 
-/// Every y-protocols message in `data`.
-fn decode(data: &[u8]) -> Result<Vec<Message>, HeadlessError> {
-	let mut decoder = DecoderV1::new(Cursor::new(data));
-	let messages = MessageReader::new(&mut decoder).collect::<Result<_, _>>();
-	Ok(messages.map_err(CollabError::from)?)
+fn is_empty_update(bytes: &[u8]) -> bool {
+	if bytes.is_empty() {
+		return true;
+	}
+
+	bytes.len() >= 4
+		&& bytes[..4] == canvist_collab::canvist_crdt::codec::DELTA_MAGIC
+		&& delta::decode_delta(bytes, DecodeLimits::default()).is_ok_and(|ops| ops.is_empty())
 }
 
 /// `commit`, followed by the empty paragraph [`ensure_block`] adds when the

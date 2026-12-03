@@ -99,7 +99,6 @@ uniffi = { default-features = false, version = "^0.32" }
 wasm-bindgen = { default-features = false, version = "^0.2" }
 wasm-bindgen-futures = { default-features = false, version = "^0.4" }
 web-sys = { default-features = false, version = "^0.3" }
-yrs = { default-features = false, version = "^0.28" }
 
 # Internal crates
 canvist = { path = "./crates/canvist", version = "0.2.2" }

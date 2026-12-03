@@ -69,8 +69,8 @@ enum Source {
 	RawJson(Box<RawValue>),
 	/// Text in a format.
 	Text(Format, String),
-	/// A stored document's Yjs state.
-	Yjs(Vec<u8>),
+	/// A stored document's CRDT state.
+	State(Vec<u8>),
 }
 
 /// Runs conversions under the instance's limits.
@@ -140,13 +140,13 @@ impl Conversion<'_> {
 		self.run(source, to).await
 	}
 
-	/// Export a stored document's Yjs `state` as `to`.
+	/// Export a stored document's CRDT `state` as `to`.
 	pub(crate) async fn export(
 		self,
 		state: Vec<u8>,
 		to: Format,
 	) -> Result<ConvertResponse, ApiError> {
-		self.run(Source::Yjs(state), to).await
+		self.run(Source::State(state), to).await
 	}
 
 	/// Run one conversion on the blocking pool. A conversion past the
@@ -184,7 +184,7 @@ fn convert_blocking(
 	let doc = match source {
 		Source::RawJson(raw) => engine.parse(Format::Json, raw.get())?,
 		Source::Text(from, input) => engine.parse(from, &input)?,
-		Source::Yjs(state) => engine.from_yjs(&state, READER_CLIENT)?,
+		Source::State(state) => engine.from_state(&state, READER_CLIENT)?,
 	};
 
 	Ok(match to {

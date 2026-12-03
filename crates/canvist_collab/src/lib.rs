@@ -2,18 +2,16 @@
 	html_logo_url = "https://raw.githubusercontent.com/canvist/canvist/main/assets/brand/web/icon.svg",
 	html_favicon_url = "https://raw.githubusercontent.com/canvist/canvist/main/assets/brand/web/favicon.svg"
 )]
+#![forbid(unsafe_code)]
 //! # `canvist_collab`
 //!
-//! Real-time collaboration for [`canvist_model`] documents over Yjs, using
-//! [`yrs`]. A [`Binding`] mirrors a [`Document`](canvist_model::Document)
-//! into a yrs document and back, translating each model
-//! [`Step`](canvist_model::Step) into yrs operations and each remote yrs
-//! event into steps. It never diffs documents, so applying a remote
-//! keystroke costs the same in a ten-block document as in a ten-thousand-block
-//! one.
+//! Real-time collaboration for [`canvist_model`] documents and (behind the
+//! `scene` feature) [`canvist_scene`] canvases, powered by [`canvist_crdt`].
 //!
-//! The shared document is plain Yjs, so JavaScript Yjs peers, y-websocket
-//! servers, and Hocuspocus servers take part without knowing about canvist.
+//! A [`Binding`] mirrors a [`Document`](canvist_model::Document) into a native
+//! [`canvist_crdt::CrdtDoc`] and back, translating each model
+//! [`Step`](canvist_model::Step) into compact CRDT operations and each remote
+//! update into minimal model steps without whole-document diffing.
 //!
 //! # Example
 //!
@@ -42,7 +40,7 @@
 //! let mut bob_doc = Document::empty(schema, 2);
 //! bob.apply_update(&mut bob_doc, &state, Encoding::V1)?;
 //!
-//! // Alice types; her binding turns the commit into a Yjs update.
+//! // Alice types; her binding turns the commit into a compact binary delta.
 //! let block = alice_doc.first_text_block().expect("seeded with one paragraph");
 //! let mut transaction = alice_doc.transaction();
 //! transaction.insert_text(Point::new(block, 0), "Hello", MarkSet::empty())?;
@@ -59,125 +57,63 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! # The Yjs schema
+//! # Concurrency guarantees
 //!
-//! Any Yjs client can read and write canvist documents by following this
-//! shape:
+//! Powered by [`canvist_crdt`], every peer converges deterministically with
+//! first-class rich-text and structural primitives:
 //!
-//! - The root is a `Y.Array` named `"blocks"` ([`keys::ROOT`]) holding one
-//!   `Y.Map` per top-level block, in document order.
-//! - Each block `Y.Map` has:
-//!   - `"id"`: the block id as a string, `client.seq` in base 36
-//!     (for example `"k3f9a.1c"`), as [`BlockId`](canvist_model::BlockId)
-//!     formats it.
-//!   - `"type"`: the block type name from the schema, such as `"paragraph"`.
-//!   - `"attrs"`: a `Y.Map` of block attributes (strings, numbers, booleans,
-//!     null, and arrays of those).
-//!   - For text blocks, `"text"`: a `Y.Text`. Its formatting attributes are
-//!     the marks: the key is the mark name and the value is `true`, or a map
-//!     of the mark's attributes (`{ "href": "…" }` for a link). `null` or
-//!     `false` means the mark is absent.
-//!     Inline embeds are embedded values of the form
-//!     `{ "<embed type>": { …attrs } }`, for example
-//!     `{ "mention": { "id": "ifiok" } }`.
-//!   - For containers, `"children"`: a `Y.Array` of child block maps.
-//!   - Leaf blocks, such as dividers, have neither.
+//! - **Zero-copy block moves:** Kleppmann's commutative movable tree moves
+//!   blocks in place without copying or deleting them. Concurrent typing,
+//!   deletions, and formatting inside a moved block always survive, and
+//!   concurrent moves of the same block converge cleanly to one placement.
+//! - **Lossless block splits and joins:** Notion-style `SplitMarker` items
+//!   keep concurrent inserts, deletions, and marks in the tail attached to the
+//!   newly created block.
+//! - **Native UTF-8 text and Peritext marks:** Direct UTF-8 byte indexing with
+//!   maximal non-interleaving (`FugueMax`), inline embeds (`U+FFFC`), and
+//!   explicit mark expandability.
+//! - **Schema tolerance:** Blocks that break the schema are hidden from the
+//!   model and kept in the CRDT, reappearing automatically when they become
+//!   valid. Unknown embeds display as `U+FFFD` while preserving their payload,
+//!   and unknown marks are preserved untouched.
+//! - **Out-of-order resilience:** Operations whose causal dependencies have not
+//!   arrived yet buffer automatically inside [`canvist_crdt::CrdtDoc`] and
+//!   drain as soon as their dependencies arrive.
 //!
-//! Integers are Yjs integers and floats are Yjs floats, matching JavaScript
-//! `Number`s. Text indices are UTF-16 code units, as in JavaScript.
+//! # Undo, syncing, and presence
 //!
-//! Blocks that break the schema are hidden from the model but kept in the
-//! shared document, never deleted: maps with an unknown type, an id that
-//! does not parse, the wrong content for their type, or a type their parent
-//! does not allow (which can follow from concurrent edits). They reappear
-//! when they become valid, for example when a concurrent type change is
-//! reverted. Inline content the model cannot show (embeds of unknown types
-//! or shared types embedded in text) appears as U+FFFD. Formatting keys
-//! that are not marks are ignored and preserved.
+//! [`Binding::undo`] and [`Binding::redo`] emit GC-safe compensating CRDT
+//! operations that only revert this peer's own work, never a collaborator's.
+//! [`Binding`] also implements [`History`].
 //!
-//! # Concurrency
-//!
-//! Yjs guarantees every peer converges on the same shared document, and the
-//! model is a deterministic function of it, so models converge too. Two
-//! consequences follow from Yjs having no move or split operation:
-//!
-//! - **Moving a block** deletes its map and writes a copy with the same id.
-//!   Text typed into the block concurrently goes to the deleted map and is
-//!   lost. When two peers move the same block at once, both copies survive
-//!   in Yjs; of the copies the model can show, the one with the smallest
-//!   yrs item id keeps the block and the others are deleted (see
-//!   [`Binding::apply_update`]). A hidden copy claims nothing until it
-//!   becomes valid.
-//! - **Splitting a block** moves its tail into a new `Y.Text`. Edits a peer
-//!   makes to that tail concurrently target the deleted original: inserted
-//!   text survives but lands at the end of the first block, while deletions
-//!   and formatting are lost because the copy still has the old text. Edits
-//!   before the split point are unaffected. Every Yjs-based editor shares
-//!   this limitation; the `concurrent_split` tests measure it.
-//!
-//! Updates may arrive out of order and more than once. The binding holds an
-//! update back until the updates it builds on have arrived, because yrs 0.27
-//! and 0.28 can otherwise integrate it early and diverge
-//! ([y-crdt#670](https://github.com/y-crdt/y-crdt/issues/670),
-//! [y-crdt#677](https://github.com/y-crdt/y-crdt/issues/677)).
-//!
-//! # Undo
-//!
-//! [`Binding::undo`] and [`Binding::redo`] use a yrs `UndoManager` that only
-//! tracks local commits, so undoing never reverts a collaborator's work.
-//! [`Track`] controls how commits group into undo steps. The binding also
-//! implements [`History`], the trait an editor uses to swap local history for
-//! shared history.
-//!
-//! # Syncing and presence
-//!
-//! A [`SyncSession`] speaks the y-sync protocol (sync step 1, step 2, and
-//! updates) plus awareness, over any transport: the host passes it the
-//! binary messages it receives and sends the ones it returns. Use
-//! [`Framing::YWebsocket`] for y-websocket servers and
-//! [`Framing::Hocuspocus`] for Hocuspocus, which adds a document name and an
-//! authentication step.
-//!
-//! [`Presence`] publishes this peer's [`User`] and selection through Yjs
-//! awareness, encoding carets as Yjs relative positions so they stay on
-//! their characters while others type, and resolves other peers' carets into
-//! [`Collaborator`]s for rendering. The state uses y-prosemirror's shape
-//! (`user` and `cursor: { anchor, head }`), so JavaScript cursor plugins read
-//! it too.
+//! [`SyncSession`] speaks the transport-agnostic `canvist-sync` v1 binary
+//! protocol ([`Framing::Direct`] for single-document sockets or
+//! [`Framing::Multiplexed`] for authenticated multi-document sockets).
+//! [`Presence`] publishes this peer's [`User`] and UTF-8 caret anchors through
+//! `O(changed_peers)` dirty-delta awareness.
 
 mod binding;
-mod claims;
-#[cfg(feature = "scene")]
 pub(crate) mod crdt_doc;
-mod depth;
 mod error;
 mod history;
-pub mod keys;
-mod local;
-mod mirror;
 mod presence;
-mod registry;
-mod remote;
-mod reorder;
 #[cfg(feature = "scene")]
 pub mod scene;
-mod snapshot;
 mod sync;
 
-mod text;
-mod tree;
-mod values;
+/// Maximum block nesting depth mirrored into a [`canvist_model::Document`].
+pub const MAX_BLOCK_DEPTH: usize = 64;
 
 pub use binding::Binding;
 pub use binding::Encoding;
 pub use binding::Track;
-pub use depth::MAX_BLOCK_DEPTH;
+pub use canvist_crdt;
+pub use canvist_crdt::protocol;
 pub use error::CollabError;
 pub use history::History;
 pub use presence::Collaborator;
 pub use presence::Presence;
 pub use presence::User;
-pub use reorder::Reorder;
 #[cfg(feature = "scene")]
 pub use scene::LentDocument;
 #[cfg(feature = "scene")]
@@ -187,4 +123,3 @@ pub use scene::SceneBinding;
 pub use sync::Framing;
 pub use sync::Received;
 pub use sync::SyncSession;
-pub use yrs;

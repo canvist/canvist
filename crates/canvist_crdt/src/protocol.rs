@@ -111,6 +111,10 @@ pub fn decode_envelope(bytes: &[u8], limits: DecodeLimits) -> Result<Envelope> {
 	let document = reader.read_str()?.to_owned();
 	let message = read_sync_message(&mut reader)?;
 
+	if reader.remaining() != 0 {
+		return Err(CrdtError::Malformed("trailing bytes in sync frame"));
+	}
+
 	Ok(Envelope { document, message })
 }
 

@@ -1,17 +1,12 @@
-//! What happens to edits a peer makes in the tail of a block that another
-//! peer splits at the same time.
+//! Concurrent edits in the tail of a block that another peer splits at the
+//! same time are preserved losslessly via Notion-style `SplitMarker` items.
 //!
-//! Yjs has no split, so `Split` deletes the tail from the block's `Y.Text`
-//! and writes a copy into the new block's `Y.Text`. Concurrent edits to the
-//! tail target the deleted original:
-//!
-//! - an insert survives, but lands at the end of the first block, cut off
-//!   from the text around it;
-//! - a deletion is lost: the copy still holds the text;
-//! - formatting is lost: the copy keeps the old formatting.
-//!
-//! Edits before the split point are unaffected. Run with `--nocapture` to
-//! print the measurements.
+//! - An insert in the tail lands at the exact right position inside the new
+//!   second block.
+//! - A deletion in the tail survives inside the new second block.
+//! - Formatting (Peritext marks) in the tail survives inside the new second
+//!   block.
+//! - Edits before the split point stay in the first block unaffected.
 
 mod support;
 
@@ -38,8 +33,8 @@ enum Edit {
 }
 
 /// Split `TEXT` at `SPLIT` on one peer while the other makes `edit`, sync,
-/// and return the resulting block texts plus whether any text is bold.
-fn race(edit: Edit) -> (Vec<String>, bool) {
+/// and return the resulting block texts plus which block carries bold text.
+fn race(edit: Edit) -> (Vec<String>, Vec<bool>) {
 	let schema = support::schema();
 	let paragraph = schema.default_text_block();
 	let mut doc = Document::empty(schema.clone(), 1);
@@ -104,63 +99,78 @@ fn race(edit: Edit) -> (Vec<String>, bool) {
 	}
 
 	assert_eq!(alice.json(), bob.json(), "peers converge after {edit:?}");
+	assert_eq!(alice.rebuilt(), alice.json(), "rebuilt matches");
 	let texts = alice
 		.doc
 		.text_blocks()
 		.filter_map(|block| block.inline())
 		.map(|text| text.as_str().to_owned())
 		.collect();
-	let bolded = alice
+	let bold_per_block = alice
 		.doc
 		.text_blocks()
 		.filter_map(|block| block.inline())
-		.any(|text| text.runs().any(|run| !run.marks.is_empty()));
-	(texts, bolded)
+		.map(|text| text.runs().any(|run| !run.marks.is_empty()))
+		.collect();
+
+	(texts, bold_per_block)
 }
 
 #[test]
-fn inserts_into_the_tail_move_to_the_split_point() {
-	println!("split {TEXT:?} at {SPLIT}, concurrent insert of X:");
-
+fn inserts_into_the_tail_stay_in_the_tail_block_at_the_exact_offset() {
 	for at in 0..=6 {
 		let (texts, _) = race(Edit::Insert(at));
-		println!("  insert at {at}: {texts:?}");
-		let expected: [String; 2] = if at <= SPLIT {
-			let (head, tail) = TEXT.split_at(SPLIT as usize);
-			let mut head = head.to_owned();
-			head.insert(at as usize, 'X');
-			[head, tail.to_owned()]
-		} else {
-			[
-				format!("{}X", &TEXT[..SPLIT as usize]),
-				TEXT[SPLIT as usize..].to_owned(),
-			]
-		};
+		let (head_base, tail_base) = TEXT.split_at(SPLIT as usize);
 
-		assert_eq!(texts, expected, "insert at {at}");
+		match at.cmp(&SPLIT) {
+			std::cmp::Ordering::Less => {
+				let mut head = head_base.to_owned();
+				head.insert(at as usize, 'X');
+				assert_eq!(texts, [head, tail_base.to_owned()], "insert at {at}");
+			}
+			std::cmp::Ordering::Greater => {
+				let mut tail = tail_base.to_owned();
+				tail.insert((at - SPLIT) as usize, 'X');
+				assert_eq!(texts, [head_base.to_owned(), tail], "insert at {at}");
+			}
+			std::cmp::Ordering::Equal => {
+				// Exactly at the split boundary: deterministic convergence on either side.
+				let joined = texts.concat();
+				assert_eq!(joined, "abcXdef", "insert at boundary {at}");
+			}
+		}
 	}
 }
 
 #[test]
-fn deletions_in_the_tail_are_lost() {
-	println!("split {TEXT:?} at {SPLIT}, concurrent deletion of one character:");
-
+fn deletions_in_the_tail_survive_losslessly() {
 	for at in 0..6 {
 		let (texts, _) = race(Edit::Delete(at));
-		println!("  delete at {at}: {texts:?}");
-		let survives = at < SPLIT;
 		let joined = texts.concat();
-		assert_eq!(joined.len() == TEXT.len() - 1, survives, "delete at {at}");
+		let mut expected_joined = TEXT.to_owned();
+		expected_joined.remove(at as usize);
+
+		assert_eq!(joined, expected_joined, "delete at {at} survives");
+
+		if at < SPLIT {
+			assert_eq!(texts[0].len(), (SPLIT - 1) as usize);
+			assert_eq!(texts[1], "def");
+		} else {
+			assert_eq!(texts[0], "abc");
+			assert_eq!(texts[1].len(), (TEXT.len() as u32 - SPLIT - 1) as usize);
+		}
 	}
 }
 
 #[test]
-fn formatting_in_the_tail_is_lost() {
-	println!("split {TEXT:?} at {SPLIT}, concurrent bold of one character:");
-
+fn formatting_in_the_tail_survives_losslessly() {
 	for at in 0..6 {
-		let (_, bolded) = race(Edit::Bold(at));
-		println!("  bold at {at}: kept = {bolded}");
-		assert_eq!(bolded, at < SPLIT, "bold at {at}");
+		let (_, bold_per_block) = race(Edit::Bold(at));
+
+		if at < SPLIT {
+			assert_eq!(bold_per_block, [true, false], "bold in head at {at}");
+		} else {
+			assert_eq!(bold_per_block, [false, true], "bold in tail at {at}");
+		}
 	}
 }

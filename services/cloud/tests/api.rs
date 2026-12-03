@@ -6,51 +6,52 @@ use std::time::Duration;
 
 use axum::http::HeaderMap;
 use canvist_cloud::auth::Scope;
+use canvist_crdt::CrdtDoc;
+use canvist_crdt::NodeId;
+use canvist_crdt::PeerId;
+use canvist_crdt::PropKey;
+use canvist_crdt::Track;
+use canvist_crdt::Value;
 use futures_util::StreamExt;
 use serde_json::Value as Json;
 use support::Fixture;
 use support::deno::Client;
 use support::deno::Transport;
 use tokio::sync::mpsc;
-use yrs::Array;
-use yrs::Doc;
-use yrs::GetString;
-use yrs::Map;
-use yrs::MapPrelim;
-use yrs::Text;
-use yrs::TextPrelim;
-use yrs::Transact;
-use yrs::Update;
-use yrs::updates::decoder::Decode;
 
-/// A v1 update appending a paragraph holding `text`, from client `client`.
+/// A delta appending a paragraph holding `text`, from client `client`.
 fn paragraph(client: u64, text: &str) -> Vec<u8> {
-	let doc = Doc::with_client_id(client);
-	let blocks = doc.get_or_insert_array("blocks");
-	let mut txn = doc.transact_mut();
-	let block = blocks.push_back(&mut txn, MapPrelim::default());
-	block.insert(&mut txn, "id", format!("{client}.1"));
-	block.insert(&mut txn, "type", "paragraph");
-	block.insert(&mut txn, "attrs", MapPrelim::default());
-	block.insert(&mut txn, "text", TextPrelim::new(text));
-	txn.encode_update_v1()
+	let schema = std::sync::Arc::new(
+		canvist_model::Schema::builder()
+			.block(canvist_model::BlockSpec::text("paragraph"))
+			.build()
+			.expect("valid schema"),
+	);
+	let para = schema.block_type("paragraph").expect("paragraph");
+	let mut doc = canvist_model::Document::empty(schema.clone(), client as u32);
+	let mut binding = canvist_collab::Binding::with_client_id(schema, client).expect("binding");
+	let mut txn = doc.transaction();
+	let block_id = txn.allocate_id().expect("block id");
+	let tree = canvist_model::BlockTree::text(
+		block_id,
+		para,
+		canvist_model::InlineText::plain(text, canvist_model::MarkSet::empty()),
+	);
+	let _ = txn.insert_blocks(None, 0, vec![tree]);
+	let commit = txn.commit();
+	binding
+		.apply_local(&mut doc, &commit, canvist_collab::Track::Step)
+		.expect("applies");
+	binding.take_updates().into_iter().next().expect("delta")
 }
 
-/// The paragraph texts in a v1 state.
+/// The paragraph texts in a CRDT state snapshot.
 fn texts(state: &[u8]) -> Vec<String> {
-	let doc = Doc::new();
-	let blocks = doc.get_or_insert_array("blocks");
-	doc.transact_mut()
-		.apply_update(Update::decode_v1(state).expect("decodes"))
-		.expect("applies");
-	let txn = doc.transact();
-	blocks
-		.iter(&txn)
-		.filter_map(|block| {
-			let block = block.cast::<yrs::MapRef>().ok()?;
-			let text = block.get(&txn, "text")?.cast::<yrs::TextRef>().ok()?;
-			Some(text.get_string(&txn))
-		})
+	let doc =
+		CrdtDoc::decode_snapshot(PeerId::new(1).expect("peer"), state).expect("decodes snapshot");
+	doc.tree()
+		.children(NodeId::ROOT)
+		.filter_map(|id| doc.block_text(id))
 		.collect()
 }
 
@@ -114,22 +115,24 @@ async fn servers_write_and_read_documents_over_rest() {
 async fn updates_outside_the_canvist_schema_are_refused() {
 	let fixture = Fixture::start().await;
 	let api = fixture.api();
-	let foreign = {
-		let doc = Doc::with_client_id(5);
-		let text = doc.get_or_insert_text("prosemirror");
-		let mut txn = doc.transact_mut();
-		text.insert(&mut txn, 0, "not canvist");
-		txn.encode_update_v1()
+	let foreign_delta = {
+		let mut doc = CrdtDoc::new(PeerId::new(5).expect("peer"));
+		let node = doc.insert_node(NodeId::ROOT, 0, 999, Some("not canvist"), Track::Untracked);
+		doc.set_prop(
+			node,
+			PropKey::Slot(101),
+			Value::Str("foreign".to_owned()),
+			Track::Untracked,
+		);
+		doc.take_delta()
 	};
-	let bare = {
-		let doc = Doc::with_client_id(6);
-		let blocks = doc.get_or_insert_array("blocks");
-		let mut txn = doc.transact_mut();
-		blocks.push_back(&mut txn, "a string is not a block");
-		txn.encode_update_v1()
+	let foreign_snapshot = {
+		let mut doc = CrdtDoc::new(PeerId::new(6).expect("peer"));
+		let _ = doc.insert_node(NodeId::ROOT, 0, 777, None, Track::Untracked);
+		doc.encode_snapshot()
 	};
 
-	for update in [foreign, bare, vec![1, 2, 3]] {
+	for update in [foreign_delta, foreign_snapshot, vec![1, 2, 3]] {
 		let response = api
 			.post("/v1/documents/doc")
 			.body(update)

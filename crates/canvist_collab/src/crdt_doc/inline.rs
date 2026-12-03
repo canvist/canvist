@@ -29,9 +29,60 @@ pub(crate) fn read_block_inline(
 	crdt_id: CrdtNodeId,
 	schema: &Schema,
 ) -> InlineText {
-	let raw = crdt.block_text(crdt_id).unwrap_or_default();
-	let embeds = crdt.block_embeds(crdt_id);
-	let marks = crdt.block_marks(crdt_id);
+	let Some(node) = crdt.tree().get(crdt_id) else {
+		return InlineText::new();
+	};
+
+	read_block_inline_node(crdt, node, schema)
+}
+
+/// Read a block's live [`InlineText`] directly from an already-fetched
+/// [`canvist_crdt::TreeNode`], using a zero-copy borrow for unsplit plain text.
+pub(crate) fn read_block_inline_node(
+	crdt: &CrdtDoc,
+	node: &canvist_crdt::TreeNode,
+	schema: &Schema,
+) -> InlineText {
+	let Some(stream) = node.stream.and_then(|id| crdt.stream(id)) else {
+		return InlineText::new();
+	};
+	let has_marks = stream.mark_count() > 0;
+
+	if !has_marks
+		&& node.slice_start.is_none()
+		&& let Some(text) = stream.as_contiguous_str()
+	{
+		return InlineText::plain(text, MarkSet::empty());
+	}
+
+	read_rich_block_inline(crdt, node.id, has_marks, schema)
+}
+
+/// Read a block that may carry inline marks, inline embeds, or a split slice,
+/// falling back to a single plain run whenever neither embeds nor marks exist.
+fn read_rich_block_inline(
+	crdt: &CrdtDoc,
+	node_id: CrdtNodeId,
+	has_marks: bool,
+	schema: &Schema,
+) -> InlineText {
+	let raw = crdt.block_text(node_id).unwrap_or_default();
+	let has_embeds = raw.contains(canvist_crdt::EMBED_CHAR);
+
+	if !has_marks && !has_embeds {
+		return InlineText::plain(&raw, MarkSet::empty());
+	}
+
+	let embeds = if has_embeds {
+		crdt.block_embeds(node_id)
+	} else {
+		Vec::new()
+	};
+	let marks = if has_marks {
+		crdt.block_marks(node_id)
+	} else {
+		Vec::new()
+	};
 
 	if embeds.is_empty() && marks.is_empty() {
 		return InlineText::plain(&raw, MarkSet::empty());
@@ -69,6 +120,8 @@ fn assemble_rich_inline(
 	out
 }
 
+/// Emit either a decoded inline embed (with fallback replacement for unknown
+/// embed kinds) or a plain UTF-8 slice for the `[lo, hi)` interval.
 fn append_segment(
 	out: &mut InlineText,
 	raw: &str,
@@ -196,6 +249,9 @@ fn embeds_match(left: &InlineText, right: &InlineText) -> bool {
 	left_embeds == right_embeds
 }
 
+/// Compute the shared prefix and suffix lengths between two `InlineText` values,
+/// using byte-granular diffing for plain single-run text and run-boundary
+/// comparison when marks or embeds are present so run boundaries stay valid.
 fn common_inline_bounds(current: &InlineText, desired: &InlineText) -> (u32, u32) {
 	if is_plain_single_run(current) && is_plain_single_run(desired) {
 		return common_str_bounds(current.as_str(), desired.as_str());

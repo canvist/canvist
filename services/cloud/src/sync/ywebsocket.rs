@@ -249,7 +249,11 @@ impl Connection {
 		let mut greeting = self.session.greeting();
 
 		if paused {
-			greeting.push(self.session.room().step2(&yrs::StateVector::default()));
+			greeting.push(
+				self.session
+					.room()
+					.step2(&canvist_crdt::VersionVector::default()),
+			);
 		}
 
 		self.send_batch(greeting).await

@@ -241,7 +241,10 @@ impl Reconciler<'_> {
 		for crdt_id in nodes {
 			if let Some(scene_id) = self.scene_id_of(crdt_id) {
 				out.scene_nodes.insert(scene_id);
-			} else if let Some(frame_id) = self.owning_text_frame(crdt_id) {
+				continue;
+			}
+
+			if let Some(frame_id) = self.owning_text_frame(crdt_id) {
 				out.text_frames
 					.entry(frame_id)
 					.or_default()
@@ -255,7 +258,10 @@ impl Reconciler<'_> {
 		for (crdt_id, prop_key) in props {
 			if let Some(scene_id) = self.scene_id_of(crdt_id) {
 				out.scene_props.entry(scene_id).or_default().push(prop_key);
-			} else if let Some(frame_id) = self.owning_text_frame(crdt_id) {
+				continue;
+			}
+
+			if let Some(frame_id) = self.owning_text_frame(crdt_id) {
 				out.text_frames
 					.entry(frame_id)
 					.or_default()
@@ -362,6 +368,8 @@ impl Reconciler<'_> {
 		plan
 	}
 
+	/// Compute the transitive closure of scene nodes whose visibility or parent
+	/// placement may have changed after a remote delta touched `dirty`.
 	fn collect_affected_closure(
 		&self,
 		scene: &Scene,

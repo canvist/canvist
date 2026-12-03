@@ -284,7 +284,11 @@ fn encode_stream_chunk(stream: &TextStream, peers: &PeerTable, canon: &Canonical
 	}
 
 	let mut marks = stream.marks().to_vec();
-	marks.sort_by(|left, right| peers.cmp_op_id(left.id, right.id));
+	marks.sort_by(|left, right| {
+		left.lamport
+			.cmp(&right.lamport)
+			.then_with(|| peers.cmp_op_id(left.id, right.id))
+	});
 	chunk.write_var_usize(marks.len());
 
 	for mark in &marks {
@@ -347,6 +351,7 @@ fn write_mark_entry(
 
 	chunk.write_var_u32(mark_slot);
 	chunk.write_var_u32(mark_clock);
+	chunk.write_var_u64(mark.lamport);
 	chunk.write_var_u32(u32::from(mark.kind));
 	chunk.write_value(&mark.attrs);
 
@@ -855,6 +860,7 @@ fn decode_text_run_kind(
 
 fn decode_mark_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<MarkSpan> {
 	let mark_id = resolve_op(peers, reader.read_var_u32()?, reader.read_var_u32()?)?;
+	let lamport = reader.read_var_u64()?;
 	let kind = reader.read_var_u16()?;
 	let attrs = reader.read_value()?;
 
@@ -868,6 +874,7 @@ fn decode_mark_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<MarkS
 
 	Ok(MarkSpan {
 		id: mark_id,
+		lamport,
 		kind,
 		attrs,
 		start,

@@ -88,16 +88,43 @@ impl FracKey {
 		Self::between_with_jitter(left, right, 0)
 	}
 
-	/// Generate a key strictly between `left` and `right`, perturbing the new
-	/// midpoint slightly using `jitter` so concurrent peers inserting into the
-	/// same gap rarely collide on identical keys.
+	/// Generate a key strictly between `left` and `right`, encoding a compact
+	/// `jitter` (typically the local peer id) so concurrent peers inserting into
+	/// the same gap never collide on identical keys.
 	pub fn between_with_jitter(left: Option<&Self>, right: Option<&Self>, jitter: u64) -> Self {
-		match (left, right) {
+		let mut key = match (left, right) {
 			(None, None) => Self::from_index(0),
 			(Some(left_key), None) => Self::after(left_key),
 			(None, Some(right_key)) => Self::before(right_key),
 			(Some(left_key), Some(right_key)) => between_pair(left_key, right_key, jitter),
+		};
+
+		if jitter != 0 {
+			append_peer_tag(&mut key.frac, jitter);
 		}
+
+		key
+	}
+}
+
+/// Append a compact, prefix-free, non-zero base-254 encoding of `tag` so two
+/// distinct peers never produce equal [`FracKey`]s even at the same gap.
+fn append_peer_tag(frac: &mut Vec<u8>, tag: u64) {
+	let mut digits = [0u8; 10];
+	let mut len = 0usize;
+	let mut value = tag;
+
+	while value > 0 {
+		digits[len] = (value % 254) as u8 + 1;
+		value /= 254;
+		len += 1;
+	}
+
+	// Prefix with digit count (1..=10) so shorter tags are never prefixes of longer ones.
+	frac.push(len as u8);
+
+	for digit in digits[..len].iter().rev() {
+		frac.push(*digit);
 	}
 }
 
@@ -106,23 +133,21 @@ fn between_pair(left: &FracKey, right: &FracKey, jitter: u64) -> FracKey {
 		return FracKey::after(left);
 	}
 
-	// Fast path: room for an integer key strictly between `left` and `right`.
+	// Fast path: room for an integer strictly between `left.integer` and `right.integer`
+	// so any appended peer tag still satisfies `left < result < right`.
 	if left.integer < right.integer {
 		let has_left_frac = !left.frac.is_empty();
 		let min_int = left.integer.saturating_add(1);
-		let max_int = if right.frac.is_empty() {
-			right.integer.saturating_sub(1)
-		} else {
-			right.integer
-		};
+		let max_int = right.integer.saturating_sub(1);
 
 		if min_int <= max_int {
 			let mid = midpoint_i64(min_int, max_int);
 			return FracKey::from_index(mid);
 		}
 
-		// `left.integer + 1 == right.integer` and `right.frac` is empty:
-		// append a fractional byte onto `left` strictly above `left.frac`.
+		// `left.integer + 1 == right.integer`: stay at `left.integer` with a
+		// fractional suffix strictly above `left.frac` (so any further peer tag
+		// stays strictly below `(right.integer, ...)`).
 		if has_left_frac {
 			return FracKey::from_parts(left.integer, frac_above(&left.frac, jitter));
 		}

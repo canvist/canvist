@@ -102,7 +102,7 @@ impl DocWriter<'_, '_> {
 
 	fn translate_block_step(
 		&mut self,
-		doc: &Document,
+		_doc: &Document,
 		step: &Step,
 		inverse: &Step,
 	) -> Result<bool, CollabError> {
@@ -129,11 +129,7 @@ impl DocWriter<'_, '_> {
 				index,
 				blocks,
 			} => {
-				let parent_crdt = self.parent_crdt(*parent)?;
-
-				for (offset, tree) in blocks.iter().enumerate() {
-					self.write_block_tree(parent_crdt, index + offset, tree);
-				}
+				self.write_insert_blocks(*parent, *index, blocks)?;
 
 				Ok(false)
 			}
@@ -143,12 +139,13 @@ impl DocWriter<'_, '_> {
 				Ok(false)
 			}
 			Step::MoveBlocks {
+				parent,
+				index,
+				count,
 				to_parent,
 				to_index,
-				count,
-				..
 			} => {
-				self.write_move_blocks(doc, *to_parent, *to_index, *count)?;
+				self.write_move_blocks(*parent, *index, *count, *to_parent, *to_index)?;
 
 				Ok(false)
 			}
@@ -156,20 +153,52 @@ impl DocWriter<'_, '_> {
 		}
 	}
 
-	/// Recursively insert `tree` under `parent_crdt` at `index`.
+	fn write_insert_blocks(
+		&mut self,
+		parent: Option<BlockId>,
+		index: usize,
+		blocks: &[BlockTree],
+	) -> Result<(), CollabError> {
+		let parent_crdt = self.parent_crdt(parent)?;
+		let next_visible = self.nth_visible_child(parent_crdt, index);
+
+		for tree in blocks {
+			self.write_block_tree_before(parent_crdt, next_visible, tree);
+		}
+
+		Ok(())
+	}
+
+	/// Recursively append `tree` under `parent_crdt` at `index` (used by `seed`).
 	pub(crate) fn write_block_tree(
 		&mut self,
 		parent_crdt: CrdtNodeId,
-		index: usize,
+		_index: usize,
+		tree: &BlockTree,
+	) {
+		self.write_block_tree_before(parent_crdt, None, tree);
+	}
+
+	/// Recursively insert `tree` under `parent_crdt` immediately before
+	/// `next_visible` (or at the end when `None`) in `O(log siblings)`.
+	fn write_block_tree_before(
+		&mut self,
+		parent_crdt: CrdtNodeId,
+		next_visible: Option<CrdtNodeId>,
 		tree: &BlockTree,
 	) {
 		let crdt_id = self.alloc.allocate(tree.id);
 		let spec = self.schema.block(tree.kind);
 		let is_text = matches!(spec.content, ContentKind::Inline);
-		let key = self
-			.crdt
-			.tree()
-			.key_at_index(parent_crdt, index, u64::from(crdt_id.seq));
+		let jitter = self.crdt.local_peer().get();
+		let key = match next_visible {
+			Some(next) => self.crdt.tree().key_before(parent_crdt, next, jitter),
+			None => {
+				self.crdt
+					.tree()
+					.key_at_index(parent_crdt, usize::MAX, jitter)
+			}
+		};
 		let (initial_text, rich_inline) = classify_initial_inline(&tree.content, is_text);
 
 		let op_track = self.next_track();
@@ -195,8 +224,8 @@ impl DocWriter<'_, '_> {
 	}
 
 	fn write_block_children(&mut self, parent_crdt: CrdtNodeId, children: &[BlockTree]) {
-		for (child_idx, child) in children.iter().enumerate() {
-			self.write_block_tree(parent_crdt, child_idx, child);
+		for child in children {
+			self.write_block_tree_before(parent_crdt, None, child);
 		}
 	}
 
@@ -268,12 +297,48 @@ impl DocWriter<'_, '_> {
 	}
 
 	fn write_run_marks(&mut self, crdt_id: CrdtNodeId, start: usize, end: usize, marks: &MarkSet) {
+		let overlapping = active_marks_if_any(self.crdt, crdt_id);
+		self.remove_stale_run_marks(crdt_id, start, end, &overlapping, marks);
+
 		for mark in marks.as_slice() {
+			if mark_already_covers(self.schema, &overlapping, start, end, mark) {
+				continue;
+			}
+
 			let (tag, payload, expand) = encode_mark(self.schema, mark);
 			let mark_track = self.next_track();
 			self.crdt.apply_mark(
 				crdt_id, start, end, tag, payload, expand, false, true, mark_track,
 			);
+		}
+	}
+
+	/// Clear active Peritext marks that expanded across `[start, end)` when the
+	/// inserted run explicitly omits those mark kinds.
+	fn remove_stale_run_marks(
+		&mut self,
+		crdt_id: CrdtNodeId,
+		start: usize,
+		end: usize,
+		overlapping: &[canvist_crdt::ResolvedMark],
+		marks: &MarkSet,
+	) {
+		for active in overlapping {
+			if active.end <= start || active.start >= end {
+				continue;
+			}
+
+			let Some(decoded) = super::codec::decode_mark(self.schema, &active.attrs) else {
+				continue;
+			};
+
+			if marks.get(decoded.kind).is_none() {
+				let (tag, payload, expand) = encode_mark_removal(self.schema, decoded.kind);
+				let op_track = self.next_track();
+				self.crdt.apply_mark(
+					crdt_id, start, end, tag, payload, expand, false, false, op_track,
+				);
+			}
 		}
 	}
 
@@ -364,18 +429,13 @@ impl DocWriter<'_, '_> {
 	) {
 		for mark_type in self.schema.marks() {
 			let op_track = self.next_track();
-
-			if let Some(mark) = marks.get(mark_type.id) {
-				let (tag, payload, expand) = encode_mark(self.schema, mark);
-				self.crdt.apply_mark(
-					crdt_id, start, end, tag, payload, expand, false, true, op_track,
-				);
-			} else {
-				let (tag, payload, expand) = encode_mark_removal(self.schema, mark_type.id);
-				self.crdt.apply_mark(
-					crdt_id, start, end, tag, payload, expand, false, false, op_track,
-				);
-			}
+			let ((tag, payload, expand), add) = match marks.get(mark_type.id) {
+				Some(mark) => (encode_mark(self.schema, mark), true),
+				None => (encode_mark_removal(self.schema, mark_type.id), false),
+			};
+			self.crdt.apply_mark(
+				crdt_id, start, end, tag, payload, expand, false, add, op_track,
+			);
 		}
 	}
 
@@ -413,17 +473,24 @@ impl DocWriter<'_, '_> {
 			.tree()
 			.get(crdt_id)
 			.into_iter()
-			.flat_map(|node| node.named_props.keys())
-			.filter_map(|full| {
+			.flat_map(|node| node.named_props.iter())
+			.filter_map(|(full, reg)| {
 				let key = full.strip_prefix(ATTR_PREFIX)?;
-				attrs.get(key).is_none().then(|| full.clone())
+				let already_removed =
+					matches!(&reg.value, CrdtValue::Bytes(bytes) if bytes.is_empty());
+
+				(!already_removed && attrs.get(key).is_none()).then(|| full.clone())
 			})
 			.collect();
 
 		for full in stale_keys {
 			let op_track = self.next_track();
-			self.crdt
-				.set_prop(crdt_id, CrdtPropKey::Name(full), CrdtValue::Null, op_track);
+			self.crdt.set_prop(
+				crdt_id,
+				CrdtPropKey::Name(full),
+				super::codec::attr_tombstone(),
+				op_track,
+			);
 		}
 	}
 
@@ -471,7 +538,7 @@ impl DocWriter<'_, '_> {
 		let left_crdt = self.require_crdt(block)?;
 		let right_crdt = self.require_crdt(next)?;
 
-		if shares_split_stream(self.crdt, left_crdt, right_crdt) {
+		if self.crdt.is_adjacent_split(left_crdt, right_crdt) {
 			let op_track = self.next_track();
 			self.crdt.join_split_block(right_crdt, op_track);
 			self.blocks.unregister(next);
@@ -499,56 +566,82 @@ impl DocWriter<'_, '_> {
 		};
 
 		for tree in blocks {
-			tree.walk(&mut |node| {
-				if let Some(crdt_id) = self.blocks.crdt_of(node.id) {
-					let op_track = self.next_track();
-					self.crdt.set_deleted(crdt_id, true, op_track);
-					self.blocks.unregister(node.id);
-				}
-			});
+			tree.walk(&mut |node| self.delete_block_node(node.id));
 		}
+	}
+
+	fn delete_block_node(&mut self, block_id: BlockId) {
+		let Some(crdt_id) = self.blocks.crdt_of(block_id) else {
+			return;
+		};
+		let op_track = self.next_track();
+		self.crdt.set_deleted(crdt_id, true, op_track);
+		self.blocks.unregister(block_id);
 	}
 
 	fn write_move_blocks(
 		&mut self,
-		doc: &Document,
+		parent: Option<BlockId>,
+		index: usize,
+		count: usize,
 		to_parent: Option<BlockId>,
 		to_index: usize,
-		count: usize,
 	) -> Result<(), CollabError> {
+		let from_parent = self.parent_crdt(parent)?;
 		let dest_parent = self.parent_crdt(to_parent)?;
-		let dest_children = doc.children(to_parent);
-		let moved_slice = dest_children
-			.get(to_index..to_index + count)
-			.ok_or(CollabError::Diverged)?;
-		let mut prev_sibling = to_index
-			.checked_sub(1)
-			.and_then(|idx| dest_children.get(idx))
-			.and_then(|&id| self.blocks.crdt_of(id));
+		let moved: Vec<CrdtNodeId> = self
+			.crdt
+			.tree()
+			.children(from_parent)
+			.filter(|crdt_id| self.blocks.block_of(*crdt_id).is_some())
+			.skip(index)
+			.take(count)
+			.collect();
 
-		for &block_id in moved_slice {
-			let crdt_id = self.require_crdt(block_id)?;
-			self.move_one_block(crdt_id, dest_parent, prev_sibling);
-			prev_sibling = Some(crdt_id);
+		if moved.len() != count {
+			return Err(CollabError::Diverged);
+		}
+
+		let next_visible = self
+			.crdt
+			.tree()
+			.children(dest_parent)
+			.filter(|crdt_id| self.blocks.block_of(*crdt_id).is_some() && !moved.contains(crdt_id))
+			.nth(to_index);
+
+		for crdt_id in moved {
+			self.move_one_block_before(crdt_id, dest_parent, next_visible);
 		}
 
 		Ok(())
 	}
 
-	fn move_one_block(
+	fn nth_visible_child(&self, parent_crdt: CrdtNodeId, index: usize) -> Option<CrdtNodeId> {
+		self.crdt
+			.tree()
+			.children(parent_crdt)
+			.filter(|crdt_id| self.blocks.block_of(*crdt_id).is_some())
+			.nth(index)
+	}
+
+	fn move_one_block_before(
 		&mut self,
 		crdt_id: CrdtNodeId,
 		dest_parent: CrdtNodeId,
-		prev_sibling: Option<CrdtNodeId>,
+		next_visible: Option<CrdtNodeId>,
 	) {
+		let jitter = self.crdt.local_peer().get();
+		let key = match next_visible {
+			Some(next) => self.crdt.tree().key_before(dest_parent, next, jitter),
+			None => {
+				self.crdt
+					.tree()
+					.key_at_index(dest_parent, usize::MAX, jitter)
+			}
+		};
 		let op_track = self.next_track();
-
-		if let Some(anchor) = prev_sibling {
-			self.crdt
-				.move_node_after(crdt_id, dest_parent, anchor, op_track);
-		} else {
-			self.crdt.move_node(crdt_id, dest_parent, 0, op_track);
-		}
+		self.crdt
+			.move_node_with_key(crdt_id, dest_parent, key, op_track);
 	}
 
 	fn require_crdt(&self, block: BlockId) -> Result<CrdtNodeId, CollabError> {
@@ -567,6 +660,35 @@ impl DocWriter<'_, '_> {
 	fn next_track(&mut self) -> CrdtTrack {
 		step_track(self.first_op, self.track)
 	}
+}
+
+fn active_marks_if_any(crdt: &CrdtDoc, crdt_id: CrdtNodeId) -> Vec<canvist_crdt::ResolvedMark> {
+	let has_marks = crdt
+		.tree()
+		.get(crdt_id)
+		.and_then(|node| node.stream)
+		.and_then(|stream| crdt.stream(stream))
+		.is_some_and(|stream| stream.mark_count() > 0);
+
+	if has_marks {
+		crdt.block_marks(crdt_id)
+	} else {
+		Vec::new()
+	}
+}
+
+fn mark_already_covers(
+	schema: &Schema,
+	resolved: &[canvist_crdt::ResolvedMark],
+	start: usize,
+	end: usize,
+	mark: &Mark,
+) -> bool {
+	resolved.iter().any(|active| {
+		active.start <= start
+			&& active.end >= end
+			&& super::codec::decode_mark(schema, &active.attrs).as_ref() == Some(mark)
+	})
 }
 
 fn is_inline_step(step: &Step) -> bool {
@@ -603,15 +725,4 @@ fn current_block_type_name(crdt: &CrdtDoc, crdt_id: CrdtNodeId) -> Option<&str> 
 		CrdtValue::Str(name) => Some(name.as_str()),
 		_ => None,
 	}
-}
-
-fn shares_split_stream(crdt: &CrdtDoc, left: CrdtNodeId, right: CrdtNodeId) -> bool {
-	let Some(left_stream) = crdt.tree().get(left).and_then(|node| node.stream) else {
-		return false;
-	};
-	let Some(right_node) = crdt.tree().get(right) else {
-		return false;
-	};
-
-	right_node.stream == Some(left_stream) && right_node.slice_start.is_some()
 }

@@ -135,14 +135,24 @@ pub(crate) fn crdt_map_to_attrs(entries: &BTreeMap<String, CrdtValue>) -> Attrs 
 		.collect()
 }
 
+/// Sentinel value marking a removed block attribute (distinct from an explicit
+/// `ModelValue::Null`, which encodes as `CrdtValue::Null`).
+pub(crate) fn attr_tombstone() -> CrdtValue {
+	CrdtValue::Bytes(Vec::new())
+}
+
 /// Read block attributes stored under `a:<key>` on a CRDT `TreeNode`.
 pub(crate) fn read_block_attrs(node: &canvist_crdt::TreeNode) -> Attrs {
+	if node.named_props.is_empty() {
+		return Attrs::new();
+	}
+
 	node.named_props
 		.iter()
 		.filter_map(|(key, reg)| {
 			let attr_key = key.strip_prefix(ATTR_PREFIX)?;
 
-			if matches!(reg.value, CrdtValue::Null) {
+			if matches!(&reg.value, CrdtValue::Bytes(bytes) if bytes.is_empty()) {
 				return None;
 			}
 

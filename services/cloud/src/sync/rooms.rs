@@ -324,13 +324,11 @@ impl Rooms {
 mod tests {
 	use std::time::Duration;
 
-	use canvist_collab::keys;
-	use yrs::Array;
-	use yrs::Doc;
-	use yrs::MapPrelim;
-	use yrs::Transact;
-	use yrs::Update;
-	use yrs::updates::decoder::Decode;
+	use canvist_crdt::CrdtDoc;
+	use canvist_crdt::DecodeLimits;
+	use canvist_crdt::NodeId;
+	use canvist_crdt::PeerId;
+	use canvist_crdt::Track;
 
 	use super::*;
 	use crate::names::DocumentName;
@@ -366,31 +364,42 @@ mod tests {
 		(store, rooms, worker)
 	}
 
-	fn append_block(source: &Doc) -> Vec<u8> {
-		let blocks = source.get_or_insert_array(keys::ROOT);
-		let mut txn = source.transact_mut();
-		blocks.push_back(&mut txn, MapPrelim::default());
+	const KIND_DOC_BLOCK: u16 = 100;
 
-		txn.encode_update_v1()
+	fn append_block(source: &mut CrdtDoc) -> Vec<u8> {
+		let before = source.version_vector();
+		let index = source.tree().child_count(NodeId::ROOT);
+		source.insert_node(
+			NodeId::ROOT,
+			index,
+			KIND_DOC_BLOCK,
+			Some(""),
+			Track::Untracked,
+		);
+
+		source.encode_diff(&before)
 	}
 
-	fn stored_blocks(stored: &crate::store::StoredDocument) -> u32 {
+	fn stored_blocks(stored: &crate::store::StoredDocument) -> usize {
 		let parts: Vec<&[u8]> = stored
 			.snapshot
 			.iter()
 			.chain(&stored.updates)
 			.map(Vec::as_slice)
 			.collect();
-		let merged = yrs::merge_updates_v1(&parts).expect("merges");
-		let doc = Doc::new();
-		doc.transact_mut()
-			.apply_update(Update::decode_v1(&merged).expect("decodes"))
-			.expect("applies");
+		let merged =
+			canvist_crdt::merge_updates(&parts, DecodeLimits::relay_default()).expect("merges");
+		let mut doc = CrdtDoc::new(PeerId::new(999).expect("peer"));
+		doc.apply_update(&merged).expect("applies");
 
-		doc.get_or_insert_array(keys::ROOT).len(&doc.transact())
+		doc.tree().child_count(NodeId::ROOT)
 	}
 
-	async fn seed_stored_document(rooms: &Rooms, key: &DocumentKey, source: &Doc) -> Arc<Room> {
+	async fn seed_stored_document(
+		rooms: &Rooms,
+		key: &DocumentKey,
+		source: &mut CrdtDoc,
+	) -> Arc<Room> {
 		let editor: Arc<str> = Arc::from("writer");
 		let (room, membership) = rooms.join(key).await.expect("joins");
 		assert!(
@@ -418,13 +427,13 @@ mod tests {
 	async fn delete_excludes_inflight_flush_and_refuses_later_writes() {
 		let (store, rooms, _worker) = setup();
 		let key = doc_key("flush-race");
-		let source = Doc::with_client_id(FIRST_CLIENT);
+		let mut source = CrdtDoc::new(PeerId::new(FIRST_CLIENT).expect("peer"));
 		let editor: Arc<str> = Arc::from("writer");
-		let room = seed_stored_document(&rooms, &key, &source).await;
+		let room = seed_stored_document(&rooms, &key, &mut source).await;
 
 		assert!(!store.load(&key).await.expect("loads").is_empty());
 		assert!(
-			room.apply(None, &editor, &append_block(&source), LIMITS)
+			room.apply(None, &editor, &append_block(&mut source), LIMITS)
 				.expect("applies")
 		);
 
@@ -453,7 +462,7 @@ mod tests {
 
 		// Even if a stale peer applies after close, no later flush, persist,
 		// or compaction may recreate the deleted document.
-		let _ = room.apply(None, &editor, &append_block(&source), LIMITS);
+		let _ = room.apply(None, &editor, &append_block(&mut source), LIMITS);
 		rooms.flush(&[Arc::clone(&room)]).await;
 		room.compact(&store).await.expect("compact is a no-op");
 		room.persist(&store, COMPACT_IMMEDIATELY, true)
@@ -469,12 +478,12 @@ mod tests {
 	async fn delete_excludes_inflight_eviction_and_refuses_later_eviction() {
 		let (store, rooms, _worker) = setup();
 		let key = doc_key("evict-race");
-		let source = Doc::with_client_id(FIRST_CLIENT);
+		let mut source = CrdtDoc::new(PeerId::new(FIRST_CLIENT).expect("peer"));
 		let editor: Arc<str> = Arc::from("writer");
-		let room = seed_stored_document(&rooms, &key, &source).await;
+		let room = seed_stored_document(&rooms, &key, &mut source).await;
 
 		assert!(
-			room.apply(None, &editor, &append_block(&source), LIMITS)
+			room.apply(None, &editor, &append_block(&mut source), LIMITS)
 				.expect("applies")
 		);
 
@@ -508,7 +517,7 @@ mod tests {
 
 		// An eviction snapshotted before the delete that runs afterwards must
 		// neither write to the store nor evict a reopened room.
-		let _ = room.apply(None, &editor, &append_block(&source), LIMITS);
+		let _ = room.apply(None, &editor, &append_block(&mut source), LIMITS);
 		rooms.evict(&room).await;
 
 		let after = store.load(&key).await.expect("loads");
@@ -520,13 +529,13 @@ mod tests {
 	async fn snapshotted_eviction_after_delete_leaves_store_empty() {
 		let (store, rooms, _worker) = setup();
 		let key = doc_key("evict-after-delete");
-		let source = Doc::with_client_id(FIRST_CLIENT);
+		let mut source = CrdtDoc::new(PeerId::new(FIRST_CLIENT).expect("peer"));
 		let editor: Arc<str> = Arc::from("writer");
-		let stale = seed_stored_document(&rooms, &key, &source).await;
+		let stale = seed_stored_document(&rooms, &key, &mut source).await;
 
 		assert!(
 			stale
-				.apply(None, &editor, &append_block(&source), LIMITS)
+				.apply(None, &editor, &append_block(&mut source), LIMITS)
 				.expect("applies")
 		);
 		assert!(rooms.delete(&key).await.expect("deletes"));
@@ -542,8 +551,8 @@ mod tests {
 	async fn reopening_a_deleted_document_starts_empty_and_persists() {
 		let (store, rooms, _worker) = setup();
 		let key = doc_key("reopen");
-		let first = Doc::with_client_id(FIRST_CLIENT);
-		let original = seed_stored_document(&rooms, &key, &first).await;
+		let mut first = CrdtDoc::new(PeerId::new(FIRST_CLIENT).expect("peer"));
+		let original = seed_stored_document(&rooms, &key, &mut first).await;
 
 		assert!(rooms.delete(&key).await.expect("deletes"));
 		assert!(store.load(&key).await.expect("loads").is_empty());
@@ -551,16 +560,20 @@ mod tests {
 		let (reopened, membership) = rooms.join(&key).await.expect("rejoins");
 		assert!(!Arc::ptr_eq(&original, &reopened));
 		assert!(!reopened.is_closed());
-		assert_eq!(reopened.encode_state(), Update::EMPTY_V1);
+		let mut check_doc = CrdtDoc::new(PeerId::new(999).expect("peer"));
+		check_doc
+			.apply_update(&reopened.encode_state())
+			.expect("decodes");
+		assert_eq!(check_doc.tree().child_count(NodeId::ROOT), 0);
 
-		let second = Doc::with_client_id(SECOND_CLIENT);
+		let mut second = CrdtDoc::new(PeerId::new(SECOND_CLIENT).expect("peer"));
 		let editor: Arc<str> = Arc::from("writer");
 		assert!(
 			reopened
 				.apply(
 					Some(membership.peer),
 					&editor,
-					&append_block(&second),
+					&append_block(&mut second),
 					LIMITS
 				)
 				.expect("applies")

@@ -63,18 +63,48 @@ impl CrdtDoc {
 			} => Some(self.undo_inserted_text(stream, start_id, clock_len, text, byte_offset)),
 			UndoAction::DeletedText {
 				stream,
+				anchor,
 				byte_offset,
 				text,
-			} => self.undo_deleted_text(stream, byte_offset, text),
+			} => self.undo_deleted_text(stream, anchor, byte_offset, text),
+			UndoAction::InsertedEmbed {
+				stream,
+				op_id,
+				kind,
+				attrs,
+				byte_offset,
+			} => Some(self.undo_inserted_embed(stream, op_id, kind, attrs, byte_offset)),
+			UndoAction::DeletedEmbed {
+				stream,
+				anchor,
+				kind,
+				attrs,
+				byte_offset,
+			} => self.undo_deleted_embed(stream, anchor, kind, attrs, byte_offset),
 			UndoAction::SplitBlock {
 				stream,
 				marker_id,
 				new_block,
+				parent,
+				kind,
+				split_offset,
 			} => {
-				self.undo_split_block(stream, marker_id, new_block);
-
-				None
+				Some(self.undo_split_block(
+					stream,
+					marker_id,
+					new_block,
+					parent,
+					kind,
+					split_offset,
+				))
 			}
+			UndoAction::JoinedSplit {
+				stream,
+				block_id,
+				parent,
+				kind,
+				split_offset,
+			} => self.undo_joined_split(stream, block_id, parent, kind, split_offset),
 			UndoAction::AppliedMark {
 				stream,
 				kind,
@@ -198,6 +228,7 @@ impl CrdtDoc {
 
 		UndoAction::DeletedText {
 			stream,
+			anchor: Some(start_id),
 			byte_offset,
 			text,
 		}
@@ -206,6 +237,7 @@ impl CrdtDoc {
 	fn undo_deleted_text(
 		&mut self,
 		stream: NodeId,
+		anchor: Option<WireOpId>,
 		byte_offset: usize,
 		text: String,
 	) -> Option<UndoAction> {
@@ -213,10 +245,13 @@ impl CrdtDoc {
 			return None;
 		}
 
+		let resolved_offset = anchor
+			.and_then(|wire| self.resolve_anchor(stream, WireAnchor::new(wire, Bias::Left)))
+			.unwrap_or(byte_offset);
 		let op_id = self.alloc_clock(text.len() as u32);
 		let outcome = {
 			let text_stream = self.streams.get_mut(&stream)?;
-			let clamped = byte_offset.min(text_stream.live_len());
+			let clamped = resolved_offset.min(text_stream.live_len());
 			text_stream.local_insert_text(clamped, op_id, &text)
 		};
 		let wire_id = self.peers.to_wire(op_id);
@@ -234,12 +269,91 @@ impl CrdtDoc {
 			start_id: wire_id,
 			clock_len: text.len() as u32,
 			text,
-			byte_offset,
+			byte_offset: resolved_offset,
 		})
 	}
 
-	fn undo_split_block(&mut self, stream: NodeId, marker_id: WireOpId, new_block: NodeId) {
+	fn undo_inserted_embed(
+		&mut self,
+		stream: NodeId,
+		op_id: WireOpId,
+		kind: u16,
+		attrs: Value,
+		byte_offset: usize,
+	) -> UndoAction {
+		let op = self.peers.from_wire(op_id);
+
+		if let Some(text_stream) = self.streams.get_mut(&stream) {
+			text_stream.delete_range_by_id(op, 1);
+		}
+
+		self.emit_op(Op::DeleteText {
+			stream,
+			start_id: op_id,
+			clock_len: 1,
+		});
+		self.note_stream_change(stream);
+
+		UndoAction::DeletedEmbed {
+			stream,
+			anchor: Some(op_id),
+			kind,
+			attrs,
+			byte_offset,
+		}
+	}
+
+	fn undo_deleted_embed(
+		&mut self,
+		stream: NodeId,
+		anchor: Option<WireOpId>,
+		kind: u16,
+		attrs: Value,
+		byte_offset: usize,
+	) -> Option<UndoAction> {
+		let resolved_offset = anchor
+			.and_then(|wire| self.resolve_anchor(stream, WireAnchor::new(wire, Bias::Left)))
+			.unwrap_or(byte_offset);
+		let op_id = self.alloc_clock(1);
+		let outcome = {
+			let text_stream = self.streams.get_mut(&stream)?;
+			let clamped = resolved_offset.min(text_stream.live_len());
+			text_stream.local_insert_embed(clamped, op_id, kind, attrs.clone())
+		};
+		let wire_id = self.peers.to_wire(op_id);
+		self.emit_op(Op::InsertEmbed {
+			stream,
+			op_id: wire_id,
+			origin_left: self.peers.to_wire(outcome.origin_left),
+			origin_right: self.peers.to_wire(outcome.origin_right),
+			kind,
+			attrs: attrs.clone(),
+		});
+		self.note_stream_change(stream);
+
+		Some(UndoAction::InsertedEmbed {
+			stream,
+			op_id: wire_id,
+			kind,
+			attrs,
+			byte_offset: resolved_offset,
+		})
+	}
+
+	fn undo_split_block(
+		&mut self,
+		stream: NodeId,
+		marker_id: WireOpId,
+		new_block: NodeId,
+		parent: NodeId,
+		kind: u16,
+		split_offset: usize,
+	) -> UndoAction {
 		let op = self.peers.from_wire(marker_id);
+		let live_offset = self
+			.streams
+			.get(&stream)
+			.map_or(split_offset, |s| s.slice_byte_range(Some(op)).0);
 
 		if let Some(text_stream) = self.streams.get_mut(&stream) {
 			text_stream.delete_range_by_id(op, 1);
@@ -253,6 +367,69 @@ impl CrdtDoc {
 		self.set_deleted(new_block, true, Track::Untracked);
 		self.note_stream_change(stream);
 		self.note_node_change(new_block);
+
+		UndoAction::JoinedSplit {
+			stream,
+			block_id: new_block,
+			parent,
+			kind,
+			split_offset: live_offset,
+		}
+	}
+
+	fn undo_joined_split(
+		&mut self,
+		stream: NodeId,
+		block_id: NodeId,
+		parent: NodeId,
+		kind: u16,
+		split_offset: usize,
+	) -> Option<UndoAction> {
+		let clamped = {
+			let text_stream = self.streams.get(&stream)?;
+			split_offset.min(text_stream.live_len())
+		};
+		let jitter = self.next_jitter();
+		let new_key = self.tree.key_after(parent, stream, jitter);
+		let marker_op = self.alloc_clock(1);
+		let stamp = self.tick_lamport();
+		let outcome = self
+			.streams
+			.get_mut(&stream)?
+			.local_insert_split(clamped, marker_op, block_id);
+		let marker_wire = self.peers.to_wire(marker_op);
+
+		self.tree.rebind_split_node(
+			block_id,
+			kind,
+			parent,
+			new_key.clone(),
+			stamp,
+			stream,
+			marker_wire,
+		);
+		self.emit_op(Op::SplitBlock {
+			stream,
+			marker_id: marker_wire,
+			origin_left: self.peers.to_wire(outcome.origin_left),
+			origin_right: self.peers.to_wire(outcome.origin_right),
+			new_block: block_id,
+			kind,
+			parent,
+			key: new_key,
+			stamp,
+		});
+		self.note_stream_change(stream);
+		self.note_node_change(block_id);
+
+		Some(UndoAction::SplitBlock {
+			stream,
+			marker_id: marker_wire,
+			new_block: block_id,
+			parent,
+			kind,
+			split_offset: clamped,
+		})
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -261,49 +438,44 @@ impl CrdtDoc {
 		stream: NodeId,
 		kind: u16,
 		attrs: Value,
-		start: usize,
-		end: usize,
+		start: WireAnchor,
+		end: WireAnchor,
 		expand: Expand,
 		allow_overlap: bool,
 		active: bool,
 	) -> Option<UndoAction> {
 		let mark_op = self.alloc_clock(1);
+		let lamport = self.tick_lamport().lamport;
 		let inverted = !active;
-		let (s_anchor, e_anchor) = {
+		let s_anchor = Anchor::new(self.peers.from_wire(start.op_id), start.bias);
+		let e_anchor = Anchor::new(self.peers.from_wire(end.op_id), end.bias);
+
+		{
 			let text_stream = self.streams.get_mut(&stream)?;
-			let clamped_s = start.min(text_stream.live_len());
-			let clamped_e = end.min(text_stream.live_len());
-
-			if clamped_s >= clamped_e {
-				return None;
-			}
-
-			let sa = text_stream.anchor_at_offset(clamped_s, Bias::Left);
-			let ea = text_stream.anchor_at_offset(clamped_e, Bias::Right);
 			text_stream.apply_mark(
 				MarkSpan {
 					id: mark_op,
+					lamport,
 					kind,
 					attrs: attrs.clone(),
-					start: sa,
-					end: ea,
+					start: s_anchor,
+					end: e_anchor,
 					expand,
 					allow_overlap,
 					active: inverted,
 				},
 				&self.peers,
 			);
-
-			(sa, ea)
-		};
+		}
 
 		self.emit_op(Op::ApplyMark {
 			stream,
 			mark_id: self.peers.to_wire(mark_op),
+			lamport,
 			kind,
 			attrs: attrs.clone(),
-			start: WireAnchor::new(self.peers.to_wire(s_anchor.op_id), s_anchor.bias),
-			end: WireAnchor::new(self.peers.to_wire(e_anchor.op_id), e_anchor.bias),
+			start,
+			end,
 			expand,
 			allow_overlap,
 			active: inverted,
@@ -504,6 +676,7 @@ impl CrdtDoc {
 	) -> bool {
 		let mapped_mark = MarkSpan {
 			id: self.peers.from_wire(inc_peers.to_wire(mark.id)),
+			lamport: mark.lamport,
 			kind: mark.kind,
 			attrs: mark.attrs.clone(),
 			start: Anchor::new(
@@ -771,6 +944,7 @@ impl CrdtDoc {
 			Op::ApplyMark {
 				stream,
 				mark_id,
+				lamport,
 				kind,
 				attrs,
 				start,
@@ -781,7 +955,7 @@ impl CrdtDoc {
 			} => {
 				self.apply_remote_mark(
 					stream,
-					mark_id,
+					(mark_id, lamport),
 					kind,
 					attrs,
 					start,
@@ -982,15 +1156,9 @@ impl CrdtDoc {
 			changed |= text_stream.integrate_run(run, &self.peers);
 		}
 
-		changed |= self.tree.insert_node(
-			new_block,
-			kind,
-			parent,
-			key,
-			stamp,
-			Some(stream),
-			Some(marker_id),
-		);
+		changed |= self
+			.tree
+			.rebind_split_node(new_block, kind, parent, key, stamp, stream, marker_id);
 
 		if changed {
 			self.note_stream_change(stream);
@@ -1019,7 +1187,7 @@ impl CrdtDoc {
 	fn apply_remote_mark(
 		&mut self,
 		stream: NodeId,
-		mark_id: WireOpId,
+		(mark_id, lamport): (WireOpId, u64),
 		kind: u16,
 		attrs: Value,
 		start: WireAnchor,
@@ -1041,6 +1209,7 @@ impl CrdtDoc {
 		let changed = text_stream.apply_mark(
 			MarkSpan {
 				id: internal_mark,
+				lamport,
 				kind,
 				attrs,
 				start: Anchor::new(start_op, start.bias),

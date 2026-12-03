@@ -45,6 +45,91 @@ pub(crate) fn anchor_at_offset(stream: &TextStream, byte_offset: usize, bias: Bi
 	Anchor::new(run.op_id.advance(op_offset), bias)
 }
 
+/// Resolve a slice-relative live UTF-8 byte offset inside `slice_start`'s slice
+/// to a stable [`Anchor`] that stays strictly inside the slice's `SplitMarker`
+/// boundaries.
+pub(crate) fn anchor_at_slice_offset(
+	stream: &TextStream,
+	slice_start: Option<OpId>,
+	local_offset: usize,
+	bias: Bias,
+) -> Anchor {
+	if slice_start.is_none() && !stream.has_split_markers() {
+		return anchor_at_offset(stream, local_offset, bias);
+	}
+
+	let (slice_lo, slice_hi) = slice_byte_range(stream, slice_start);
+	let slice_len = slice_hi - slice_lo;
+
+	if slice_len == 0 || local_offset == 0 {
+		return anchor_at_slice_start(stream, slice_start, slice_len, bias);
+	}
+
+	if local_offset >= slice_len {
+		return anchor_at_slice_end(stream, slice_start, slice_hi, bias);
+	}
+
+	anchor_at_offset(stream, slice_lo + local_offset, bias)
+}
+
+fn anchor_at_slice_start(
+	stream: &TextStream,
+	slice_start: Option<OpId>,
+	slice_len: usize,
+	bias: Bias,
+) -> Anchor {
+	if bias == Bias::Right || slice_len == 0 {
+		return match slice_start {
+			Some(marker_id) => Anchor::new(marker_id, Bias::Right),
+			None => Anchor::START,
+		};
+	}
+
+	let mut cur = resolve_slice_start_pos(stream, slice_start);
+
+	while let Some(step) = cur {
+		let run = &stream.nodes[step.leaf as usize].as_leaf().runs[step.index];
+
+		if !run.deleted && matches!(run.kind, RunKind::SplitMarker { .. }) {
+			break;
+		}
+
+		if run.live_bytes() > 0 {
+			return Anchor::new(run.op_id, Bias::Left);
+		}
+
+		cur = stream.next_pos(step);
+	}
+
+	match slice_start {
+		Some(marker_id) => Anchor::new(marker_id, Bias::Right),
+		None => Anchor::START,
+	}
+}
+
+fn anchor_at_slice_end(
+	stream: &TextStream,
+	slice_start: Option<OpId>,
+	slice_hi: usize,
+	bias: Bias,
+) -> Anchor {
+	if bias == Bias::Left {
+		return match next_split_marker(stream, slice_start) {
+			Some(marker_id) => Anchor::new(marker_id, Bias::Left),
+			None => Anchor::END,
+		};
+	}
+
+	if slice_hi == 0 {
+		return match slice_start {
+			Some(marker_id) => Anchor::new(marker_id, Bias::Right),
+			None => Anchor::START,
+		};
+	}
+
+	anchor_at_offset(stream, slice_hi, Bias::Right)
+}
+
 fn anchor_at_start(stream: &TextStream, bias: Bias) -> Anchor {
 	if bias == Bias::Right {
 		return Anchor::START;
@@ -170,6 +255,36 @@ pub(crate) fn slice_byte_range(stream: &TextStream, slice_start: Option<OpId>) -
 	(start_byte, bytes)
 }
 
+/// Return the [`OpId`] of the first live `SplitMarker` terminating the slice
+/// starting at `slice_start`, if any.
+pub(crate) fn next_split_marker(stream: &TextStream, slice_start: Option<OpId>) -> Option<OpId> {
+	if !stream.has_split_markers() {
+		return None;
+	}
+
+	let mut current = resolve_slice_start_pos(stream, slice_start);
+
+	while let Some(pos) = current {
+		let leaf = stream.nodes[pos.leaf as usize].as_leaf();
+
+		if pos.index == 0 && leaf.metrics.split_markers == 0 {
+			current = stream.normalize_pos(leaf.next, 0);
+
+			continue;
+		}
+
+		let run = &leaf.runs[pos.index];
+
+		if !run.deleted && matches!(run.kind, RunKind::SplitMarker { .. }) {
+			return Some(run.op_id);
+		}
+
+		current = stream.next_pos(pos);
+	}
+
+	None
+}
+
 fn resolve_slice_start_with_byte(
 	stream: &TextStream,
 	slice_start: Option<OpId>,
@@ -187,11 +302,22 @@ fn resolve_slice_start_with_byte(
 
 /// Materialize the live UTF-8 text of the block slice starting at `slice_start`.
 pub(crate) fn slice_text(stream: &TextStream, slice_start: Option<OpId>) -> String {
+	if slice_start.is_none()
+		&& let Some(text) = stream.as_contiguous_str()
+	{
+		return text.to_owned();
+	}
+
 	let Some(start_pos) = resolve_slice_start_pos(stream, slice_start) else {
 		return String::new();
 	};
 
-	let mut output = String::new();
+	let capacity = if slice_start.is_none() && !stream.has_split_markers() {
+		stream.live_len()
+	} else {
+		0
+	};
+	let mut output = String::with_capacity(capacity);
 	let mut current = Some(start_pos);
 
 	while let Some(pos) = current {
@@ -268,11 +394,23 @@ fn collect_live_embed(run: &Run, offset: &mut usize, embeds: &mut Vec<ResolvedEm
 	}
 }
 
-/// Insert a Peritext mark span into `stream.marks` in deterministic `(PeerId, clock)` order.
+/// Deterministic total causal order for Peritext mark spans: `(lamport, PeerId, clock)`.
+pub(crate) fn cmp_mark_span(
+	left: &MarkSpan,
+	right: &MarkSpan,
+	peers: &PeerTable,
+) -> std::cmp::Ordering {
+	left.lamport
+		.cmp(&right.lamport)
+		.then_with(|| peers.cmp_op_id(left.id, right.id))
+}
+
+/// Insert a Peritext mark span into `stream.marks` in deterministic causal
+/// `(lamport, PeerId, clock)` order.
 pub(crate) fn apply_mark(stream: &mut TextStream, mark: MarkSpan, peers: &PeerTable) -> bool {
 	let pos = stream
 		.marks
-		.binary_search_by(|existing| peers.cmp_op_id(existing.id, mark.id));
+		.binary_search_by(|existing| cmp_mark_span(existing, &mark, peers));
 
 	match pos {
 		Ok(_) => false,
@@ -334,7 +472,7 @@ fn clip_mark_to_slice(
 	let raw_start = offset_of_anchor(stream, span.start);
 	let raw_end = offset_of_anchor(stream, span.end);
 
-	if raw_start >= raw_end {
+	if raw_start >= raw_end || raw_end <= slice_lo || raw_start >= slice_hi {
 		return None;
 	}
 
@@ -472,6 +610,9 @@ fn try_merge_into_last(runs: &mut [Run], next: &Run) -> bool {
 	true
 }
 
+/// Runs can only coalesce canonically if they share peer, deletion state,
+/// contiguous clocks, identical Fugue right-origin (with `next.origin_left`
+/// pointing to `prev`'s end), and adjacent buffer slices when live.
 fn can_canonically_merge(prev: &Run, next: &Run) -> bool {
 	if prev.deleted != next.deleted || prev.op_id.peer != next.op_id.peer {
 		return false;

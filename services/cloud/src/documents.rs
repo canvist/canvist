@@ -32,17 +32,19 @@ pub async fn current_state(app: &App, key: &DocumentKey) -> Result<Vec<u8>, ApiE
 		.chain(&stored.updates)
 		.map(Vec::as_slice)
 		.collect();
-	yrs::merge_updates_v1(&parts).map_err(|error| {
-		tracing::error!(document = %key, %error, "stored document does not decode");
-		ApiError::new(
-			StatusCode::INTERNAL_SERVER_ERROR,
-			"corrupt_document",
-			"the stored document could not be read",
-		)
-	})
+	canvist_crdt::merge_updates(&parts, canvist_crdt::DecodeLimits::relay_default()).map_err(
+		|error| {
+			tracing::error!(document = %key, %error, "stored document does not decode");
+			ApiError::new(
+				StatusCode::INTERNAL_SERVER_ERROR,
+				"corrupt_document",
+				"the stored document could not be read",
+			)
+		},
+	)
 }
 
-/// Apply a v1 `update` to `key` as the server, as a connected peer would.
+/// Apply an `update` to `key` as the server, as a connected peer would.
 /// The write counts the document as active this month; a new document on
 /// a full free plan is refused.
 pub async fn apply(app: &App, key: &DocumentKey, update: &[u8]) -> Result<bool, ApiError> {
@@ -73,9 +75,7 @@ fn rejected(rejected: &Rejected) -> ApiError {
 	let status = match rejected {
 		Rejected::TooLarge(_) | Rejected::DocumentFull => StatusCode::PAYLOAD_TOO_LARGE,
 		Rejected::ReadOnly => StatusCode::FORBIDDEN,
-		Rejected::Malformed | Rejected::ForeignRoot(_) | Rejected::NotABlock => {
-			StatusCode::UNPROCESSABLE_ENTITY
-		}
+		Rejected::Malformed | Rejected::NotABlock(_) => StatusCode::UNPROCESSABLE_ENTITY,
 	};
 
 	ApiError::new(status, "update_rejected", rejected.to_string())
