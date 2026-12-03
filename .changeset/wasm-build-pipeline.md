@@ -6,6 +6,7 @@
 "@canvist/ssr": patch
 "@canvist/scene": patch
 "@canvist/web": patch
+website: patch
 ---
 
 # Unify gzip-optimal WASM build pipeline and gate unused module exports
