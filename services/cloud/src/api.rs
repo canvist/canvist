@@ -93,7 +93,10 @@ pub fn router(app: SharedApp) -> Router {
 			"/v1/events",
 			post(ingest).layer(body_limit(MAX_BATCH_BYTES)),
 		)
-		.route("/v1/stripe/webhook", post(stripe_webhook))
+		.route(
+			"/v1/stripe/webhook",
+			post(stripe_webhook).layer(body_limit(stripe_webhook::MAX_BODY_BYTES)),
+		)
 		.route("/v1/billing/checkout", post(checkout))
 		.route("/v1/billing/portal", post(billing_portal))
 		.route("/v1/billing/plan", post(change_plan));
