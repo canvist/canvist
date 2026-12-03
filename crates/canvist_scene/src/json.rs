@@ -370,6 +370,8 @@ fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, Scen
 	let mut depths = vec![Depth::Unvisited; records.len()];
 	let mut path = Vec::new();
 
+	let mut max_depth = 0usize;
+
 	// Resolve each parent link once, without recursing on attacker-chosen chains.
 	for start in 0..records.len() {
 		let mut at = start;
@@ -390,25 +392,60 @@ fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, Scen
 
 		for at in path.drain(..).rev() {
 			depths[at] = Depth::Complete(depth);
+			max_depth = max_depth.max(depth);
 			depth += 1;
 		}
 	}
 
-	let mut keyed: Vec<_> = depths
-		.into_iter()
-		.zip(records)
-		.enumerate()
-		.map(|(index, (depth, record))| {
-			let Depth::Complete(depth) = depth else {
-				unreachable!("all parent depths have been resolved");
-			};
+	if max_depth == 0 {
+		return Ok(records);
+	}
 
-			(depth, index, record)
-		})
-		.collect();
-	crate::sort::sort_unstable_by_key(&mut keyed, |&(depth, index, _)| (depth, index));
+	// Stable O(n) counting sort: every resolved depth is strictly less than
+	// `records.len()`, so bucket offsets preserve input order within each depth
+	// without pulling a comparison sort into WASM or scanning long chains twice.
+	let mut offsets = vec![0usize; max_depth + 1];
 
-	Ok(keyed.into_iter().map(|(_, _, record)| record).collect())
+	for &depth in &depths {
+		let Depth::Complete(depth) = depth else {
+			unreachable!("all parent depths have been resolved");
+		};
+		offsets[depth] += 1;
+	}
+
+	let mut next = 0usize;
+
+	for count in &mut offsets {
+		let bucket = *count;
+		*count = next;
+		next += bucket;
+	}
+
+	let mut target_slot = Vec::with_capacity(records.len());
+
+	for &depth in &depths {
+		let Depth::Complete(depth) = depth else {
+			unreachable!("all parent depths have been resolved");
+		};
+		let slot = offsets[depth];
+		offsets[depth] = slot + 1;
+		target_slot.push(slot);
+	}
+
+	let mut records = records;
+
+	// Permute `records` in place: each swap places `records[dest]` into its
+	// final slot, so the inner loop executes fewer than `records.len()` swaps
+	// total with no second `Vec<NodeRecord>` allocation.
+	for start in 0..records.len() {
+		while target_slot[start] != start {
+			let dest = target_slot[start];
+			records.swap(start, dest);
+			target_slot.swap(start, dest);
+		}
+	}
+
+	Ok(records)
 }
 
 #[cfg(test)]

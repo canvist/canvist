@@ -33,7 +33,7 @@ thiserror = { workspace = true }
 vello = { version = "^0.11", default-features = false, features = ["wgpu"] }
 wasm-bindgen = { workspace = true, features = ["std"] }
 wasm-bindgen-futures = { workspace = true, features = ["std"] }
-web-sys = { workspace = true, features = ["std", "CanvasGradient", "CanvasRenderingContext2d", "CanvasWindingRule", "Document", "HtmlCanvasElement", "ImageData", "Window", "console"] }
+web-sys = { workspace = true, features = ["std", "CanvasRenderingContext2d", "HtmlCanvasElement", "ImageData", "console"] }
 wgpu = { version = "^30", default-features = false, features = ["std", "wgsl", "webgpu"] }
 
 [lints]
