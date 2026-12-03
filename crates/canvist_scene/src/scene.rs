@@ -24,6 +24,12 @@ pub(crate) enum TextSlot {
 	Lent,
 }
 
+/// The most levels a scene tree may hold: the longest chain of nodes from a
+/// page to a leaf. Loading, inserting, and moving all refuse deeper chains,
+/// in one place, so layout and paint may recurse once per level; a few
+/// dozen levels covers every real design.
+pub const MAX_SCENE_DEPTH: usize = 128;
+
 /// A tree of nodes under [`NodeId::ROOT`], whose children are pages.
 ///
 /// Steps are the only way to change it (see [`Step`](crate::Step)), through

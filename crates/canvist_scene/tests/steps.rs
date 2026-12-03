@@ -8,8 +8,10 @@ use canvist_model::MarkSet;
 use canvist_model::Point;
 use canvist_scene::Color;
 use canvist_scene::FracKey;
+use canvist_scene::MAX_SCENE_DEPTH;
 use canvist_scene::NodeId;
 use canvist_scene::NodeKind;
+use canvist_scene::NodeRecord;
 use canvist_scene::NodeSpec;
 use canvist_scene::Paint;
 use canvist_scene::Prop;
@@ -44,6 +46,22 @@ fn named(name: &str) -> Props {
 		name: name.into(),
 		..Props::default()
 	}
+}
+
+/// `count` frames, each the child of the previous one, under the scene's
+/// page. Returns the ids in chain order.
+fn chain(scene: &mut Scene, count: usize) -> Result<Vec<NodeId>, SceneError> {
+	let mut parent = scene.pages()[0];
+	let mut ids = Vec::with_capacity(count);
+	let mut transaction = scene.transaction();
+
+	for _ in 0..count {
+		parent = transaction.insert(parent, None, "frame", Props::default())?;
+		ids.push(parent);
+	}
+
+	let _ = transaction.commit();
+	Ok(ids)
 }
 
 #[test]
@@ -281,13 +299,11 @@ fn equal_keys_order_by_id_and_inserts_go_after_the_run() -> Result<(), SceneErro
 	let rect = schema.node_type("rectangle").expect("standard type");
 	let key = FracKey::parse("a5")?;
 	let record = |client: u32, name: &str| {
-		canvist_scene::NodeRecord::new(NodeId::new(client, 0), rect, page, key.clone()).with_props(
-			Props {
-				name: name.into(),
-				shape: Shape::Rect,
-				..Props::default()
-			},
-		)
+		NodeRecord::new(NodeId::new(client, 0), rect, page, key.clone()).with_props(Props {
+			name: name.into(),
+			shape: Shape::Rect,
+			..Props::default()
+		})
 	};
 
 	// Two peers inserted at the same place: the id breaks the tie.
@@ -357,7 +373,9 @@ fn reads_the_nested_agent_form() -> Result<(), SceneError> {
 
 #[test]
 fn json_reads_long_flat_parent_chains_in_either_order() -> Result<(), SceneError> {
-	for count in [1, 1_000, 10_000] {
+	// Chains are bounded by `MAX_SCENE_DEPTH`, so the longest that loads is
+	// exactly that many levels.
+	for count in [1, 100, MAX_SCENE_DEPTH as u32] {
 		let mut json = support::parent_chain(count);
 
 		for _ in 0..2 {
@@ -393,6 +411,105 @@ fn json_reports_the_first_record_whose_ancestry_contains_a_cycle() {
 			json["nodes"].as_array_mut().expect("nodes").reverse();
 		}
 	}
+}
+
+#[test]
+fn json_refuses_a_chain_deeper_than_the_maximum_depth() {
+	let json = support::parent_chain(MAX_SCENE_DEPTH as u32 + 1);
+
+	assert_eq!(
+		Scene::from_json(support::schema(), 2, &json).err(),
+		Some(SceneError::TooDeep(NodeId::new(
+			1,
+			MAX_SCENE_DEPTH as u32 + 1
+		))),
+	);
+}
+
+#[test]
+fn json_loads_a_chain_exactly_at_the_maximum_depth() -> Result<(), SceneError> {
+	let scene = Scene::from_json(
+		support::schema(),
+		2,
+		&support::parent_chain(MAX_SCENE_DEPTH as u32),
+	)?;
+
+	assert_eq!(scene.len(), MAX_SCENE_DEPTH);
+	assert_eq!(scene.check(), Ok(()));
+	Ok(())
+}
+
+#[test]
+fn insert_nodes_refuses_a_batch_deeper_than_the_maximum_depth() -> Result<(), SceneError> {
+	let mut scene = Scene::new(support::schema(), 1)?;
+	let frame = scene.schema().node_type("frame").expect("frame type");
+
+	// One hundred frames, each the child of the previous one.
+	let deep = chain(&mut scene, 100)?;
+	let before = scene.to_json();
+	let version = scene.version();
+
+	// A batch chaining thirty more onto the deepest one would reach level
+	// 131: twenty-eight records stay within the maximum, the rest hang past
+	// it, and the whole batch is refused.
+	let mut records = Vec::new();
+	let mut parent = deep[99];
+
+	for _ in 0..30 {
+		let id = scene.allocate_id()?;
+		let key = FracKey::between(None, None)?;
+		records.push(
+			NodeRecord::new(id, frame, parent, key).with_props(Props::for_kind(NodeKind::Frame)),
+		);
+		parent = id;
+	}
+
+	let refused = records[27].id;
+	assert_eq!(
+		scene.apply_steps([Step::InsertNodes { nodes: records }]),
+		Err(SceneError::TooDeep(refused)),
+	);
+	assert_eq!(scene.to_json(), before);
+	assert_eq!(scene.version(), version);
+	Ok(())
+}
+
+#[test]
+fn move_refuses_to_deepen_past_the_maximum_and_moves_within_it() -> Result<(), SceneError> {
+	let mut scene = Scene::new(support::schema(), 1)?;
+
+	// One chain one hundred levels deep, and another forty.
+	let deep = chain(&mut scene, 100)?;
+	let other = chain(&mut scene, 40)?;
+	let before = scene.to_json();
+
+	// Moving the forty-level chain onto the deepest node would reach 141
+	// levels.
+	let key = scene.key_at(deep[99], None, Some(other[0]))?;
+	assert_eq!(
+		scene.apply_steps([Step::Move {
+			node: other[0],
+			parent: deep[99],
+			key,
+		}]),
+		Err(SceneError::TooDeep(other[0])),
+	);
+	assert_eq!(scene.to_json(), before);
+	assert_eq!(scene.children(deep[99]), &[] as &[NodeId]);
+
+	// Onto a node at level 88, the chain's deepest node sits exactly at the
+	// maximum, and the move goes through.
+	let within = deep[86];
+	let key = scene.key_at(within, None, Some(other[0]))?;
+	scene.apply_steps([Step::Move {
+		node: other[0],
+		parent: within,
+		key,
+	}])?;
+
+	assert_eq!(scene.children(within), [deep[87], other[0]]);
+	assert_eq!(scene.check(), Ok(()));
+	Ok(())
 }
 
 #[test]

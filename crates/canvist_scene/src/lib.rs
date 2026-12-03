@@ -156,6 +156,7 @@ pub use paint::StrokeStyle;
 pub use prop::Prop;
 pub use prop::PropKey;
 pub use prop::Props;
+pub use scene::MAX_SCENE_DEPTH;
 pub use scene::Scene;
 pub use schema::GeometryFn;
 pub use schema::NodeKind;

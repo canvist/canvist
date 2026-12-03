@@ -11,6 +11,7 @@ use rustc_hash::FxHashSet;
 use super::Applied;
 use super::Step;
 use crate::FracKey;
+use crate::MAX_SCENE_DEPTH;
 use crate::Node;
 use crate::NodeId;
 use crate::NodeKind;
@@ -76,6 +77,7 @@ fn validate_inserts(
 	records: &[NodeRecord],
 ) -> Result<Vec<Option<Document>>, SceneError> {
 	let mut inserted: FxHashMap<NodeId, NodeTypeId> = FxHashMap::default();
+	let mut levels: FxHashMap<NodeId, usize> = FxHashMap::default();
 	let mut texts = Vec::with_capacity(records.len());
 
 	for record in records {
@@ -85,13 +87,62 @@ fn validate_inserts(
 
 		let parent_kind = parent_type(scene, &inserted, record.parent)?;
 		check_accepts(scene, parent_kind, record.kind)?;
+		let level = parent_level(scene, record.parent, &levels)? + 1;
+
+		if level > MAX_SCENE_DEPTH {
+			return Err(SceneError::TooDeep(record.id));
+		}
+
 		let kind = scene.schema().spec(record.kind).kind();
 		check_props(record.id, &record.props, kind)?;
 		texts.push(build_text(scene, record, kind)?);
 		inserted.insert(record.id, record.kind);
+		levels.insert(record.id, level);
 	}
 
 	Ok(texts)
+}
+
+/// The level a node inserted under `parent` would sit at: one more than the
+/// parent's. A parent from the batch carries its level in `levels`; an
+/// existing parent's chain is within the limit, so counting its ancestors
+/// walks no more than [`MAX_SCENE_DEPTH`] steps.
+fn parent_level(
+	scene: &Scene,
+	parent: NodeId,
+	levels: &FxHashMap<NodeId, usize>,
+) -> Result<usize, SceneError> {
+	if parent.is_root() {
+		return Ok(0);
+	}
+
+	levels
+		.get(&parent)
+		.copied()
+		.or_else(|| level_in_scene(scene, parent))
+		.ok_or(SceneError::UnknownNode(parent))
+}
+
+/// The level of an existing node: one more than its number of ancestors.
+fn level_in_scene(scene: &Scene, id: NodeId) -> Option<usize> {
+	scene.contains(id).then(|| scene.ancestors(id).count() + 1)
+}
+
+/// How many levels `id`'s subtree reaches below `id`: 0 for a leaf. Walks
+/// with a stack of ids, not the call stack.
+fn subtree_depth(scene: &Scene, id: NodeId) -> usize {
+	let mut deepest = 0;
+	let mut stack = vec![(id, 0usize)];
+
+	while let Some((next, depth)) = stack.pop() {
+		deepest = deepest.max(depth);
+
+		for &child in scene.children(next) {
+			stack.push((child, depth + 1));
+		}
+	}
+
+	deepest
 }
 
 fn parent_type(
@@ -251,6 +302,18 @@ pub(super) fn move_node(
 	let kind = scene.nodes[&id].kind;
 	let parent_kind = scene.node(parent).map(Node::kind);
 	check_accepts(scene, parent_kind, kind)?;
+
+	// The moved subtree's deepest node would sit one level below the new
+	// parent, at the depth it reaches inside the subtree.
+	let parent_level = if parent.is_root() {
+		0
+	} else {
+		level_in_scene(scene, parent).ok_or(SceneError::UnknownNode(parent))?
+	};
+
+	if parent_level + subtree_depth(scene, id) + 1 > MAX_SCENE_DEPTH {
+		return Err(SceneError::TooDeep(id));
+	}
 
 	scene.unlink(id);
 	let node = scene

@@ -116,8 +116,9 @@ fn from_json(bencher: Bencher<'_, '_>, nodes: usize) {
 	bencher.bench_local(|| black_box(Scene::from_json(schema.clone(), 2, &json).expect("loads")));
 }
 
-/// Load a flat list whose parent links form a deep chain.
-#[divan::bench(args = [1_000, 5_000, 10_000])]
+/// Load a flat list whose parent links form a chain at the deepest level a
+/// scene may hold.
+#[divan::bench(args = [32, 64, 128])]
 fn from_json_parent_chain(bencher: Bencher<'_, '_>, nodes: u32) {
 	let json = support::parent_chain(nodes);
 	let schema = support::schema();
