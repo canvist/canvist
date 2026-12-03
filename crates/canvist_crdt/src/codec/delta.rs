@@ -12,6 +12,7 @@ use crate::error::CrdtError;
 use crate::error::Result;
 use crate::op::Op;
 use crate::op::WireAnchor;
+use crate::peer::check_remote_clock_span;
 use crate::text::Expand;
 
 const TAG_INSERT_NODE: u8 = 1;
@@ -265,15 +266,7 @@ fn read_op(reader: &mut Reader<'_>) -> Result<Op> {
 				stamp: reader.read_stamp()?,
 			})
 		}
-		TAG_INSERT_TEXT => {
-			Ok(Op::InsertText {
-				stream: reader.read_node_id()?,
-				op_id: reader.read_wire_op_id()?,
-				origin_left: reader.read_wire_op_id()?,
-				origin_right: reader.read_wire_op_id()?,
-				text: reader.read_str()?.to_owned(),
-			})
-		}
+		TAG_INSERT_TEXT => read_insert_text(reader),
 		TAG_INSERT_EMBED => {
 			Ok(Op::InsertEmbed {
 				stream: reader.read_node_id()?,
@@ -297,13 +290,7 @@ fn read_op(reader: &mut Reader<'_>) -> Result<Op> {
 				stamp: reader.read_stamp()?,
 			})
 		}
-		TAG_DELETE_TEXT => {
-			Ok(Op::DeleteText {
-				stream: reader.read_node_id()?,
-				start_id: reader.read_wire_op_id()?,
-				clock_len: reader.read_var_u32()?,
-			})
-		}
+		TAG_DELETE_TEXT => read_delete_text(reader),
 		TAG_APPLY_MARK => read_apply_mark(reader),
 		tag => Err(CrdtError::InvalidTag(tag)),
 	}
@@ -320,6 +307,12 @@ fn read_insert_node(reader: &mut Reader<'_>) -> Result<Op> {
 	let initial_text = if (flags & 1) != 0 {
 		let op_id = reader.read_wire_op_id()?;
 		let text = reader.read_str()?.to_owned();
+
+		if !op_id.is_root() {
+			let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
+			check_remote_clock_span(op_id.clock, span)?;
+		}
+
 		Some((op_id, text))
 	} else {
 		None
@@ -341,6 +334,43 @@ fn read_insert_node(reader: &mut Reader<'_>) -> Result<Op> {
 		stamp,
 		initial_text,
 		slice_binding,
+	})
+}
+
+fn read_insert_text(reader: &mut Reader<'_>) -> Result<Op> {
+	let stream = reader.read_node_id()?;
+	let op_id = reader.read_wire_op_id()?;
+	let origin_left = reader.read_wire_op_id()?;
+	let origin_right = reader.read_wire_op_id()?;
+	let text = reader.read_str()?.to_owned();
+
+	if !op_id.is_root() {
+		let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
+		check_remote_clock_span(op_id.clock, span)?;
+	}
+
+	Ok(Op::InsertText {
+		stream,
+		op_id,
+		origin_left,
+		origin_right,
+		text,
+	})
+}
+
+fn read_delete_text(reader: &mut Reader<'_>) -> Result<Op> {
+	let stream = reader.read_node_id()?;
+	let start_id = reader.read_wire_op_id()?;
+	let clock_len = reader.read_var_u32()?;
+
+	if !start_id.is_root() {
+		check_remote_clock_span(start_id.clock, clock_len)?;
+	}
+
+	Ok(Op::DeleteText {
+		stream,
+		start_id,
+		clock_len,
 	})
 }
 

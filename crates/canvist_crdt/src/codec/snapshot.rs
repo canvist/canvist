@@ -28,6 +28,8 @@ use crate::peer::PeerId;
 use crate::peer::PeerIdx;
 use crate::peer::PeerTable;
 use crate::peer::WireOpId;
+use crate::peer::check_remote_clock;
+use crate::peer::check_remote_clock_span;
 use crate::text::Anchor;
 use crate::text::Expand;
 use crate::text::MarkSpan;
@@ -472,9 +474,10 @@ impl LazySnapshot {
 				.stream_ranges
 				.binary_search_by_key(&stream_id, |&(id, _)| id)
 		{
-			let (_, (start, end)) = self.stream_ranges.remove(idx);
+			let (_, (start, end)) = self.stream_ranges[idx];
 			let slice = &self.raw_bytes[start..end];
 			let stream = decode_stream_chunk(stream_id, slice, &self.peers, self.limits)?;
+			self.stream_ranges.remove(idx);
 			self.hydrated.insert(stream_id, stream);
 		}
 
@@ -567,6 +570,7 @@ fn read_peer_table(
 		let peer_id = PeerId::new(raw)?;
 		let idx = peers.intern(peer_id);
 		let clock = reader.read_var_u32()?;
+		check_remote_clock(clock)?;
 		frontier.observe(idx, clock);
 		prev_peer = raw;
 	}
@@ -648,6 +652,8 @@ fn resolve_op(peers: &PeerTable, slot: u32, clock: u32) -> Result<OpId> {
 		return Err(CrdtError::Malformed("op peer slot out of range"));
 	}
 
+	check_remote_clock(clock)?;
+
 	Ok(OpId::new(PeerIdx(idx), clock))
 }
 
@@ -722,6 +728,10 @@ fn read_optional_slice(
 
 	let marker_peer = resolve_peer(peers, reader.read_var_u32()?)?;
 	let marker_clock = reader.read_var_u32()?;
+
+	if marker_peer.get() != 0 {
+		check_remote_clock(marker_clock)?;
+	}
 
 	Ok(Some(WireOpId::new(marker_peer, marker_clock)))
 }
@@ -856,13 +866,19 @@ fn decode_run_entry(
 		tag => return Err(CrdtError::InvalidTag(tag)),
 	};
 
-	Ok(Run {
+	let run = Run {
 		op_id,
 		origin_left,
 		origin_right,
 		deleted,
 		kind,
-	})
+	};
+
+	if !run.op_id.is_root() {
+		check_remote_clock_span(run.op_id.clock, run.clock_len())?;
+	}
+
+	Ok(run)
 }
 
 fn read_optional_op(reader: &mut Reader<'_>, peers: &PeerTable, present: bool) -> Result<OpId> {

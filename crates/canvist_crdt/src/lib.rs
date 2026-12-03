@@ -85,6 +85,7 @@ pub use peer::OpId;
 pub use peer::PeerId;
 pub use peer::PeerIdx;
 pub use peer::PeerTable;
+pub use peer::REMOTE_CLOCK_CEILING;
 pub use peer::VersionVector;
 pub use peer::WireOpId;
 pub use protocol::Awareness;

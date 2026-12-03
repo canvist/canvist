@@ -222,7 +222,7 @@ impl Run {
 	pub const fn contains_op(&self, target: OpId) -> bool {
 		target.peer.0 == self.op_id.peer.0
 			&& target.clock >= self.op_id.clock
-			&& target.clock < self.op_id.clock.saturating_add(self.clock_len())
+			&& (target.clock as u64) < (self.op_id.clock as u64) + (self.clock_len() as u64)
 	}
 }
 
@@ -658,5 +658,78 @@ impl<'a> Iterator for RunIter<'a> {
 			self.leaf = leaf_node.next;
 			self.index = 0;
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::peer::PeerId;
+	use crate::peer::REMOTE_CLOCK_CEILING;
+
+	fn integrate_text_run(
+		stream_owner: u64,
+		peer: PeerIdx,
+		peers: &PeerTable,
+		clock: u32,
+		text: &str,
+	) -> (TextStream, Run) {
+		let mut stream = TextStream::new(NodeId::new(PeerId::new(stream_owner).expect("peer"), 0));
+		let (buf_offset, byte_len) = stream.push_text_bytes(text);
+		let run = Run {
+			op_id: OpId::new(peer, clock),
+			origin_left: OpId::ROOT,
+			origin_right: OpId::ROOT,
+			deleted: false,
+			kind: RunKind::Text {
+				buf_offset,
+				byte_len,
+			},
+		};
+		assert!(stream.integrate_run(run.clone(), peers));
+
+		(stream, run)
+	}
+
+	#[test]
+	fn find_op_and_contains_op_handle_top_of_u32_range() {
+		let mut peers = PeerTable::new();
+		let peer = peers.intern(PeerId::new(1).expect("peer"));
+
+		let (near_max_stream, near_max_run) =
+			integrate_text_run(1, peer, &peers, u32::MAX - 1, "ab");
+		assert!(near_max_run.contains_op(OpId::new(peer, u32::MAX - 1)));
+		assert!(near_max_run.contains_op(OpId::new(peer, u32::MAX)));
+		assert_eq!(
+			near_max_stream
+				.find_op(OpId::new(peer, u32::MAX - 1))
+				.map(|(_, offset)| offset),
+			Some(0)
+		);
+		assert_eq!(
+			near_max_stream
+				.find_op(OpId::new(peer, u32::MAX))
+				.map(|(_, offset)| offset),
+			Some(1)
+		);
+
+		let (max_stream, max_run) = integrate_text_run(2, peer, &peers, u32::MAX, "z");
+		assert!(max_run.contains_op(OpId::new(peer, u32::MAX)));
+		assert_eq!(
+			max_stream
+				.find_op(OpId::new(peer, u32::MAX))
+				.map(|(_, offset)| offset),
+			Some(0)
+		);
+
+		let top_clock = REMOTE_CLOCK_CEILING - 1;
+		let (top_stream, top_run) = integrate_text_run(3, peer, &peers, top_clock, "t");
+		assert!(top_run.contains_op(OpId::new(peer, top_clock)));
+		assert_eq!(
+			top_stream
+				.find_op(OpId::new(peer, top_clock))
+				.map(|(_, offset)| offset),
+			Some(0)
+		);
 	}
 }
