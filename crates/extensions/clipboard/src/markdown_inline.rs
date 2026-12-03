@@ -16,6 +16,7 @@ pub(super) fn parse_inline(build: &Builder<'_>, source: &str) -> InlineText {
 		text: InlineText::new(),
 		marks: Vec::new(),
 		buffer: String::new(),
+		scanned: 0,
 	};
 	parser.parse(source);
 	parser.flush();
@@ -27,6 +28,10 @@ struct InlineParser<'b, 's> {
 	text: InlineText,
 	marks: Vec<Mark>,
 	buffer: String,
+	/// The bytes the scan helpers examined to fill their memos, for the
+	/// linearity test.
+	#[cfg_attr(not(test), allow(dead_code))]
+	scanned: u64,
 }
 
 /// Emphasis delimiters, longest first, with the mark each one applies.
@@ -59,6 +64,7 @@ impl InlineParser<'_, '_> {
 			return;
 		}
 
+		let mut scan = ScanIndex::new(source);
 		let mut rest = source;
 
 		while let Some(next) = rest.chars().next() {
@@ -66,12 +72,16 @@ impl InlineParser<'_, '_> {
 				break;
 			}
 
-			let consumed = self.construct(next, rest, source).unwrap_or_else(|| {
-				self.buffer.push(next);
-				next.len_utf8()
-			});
+			let consumed = self
+				.construct(next, rest, source, &mut scan)
+				.unwrap_or_else(|| {
+					self.buffer.push(next);
+					next.len_utf8()
+				});
 			rest = &rest[consumed..];
 		}
+
+		self.scanned += scan.work;
 
 		self.build.leave();
 	}
@@ -79,16 +89,22 @@ impl InlineParser<'_, '_> {
 	/// Read the construct `next` opens at the start of `rest`, a suffix of
 	/// `source`, returning how many bytes it used, or `None` when `next` is
 	/// plain text there.
-	fn construct(&mut self, next: char, rest: &str, source: &str) -> Option<usize> {
+	fn construct(
+		&mut self,
+		next: char,
+		rest: &str,
+		source: &str,
+		scan: &mut ScanIndex<'_>,
+	) -> Option<usize> {
 		match next {
 			'\\' => self.escape(rest),
 			'\n' => Some(self.newline()),
-			'`' => self.code_span(rest),
-			'*' | '_' | '~' | '=' => self.emphasis(rest, source),
-			'[' => self.link(rest),
+			'`' => self.code_span(rest, source, scan),
+			'*' | '_' | '~' | '=' => self.emphasis(rest, source, scan),
+			'[' => self.link(rest, source, scan),
 			'h' | 'H' | 'w' | 'W' => self.url(rest, source),
-			'<' => self.tag(rest),
-			'$' => self.math(rest),
+			'<' => self.tag(rest, source, scan),
+			'$' => self.math(rest, source, scan),
 			_ => None,
 		}
 	}
@@ -142,25 +158,18 @@ impl InlineParser<'_, '_> {
 		let mut characters = rest[..length].chars().peekable();
 
 		while let Some(character) = characters.next() {
-			match characters.peek() {
-				Some(&next) if character == '\\' && next.is_ascii_punctuation() => {
-					self.buffer.push(next);
-					characters.next();
-				}
-				_ => self.buffer.push(character),
-			}
+			let escaped =
+				characters.next_if(|next| character == '\\' && next.is_ascii_punctuation());
+
+			self.buffer.push(escaped.unwrap_or(character));
 		}
 
 		Some(length)
 	}
 
-	fn code_span(&mut self, rest: &str) -> Option<usize> {
-		let ticks = rest
-			.chars()
-			.take_while(|&character| character == '`')
-			.count();
-		let fence = &rest[..ticks];
-		let close = rest[ticks..].find(fence)? + ticks;
+	fn code_span(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
+		let index = source.len() - rest.len();
+		let (ticks, close) = scan.code_close(index)?;
 		let after = rest[close + ticks..].chars().next();
 
 		if after == Some('`') {
@@ -179,15 +188,22 @@ impl InlineParser<'_, '_> {
 		Some(close + ticks)
 	}
 
-	fn emphasis(&mut self, rest: &str, source: &str) -> Option<usize> {
+	fn emphasis(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
 		// `==` only counts with the highlight extension compiled in. Other
 		// delimiters always do, and their marks are dropped when the schema
 		// lacks them, so unknown formatting becomes plain text.
-		let (delimiter, mark) = DELIMITERS.iter().find(|(delimiter, mark)| {
-			rest.starts_with(delimiter) && (cfg!(feature = "highlight") || *mark != "highlight")
-		})?;
+		let highlight = cfg!(feature = "highlight");
+		let (kind, (delimiter, mark)) =
+			DELIMITERS
+				.iter()
+				.enumerate()
+				.find(|&(_, (delimiter, mark))| {
+					rest.starts_with(delimiter) && (highlight || *mark != "highlight")
+				})?;
+
 		let before = source[..source.len() - rest.len()].chars().next_back();
 		let inner = &rest[delimiter.len()..];
+
 		let opens = inner
 			.chars()
 			.next()
@@ -198,19 +214,24 @@ impl InlineParser<'_, '_> {
 			return None;
 		}
 
-		let close = closing(inner, delimiter)?;
+		let inner_start = source.len() - inner.len();
+		let close = scan.emph_close(kind, inner_start)? - inner_start;
 		self.with_mark(mark, &Attrs::new(), |parser| parser.parse(&inner[..close]));
+
 		Some(delimiter.len() + close + delimiter.len())
 	}
 
 	/// A `[label](href)` link. The destination ends at the `)` that is
 	/// neither escaped nor closing a `(` inside it, as in CommonMark, so
 	/// URLs with parentheses read whole.
-	fn link(&mut self, rest: &str) -> Option<usize> {
-		let label_end = matching_bracket(rest)?;
+	fn link(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
+		let index = source.len() - rest.len();
+		let label_end = scan.bracket_close(index)? - index;
 		let after = &rest[label_end + 1..];
 		let target = after.strip_prefix('(')?;
-		let href_end = destination_end(target)?;
+		let open = index + label_end + 1;
+		let href_end = scan.paren_close(open)? - open - 1;
+
 		let href = unescape(target[..href_end].trim());
 		let label = &rest[1..label_end];
 		let attrs = Attrs::new().with("href", href);
@@ -220,17 +241,18 @@ impl InlineParser<'_, '_> {
 	}
 
 	/// An inline `<sub>` or `<sup>` element and its content.
-	fn tag(&mut self, rest: &str) -> Option<usize> {
+	fn tag(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
 		if !cfg!(any(feature = "subscript", feature = "superscript")) {
 			return None;
 		}
 
-		let (name, mark) = TAGS.iter().find(|(name, _)| {
+		let index = source.len() - rest.len();
+		let (kind, (name, mark)) = TAGS.iter().enumerate().find(|&(_, (name, _))| {
 			rest[1..].starts_with(name) && rest[1 + name.len()..].starts_with('>')
 		})?;
 		let open = name.len() + 2;
 		let close = format!("</{name}>");
-		let end = rest[open..].find(&close)? + open;
+		let end = scan.tag_close(kind, index + open, &close)? - index;
 		self.with_mark(mark, &Attrs::new(), |parser| parser.parse(&rest[open..end]));
 
 		Some(end + close.len())
@@ -240,17 +262,23 @@ impl InlineParser<'_, '_> {
 	/// the formula cannot start or end with a space and the closing `$`
 	/// cannot come before a digit; it also ends at the next `$`, so prices
 	/// such as `$5 and $6` stay text.
-	fn math(&mut self, rest: &str) -> Option<usize> {
+	fn math(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
 		if !cfg!(feature = "mathematics") {
 			return None;
 		}
 
+		let index = source.len() - rest.len();
 		let inner = &rest[1..];
 		let opens = inner
 			.chars()
 			.next()
 			.is_some_and(|first| !first.is_whitespace() && first != '$');
-		let close = inner.find('$').filter(|_| opens)?;
+
+		if !opens {
+			return None;
+		}
+
+		let close = scan.math_close(index + 1)? - (index + 1);
 		let before = inner[..close].chars().next_back();
 		let after = inner[close + 1..].chars().next();
 		let closes = before
@@ -285,62 +313,435 @@ impl InlineParser<'_, '_> {
 	}
 }
 
-/// Where `delimiter` closes in `text`: not after whitespace, not escaped
-/// with a backslash, and for `_` not inside a word.
-fn closing(text: &str, delimiter: &str) -> Option<usize> {
-	let mut from = 0;
-
-	while let Some(found) = text[from..].find(delimiter) {
-		let index = from + found;
-		let before = text[..index].chars().next_back();
-		let after = text[index + delimiter.len()..].chars().next();
-		let flanked = before.is_some_and(|character| !character.is_whitespace());
-		let word_after = delimiter.starts_with('_') && after.is_some_and(char::is_alphanumeric);
-		let longer =
-			after.is_some_and(|character| delimiter.len() == 1 && delimiter.starts_with(character));
-
-		let backslashes = text[..index]
-			.chars()
-			.rev()
-			.take_while(|&character| character == '\\')
-			.count();
-		let escaped = backslashes % 2 == 1;
-
-		if index > 0 && flanked && !word_after && !longer && !escaped {
-			return Some(index);
-		}
-
-		// Delimiters are ASCII, so stepping one byte stays on a boundary and
-		// finds a closer overlapping a rejected one, as in `\***`.
-		from = index + 1;
-	}
-
-	None
+/// The answers to the scans `parse` repeats as `rest` shrinks, remembered
+/// so each helper examines every region of `source` once per kind of
+/// question. An opener whose closer never comes would otherwise cost a
+/// full scan of the rest at every position, and one paragraph of unclosed
+/// delimiters quadratic time.
+struct ScanIndex<'a> {
+	source: &'a str,
+	/// The `]` matching each `[` and the `)` matching each `(`, or
+	/// [`NO_CLOSER`]. Filled by one pass over `source` the first time a
+	/// link is read: which closer matches depends on the openers before
+	/// it, which no later suffix sees on its own.
+	matches: Option<Matches>,
+	/// Per emphasis delimiter, the first closer past the last opener read.
+	emph: [Memo; DELIMITERS.len()],
+	/// Per tag element, the first closing tag past the last opener read.
+	tag: [Memo; TAGS.len()],
+	/// The first `$` past the last formula opener read.
+	math: Memo,
+	/// The backtick runs of `source`, and the answers for the run a code
+	/// span opens in.
+	code: CodeSpans,
+	/// The bytes the scans examined, for the linearity test.
+	#[cfg_attr(not(test), allow(dead_code))]
+	work: u64,
 }
 
-/// The index of the `)` ending a link destination: the first that is not
-/// escaped with a backslash or closing a `(` inside the destination.
-fn destination_end(target: &str) -> Option<usize> {
-	let mut depth = 0_usize;
+impl<'a> ScanIndex<'a> {
+	fn new(source: &'a str) -> Self {
+		Self {
+			source,
+			matches: None,
+			emph: [Memo::EMPTY; DELIMITERS.len()],
+			tag: [Memo::EMPTY; TAGS.len()],
+			math: Memo::EMPTY,
+			code: CodeSpans::default(),
+			work: 0,
+		}
+	}
+
+	/// The `]` matching the `[` at `index`.
+	fn bracket_close(&mut self, index: usize) -> Option<usize> {
+		let closer = self.matches().bracket[index];
+		(closer != NO_CLOSER).then_some(closer)
+	}
+
+	/// The `)` matching the `(` at `index`.
+	fn paren_close(&mut self, index: usize) -> Option<usize> {
+		let closer = self.matches().paren[index];
+		(closer != NO_CLOSER).then_some(closer)
+	}
+
+	/// The closer of every `[` and every `(` in `source`, filled by one
+	/// pass the first time a link is read.
+	fn matches(&mut self) -> &mut Matches {
+		if self.matches.is_none() {
+			let source = self.source;
+			self.matches = Some(scan_matches(source, &mut self.work));
+		}
+
+		self.matches.as_mut().expect("the matches were just filled")
+	}
+
+	/// Where the emphasis delimiter `kind` closes for an opener whose
+	/// inner text starts at `from`: the first delimiter run past `from`
+	/// that is not after whitespace, not escaped with a backslash, not
+	/// followed by a longer run of its own character, and for `_` not
+	/// followed by a word character. Validity reads only the characters
+	/// around a candidate, so the first valid run past `from` is the first
+	/// valid run past `from` of any suffix, and the memo answers every
+	/// later opener from the same scan until a query runs past the closer
+	/// it remembered.
+	fn emph_close(&mut self, kind: usize, from: usize) -> Option<usize> {
+		let delimiter = DELIMITERS[kind].0;
+
+		match self.emph[kind].recall(from, false) {
+			Recall::Closer(found) => return Some(found),
+			Recall::Exhausted => return None,
+			Recall::Scan => {}
+		}
+
+		let source = self.source;
+		let mut scanned = from;
+
+		let found = loop {
+			let Some(offset) = source[scanned..].find(delimiter) else {
+				scanned = source.len();
+				break None;
+			};
+
+			let index = scanned + offset;
+			scanned = index + 1;
+
+			// The opener's own run never closes it: the closer needs a
+			// character before it.
+			if index != from && closes_emphasis(source, delimiter, index) {
+				scanned = index + delimiter.len();
+				break Some(index);
+			}
+		};
+
+		examined(&mut self.work, scanned - from);
+		self.emph[kind] = Memo { from, found };
+		found
+	}
+
+	/// The `needle` (`</sub>` or `</sup>`) closing the element whose
+	/// content starts at `from`. A closing tag is one fixed string, so the
+	/// first past `from` is the first past `from` of any suffix, and the
+	/// memo answers every later opener from the same scan until a query
+	/// runs past the match it remembered.
+	fn tag_close(&mut self, kind: usize, from: usize, needle: &str) -> Option<usize> {
+		match self.tag[kind].recall(from, true) {
+			Recall::Closer(found) => return Some(found),
+			Recall::Exhausted => return None,
+			Recall::Scan => {}
+		}
+
+		let source = self.source;
+		let found = source[from..].find(needle);
+		let examined_span = found.map_or(source.len(), |index| from + index + needle.len()) - from;
+		examined(&mut self.work, examined_span);
+		let found = found.map(|index| from + index);
+		self.tag[kind] = Memo { from, found };
+		found
+	}
+
+	/// The `$` that may close a formula whose content starts at `from`.
+	/// The first `$` past `from` is the first past `from` of any suffix,
+	/// like a closing tag.
+	fn math_close(&mut self, from: usize) -> Option<usize> {
+		match self.math.recall(from, true) {
+			Recall::Closer(found) => return Some(found),
+			Recall::Exhausted => return None,
+			Recall::Scan => {}
+		}
+
+		let source = self.source;
+		let found = source[from..].find('$');
+		let examined_span = found.map_or(source.len(), |index| from + index + 1) - from;
+		examined(&mut self.work, examined_span);
+		let found = found.map(|index| from + index);
+		self.math = Memo { from, found };
+		found
+	}
+
+	/// The code span opened by the `` ` `` at `opener`: its fence, the
+	/// rest of the opener's run, and where it closes, the start of the
+	/// first run of at least `fence` backticks past that run. The fence
+	/// comes from the runs the search reads anyway, and the runs between
+	/// an opener and its answers are examined once for every fence the
+	/// opener's run can hold, so a paragraph of backticks costs one pass.
+	fn code_close(&mut self, opener: usize) -> Option<(usize, usize)> {
+		self.code.close(self.source, &mut self.work, opener)
+	}
+}
+
+/// Count `bytes` a scan examined while filling a memo, for the linearity
+/// test. The count compiles away outside `cargo test`.
+fn examined(work: &mut u64, bytes: usize) {
+	if cfg!(test) {
+		*work += bytes as u64;
+	}
+}
+
+/// The closer of every `[` and every `(` in `source`, from one pass with a
+/// stack of open brackets and one of open parentheses. A `]` closes the
+/// innermost `[` still open, which is exactly the first `]` at nesting
+/// depth one that a scan from that `[` sees, and the first unmatched `)`
+/// after a `(` is exactly the first `)` at depth zero a scan from it
+/// finds, so the pass reports what scanning one opener at a time
+/// reported.
+fn scan_matches(source: &str, work: &mut u64) -> Matches {
+	let mut matches = Matches {
+		bracket: vec![NO_CLOSER; source.len()],
+		paren: vec![NO_CLOSER; source.len()],
+	};
+	let mut brackets = Vec::new();
+	let mut parens = Vec::new();
 	let mut escaped = false;
 
-	for (index, character) in target.char_indices() {
-		match (escaped, character) {
-			(true, _) => escaped = false,
-			(false, '\\') => escaped = true,
-			(false, '(') => depth += 1,
-			(false, ')') => {
-				let Some(outer) = depth.checked_sub(1) else {
-					return Some(index);
-				};
+	for (index, byte) in source.bytes().enumerate() {
+		examined(work, 1);
 
-				depth = outer;
-			}
+		if escaped {
+			escaped = false;
+
+			continue;
+		}
+
+		match byte {
+			b'\\' => escaped = true,
+			b'[' => brackets.push(index),
+			b']' => close_latest(&mut brackets, &mut matches.bracket, index),
+			b'(' => parens.push(index),
+			b')' => close_latest(&mut parens, &mut matches.paren, index),
 			_ => {}
 		}
 	}
 
-	None
+	matches
+}
+
+/// Hand `closer` to the innermost opener of `open`, if one is open.
+fn close_latest(open: &mut Vec<usize>, closers: &mut [usize], closer: usize) {
+	if let Some(innermost) = open.pop() {
+		closers[innermost] = closer;
+	}
+}
+
+/// Whether the delimiter run at `index` closes an opener whose inner
+/// text ends before it: the run needs a non-whitespace character before
+/// it, no word character or longer run of its own character right after
+/// it, and no odd run of backslashes escaping it. Everything it reads
+/// sits around `index`, so what is valid here is valid in any text that
+/// holds it.
+fn closes_emphasis(source: &str, delimiter: &str, index: usize) -> bool {
+	let before = source[..index].chars().next_back();
+	let after = source[index + delimiter.len()..].chars().next();
+	let flanked = before.is_some_and(|character| !character.is_whitespace());
+	let word_after = delimiter.starts_with('_') && after.is_some_and(char::is_alphanumeric);
+	let longer =
+		after.is_some_and(|character| delimiter.len() == 1 && delimiter.starts_with(character));
+
+	let backslashes = source[..index]
+		.chars()
+		.rev()
+		.take_while(|&character| character == '\\')
+		.count();
+
+	flanked && !word_after && !longer && backslashes % 2 == 0
+}
+
+/// The closer of every `[` and every `(` in one parsed paragraph.
+struct Matches {
+	bracket: Vec<usize>,
+	paren: Vec<usize>,
+}
+
+/// A closer never follows this opener.
+const NO_CLOSER: usize = usize::MAX;
+
+/// A scan's answer as of `from`: the first match at or past it, or `None`
+/// when none follows. Openers are read in order, so a later query sits at
+/// or past `from`; while the remembered match still lies at or ahead of
+/// the new query it stays the answer, and only a query past it makes the
+/// scan resume, from the query rather than from the start.
+#[derive(Clone, Copy)]
+struct Memo {
+	from: usize,
+	found: Option<usize>,
+}
+
+impl Memo {
+	/// Nothing scanned yet: `from` is past every position, so the first
+	/// query scans instead of trusting `found`.
+	const EMPTY: Self = Self {
+		from: usize::MAX,
+		found: None,
+	};
+
+	/// The answer a query at `from` can reuse from this memo. A closer may
+	/// sit at `from` itself only when `at_from` counts, which it does not
+	/// for emphasis: its closer needs a character before it.
+	fn recall(&self, from: usize, at_from: bool) -> Recall {
+		if self.from > from {
+			return Recall::Scan;
+		}
+
+		match self.found {
+			Some(found) if found > from || (at_from && found == from) => Recall::Closer(found),
+			Some(_) => Recall::Scan,
+			None => Recall::Exhausted,
+		}
+	}
+}
+
+/// What a query at `from` can reuse from a memo: the closer it holds at
+/// or past `from`, the certainty that its scan had already run past
+/// `from` and found nothing, or the need to scan.
+enum Recall {
+	Closer(usize),
+	Exhausted,
+	Scan,
+}
+
+/// The backtick runs of a paragraph, and the answers for the run a code
+/// span opens in.
+#[derive(Default)]
+struct CodeSpans {
+	/// Every maximal `` ` `` run, filled by one pass on the first code
+	/// span read.
+	runs: Option<Vec<Run>>,
+	/// Runs before this one end at or before the last opener read, so a
+	/// query never searches backwards for its own run.
+	past: usize,
+	/// The answers for the run the last opener is in. An opener whose code
+	/// span closes consumes past its run, so the run read next is never
+	/// one already answered, and one memo per run answers every fence
+	/// length it can hold.
+	active: Option<Active>,
+	/// The answers of `active`, reused across runs: the run that first
+	/// reaches each fence length, at `length - 1`, up to `active.reached`.
+	first: Vec<usize>,
+}
+
+/// A maximal run of backticks.
+struct Run {
+	start: usize,
+	len: usize,
+}
+
+/// The first later run reaching each fence length, for one opener run,
+/// filled as far as the longest fence asked about so far. Walking the
+/// runs between once answers every fence length the run can hold: the
+/// first run of at least `n` backticks past an opener is also the first
+/// for every shorter fence until a longer run passes it.
+struct Active {
+	/// The opener run these answers belong to.
+	run: usize,
+	/// Runs before this one are folded into `CodeSpans::first`.
+	walked: usize,
+	/// `first` answers fence lengths up to this one.
+	reached: usize,
+}
+
+impl CodeSpans {
+	/// [`ScanIndex::code_close`], on `source` holding the runs.
+	fn close(&mut self, source: &str, work: &mut u64, opener: usize) -> Option<(usize, usize)> {
+		if self.runs.is_none() {
+			self.runs = Some(backtick_runs(source, work));
+		}
+
+		let runs = self.runs.as_deref().expect("the runs were just filled");
+
+		while runs[self.past].start + runs[self.past].len <= opener {
+			self.past += 1;
+		}
+
+		let here = self.past;
+		// The opener's fence is the rest of its run, the same run of
+		// backticks a count at the opener walks.
+		let fence = runs[here].start + runs[here].len - opener;
+
+		let mut active = if self
+			.active
+			.as_ref()
+			.is_some_and(|active| active.run == here)
+		{
+			self.active.take().expect("the active memo was checked")
+		} else {
+			self.first.clear();
+			Active {
+				run: here,
+				walked: here + 1,
+				reached: 0,
+			}
+		};
+
+		let answered = walk_runs(
+			runs,
+			&mut self.first,
+			work,
+			&mut active,
+			runs[here].len,
+			fence,
+		);
+
+		let close = answered.then(|| runs[self.first[fence - 1]].start - opener);
+		self.active = Some(active);
+		close.map(|close| (fence, close))
+	}
+}
+
+/// Every maximal `` ` `` run in `source`, in order.
+fn backtick_runs(source: &str, work: &mut u64) -> Vec<Run> {
+	let bytes = source.as_bytes();
+	let mut runs = Vec::new();
+	let mut offset = 0;
+
+	while offset < bytes.len() {
+		let backticks = bytes[offset..]
+			.iter()
+			.take_while(|&&byte| byte == b'`')
+			.count();
+
+		if backticks > 0 {
+			runs.push(Run {
+				start: offset,
+				len: backticks,
+			});
+		}
+
+		examined(work, backticks.max(1));
+		offset += backticks.max(1);
+	}
+
+	runs
+}
+
+/// Walk the runs from `active.walked`, folding the first run reaching
+/// each fence length into `first` and updating `active`, until one
+/// reaches `fence` or the runs end. Returns whether `fence` is answered.
+/// A fence never outgrows `here_len`, the length of the opener's run, so
+/// a longer run answers a fence only up to that.
+fn walk_runs(
+	runs: &[Run],
+	first: &mut Vec<usize>,
+	work: &mut u64,
+	active: &mut Active,
+	here_len: usize,
+	fence: usize,
+) -> bool {
+	while active.reached < fence {
+		let Some(next) = runs.get(active.walked) else {
+			break;
+		};
+
+		active.walked += 1;
+		examined(work, 1);
+
+		let reaches = next.len.min(here_len);
+
+		if reaches > active.reached {
+			first.resize(reaches, active.walked - 1);
+			active.reached = reaches;
+		}
+	}
+
+	active.reached >= fence
 }
 
 /// `text` with its backslash escapes resolved: a backslash before ASCII
@@ -376,4 +777,124 @@ pub(super) fn matching_bracket(text: &str) -> Option<usize> {
 	}
 
 	None
+}
+
+#[cfg(test)]
+mod tests {
+	use std::sync::Arc;
+
+	use super::*;
+	use crate::tree::plain_text;
+
+	/// The marks, embeds, and text blocks the inline syntax reads, as a
+	/// small editor carries them.
+	fn schema() -> Arc<canvist_model::Schema> {
+		use canvist_core::Editor;
+
+		Editor::builder()
+			.extension(canvist_extension_document::Document)
+			.extension(canvist_extension_paragraph::Paragraph)
+			.extension(canvist_extension_bold::Bold)
+			.extension(canvist_extension_link::Link::default())
+			.extension(canvist_extension_code_block::CodeBlock)
+			.schema()
+			.expect("the extensions fit together")
+	}
+
+	/// The bytes the scan helpers examined, and the text they produced,
+	/// parsing `source` as one paragraph.
+	fn scanned(schema: &canvist_model::Schema, source: &str) -> (u64, String) {
+		let build = Builder::new(schema);
+		let mut parser = InlineParser {
+			build: &build,
+			text: InlineText::new(),
+			marks: Vec::new(),
+			buffer: String::new(),
+			scanned: 0,
+		};
+		parser.parse(source);
+		parser.flush();
+		(parser.scanned, plain_text(schema, &parser.text))
+	}
+
+	/// The most scan work a paragraph of unclosed delimiters may cause,
+	/// per byte of input.
+	const SCAN_BUDGET: u64 = 4;
+
+	/// The most the work may grow when the input quadruples. A quadratic
+	/// scan would grow it about sixteen times.
+	const GROWTH_BUDGET: u64 = 5;
+
+	/// The bytes of each case's paragraph.
+	const PARAGRAPH_BYTES: usize = 1_500;
+
+	/// Regression: an opener whose closer never comes used to cost a full
+	/// scan of the rest of the paragraph at every position, so a paragraph
+	/// of `[`, of `_a `, or of `<sub>` took time quadratic in its length.
+	/// Each helper now answers from what it has already examined, so the
+	/// work stays within four bytes of scan per byte of input, and four
+	/// times the input multiplies the work by at most five, where the
+	/// rescan multiplied it by about sixteen.
+	#[test]
+	fn unclosed_delimiters_scan_linear_not_quadratic() {
+		let schema = schema();
+		let cases = [
+			("an unclosed `[`", "[".repeat(PARAGRAPH_BYTES)),
+			(
+				"an unclosed `_a `",
+				"_a ".repeat(PARAGRAPH_BYTES / "_a ".len()),
+			),
+			// The tag scan only runs with the subscript or superscript
+			// feature compiled in, as `cargo test --all-features` does;
+			// without one, `<sub>` is plain text and examines nothing.
+			(
+				"an unclosed `<sub>`",
+				"<sub>".repeat(PARAGRAPH_BYTES / "<sub>".len()),
+			),
+		];
+
+		for (label, source) in &cases {
+			let (single, text) = scanned(&schema, source);
+
+			assert_eq!(
+				text, *source,
+				"{label}: nothing closes, so it must stay plain text",
+			);
+
+			assert!(
+				single <= SCAN_BUDGET * source.len() as u64,
+				"{label}: {single} bytes examined to parse {} bytes",
+				source.len(),
+			);
+
+			let (quadrupled, _) = scanned(&schema, &source.repeat(4));
+
+			assert!(
+				quadrupled <= GROWTH_BUDGET * single,
+				"{label}: {} bytes of input examined {quadrupled} bytes, against {single} for {}",
+				source.len() * 4,
+				source.len(),
+			);
+		}
+	}
+
+	/// Closed constructs keep reading as they did, and their scans stay
+	/// cheap: a pair per unit is one short scan each.
+	#[test]
+	fn closed_constructs_still_parse() {
+		let schema = schema();
+		let text = parse_inline(
+			&Builder::new(&schema),
+			"*light* and [a link](https://canvist.dev)",
+		);
+
+		assert_eq!(
+			plain_text(&schema, &text),
+			"light and a link",
+			"closed emphasis and links read their contents",
+		);
+
+		let (_, text) = scanned(&schema, "`a` `b` `c` ");
+		assert_eq!(text, "a b c ", "code spans still pair up");
+	}
 }
