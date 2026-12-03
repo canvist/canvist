@@ -115,7 +115,9 @@ impl Presence {
 				}
 			})
 			.collect();
-		collaborators.sort_unstable_by_key(|collaborator| collaborator.client_id);
+		canvist_crdt::sort::sort_unstable_by_key(&mut collaborators, |collaborator| {
+			collaborator.client_id
+		});
 
 		collaborators
 	}

@@ -168,7 +168,7 @@ impl TextStream {
 			return None;
 		}
 
-		let (&start_id, &leaf_idx) = self.op_index.range(..=target).next_back()?;
+		let (start_id, leaf_idx) = self.op_index.predecessor(target)?;
 
 		if start_id.peer != target.peer {
 			return None;
@@ -519,7 +519,7 @@ impl TextStream {
 			right.op_id
 		};
 
-		self.op_index.remove(&removed_id);
+		self.op_index.remove(removed_id);
 	}
 
 	/// Recompute metrics from `node_idx` up to the root in `O(log runs)`.

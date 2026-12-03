@@ -10,10 +10,7 @@
 //! allocations and hydrate individual [`TextStream`]s on demand when scrolled
 //! into view.
 
-use std::collections::BTreeMap;
-
 use rustc_hash::FxHashMap;
-use rustc_hash::FxHashSet;
 
 use crate::CrdtDoc;
 use crate::codec::DecodeLimits;
@@ -61,24 +58,27 @@ const MARK_FLAG_ACTIVE: u8 = 0x08;
 /// Lookup map translating internal peer ids into canonical 1-based snapshot slots.
 struct CanonicalPeers {
 	sorted: Vec<PeerId>,
-	peer_to_slot: FxHashMap<PeerId, u32>,
+	/// `O(1)` translation from internal `PeerIdx` to 1-based canonical snapshot slot.
+	idx_to_slot: Vec<u32>,
 }
 
 impl CanonicalPeers {
 	fn build(doc: &CrdtDoc) -> Self {
 		let mut active = collect_active_peers(doc);
-		active.sort_unstable();
+		crate::sort::sort_unstable(&mut active);
+		active.dedup();
 
-		let mut peer_to_slot = FxHashMap::default();
-		peer_to_slot.reserve(active.len());
+		let mut idx_to_slot = vec![0u32; doc.peers.len()];
 
-		for (idx, &peer_id) in active.iter().enumerate() {
-			peer_to_slot.insert(peer_id, (idx + 1) as u32);
+		for (pos, &peer_id) in active.iter().enumerate() {
+			if let Some(idx) = doc.peers.get_index(peer_id) {
+				idx_to_slot[idx.0 as usize] = (pos + 1) as u32;
+			}
 		}
 
 		Self {
 			sorted: active,
-			peer_to_slot,
+			idx_to_slot,
 		}
 	}
 
@@ -87,7 +87,9 @@ impl CanonicalPeers {
 			return 0;
 		}
 
-		self.peer_to_slot.get(&peer_id).copied().unwrap_or(0)
+		self.sorted
+			.binary_search(&peer_id)
+			.map_or(0, |pos| (pos + 1) as u32)
 	}
 
 	fn op_slot(&self, peers: &PeerTable, op_id: OpId) -> (u32, u32) {
@@ -95,9 +97,14 @@ impl CanonicalPeers {
 			return (0, 0);
 		}
 
-		let external = peers.peer_id(op_id.peer);
+		let slot = self
+			.idx_to_slot
+			.get(op_id.peer.0 as usize)
+			.copied()
+			.filter(|&slot| slot != 0)
+			.unwrap_or_else(|| self.slot(peers.peer_id(op_id.peer)));
 
-		(self.slot(external), op_id.clock)
+		(slot, op_id.clock)
 	}
 }
 
@@ -123,24 +130,29 @@ pub fn encode_snapshot(doc: &CrdtDoc) -> Vec<u8> {
 }
 
 fn collect_active_peers(doc: &CrdtDoc) -> Vec<PeerId> {
-	let mut active = FxHashSet::default();
+	let mut seen = vec![false; doc.peers.len()];
+	let mut active = Vec::with_capacity(doc.peers.len());
 
-	for &peer_id in doc.peers.as_slice() {
-		if let Some(idx) = doc.peers.get_index(peer_id)
-			&& doc.frontier.clock(idx) > 0
-		{
-			active.insert(peer_id);
+	for (raw_idx, &peer_id) in doc.peers.as_slice().iter().enumerate() {
+		if doc.frontier.clock(PeerIdx(raw_idx as u32)) > 0 {
+			seen[raw_idx] = true;
+			active.push(peer_id);
 		}
 	}
 
 	for node in doc.tree.nodes.values() {
-		collect_node_peers(node, &mut active);
+		collect_node_peers(node, &doc.peers, &mut seen, &mut active);
 	}
 
-	active.into_iter().collect()
+	active
 }
 
-fn collect_node_peers(node: &TreeNode, active: &mut FxHashSet<PeerId>) {
+fn collect_node_peers(
+	node: &TreeNode,
+	peers: &PeerTable,
+	seen: &mut [bool],
+	active: &mut Vec<PeerId>,
+) {
 	let fixed = [
 		node.id.peer,
 		node.parent.peer,
@@ -150,29 +162,45 @@ fn collect_node_peers(node: &TreeNode, active: &mut FxHashSet<PeerId>) {
 	];
 
 	for candidate in fixed {
-		insert_nonzero_peer(active, candidate);
+		record_nonzero_peer(peers, seen, active, candidate);
 	}
 
 	if let Some(stream_id) = node.stream {
-		insert_nonzero_peer(active, stream_id.peer);
+		record_nonzero_peer(peers, seen, active, stream_id.peer);
 	}
 
 	if let Some(marker) = node.slice_start {
-		insert_nonzero_peer(active, marker.peer);
+		record_nonzero_peer(peers, seen, active, marker.peer);
 	}
 
 	for (_, reg) in &node.fast_props {
-		insert_nonzero_peer(active, reg.stamp.peer);
+		record_nonzero_peer(peers, seen, active, reg.stamp.peer);
 	}
 
-	for reg in node.named_props.values() {
-		insert_nonzero_peer(active, reg.stamp.peer);
+	for (_, reg) in &node.named_props {
+		record_nonzero_peer(peers, seen, active, reg.stamp.peer);
 	}
 }
 
-fn insert_nonzero_peer(active: &mut FxHashSet<PeerId>, peer_id: PeerId) {
-	if peer_id.get() != 0 {
-		active.insert(peer_id);
+fn record_nonzero_peer(
+	peers: &PeerTable,
+	seen: &mut [bool],
+	active: &mut Vec<PeerId>,
+	peer_id: PeerId,
+) {
+	if peer_id.get() == 0 {
+		return;
+	}
+
+	if let Some(idx) = peers.get_index(peer_id) {
+		let slot = idx.0 as usize;
+
+		if !seen[slot] {
+			seen[slot] = true;
+			active.push(peer_id);
+		}
+	} else {
+		active.push(peer_id);
 	}
 }
 
@@ -202,7 +230,7 @@ fn write_tree_nodes(writer: &mut Writer, tree: &MovableTree, canon: &CanonicalPe
 
 fn write_stream_directory(writer: &mut Writer, doc: &CrdtDoc, canon: &CanonicalPeers) {
 	let mut stream_ids: Vec<NodeId> = doc.streams.keys().copied().collect();
-	stream_ids.sort_unstable();
+	crate::sort::sort_unstable(&mut stream_ids);
 	writer.write_var_usize(stream_ids.len());
 
 	for stream_id in stream_ids {
@@ -284,7 +312,7 @@ fn encode_stream_chunk(stream: &TextStream, peers: &PeerTable, canon: &Canonical
 	}
 
 	let mut marks = stream.marks().to_vec();
-	marks.sort_by(|left, right| {
+	crate::sort::sort_unstable_by(&mut marks, |left, right| {
 		left.lamport
 			.cmp(&right.lamport)
 			.then_with(|| peers.cmp_op_id(left.id, right.id))
@@ -395,8 +423,9 @@ pub struct LazySnapshot {
 	tree: MovableTree,
 	/// Owned snapshot buffer referenced by byte ranges in `stream_ranges`.
 	raw_bytes: Vec<u8>,
-	/// Zero-copy `(start, end)` byte slices inside `raw_bytes` for unhydrated streams.
-	stream_ranges: FxHashMap<NodeId, (usize, usize)>,
+	/// Zero-copy `(stream_id, (start, end))` byte slices inside `raw_bytes` for
+	/// unhydrated streams, sorted by `stream_id`.
+	stream_ranges: Vec<(NodeId, (usize, usize))>,
 	/// Already-hydrated streams cached on demand.
 	hydrated: FxHashMap<NodeId, TextStream>,
 	limits: DecodeLimits,
@@ -432,15 +461,18 @@ impl LazySnapshot {
 	}
 
 	/// Number of text streams still unhydrated.
-	pub fn unhydrated_stream_count(&self) -> usize {
+	pub const fn unhydrated_stream_count(&self) -> usize {
 		self.stream_ranges.len()
 	}
 
 	/// Hydrate a single text stream on demand (e.g. when a block scrolls into view).
 	pub fn hydrate_stream(&mut self, stream_id: NodeId) -> Result<Option<&TextStream>> {
 		if !self.hydrated.contains_key(&stream_id)
-			&& let Some((start, end)) = self.stream_ranges.remove(&stream_id)
+			&& let Ok(idx) = self
+				.stream_ranges
+				.binary_search_by_key(&stream_id, |&(id, _)| id)
 		{
+			let (_, (start, end)) = self.stream_ranges.remove(idx);
 			let slice = &self.raw_bytes[start..end];
 			let stream = decode_stream_chunk(stream_id, slice, &self.peers, self.limits)?;
 			self.hydrated.insert(stream_id, stream);
@@ -467,7 +499,7 @@ impl LazySnapshot {
 		let mut streams = std::mem::take(&mut self.hydrated);
 		streams.reserve(self.stream_ranges.len());
 
-		for (stream_id, (start, end)) in self.stream_ranges.drain() {
+		for (stream_id, (start, end)) in self.stream_ranges.drain(..) {
 			let slice = &self.raw_bytes[start..end];
 			let stream = decode_stream_chunk(stream_id, slice, &self.peers, self.limits)?;
 			streams.insert(stream_id, stream);
@@ -563,18 +595,29 @@ fn read_stream_directory(
 	reader: &mut Reader<'_>,
 	peers: &PeerTable,
 	limits: DecodeLimits,
-) -> Result<FxHashMap<NodeId, (usize, usize)>> {
+) -> Result<Vec<(NodeId, (usize, usize))>> {
 	let stream_count = reader.read_var_usize()?;
 	DecodeLimits::check("snapshot_streams", stream_count, limits.max_nodes)?;
-	let mut ranges = FxHashMap::default();
-	ranges.reserve(stream_count.min(reader.remaining()));
+	let mut ranges: Vec<(NodeId, (usize, usize))> =
+		Vec::with_capacity(stream_count.min(reader.remaining()));
 
 	for _ in 0..stream_count {
 		let peer_slot = reader.read_var_u32()?;
 		let seq = reader.read_var_u32()?;
 		let stream_id = NodeId::new(resolve_peer(peers, peer_slot)?, seq);
 		let range = reader.read_bytes_range()?;
-		ranges.insert(stream_id, range);
+
+		if ranges
+			.last()
+			.is_none_or(|&(last_id, _)| last_id < stream_id)
+		{
+			ranges.push((stream_id, range));
+		} else {
+			match ranges.binary_search_by_key(&stream_id, |&(id, _)| id) {
+				Ok(idx) => ranges[idx].1 = range,
+				Err(idx) => ranges.insert(idx, (stream_id, range)),
+			}
+		}
 	}
 
 	Ok(ranges)
@@ -712,24 +755,34 @@ fn read_node_fast_props(
 fn read_node_named_props(
 	reader: &mut Reader<'_>,
 	peers: &PeerTable,
-) -> Result<BTreeMap<String, LwwRegister<crate::value::Value>>> {
+) -> Result<Vec<(String, LwwRegister<crate::value::Value>)>> {
 	let named_count = reader.read_var_usize()?;
 	DecodeLimits::check(
 		"node_named_props",
 		named_count,
 		reader.limits().max_collection_len,
 	)?;
-	let mut named_props = BTreeMap::new();
+	let mut named_props: Vec<(String, LwwRegister<crate::value::Value>)> =
+		Vec::with_capacity(named_count.min(reader.remaining()));
 
 	for _ in 0..named_count {
 		let name = reader.read_str()?.to_owned();
 		let value = reader.read_value()?;
 		let lamport = reader.read_var_u64()?;
 		let peer = resolve_peer(peers, reader.read_var_u32()?)?;
-		named_props.insert(
-			name,
-			LwwRegister::new(value, LamportStamp::new(lamport, peer)),
-		);
+		let reg = LwwRegister::new(value, LamportStamp::new(lamport, peer));
+
+		if named_props
+			.last()
+			.is_none_or(|(last_name, _)| last_name.as_str() < name.as_str())
+		{
+			named_props.push((name, reg));
+		} else {
+			match named_props.binary_search_by(|(key, _)| key.as_str().cmp(name.as_str())) {
+				Ok(idx) => named_props[idx].1 = reg,
+				Err(idx) => named_props.insert(idx, (name, reg)),
+			}
+		}
 	}
 
 	Ok(named_props)
@@ -789,7 +842,7 @@ fn decode_run_entry(
 		RUN_TAG_EMBED => {
 			RunKind::Embed {
 				kind: reader.read_var_u16()?,
-				attrs: reader.read_value()?,
+				attrs: Box::new(reader.read_value()?),
 			}
 		}
 		RUN_TAG_SPLIT => {

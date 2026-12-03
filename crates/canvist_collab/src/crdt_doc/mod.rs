@@ -34,11 +34,10 @@ use crate::CollabError;
 pub(crate) struct BlockMap {
 	to_crdt: FxHashMap<BlockId, CrdtNodeId>,
 	to_block: FxHashMap<CrdtNodeId, BlockId>,
-	/// Additional split tail blocks sharing a stream whose id differs from the
-	/// tail block's own CRDT node id. Empty for unsplit documents.
-	split_siblings: FxHashMap<CrdtNodeId, Vec<CrdtNodeId>>,
-	/// Reverse map from a split tail node to its owning stream id (`O(1)` unregister).
-	node_stream: FxHashMap<CrdtNodeId, CrdtNodeId>,
+	/// Sorted `(stream_id, tail_crdt_id)` pairs for split tail blocks sharing a
+	/// stream whose id differs from the tail block's own CRDT node id. Empty for
+	/// unsplit documents.
+	split_tails: Vec<(CrdtNodeId, CrdtNodeId)>,
 }
 
 impl BlockMap {
@@ -47,8 +46,7 @@ impl BlockMap {
 		Self {
 			to_crdt: FxHashMap::with_capacity_and_hasher(capacity, FxBuildHasher),
 			to_block: FxHashMap::with_capacity_and_hasher(capacity, FxBuildHasher),
-			split_siblings: FxHashMap::default(),
-			node_stream: FxHashMap::default(),
+			split_tails: Vec::new(),
 		}
 	}
 
@@ -65,34 +63,23 @@ impl BlockMap {
 		if let Some(stream) = stream_id
 			&& stream != crdt_id
 		{
-			let list = self.split_siblings.entry(stream).or_default();
+			let entry = (stream, crdt_id);
 
-			if !list.contains(&crdt_id) {
-				list.push(crdt_id);
+			if let Err(pos) = self.split_tails.binary_search(&entry) {
+				self.split_tails.insert(pos, entry);
 			}
-
-			self.node_stream.insert(crdt_id, stream);
 		}
 	}
 
-	/// Remove a block from all lookup tables in `O(1)`.
+	/// Remove a block from all lookup tables.
 	pub(crate) fn unregister(&mut self, block_id: BlockId) {
 		let Some(crdt_id) = self.to_crdt.remove(&block_id) else {
 			return;
 		};
 		self.to_block.remove(&crdt_id);
 
-		let Some(stream) = self.node_stream.remove(&crdt_id) else {
-			return;
-		};
-		let Some(list) = self.split_siblings.get_mut(&stream) else {
-			return;
-		};
-
-		list.retain(|&id| id != crdt_id);
-
-		if list.is_empty() {
-			self.split_siblings.remove(&stream);
+		if !self.split_tails.is_empty() {
+			self.split_tails.retain(|&(_, tail_id)| tail_id != crdt_id);
 		}
 	}
 
@@ -109,7 +96,12 @@ impl BlockMap {
 	/// Return the unique visible `BlockId` for an unsplit `stream_id`, or `None`
 	/// if the stream is split across multiple visible blocks or hidden.
 	pub(crate) fn single_stream_block(&self, stream_id: CrdtNodeId) -> Option<BlockId> {
-		if !self.split_siblings.is_empty() && self.split_siblings.contains_key(&stream_id) {
+		if !self.split_tails.is_empty()
+			&& self
+				.split_tails
+				.binary_search_by_key(&stream_id, |&(stream, _)| stream)
+				.is_ok()
+		{
 			return None;
 		}
 
@@ -126,11 +118,19 @@ impl BlockMap {
 			visit(stream_id, head_block)?;
 		}
 
-		let Some(siblings) = self.split_siblings.get(&stream_id) else {
+		if self.split_tails.is_empty() {
 			return Ok(());
-		};
+		}
 
-		for &crdt_id in siblings {
+		let start = self
+			.split_tails
+			.partition_point(|&(stream, _)| stream < stream_id);
+
+		for &(stream, crdt_id) in &self.split_tails[start..] {
+			if stream != stream_id {
+				break;
+			}
+
 			if let Some(block_id) = self.to_block.get(&crdt_id).copied() {
 				visit(crdt_id, block_id)?;
 			}

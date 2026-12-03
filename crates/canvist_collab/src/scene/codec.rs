@@ -302,10 +302,11 @@ pub(crate) fn json_to_crdt_value(value: &Json) -> CrdtValue {
 		Json::String(text) => CrdtValue::Str(text.clone()),
 		Json::Array(items) => CrdtValue::List(items.iter().map(json_to_crdt_value).collect()),
 		Json::Object(entries) => {
-			let map: BTreeMap<String, CrdtValue> = entries
-				.iter()
-				.map(|(key, val)| (key.clone(), json_to_crdt_value(val)))
-				.collect();
+			let mut map = BTreeMap::new();
+
+			for (key, val) in entries {
+				map.insert(key.clone(), json_to_crdt_value(val));
+			}
 
 			CrdtValue::Map(map)
 		}

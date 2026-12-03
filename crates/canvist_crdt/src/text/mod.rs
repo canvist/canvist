@@ -164,7 +164,7 @@ pub enum RunKind {
 		/// Application-defined embed type id.
 		kind: u16,
 		/// Embed attributes.
-		attrs: Value,
+		attrs: Box<Value>,
 	},
 	/// First-class Notion-style block split boundary (`0` live UTF-8 bytes, `1` clock unit).
 	///
@@ -287,7 +287,7 @@ pub struct TextStream {
 	///
 	/// Supports `O(log runs)` lookup of any `OpId` across 1,000,000+ peers with
 	/// zero per-peer `Vec` allocations and zero `O(N)` middle shifts on split.
-	pub(crate) op_index: std::collections::BTreeMap<OpId, u32>,
+	pub(crate) op_index: crate::collections::OpIndex,
 	/// Peritext marks anchored in this stream.
 	pub(crate) marks: Vec<MarkSpan>,
 }
@@ -305,7 +305,7 @@ impl TextStream {
 			first_leaf: 0,
 			last_leaf: 0,
 			cursor_leaf: 0,
-			op_index: std::collections::BTreeMap::new(),
+			op_index: crate::collections::OpIndex::new(),
 			marks: Vec::new(),
 		}
 	}

@@ -167,7 +167,7 @@ fn collect_cut_points(raw: &str, embeds: &[ResolvedEmbed], marks: &[ResolvedMark
 		cuts.push(clamp_char_boundary(raw, mark.end));
 	}
 
-	cuts.sort_unstable();
+	canvist_crdt::sort::sort_unstable(&mut cuts);
 	cuts.dedup();
 
 	cuts

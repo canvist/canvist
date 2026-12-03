@@ -277,10 +277,12 @@ fn reconcile_inplace_edits(
 	let mut txn = doc.transaction();
 	reconcile_touched_props(crdt, block_map, schema, &changes.props, &mut txn)?;
 
-	let touched_streams: FxHashSet<CrdtNodeId> = changes.streams.iter().copied().collect();
+	let mut touched_streams = changes.streams.clone();
+	canvist_crdt::sort::sort_unstable(&mut touched_streams);
+	touched_streams.dedup();
 
 	for event in &changes.text_inserts {
-		if !touched_streams.contains(&event.stream) {
+		if touched_streams.binary_search(&event.stream).is_err() {
 			apply_one_fast_insert(block_map, &mut txn, event)?;
 		}
 	}
@@ -301,7 +303,7 @@ fn reconcile_touched_props(
 		.iter()
 		.filter_map(|(crdt_id, _)| Some((block_map.block_of(*crdt_id)?, *crdt_id)))
 		.collect();
-	targets.sort_unstable();
+	canvist_crdt::sort::sort_unstable(&mut targets);
 	targets.dedup();
 
 	for (block_id, crdt_id) in targets {
@@ -315,13 +317,10 @@ fn reconcile_touched_streams(
 	crdt: &CrdtDoc,
 	block_map: &BlockMap,
 	schema: &Schema,
-	touched: &FxHashSet<CrdtNodeId>,
+	sorted_streams: &[CrdtNodeId],
 	txn: &mut Transaction<'_>,
 ) -> Result<(), CollabError> {
-	let mut sorted: Vec<CrdtNodeId> = touched.iter().copied().collect();
-	sorted.sort_unstable();
-
-	for stream_id in sorted {
+	for &stream_id in sorted_streams {
 		block_map.visit_stream_blocks(stream_id, |crdt_id, block_id| {
 			sync_block_inline(crdt, crdt_id, block_id, schema, txn)
 		})?;

@@ -119,10 +119,11 @@ pub(crate) fn crdt_to_model_value(value: &CrdtValue) -> Option<ModelValue> {
 
 /// Encode `Attrs` into a `canvist_crdt::Value::Map`.
 pub(crate) fn attrs_to_crdt_value(attrs: &Attrs) -> CrdtValue {
-	let map: BTreeMap<String, CrdtValue> = attrs
-		.iter()
-		.map(|(key, val)| (key.to_owned(), model_to_crdt_value(val)))
-		.collect();
+	let mut map = BTreeMap::new();
+
+	for (key, val) in attrs.iter() {
+		map.insert(key.to_owned(), model_to_crdt_value(val));
+	}
 
 	CrdtValue::Map(map)
 }

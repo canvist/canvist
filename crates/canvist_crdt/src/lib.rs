@@ -56,11 +56,13 @@
 
 mod apply;
 pub mod codec;
+mod collections;
 pub mod error;
 pub mod frac;
 pub mod op;
 pub mod peer;
 pub mod protocol;
+pub mod sort;
 pub mod text;
 pub mod tree;
 pub mod undo;
@@ -1297,14 +1299,16 @@ impl CrdtDoc {
 		let purged_nodes = self.tree.purge_deleted();
 
 		// Remove streams whose owning nodes were all purged.
-		let active_streams: rustc_hash::FxHashSet<NodeId> = self
+		let mut active_streams: Vec<NodeId> = self
 			.tree
 			.nodes
 			.values()
 			.filter_map(|node| node.stream)
 			.collect();
+		sort::sort_unstable(&mut active_streams);
+		active_streams.dedup();
 		self.streams
-			.retain(|stream_id, _| active_streams.contains(stream_id));
+			.retain(|stream_id, _| active_streams.binary_search(stream_id).is_ok());
 
 		self.compact_peers();
 		self.epoch = self.epoch.saturating_add(1);

@@ -247,11 +247,10 @@ impl Doc {
 	pub fn shared_history_key(&self, press: KeyPress<'_>) -> Option<bool> {
 		self.shared_history_command("undo")?;
 		let platform = self.editor.platform();
-		let key = press.key.to_lowercase();
 
 		HISTORY_KEYS.iter().find_map(|&(binding, redo)| {
 			let (bound, modifiers) = parse_binding(binding, platform).ok()?;
-			(bound == key && modifiers == press.modifiers).then_some(redo)
+			(bound.eq_ignore_ascii_case(press.key) && modifiers == press.modifiers).then_some(redo)
 		})
 	}
 
