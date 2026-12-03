@@ -1,0 +1,30 @@
+[package]
+name = "canvist_crdt"
+version = "0.2.2"
+authors.workspace = true
+categories.workspace = true
+documentation = "https://docs.rs/canvist_crdt"
+edition.workspace = true
+homepage.workspace = true
+include.workspace = true
+keywords = ["text-editor", "collaboration", "crdt", "fugue", "peritext"]
+license.workspace = true
+readme = "readme.md"
+repository.workspace = true
+rust-version.workspace = true
+description = "Purpose-built CRDT engine for canvist documents and canvas scenes: Kleppmann movable trees, UTF-8 B+ tree FugueMax text, lossless splits, Peritext marks, GC-safe undo, and columnar snapshots"
+
+[dependencies]
+rustc-hash = { workspace = true, features = ["std"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+divan = { workspace = true }
+proptest = { workspace = true, features = ["std"] }
+
+[[bench]]
+name = "crdt"
+harness = false
+
+[lints]
+workspace = true

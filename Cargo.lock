@@ -965,6 +965,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "canvist_crdt"
+version = "0.2.2"
+dependencies = [
+ "divan",
+ "proptest",
+ "rustc-hash 2.1.1",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "canvist_dart"
 version = "0.0.0"
 dependencies = [

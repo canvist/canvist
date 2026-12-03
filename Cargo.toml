@@ -5,6 +5,7 @@ members = [
 	"crates/canvist_canvas_wasm",
 	"crates/canvist_collab",
 	"crates/canvist_core",
+	"crates/canvist_crdt",
 	"crates/canvist_desktop",
 	"crates/canvist_dictation",
 	"crates/canvist_extensions",
@@ -30,6 +31,7 @@ default-members = [
 	"crates/canvist_collab",
 	"crates/canvist_canvas",
 	"crates/canvist_canvas_wasm",
+	"crates/canvist_crdt",
 	"crates/canvist_desktop",
 	"crates/canvist_core",
 	"crates/canvist_dictation",
@@ -104,6 +106,7 @@ canvist = { path = "./crates/canvist", version = "0.2.2" }
 canvist_canvas = { path = "./crates/canvist_canvas", version = "0.2.2" }
 canvist_collab = { path = "./crates/canvist_collab", version = "0.2.2" }
 canvist_core = { path = "./crates/canvist_core", version = "0.2.2" }
+canvist_crdt = { path = "./crates/canvist_crdt", version = "0.2.2" }
 canvist_desktop = { path = "./crates/canvist_desktop", version = "0.2.2" }
 canvist_dictation = { path = "./crates/canvist_dictation", version = "0.2.2" }
 canvist_extension_audio = { path = "./crates/extensions/audio", version = "0.2.2" }
