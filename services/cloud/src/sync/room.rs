@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
@@ -33,6 +34,7 @@ use yrs::ReadTxn;
 use yrs::StateVector;
 use yrs::Transact;
 use yrs::Update;
+use yrs::block::ClientID;
 use yrs::sync::AwarenessUpdate;
 use yrs::updates::decoder::Decode;
 
@@ -56,7 +58,9 @@ const FANOUT_CAPACITY: usize = 128;
 const MERGE_CHUNK: usize = 64;
 /// Editors named in one webhook, at most.
 const MAX_EDITORS: usize = 32;
-/// Bound readiness scans even when each retained update is tiny.
+/// Bound readiness scans even when each retained update is tiny. An update
+/// that arrives at the bound makes the room forget the ones still held, which
+/// [`Room::apply`] explains.
 const MAX_RETAINED_UPDATES: usize = 128;
 
 /// What a room sends its peers.
@@ -118,11 +122,12 @@ impl std::fmt::Debug for Room {
 struct RoomState {
 	doc: Doc,
 	reorder: Reorder,
-	/// Input charges since the last time both Reorder and yrs drained. Keep
-	/// these even after Reorder hands an update to yrs, which may retain it.
-	/// Charging the whole batch conservatively also covers partial integration.
-	retained: BTreeMap<[u8; 32], usize>,
-	/// Cached sum of `retained` values for O(1) admission checks.
+	/// Every update the document does not hold whole yet, by fingerprint, and
+	/// what it still occupies: held by Reorder or kept pending by yrs. A charge
+	/// goes as soon as the update integrates, and a fingerprint found here is a
+	/// replay.
+	retained: BTreeMap<[u8; 32], Retained>,
+	/// Cached sum of `retained` byte charges for O(1) admission checks.
 	retained_bytes: usize,
 	awareness: AwarenessTable,
 	/// Deltas not yet in the store, oldest first.
@@ -139,6 +144,46 @@ struct RoomState {
 	/// The month this document was last admitted for, so sessions after
 	/// the first skip the store.
 	admitted: Option<Month>,
+}
+
+/// What an update the document does not hold whole yet still occupies.
+struct Retained {
+	/// The end of the furthest clock range the update adds or deletes, per
+	/// client. The document holds the whole update once its state vector
+	/// reaches them.
+	needs: Vec<(ClientID, u32)>,
+	/// The update's size, in encoded bytes.
+	bytes: usize,
+}
+
+impl Retained {
+	fn new(update: &Update, bytes: usize) -> Self {
+		fn max_ends(ranges: &yrs::IdSet) -> impl Iterator<Item = (ClientID, u32)> + '_ {
+			ranges.iter().filter_map(|(client, ranges)| {
+				ranges
+					.iter()
+					.map(|range| range.end)
+					.max()
+					.map(|end| (*client, end))
+			})
+		}
+
+		let insertions = update.insertions(true);
+		Self {
+			needs: max_ends(&insertions)
+				.chain(max_ends(update.delete_set()))
+				.collect(),
+			bytes,
+		}
+	}
+
+	/// Whether the document at `state` holds the whole update, so that nothing
+	/// of it is waiting outside the document.
+	fn is_applied(&self, state: &StateVector) -> bool {
+		self.needs
+			.iter()
+			.all(|(client, end)| state.get(client) >= *end)
+	}
 }
 
 /// A peer's membership of a room.
@@ -317,24 +362,18 @@ impl Room {
 		// Only hash for replay deduplication when updates are currently retained;
 		// on the common in-order path `retained` is empty and no SHA-256 is needed.
 		let mut fingerprint = None;
+
 		if !state.retained.is_empty() {
-			let fp: [u8; 32] = Sha256::digest(update).into();
-			if state.retained.contains_key(&fp) {
+			let digest: [u8; 32] = Sha256::digest(update).into();
+
+			if state.retained.contains_key(&digest) {
 				return Ok(false);
 			}
-			fingerprint = Some(fp);
+
+			fingerprint = Some(digest);
 		}
 
-		let admitted_bytes = state
-			.size
-			.checked_add(state.retained_bytes)
-			.and_then(|bytes| bytes.checked_add(update.len()));
-
-		if state.retained.len() >= MAX_RETAINED_UPDATES
-			|| admitted_bytes.is_none_or(|bytes| bytes > limits.max_document_bytes)
-		{
-			return Err(Rejected::DocumentFull);
-		}
+		state.admit(update.len(), limits)?;
 
 		let delta = state.integrate_decoded(decoded, update, fingerprint);
 
@@ -344,12 +383,14 @@ impl Room {
 
 		state.size += delta.len();
 		state.note_change(editor);
+
 		if self.fanout.receiver_count() > 0 {
 			// Broadcasting under the lock keeps every peer's order the same as
 			// the document's.
 			let encoded = protocol::update_bytes(&delta);
 			self.send(peer, encoded);
 		}
+
 		state.pending.push(delta);
 		Ok(true)
 	}
@@ -520,6 +561,41 @@ impl Room {
 }
 
 impl RoomState {
+	/// Check the room's size and retention bounds for an incoming update,
+	/// forgetting unintegrated reorder entries when nothing is pending in yrs.
+	fn admit(&mut self, update_len: usize, limits: Limits) -> Result<(), Rejected> {
+		let admitted_bytes = self
+			.size
+			.checked_add(self.retained_bytes)
+			.and_then(|bytes| bytes.checked_add(update_len));
+
+		if self.retained.len() < MAX_RETAINED_UPDATES
+			&& admitted_bytes.is_some_and(|bytes| bytes <= limits.max_document_bytes)
+		{
+			return Ok(());
+		}
+
+		// A document that fills the limit by itself has no room, and while
+		// yrs keeps an update or delete set pending, its charge bounds real
+		// memory that only the missing updates release.
+		let document_full = self
+			.size
+			.checked_add(update_len)
+			.is_none_or(|bytes| bytes > limits.max_document_bytes);
+
+		if document_full || self.holds_pending() {
+			return Err(Rejected::DocumentFull);
+		}
+
+		// All that is left is what Reorder holds: never integrated,
+		// broadcast or persisted, so its clients send it again at the next
+		// resync, which starts from the document's state vector.
+		self.retained.clear();
+		self.retained_bytes = 0;
+		self.reorder = Reorder::default();
+		Ok(())
+	}
+
 	/// Apply an already-decoded `update` through the reorder buffer (or
 	/// directly on the in-order fast path) and return the delta that
 	/// actually integrated.
@@ -538,7 +614,7 @@ impl RoomState {
 			return Vec::new();
 		}
 
-		let (pending, delta) = {
+		let (outcome, delta) = {
 			let mut txn = self.doc.transact_mut();
 			integrate_in_txn(
 				&mut txn,
@@ -549,27 +625,21 @@ impl RoomState {
 			)
 		};
 
-		self.sync_retained(pending, bytes, fingerprint);
+		sync_retained(
+			&mut self.retained,
+			&mut self.retained_bytes,
+			outcome,
+			bytes,
+			fingerprint,
+		);
 
 		delta
 	}
 
-	/// Track or clear retained bytes depending on whether anything stays pending.
-	fn sync_retained(&mut self, pending: bool, bytes: &[u8], fingerprint: Option<[u8; 32]>) {
-		if pending {
-			let fp = fingerprint.unwrap_or_else(|| Sha256::digest(bytes).into());
-
-			if self.retained.insert(fp, bytes.len()).is_none() {
-				self.retained_bytes += bytes.len();
-			}
-
-			return;
-		}
-
-		if !self.retained.is_empty() {
-			self.retained.clear();
-			self.retained_bytes = 0;
-		}
+	/// Whether yrs itself keeps an update or a delete set waiting for missing
+	/// items. Only those items release it.
+	fn holds_pending(&self) -> bool {
+		has_pending_store(&self.doc.transact())
 	}
 
 	fn note_change(&mut self, editor: &Arc<str>) {
@@ -589,6 +659,64 @@ impl RoomState {
 	}
 }
 
+/// What remains outside the document after applying one update.
+enum Integrated {
+	/// Neither Reorder nor yrs holds anything waiting.
+	Clear,
+	/// At least one update is still held by Reorder or kept pending by yrs.
+	Pending {
+		state: StateVector,
+		/// The incoming update's charge if it was not dropped on error and may
+		/// still be waiting outside the document.
+		incoming: Option<Retained>,
+	},
+}
+
+fn sync_retained(
+	retained: &mut BTreeMap<[u8; 32], Retained>,
+	retained_bytes: &mut usize,
+	outcome: Integrated,
+	bytes: &[u8],
+	fingerprint: Option<[u8; 32]>,
+) {
+	let Integrated::Pending { state, incoming } = outcome else {
+		if !retained.is_empty() {
+			retained.clear();
+			*retained_bytes = 0;
+		}
+
+		return;
+	};
+
+	// An update the document now holds whole has been broadcast and queued for
+	// the store, so it occupies nothing here: drop its charge. What is left is
+	// either still held or still pending, and stays charged.
+	retained.retain(|_, entry| {
+		if entry.is_applied(&state) {
+			*retained_bytes -= entry.bytes;
+			false
+		} else {
+			true
+		}
+	});
+
+	if let Some(entry) = incoming
+		&& !entry.is_applied(&state)
+	{
+		let digest = fingerprint.unwrap_or_else(|| Sha256::digest(bytes).into());
+
+		if let Entry::Vacant(slot) = retained.entry(digest) {
+			*retained_bytes += entry.bytes;
+			slot.insert(entry);
+		}
+	}
+
+	debug_assert_eq!(
+		*retained_bytes,
+		retained.values().map(|entry| entry.bytes).sum::<usize>()
+	);
+}
+
 const BLOCKING_LOAD_THRESHOLD: usize = 16 * 1024;
 
 fn stored_byte_len(stored: &crate::store::StoredDocument) -> usize {
@@ -599,7 +727,7 @@ fn stored_byte_len(stored: &crate::store::StoredDocument) -> usize {
 fn rebuild_stored_doc(
 	stored: &crate::store::StoredDocument,
 	key: &DocumentKey,
-) -> (Doc, Reorder, BTreeMap<[u8; 32], usize>, usize) {
+) -> (Doc, Reorder, BTreeMap<[u8; 32], Retained>, usize) {
 	let doc = Doc::new();
 	let mut reorder = Reorder::default();
 	let mut retained = BTreeMap::new();
@@ -617,8 +745,12 @@ fn rebuild_stored_doc(
 				continue;
 			};
 
-			integrate_stored_update(&mut txn, &mut reorder, update);
-			sync_stored_retained(&txn, &reorder, bytes, &mut retained, &mut retained_bytes);
+			if update.is_empty() {
+				continue;
+			}
+
+			let outcome = integrate_stored_update(&mut txn, &mut reorder, update, bytes);
+			sync_retained(&mut retained, &mut retained_bytes, outcome, bytes, None);
 		}
 	}
 
@@ -629,40 +761,38 @@ fn integrate_stored_update(
 	txn: &mut yrs::TransactionMut<'_>,
 	reorder: &mut Reorder,
 	update: Update,
-) {
-	if !reorder.is_waiting() && Reorder::is_ready(&update, &txn.state_vector()) {
-		apply_update_logged(txn, update);
-
-		return;
-	}
-
-	reorder.hold(update);
-
-	while let Some(ready) = reorder.take_next(&txn.state_vector()) {
-		apply_update_logged(txn, ready);
-	}
-}
-
-fn sync_stored_retained(
-	txn: &yrs::TransactionMut<'_>,
-	reorder: &Reorder,
 	bytes: &[u8],
-	retained: &mut BTreeMap<[u8; 32], usize>,
-	retained_bytes: &mut usize,
-) {
-	if reorder.is_waiting() || has_pending_store(txn) {
-		let fp: [u8; 32] = Sha256::digest(bytes).into();
+) -> Integrated {
+	let ready = Reorder::is_ready(&update, &txn.state_vector());
 
-		if retained.insert(fp, bytes.len()).is_none() {
-			*retained_bytes += bytes.len();
+	if ready && !reorder.is_waiting() && !has_pending_store(txn) {
+		let applied_ok = apply_update_logged(txn, update);
+
+		if !has_pending_store(txn) {
+			return Integrated::Clear;
 		}
 
-		return;
+		let incoming = applied_ok
+			.then(|| Update::decode_v1(bytes).ok())
+			.flatten()
+			.map(|decoded| Retained::new(&decoded, bytes.len()));
+
+		return Integrated::Pending {
+			state: txn.state_vector(),
+			incoming,
+		};
 	}
 
-	if !retained.is_empty() {
-		retained.clear();
-		*retained_bytes = 0;
+	let entry = Retained::new(&update, bytes.len());
+	let incoming = apply_or_hold(txn, reorder, ready, update, entry);
+
+	if !reorder.is_waiting() && !has_pending_store(txn) {
+		return Integrated::Clear;
+	}
+
+	Integrated::Pending {
+		state: txn.state_vector(),
+		incoming,
 	}
 }
 
@@ -672,7 +802,7 @@ fn integrate_in_txn(
 	simple_single_client: bool,
 	update: Update,
 	bytes: &[u8],
-) -> (bool, Vec<u8>) {
+) -> (Integrated, Vec<u8>) {
 	let update = if simple_single_client {
 		match try_fast_integrate(txn, reorder, update, bytes) {
 			Ok(outcome) => return outcome,
@@ -682,10 +812,22 @@ fn integrate_in_txn(
 		update
 	};
 
-	integrate_with_reorder(txn, reorder, update);
-	let pending = reorder.is_waiting() || has_pending_store(txn);
+	let entry = Retained::new(&update, bytes.len());
+	let ready = Reorder::is_ready(&update, txn.before_state());
+	let incoming = apply_or_hold(txn, reorder, ready, update, entry);
+	let delta = txn.encode_update_v1();
 
-	(pending, txn.encode_update_v1())
+	if !reorder.is_waiting() && !has_pending_store(txn) {
+		return (Integrated::Clear, delta);
+	}
+
+	(
+		Integrated::Pending {
+			state: txn.state_vector(),
+			incoming,
+		},
+		delta,
+	)
 }
 
 /// Fast path for a single-client, non-skip, delete-free update whose items
@@ -697,7 +839,7 @@ fn try_fast_integrate(
 	reorder: &Reorder,
 	update: Update,
 	bytes: &[u8],
-) -> Result<(bool, Vec<u8>), Update> {
+) -> Result<(Integrated, Vec<u8>), Update> {
 	if reorder.is_waiting() || has_pending_store(txn) || !update.delete_set().is_empty() {
 		return Err(update);
 	}
@@ -719,35 +861,64 @@ fn try_fast_integrate(
 	let pending = has_pending_store(txn);
 
 	if applied_ok && !pending {
-		return Ok((false, bytes.to_vec()));
+		return Ok((Integrated::Clear, bytes.to_vec()));
 	}
 
-	Ok((pending, txn.encode_update_v1()))
+	let delta = txn.encode_update_v1();
+
+	if !pending {
+		return Ok((Integrated::Clear, delta));
+	}
+
+	// Cold path: a single-client update starting at its client's current clock
+	// was kept pending by yrs because it references a missing item from another
+	// client. Re-decode here so the common in-order fast path pays nothing.
+	let incoming = applied_ok
+		.then(|| Update::decode_v1(bytes).ok())
+		.flatten()
+		.map(|decoded| Retained::new(&decoded, bytes.len()));
+
+	Ok((
+		Integrated::Pending {
+			state: txn.state_vector(),
+			incoming,
+		},
+		delta,
+	))
 }
 
-/// Apply `update` directly when ready, or drain it through the reorder
-/// buffer so out-of-order updates integrate once their predecessors arrive.
-fn integrate_with_reorder(
+/// Apply `update` directly when ready, or hold it in `reorder`. When `update`
+/// applies directly and `reorder` has waiting updates, drains any that become
+/// ready. Returns `Some(entry)` when `update` may still be held by `reorder`
+/// or kept pending by `yrs`.
+fn apply_or_hold(
 	txn: &mut yrs::TransactionMut<'_>,
 	reorder: &mut Reorder,
+	ready: bool,
 	update: Update,
-) {
-	if !reorder.is_waiting() && Reorder::is_ready(&update, txn.before_state()) {
-		apply_update_logged(txn, update);
+	entry: Retained,
+) -> Option<Retained> {
+	if ready {
+		let applied_ok = apply_update_logged(txn, update);
 
-		return;
+		if reorder.is_waiting() {
+			// Re-read the state after each update, so one that yrs keeps
+			// pending never releases its client's later updates.
+			while let Some(next) = reorder.take_next(&txn.state_vector()) {
+				apply_update_logged(txn, next);
+			}
+		}
+
+		// `update` never entered `reorder`. If it failed to apply it was
+		// dropped; if yrs holds nothing pending, it integrated whole.
+		return (applied_ok && has_pending_store(txn)).then_some(entry);
 	}
 
 	reorder.hold(update);
-
-	// Re-read the state after each update, so one that yrs keeps pending
-	// never releases its client's later updates.
-	while let Some(ready) = reorder.take_next(&txn.state_vector()) {
-		apply_update_logged(txn, ready);
-	}
+	Some(entry)
 }
 
-fn has_pending_store(txn: &yrs::TransactionMut<'_>) -> bool {
+fn has_pending_store(txn: &impl ReadTxn) -> bool {
 	txn.store().pending_update().is_some() || txn.store().pending_ds().is_some()
 }
 
@@ -797,10 +968,34 @@ mod tests {
 		room.apply(None, &Arc::from("writer"), update, limits)
 	}
 
+	fn blocks(room: &Room) -> u32 {
+		let state = room.lock();
+		let blocks = state.doc.get_or_insert_array(keys::ROOT);
+		let txn = state.doc.transact();
+		blocks.len(&txn)
+	}
+
+	fn retained_bytes(room: &Room) -> usize {
+		let state = room.lock();
+		let sum: usize = state.retained.values().map(|charge| charge.bytes).sum();
+		assert_eq!(state.retained_bytes, sum);
+		state.retained_bytes
+	}
+
+	/// A block `client` appends after applying `update`, so it builds on
+	/// whatever that ends with.
+	fn appended_after(update: &[u8], client: u64) -> Vec<u8> {
+		let peer = Doc::with_client_id(client);
+		peer.transact_mut()
+			.apply_update(Update::decode_v1(update).expect("decodes"))
+			.expect("applies");
+		append(&peer)
+	}
+
 	#[test]
-	fn held_updates_count_toward_the_document_limit() {
+	fn held_updates_are_forgotten_at_the_document_limit() {
 		let source = Doc::with_client_id(1);
-		let _first = append(&source);
+		let first = append(&source);
 		let second = append(&source);
 		let third = append(&source);
 		let room = room();
@@ -810,9 +1005,32 @@ mod tests {
 		};
 
 		assert_eq!(apply(&room, &second, limits), Ok(false));
-		assert_eq!(apply(&room, &third, limits), Err(Rejected::DocumentFull));
+		// Two held updates would pass the limit, so the first is forgotten for
+		// the second, which is held in its place.
+		assert_eq!(apply(&room, &third, limits), Ok(false));
+		assert_eq!(retained_bytes(&room), third.len());
 		assert!(!room.is_dirty());
 		assert_eq!(room.encode_state(), Update::EMPTY_V1);
+
+		// The first block integrates, but the third still waits for the second,
+		// which was forgotten and arrives again from its client.
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert_eq!(room.lock().retained.len(), 1);
+		assert_eq!(retained_bytes(&room), third.len());
+		assert_eq!(apply(&room, &second, LIMITS), Ok(true));
+		assert!(room.lock().retained.is_empty());
+		assert_eq!(retained_bytes(&room), 0);
+		assert!(!room.lock().reorder.is_waiting());
+
+		// A document that fills the limit by itself still refuses.
+		let limits = Limits {
+			max_document_bytes: room.lock().size,
+			..LIMITS
+		};
+		assert_eq!(
+			apply(&room, &append(&source), limits),
+			Err(Rejected::DocumentFull)
+		);
 	}
 
 	#[test]
@@ -896,7 +1114,7 @@ mod tests {
 	}
 
 	#[test]
-	fn tiny_updates_hit_the_room_count_limit_even_across_peers() {
+	fn held_updates_are_forgotten_at_the_count_limit() {
 		let source = Doc::with_client_id(1);
 		let _first = append(&source);
 		let room = room();
@@ -905,24 +1123,207 @@ mod tests {
 
 		for index in 0..MAX_RETAINED_UPDATES + 10 {
 			let update = append(&source);
-			let expected = if index < MAX_RETAINED_UPDATES {
-				Ok(false)
-			} else {
-				Err(Rejected::DocumentFull)
-			};
 			assert_eq!(
 				room.apply(Some(index as u64), &editor, &update, LIMITS),
-				expected
+				Ok(false)
 			);
+			// The update that reaches the limit makes room for itself.
+			assert_eq!(room.lock().retained.len(), index % MAX_RETAINED_UPDATES + 1);
+			let _ = retained_bytes(&room);
 
 			if index == 0 {
 				replay = update;
 			}
 		}
 
+		// The first update was forgotten with the rest, so it is held again.
 		assert_eq!(apply(&room, &replay, LIMITS), Ok(false));
-		assert_eq!(room.lock().retained.len(), MAX_RETAINED_UPDATES);
+		assert_eq!(room.lock().retained.len(), 11);
+		let _ = retained_bytes(&room);
 		assert!(!room.is_dirty());
+	}
+
+	#[test]
+	fn one_orphan_update_does_not_charge_honest_edits() {
+		let orphaned = Doc::with_client_id(1);
+		let first = append(&orphaned);
+		let orphan = append(&orphaned);
+		let honest = Doc::with_client_id(2);
+		let room = room();
+
+		assert_eq!(apply(&room, &orphan, LIMITS), Ok(false));
+		assert!(room.lock().reorder.is_waiting());
+		assert_eq!(retained_bytes(&room), orphan.len());
+
+		for _ in 0..200 {
+			assert_eq!(apply(&room, &append(&honest), LIMITS), Ok(true));
+		}
+
+		assert_eq!(blocks(&room), 200);
+		assert_eq!(room.lock().retained.len(), 1);
+		assert_eq!(retained_bytes(&room), orphan.len());
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert!(!room.lock().reorder.is_waiting());
+		assert!(room.lock().retained.is_empty());
+		assert_eq!(retained_bytes(&room), 0);
+		assert_eq!(blocks(&room), 202);
+
+		// A subsequent in-order update from the first client still integrates.
+		let next = append(&orphaned);
+		assert_eq!(apply(&room, &next, LIMITS), Ok(true));
+		assert!(room.lock().retained.is_empty());
+		assert_eq!(retained_bytes(&room), 0);
+		assert_eq!(blocks(&room), 203);
+	}
+
+	#[test]
+	fn resolving_one_held_update_drops_only_its_charge() {
+		let alice = Doc::with_client_id(1);
+		let alice_first = append(&alice);
+		let alice_orphan = append(&alice);
+		let bob = Doc::with_client_id(2);
+		let bob_first = append(&bob);
+		let bob_orphan = append(&bob);
+		let room = room();
+
+		assert_eq!(apply(&room, &alice_orphan, LIMITS), Ok(false));
+		assert_eq!(apply(&room, &bob_orphan, LIMITS), Ok(false));
+		assert_eq!(room.lock().retained.len(), 2);
+		assert_eq!(retained_bytes(&room), alice_orphan.len() + bob_orphan.len());
+
+		assert_eq!(apply(&room, &alice_first, LIMITS), Ok(true));
+		assert!(room.lock().reorder.is_waiting());
+		assert_eq!(room.lock().retained.len(), 1);
+		assert_eq!(retained_bytes(&room), bob_orphan.len());
+		assert_eq!(blocks(&room), 2);
+
+		assert_eq!(apply(&room, &bob_first, LIMITS), Ok(true));
+		assert!(!room.lock().reorder.is_waiting());
+		assert!(room.lock().retained.is_empty());
+		assert_eq!(retained_bytes(&room), 0);
+		assert_eq!(blocks(&room), 4);
+	}
+
+	#[test]
+	fn honest_edits_are_not_charged_while_yrs_keeps_an_update_pending() {
+		let alice = Doc::with_client_id(1);
+		let first = append(&alice);
+		// Bob's first block sits after alice's, which the room has not seen.
+		let orphan = appended_after(&first, 2);
+		let carol = Doc::with_client_id(3);
+		let room = room();
+
+		assert_eq!(apply(&room, &orphan, LIMITS), Ok(false));
+		assert!(room.lock().holds_pending());
+		assert_eq!(retained_bytes(&room), orphan.len());
+
+		for _ in 0..200 {
+			assert_eq!(apply(&room, &append(&carol), LIMITS), Ok(true));
+		}
+
+		assert_eq!(blocks(&room), 200);
+		assert_eq!(room.lock().retained.len(), 1);
+		assert_eq!(retained_bytes(&room), orphan.len());
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert!(!room.lock().holds_pending());
+		assert!(room.lock().retained.is_empty());
+		assert_eq!(retained_bytes(&room), 0);
+		assert_eq!(blocks(&room), 202);
+	}
+
+	#[test]
+	fn a_pending_update_inside_yrs_keeps_the_room_count_limit() {
+		let alice = Doc::with_client_id(1);
+		let first = append(&alice);
+		let room = room();
+		// One block from each of as many peers, all waiting for alice's.
+		for client in 2..=(MAX_RETAINED_UPDATES as u64 + 1) {
+			assert_eq!(
+				apply(&room, &appended_after(&first, client), LIMITS),
+				Ok(false)
+			);
+		}
+
+		assert!(room.lock().holds_pending());
+		assert_eq!(
+			apply(
+				&room,
+				&appended_after(&first, MAX_RETAINED_UPDATES as u64 + 2),
+				LIMITS
+			),
+			Err(Rejected::DocumentFull)
+		);
+		// Not even alice's first block, which would let them all integrate.
+		assert_eq!(apply(&room, &first, LIMITS), Err(Rejected::DocumentFull));
+		assert_eq!(room.lock().retained.len(), MAX_RETAINED_UPDATES);
+		let _ = retained_bytes(&room);
+		assert_eq!(blocks(&room), 0);
+	}
+
+	#[test]
+	fn a_pending_delete_set_inside_yrs_keeps_the_room_count_limit() {
+		let alice = Doc::with_client_id(1);
+		let first = append(&alice);
+		let room = room();
+		// Each peer appends a block after alice's, then removes it in a later
+		// update: the room cannot place the block, so it cannot apply the
+		// deletion either.
+		let removed_after = |client: u64| {
+			let peer = Doc::with_client_id(client);
+			peer.transact_mut()
+				.apply_update(Update::decode_v1(&first).expect("decodes"))
+				.expect("applies");
+			let blocks = peer.get_or_insert_array(keys::ROOT);
+			let mut txn = peer.transact_mut();
+			blocks.push_back(&mut txn, MapPrelim::default());
+			let inserted = txn.encode_update_v1();
+			drop(txn);
+			let mut txn = peer.transact_mut();
+			blocks.remove_range(&mut txn, 1, 1);
+			let removed = txn.encode_update_v1();
+			yrs::merge_updates_v1([inserted, removed]).expect("merges")
+		};
+
+		for client in 2..=(MAX_RETAINED_UPDATES as u64 + 1) {
+			assert_eq!(apply(&room, &removed_after(client), LIMITS), Ok(false));
+		}
+
+		assert!(room.lock().holds_pending());
+		assert!(room.lock().doc.transact().store().pending_ds().is_some());
+		assert_eq!(
+			apply(
+				&room,
+				&removed_after(MAX_RETAINED_UPDATES as u64 + 2),
+				LIMITS
+			),
+			Err(Rejected::DocumentFull)
+		);
+		assert_eq!(room.lock().retained.len(), MAX_RETAINED_UPDATES);
+		let _ = retained_bytes(&room);
+	}
+
+	#[test]
+	fn rebuilding_stored_doc_retains_only_unintegrated_updates() {
+		let orphaned = Doc::with_client_id(1);
+		let _first = append(&orphaned);
+		let orphan = append(&orphaned);
+		let honest = Doc::with_client_id(2);
+		let mut updates = vec![orphan.clone()];
+		updates.extend((0..200).map(|_| append(&honest)));
+
+		let stored = crate::store::StoredDocument {
+			snapshot: None,
+			updates,
+			last_seq: 201,
+		};
+		let key = room().key().clone();
+		let (doc, reorder, retained, bytes) = rebuild_stored_doc(&stored, &key);
+
+		assert!(reorder.is_waiting());
+		assert_eq!(retained.len(), 1);
+		assert_eq!(bytes, orphan.len());
+		let blocks = doc.get_or_insert_array(keys::ROOT);
+		assert_eq!(blocks.len(&doc.transact()), 200);
 	}
 
 	#[test]
@@ -942,8 +1343,10 @@ mod tests {
 		}
 
 		assert_eq!(room.lock().retained.len(), 1);
+		assert_eq!(retained_bytes(&room), deletion.len());
 		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
 		assert!(room.lock().retained.is_empty());
+		assert_eq!(retained_bytes(&room), 0);
 		assert!(!room.lock().reorder.is_waiting());
 		assert_eq!(
 			room.encode_state(),
@@ -968,10 +1371,7 @@ mod tests {
 		let room = room();
 
 		assert_eq!(apply(&room, &mixed, LIMITS), Ok(true));
-		assert_eq!(
-			room.lock().retained.values().copied().sum::<usize>(),
-			mixed.len()
-		);
+		assert_eq!(retained_bytes(&room), mixed.len());
 		assert!(
 			room.lock()
 				.doc
@@ -983,5 +1383,6 @@ mod tests {
 		assert_eq!(apply(&room, &mixed, LIMITS), Ok(false));
 		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
 		assert!(room.lock().retained.is_empty());
+		assert_eq!(retained_bytes(&room), 0);
 	}
 }
