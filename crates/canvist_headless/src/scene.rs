@@ -33,6 +33,14 @@ use crate::HeadlessError;
 /// Flattening tolerance for the exported page background.
 const TOLERANCE: f64 = 0.1;
 
+/// The longest side an image asset may have: the rasteriser's image format
+/// spans sides in 16 bits.
+const MAX_IMAGE_SIDE: u32 = 65_535;
+/// The most bytes one image asset may hold: a raster never holds more than
+/// [`canvist_paint::MAX_RASTER_PIXELS`] pixels, so a larger image could
+/// never be drawn and would only sit in memory.
+const MAX_IMAGE_BYTES: u64 = (canvist_paint::MAX_RASTER_PIXELS as u64) * 4;
+
 /// Configures the canvas extensions a [`SceneEngine`] registers.
 type Configure = dyn Fn(&mut CanvasBuilder) + Send + Sync;
 
@@ -312,7 +320,9 @@ impl SceneDoc {
 	/// Provide the pixels of image asset `asset`, `width` by `height` RGBA8.
 	/// Exports draw an image whose pixels were never provided as a grey
 	/// placeholder: PNG exports draw the pixels, and SVG exports reference
-	/// the image by its asset id.
+	/// the image by its asset id. Refuses a zero side, a side beyond the
+	/// rasteriser's image format, or an image beyond the raster budget's
+	/// memory, all as [`HeadlessError::InvalidArgs`].
 	pub fn add_image(
 		&mut self,
 		asset: &str,
@@ -320,16 +330,44 @@ impl SceneDoc {
 		height: u32,
 		rgba: Vec<u8>,
 	) -> Result<(), HeadlessError> {
-		let expected = u64::from(width) * u64::from(height) * 4;
+		let invalid = |reason: String| {
+			HeadlessError::InvalidArgs {
+				name: "addImage".to_owned(),
+				reason,
+			}
+		};
+
+		if width == 0 || height == 0 {
+			return Err(invalid(format!(
+				"{width}×{height}: an image needs a positive width and height"
+			)));
+		}
+
+		if width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE {
+			return Err(invalid(format!(
+				"{width}×{height}: each side may be at most {MAX_IMAGE_SIDE}"
+			)));
+		}
+
+		// Four bytes a pixel, counted without overflow: no raster holds more
+		// than the pixel budget, so a larger image could never be drawn and
+		// would only sit here.
+		let expected = u64::from(width)
+			.checked_mul(u64::from(height))
+			.and_then(|pixels| pixels.checked_mul(4))
+			.filter(|bytes| *bytes <= MAX_IMAGE_BYTES);
+
+		let Some(expected) = expected else {
+			return Err(invalid(format!(
+				"{width}×{height} RGBA8 may hold at most {MAX_IMAGE_BYTES} bytes"
+			)));
+		};
 
 		if u64::try_from(rgba.len()).ok() != Some(expected) {
-			return Err(HeadlessError::InvalidArgs {
-				name: "addImage".to_owned(),
-				reason: format!(
-					"{width}×{height} RGBA8 needs {expected} bytes, got {}",
-					rgba.len()
-				),
-			});
+			return Err(invalid(format!(
+				"{width}×{height} RGBA8 needs {expected} bytes, got {}",
+				rgba.len()
+			)));
 		}
 
 		self.assets.insert_rgba8(asset, width, height, rgba);
