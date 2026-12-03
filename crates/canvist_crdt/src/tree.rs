@@ -11,6 +11,9 @@
 use rustc_hash::FxHashMap;
 
 use crate::collections::ChildSet;
+pub use crate::collections::FastProps;
+pub use crate::collections::FastPropsIntoIter;
+pub use crate::collections::FastPropsIter;
 pub use crate::collections::NamedProps;
 pub use crate::collections::NamedPropsIntoIter;
 pub use crate::collections::NamedPropsIter;
@@ -57,7 +60,7 @@ impl<T> LwwRegister<T> {
 /// (document block attributes and custom scene properties).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PropKey {
-	/// Compact integer slot (stored in a sorted inline `Vec` per node).
+	/// Compact integer slot.
 	Slot(u16),
 	/// Arbitrary UTF-8 attribute name.
 	Name(String),
@@ -82,8 +85,8 @@ pub struct TreeNode {
 	pub stream: Option<NodeId>,
 	/// Optional `SplitMarker` boundary inside `stream` where this block's text slice starts.
 	pub slice_start: Option<WireOpId>,
-	/// Fast sorted integer-keyed properties (zero extra allocation on drag updates).
-	pub fast_props: Vec<(u16, LwwRegister<Value>)>,
+	/// Canonically ordered fast integer-slot properties.
+	pub fast_props: FastProps,
 	/// Canonically ordered string-keyed attributes.
 	pub named_props: NamedProps,
 }
@@ -91,11 +94,7 @@ pub struct TreeNode {
 impl TreeNode {
 	/// Look up a fast integer-slot property.
 	pub fn fast_prop(&self, slot: u16) -> Option<&Value> {
-		let idx = self
-			.fast_props
-			.binary_search_by_key(&slot, |&(key, _)| key)
-			.ok()?;
-		let value = &self.fast_props[idx].1.value;
+		let value = &self.fast_props.get(slot)?.value;
 
 		if value.is_null() {
 			return None;
@@ -106,14 +105,10 @@ impl TreeNode {
 
 	/// Set a fast integer-slot property with LWW timestamp check.
 	pub fn set_fast_prop(&mut self, slot: u16, value: Value, stamp: LamportStamp) -> bool {
-		match self.fast_props.binary_search_by_key(&slot, |&(key, _)| key) {
-			Ok(idx) => self.fast_props[idx].1.set(value, stamp),
-			Err(idx) => {
-				self.fast_props
-					.insert(idx, (slot, LwwRegister::new(value, stamp)));
-				true
-			}
-		}
+		#[cfg(test)]
+		record_fast_prop_work((self.fast_props.len().max(1).ilog2() as usize) + 1);
+
+		self.fast_props.set(slot, value, stamp)
 	}
 
 	/// Look up a string-keyed attribute.
@@ -364,7 +359,7 @@ impl MovableTree {
 			deleted: LwwRegister::new(false, LamportStamp::ZERO),
 			stream,
 			slice_start,
-			fast_props: Vec::new(),
+			fast_props: FastProps::new(),
 			named_props: NamedProps::new(),
 		};
 
@@ -754,12 +749,41 @@ impl MovableTree {
 }
 
 #[cfg(test)]
+thread_local! {
+	static FAST_PROP_WORK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn reset_fast_prop_work() {
+	FAST_PROP_WORK_STEPS.with(|steps| steps.set(0));
+}
+
+#[cfg(test)]
+fn fast_prop_work() -> usize {
+	FAST_PROP_WORK_STEPS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn record_fast_prop_work(count: usize) {
+	FAST_PROP_WORK_STEPS.with(|steps| steps.set(steps.get() + count));
+}
+
+#[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::peer::PeerId;
 
 	const FRESH_PROP_COUNT: usize = 2_048;
 	const TEST_NODE_KIND: u16 = 100;
+	const SMALL_SLOT_COUNT: usize = 256;
+	const LARGE_SLOT_COUNT: usize = 1024;
+	const MAX_STEPS_PER_N_LOG_N: usize = 8;
+
+	fn max_allowed_steps(count: usize) -> usize {
+		let log2_ceil = usize::BITS - (count - 1).leading_zeros();
+
+		MAX_STEPS_PER_N_LOG_N * count * (log2_ceil as usize)
+	}
 
 	fn make_test_tree(node_id: NodeId, stamp: LamportStamp) -> MovableTree {
 		let mut tree = MovableTree::new();
@@ -845,5 +869,117 @@ mod tests {
 		assert_eq!(asc_node.named_props.len(), FRESH_PROP_COUNT);
 		assert_eq!(asc_node.named_props, desc_node.named_props);
 		assert_named_props_lookup_and_order(desc_node, &entries);
+	}
+
+	#[test]
+	fn fast_prop_setter_work_is_bounded_for_descending_slots() {
+		let peer = PeerId::new(1).expect("peer");
+		let node_id = NodeId::new(peer, 1);
+		let init_stamp = LamportStamp::new(1, peer);
+
+		for count in [SMALL_SLOT_COUNT, LARGE_SLOT_COUNT] {
+			let mut asc_tree = make_test_tree(node_id, init_stamp);
+			let mut desc_tree = make_test_tree(node_id, init_stamp);
+
+			reset_fast_prop_work();
+
+			for slot in 0..count as u16 {
+				let stamp = LamportStamp::new(u64::from(slot) + 2, peer);
+				assert!(asc_tree.set_prop(
+					node_id,
+					PropKey::Slot(slot),
+					Value::Int(i64::from(slot)),
+					stamp,
+				));
+			}
+
+			let asc_steps = fast_prop_work();
+
+			reset_fast_prop_work();
+
+			for slot in (0..count as u16).rev() {
+				let stamp = LamportStamp::new(u64::from(slot) + 2, peer);
+				assert!(desc_tree.set_prop(
+					node_id,
+					PropKey::Slot(slot),
+					Value::Int(i64::from(slot)),
+					stamp,
+				));
+			}
+
+			let desc_steps = fast_prop_work();
+			let budget = max_allowed_steps(count);
+
+			assert!(
+				asc_steps <= budget,
+				"ascending fast_props setter at n={count} took {asc_steps} steps (budget {budget})"
+			);
+			assert!(
+				desc_steps <= budget,
+				"descending fast_props setter at n={count} took {desc_steps} steps (budget \
+				 {budget})"
+			);
+		}
+	}
+
+	const ABSENT_SLOT: u16 = u16::MAX;
+
+	fn sample_fast_props(peer: PeerId) -> Vec<(u16, Value, LamportStamp)> {
+		(0..FRESH_PROP_COUNT as u16)
+			.map(|slot| {
+				(
+					slot,
+					Value::Int(i64::from(slot)),
+					LamportStamp::new(u64::from(slot) + 2, peer),
+				)
+			})
+			.collect()
+	}
+
+	fn assert_fast_props_lookup_and_order(node: &TreeNode, entries: &[(u16, Value, LamportStamp)]) {
+		for (slot, expected_value, expected_stamp) in entries {
+			assert_eq!(node.fast_prop(*slot), Some(expected_value));
+			let reg = node.fast_props.get(*slot).expect("register");
+			assert_eq!(&reg.value, expected_value);
+			assert_eq!(reg.stamp, *expected_stamp);
+		}
+
+		assert_eq!(node.fast_prop(ABSENT_SLOT), None);
+
+		let iterated_slots: Vec<u16> = node.fast_props.iter().map(|(&slot, _)| slot).collect();
+		let expected_slots: Vec<u16> = entries.iter().map(|&(slot, ..)| slot).collect();
+		assert_eq!(iterated_slots, expected_slots);
+
+		let borrowed_slots: Vec<u16> = (&node.fast_props)
+			.into_iter()
+			.map(|(&slot, _)| slot)
+			.collect();
+		assert_eq!(borrowed_slots, expected_slots);
+	}
+
+	#[test]
+	fn node_fast_props_match_across_ascending_and_descending_inserts() {
+		let peer = PeerId::new(1).expect("peer");
+		let node_id = NodeId::new(peer, 1);
+		let init_stamp = LamportStamp::new(1, peer);
+		let entries = sample_fast_props(peer);
+
+		let mut asc_tree = make_test_tree(node_id, init_stamp);
+		let mut desc_tree = make_test_tree(node_id, init_stamp);
+
+		for (slot, value, stamp) in &entries {
+			assert!(asc_tree.set_prop(node_id, PropKey::Slot(*slot), value.clone(), *stamp));
+		}
+
+		for (slot, value, stamp) in entries.iter().rev() {
+			assert!(desc_tree.set_prop(node_id, PropKey::Slot(*slot), value.clone(), *stamp));
+		}
+
+		let asc_node = asc_tree.get(node_id).expect("asc node");
+		let desc_node = desc_tree.get(node_id).expect("desc node");
+
+		assert_eq!(asc_node.fast_props.len(), FRESH_PROP_COUNT);
+		assert_eq!(asc_node.fast_props, desc_node.fast_props);
+		assert_fast_props_lookup_and_order(desc_node, &entries);
 	}
 }

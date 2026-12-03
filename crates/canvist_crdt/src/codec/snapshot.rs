@@ -36,6 +36,7 @@ use crate::text::MarkSpan;
 use crate::text::Run;
 use crate::text::RunKind;
 use crate::text::TextStream;
+use crate::tree::FastProps;
 use crate::tree::LwwRegister;
 use crate::tree::MovableTree;
 use crate::tree::NamedProps;
@@ -773,30 +774,34 @@ fn read_optional_slice(
 	Ok(Some(WireOpId::new(marker_peer, marker_clock)))
 }
 
-fn read_node_fast_props(
-	reader: &mut Reader<'_>,
-	peers: &PeerTable,
-) -> Result<Vec<(u16, LwwRegister<crate::value::Value>)>> {
+/// Decode fast integer-slot properties in canonical ascending slot order.
+///
+/// Honest encoders write strictly ascending unique slots; if an untrusted
+/// snapshot repeats a slot, the last wire entry wins (matching
+/// `read_node_named_props` and `read_stream_directory`).
+fn read_node_fast_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<FastProps> {
 	let fast_count = reader.read_var_usize()?;
 	DecodeLimits::check(
 		"node_fast_props",
 		fast_count,
 		reader.limits().max_collection_len,
 	)?;
-	let mut fast_props = Vec::with_capacity(fast_count.min(reader.remaining()));
+	let mut entries: Vec<(u16, LwwRegister<crate::value::Value>)> =
+		Vec::with_capacity(fast_count.min(reader.remaining()));
 
 	for _ in 0..fast_count {
 		let slot = reader.read_var_u16()?;
 		let value = reader.read_value()?;
 		let lamport = reader.read_var_u64()?;
 		let peer = resolve_peer(peers, reader.read_var_u32()?)?;
-		fast_props.push((
+		record_intake_work(1);
+		entries.push((
 			slot,
 			LwwRegister::new(value, LamportStamp::new(lamport, peer)),
 		));
 	}
 
-	Ok(fast_props)
+	Ok(FastProps::from_sorted_unique(sort_and_dedup_last(entries)))
 }
 
 fn read_node_named_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<NamedProps> {
@@ -1093,6 +1098,43 @@ mod tests {
 		writer.into_vec()
 	}
 
+	fn encode_snapshot_with_fast_props(entries: &[(u16, i64, u64)]) -> Vec<u8> {
+		let mut writer = Writer::new(entries.len() * 16 + 64);
+		write_test_header_and_peer(&mut writer);
+
+		// One root-level node carrying `entries` as fast_props.
+		writer.write_var_usize(1);
+		writer.write_var_u32(1);
+		writer.write_var_u32(1);
+		writer.write_var_u32(u32::from(TEST_NODE_KIND));
+		writer.write_var_u64(1);
+		writer.write_var_u32(1);
+
+		writer.write_var_u32(0);
+		writer.write_var_u32(0);
+		writer.write_frac_key(&FracKey::from_index(0));
+		writer.write_var_u64(1);
+		writer.write_var_u32(1);
+
+		writer.write_u8(0);
+		writer.write_var_u64(0);
+
+		writer.write_var_usize(entries.len());
+
+		for &(slot, val, lamport) in entries {
+			writer.write_var_u32(u32::from(slot));
+			writer.write_value(&Value::Int(val));
+			writer.write_var_u64(lamport);
+			writer.write_var_u32(1);
+		}
+
+		// No named_props and empty stream directory.
+		writer.write_var_usize(0);
+		writer.write_var_usize(0);
+
+		writer.into_vec()
+	}
+
 	fn encode_snapshot_with_streams(entries: &[(u32, &str)]) -> Vec<u8> {
 		let mut writer = Writer::new(entries.len() * 24 + 64);
 		write_test_header_and_peer(&mut writer);
@@ -1303,6 +1345,124 @@ mod tests {
 				.slice_text(None);
 			assert_eq!(asc_text, expected);
 			assert_eq!(dup_text, expected);
+		}
+	}
+
+	const SLOT_ONE: u16 = 1;
+	const SLOT_TWO: u16 = 2;
+	const SLOT_THREE: u16 = 3;
+	const LOOKUP_SLOT_COUNT: u16 = 16;
+
+	fn collect_decoded_fast_props(doc: &CrdtDoc, node_id: NodeId) -> Vec<(u16, Value, u64)> {
+		doc.tree()
+			.get(node_id)
+			.expect("node")
+			.fast_props
+			.iter()
+			.map(|(slot, reg)| (*slot, reg.value.clone(), reg.stamp.lamport))
+			.collect()
+	}
+
+	#[test]
+	fn fast_props_intake_work_is_bounded_for_descending_slots() {
+		let peer = PeerId::new(1).expect("peer");
+		let node_id = NodeId::new(peer, 1);
+
+		for count in [SMALL_ENTRY_COUNT, LARGE_ENTRY_COUNT] {
+			let ascending: Vec<(u16, i64, u64)> = (0..count as u16)
+				.map(|slot| (slot, i64::from(slot), u64::from(slot) + 1))
+				.collect();
+			let descending: Vec<(u16, i64, u64)> = ascending.iter().copied().rev().collect();
+
+			let asc_bytes = encode_snapshot_with_fast_props(&ascending);
+			let desc_bytes = encode_snapshot_with_fast_props(&descending);
+
+			reset_intake_work();
+			let asc_doc =
+				decode_snapshot(peer, &asc_bytes, DecodeLimits::relay_default()).expect("asc");
+			let asc_steps = intake_work();
+
+			reset_intake_work();
+			let desc_doc =
+				decode_snapshot(peer, &desc_bytes, DecodeLimits::relay_default()).expect("desc");
+			let desc_steps = intake_work();
+
+			let budget = max_allowed_steps(count);
+			assert_eq!(
+				collect_decoded_fast_props(&asc_doc, node_id),
+				collect_decoded_fast_props(&desc_doc, node_id),
+			);
+			assert!(
+				asc_steps <= budget,
+				"ascending fast_props at n={count} took {asc_steps} steps (budget {budget})"
+			);
+			assert!(
+				desc_steps <= budget,
+				"descending fast_props at n={count} took {desc_steps} steps (budget {budget})"
+			);
+		}
+	}
+
+	#[test]
+	fn fast_props_intake_matches_across_key_orders_and_duplicate_slots() {
+		let peer = PeerId::new(1).expect("peer");
+		let node_id = NodeId::new(peer, 1);
+
+		let ordered = vec![
+			(SLOT_ONE, ALPHA_VAL, ALPHA_LAMPORT),
+			(SLOT_TWO, BETA_VAL, BETA_LAMPORT),
+			(SLOT_THREE, GAMMA_VAL, GAMMA_LAMPORT),
+		];
+		let unordered_with_dups = vec![
+			(SLOT_THREE, STALE_GAMMA_VAL, STALE_GAMMA_LAMPORT),
+			(SLOT_ONE, STALE_ALPHA_VAL, STALE_ALPHA_LAMPORT),
+			(SLOT_TWO, BETA_VAL, BETA_LAMPORT),
+			(SLOT_THREE, GAMMA_VAL, GAMMA_LAMPORT),
+			(SLOT_ONE, ALPHA_VAL, ALPHA_LAMPORT),
+		];
+
+		let asc_doc = decode_snapshot(
+			peer,
+			&encode_snapshot_with_fast_props(&ordered),
+			DecodeLimits::relay_default(),
+		)
+		.expect("asc fast_props");
+		let dup_doc = decode_snapshot(
+			peer,
+			&encode_snapshot_with_fast_props(&unordered_with_dups),
+			DecodeLimits::relay_default(),
+		)
+		.expect("dup fast_props");
+
+		assert_eq!(
+			collect_decoded_fast_props(&asc_doc, node_id),
+			collect_decoded_fast_props(&dup_doc, node_id),
+		);
+	}
+
+	#[test]
+	fn out_of_order_fast_props_snapshot_lookups_succeed() {
+		let peer = PeerId::new(1).expect("peer");
+		let node_id = NodeId::new(peer, 1);
+		let descending: Vec<(u16, i64, u64)> = (0..LOOKUP_SLOT_COUNT)
+			.rev()
+			.map(|slot| (slot, i64::from(slot) * ALPHA_VAL, u64::from(slot) + 1))
+			.collect();
+
+		let doc = decode_snapshot(
+			peer,
+			&encode_snapshot_with_fast_props(&descending),
+			DecodeLimits::relay_default(),
+		)
+		.expect("decode out-of-order fast_props");
+		let node = doc.tree().get(node_id).expect("node");
+
+		for slot in 0..LOOKUP_SLOT_COUNT {
+			assert_eq!(
+				node.fast_prop(slot),
+				Some(&Value::Int(i64::from(slot) * ALPHA_VAL)),
+				"lookup missed or mismatched slot {slot}"
+			);
 		}
 	}
 }

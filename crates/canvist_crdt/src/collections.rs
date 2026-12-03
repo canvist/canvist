@@ -594,6 +594,247 @@ impl VecNamedProps {
 	}
 }
 
+/// Canonically ordered integer-slot LWW properties on a [`TreeNode`](crate::TreeNode).
+///
+/// Backed by `BTreeMap` on native targets for `O(log N)` insertion regardless of
+/// slot arrival order, and by a compact sorted vector on `wasm32` to avoid extra
+/// B-tree monomorphizations in browser bundles.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FastProps {
+	#[cfg(not(target_arch = "wasm32"))]
+	inner: BTreeMap<u16, LwwRegister<Value>>,
+	#[cfg(target_arch = "wasm32")]
+	inner: VecFastProps,
+}
+
+impl FastProps {
+	/// Create an empty slot property map.
+	pub const fn new() -> Self {
+		Self {
+			#[cfg(not(target_arch = "wasm32"))]
+			inner: BTreeMap::new(),
+			#[cfg(target_arch = "wasm32")]
+			inner: VecFastProps::new(),
+		}
+	}
+
+	/// Build from entries that are already strictly sorted with unique slot keys.
+	pub(crate) fn from_sorted_unique(entries: Vec<(u16, LwwRegister<Value>)>) -> Self {
+		Self {
+			#[cfg(not(target_arch = "wasm32"))]
+			inner: entries.into_iter().collect(),
+			#[cfg(target_arch = "wasm32")]
+			inner: VecFastProps::from_sorted_unique(entries),
+		}
+	}
+
+	/// Number of stored fast properties.
+	pub fn len(&self) -> usize {
+		self.inner.len()
+	}
+
+	/// Whether no fast properties are stored.
+	pub fn is_empty(&self) -> bool {
+		self.inner.is_empty()
+	}
+
+	/// Look up a register by slot id.
+	pub fn get(&self, slot: u16) -> Option<&LwwRegister<Value>> {
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			self.inner.get(&slot)
+		}
+
+		#[cfg(target_arch = "wasm32")]
+		{
+			self.inner.get(slot)
+		}
+	}
+
+	/// Insert or update a fast property with LWW timestamp precedence.
+	pub fn set(&mut self, slot: u16, value: Value, stamp: LamportStamp) -> bool {
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			match self.inner.entry(slot) {
+				Entry::Occupied(mut existing) => existing.get_mut().set(value, stamp),
+				Entry::Vacant(vacant) => {
+					vacant.insert(LwwRegister::new(value, stamp));
+
+					true
+				}
+			}
+		}
+
+		#[cfg(target_arch = "wasm32")]
+		{
+			self.inner.set(slot, value, stamp)
+		}
+	}
+
+	/// Iterate over `(slot, register)` pairs in ascending slot order.
+	pub fn iter(&self) -> FastPropsIter<'_> {
+		FastPropsIter {
+			inner: self.inner.iter(),
+		}
+	}
+}
+
+/// Ordered iterator over borrowed `(slot, register)` entries in [`FastProps`].
+#[derive(Debug)]
+pub struct FastPropsIter<'a> {
+	#[cfg(not(target_arch = "wasm32"))]
+	inner: std::collections::btree_map::Iter<'a, u16, LwwRegister<Value>>,
+	#[cfg(target_arch = "wasm32")]
+	inner: std::slice::Iter<'a, (u16, LwwRegister<Value>)>,
+}
+
+impl<'a> Iterator for FastPropsIter<'a> {
+	type Item = (&'a u16, &'a LwwRegister<Value>);
+
+	fn next(&mut self) -> Option<Self::Item> {
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			self.inner.next()
+		}
+
+		#[cfg(target_arch = "wasm32")]
+		{
+			self.inner.next().map(|(slot, value)| (slot, value))
+		}
+	}
+
+	fn size_hint(&self) -> (usize, Option<usize>) {
+		self.inner.size_hint()
+	}
+}
+
+impl ExactSizeIterator for FastPropsIter<'_> {
+	fn len(&self) -> usize {
+		self.inner.len()
+	}
+}
+
+/// Owning ordered iterator over `(slot, register)` entries in [`FastProps`].
+#[derive(Debug)]
+pub struct FastPropsIntoIter {
+	#[cfg(not(target_arch = "wasm32"))]
+	inner: std::collections::btree_map::IntoIter<u16, LwwRegister<Value>>,
+	#[cfg(target_arch = "wasm32")]
+	inner: std::vec::IntoIter<(u16, LwwRegister<Value>)>,
+}
+
+impl Iterator for FastPropsIntoIter {
+	type Item = (u16, LwwRegister<Value>);
+
+	fn next(&mut self) -> Option<Self::Item> {
+		self.inner.next()
+	}
+
+	fn size_hint(&self) -> (usize, Option<usize>) {
+		self.inner.size_hint()
+	}
+}
+
+impl ExactSizeIterator for FastPropsIntoIter {
+	fn len(&self) -> usize {
+		self.inner.len()
+	}
+}
+
+impl<'a> IntoIterator for &'a FastProps {
+	type IntoIter = FastPropsIter<'a>;
+	type Item = (&'a u16, &'a LwwRegister<Value>);
+
+	fn into_iter(self) -> Self::IntoIter {
+		self.iter()
+	}
+}
+
+impl IntoIterator for FastProps {
+	type IntoIter = FastPropsIntoIter;
+	type Item = (u16, LwwRegister<Value>);
+
+	fn into_iter(self) -> Self::IntoIter {
+		#[cfg(not(target_arch = "wasm32"))]
+		{
+			FastPropsIntoIter {
+				inner: self.inner.into_iter(),
+			}
+		}
+
+		#[cfg(target_arch = "wasm32")]
+		{
+			FastPropsIntoIter {
+				inner: self.inner.entries.into_iter(),
+			}
+		}
+	}
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Clone, Debug, Default, PartialEq)]
+struct VecFastProps {
+	entries: Vec<(u16, LwwRegister<Value>)>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl VecFastProps {
+	const fn new() -> Self {
+		Self {
+			entries: Vec::new(),
+		}
+	}
+
+	const fn from_sorted_unique(entries: Vec<(u16, LwwRegister<Value>)>) -> Self {
+		Self { entries }
+	}
+
+	const fn len(&self) -> usize {
+		self.entries.len()
+	}
+
+	const fn is_empty(&self) -> bool {
+		self.entries.is_empty()
+	}
+
+	fn get(&self, slot: u16) -> Option<&LwwRegister<Value>> {
+		let idx = self
+			.entries
+			.binary_search_by_key(&slot, |&(key, _)| key)
+			.ok()?;
+
+		Some(&self.entries[idx].1)
+	}
+
+	fn set(&mut self, slot: u16, value: Value, stamp: LamportStamp) -> bool {
+		if let Some(last) = self.entries.last_mut() {
+			if slot > last.0 {
+				self.entries.push((slot, LwwRegister::new(value, stamp)));
+
+				return true;
+			}
+
+			if slot == last.0 {
+				return last.1.set(value, stamp);
+			}
+		}
+
+		match self.entries.binary_search_by_key(&slot, |&(key, _)| key) {
+			Ok(idx) => self.entries[idx].1.set(value, stamp),
+			Err(idx) => {
+				self.entries
+					.insert(idx, (slot, LwwRegister::new(value, stamp)));
+
+				true
+			}
+		}
+	}
+
+	fn iter(&self) -> std::slice::Iter<'_, (u16, LwwRegister<Value>)> {
+		self.entries.iter()
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use std::collections::BTreeMap;
@@ -773,6 +1014,59 @@ mod tests {
 		assert_eq!(collected, expected);
 
 		let rebuilt = VecNamedProps::from_sorted_unique(collected);
+		assert_eq!(rebuilt, vec_props);
+	}
+
+	const FAST_PROP_SAMPLE_COUNT: u16 = 64;
+	const OVERWRITE_SLOT: u16 = 10;
+	const TAIL_SLOT: u16 = 500;
+	const MISSING_SLOT: u16 = 999;
+
+	#[test]
+	fn vec_fast_props_matches_btree_map() {
+		let peer = PeerId::new(3).expect("peer");
+		let mut vec_props = VecFastProps::new();
+		let mut btree = BTreeMap::new();
+
+		assert!(vec_props.is_empty());
+
+		for slot in (0..FAST_PROP_SAMPLE_COUNT).rev() {
+			let stamp = LamportStamp::new(u64::from(slot) + 2, peer);
+			let val = Value::Int(i64::from(slot));
+
+			assert!(vec_props.set(slot, val.clone(), stamp));
+			btree.insert(slot, LwwRegister::new(val, stamp));
+		}
+
+		// Stale stamp on an existing slot is rejected; newer stamp updates.
+		let stale = LamportStamp::new(STALE_LAMPORTS, peer);
+		let fresh = LamportStamp::new(FRESH_LAMPORTS, peer);
+		assert!(!vec_props.set(OVERWRITE_SLOT, Value::Int(-1), stale));
+		assert!(vec_props.set(OVERWRITE_SLOT, Value::Int(OVERWRITE_PROP_VALUE), fresh));
+		btree.insert(
+			OVERWRITE_SLOT,
+			LwwRegister::new(Value::Int(OVERWRITE_PROP_VALUE), fresh),
+		);
+
+		// Tail fast-path append and tail update.
+		assert!(vec_props.set(TAIL_SLOT, Value::Int(1), stale));
+		assert!(vec_props.set(TAIL_SLOT, Value::Int(2), fresh));
+		btree.insert(TAIL_SLOT, LwwRegister::new(Value::Int(2), fresh));
+
+		assert!(!vec_props.is_empty());
+		assert_eq!(vec_props.len(), btree.len());
+
+		for (&slot, reg) in &btree {
+			assert_eq!(vec_props.get(slot), Some(reg));
+		}
+
+		assert_eq!(vec_props.get(MISSING_SLOT), None);
+
+		let collected: Vec<(u16, LwwRegister<Value>)> = vec_props.iter().cloned().collect();
+		let expected: Vec<(u16, LwwRegister<Value>)> = btree.into_iter().collect();
+		assert_eq!(collected, expected);
+
+		let rebuilt = VecFastProps::from_sorted_unique(collected);
 		assert_eq!(rebuilt, vec_props);
 	}
 }
