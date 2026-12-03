@@ -40,8 +40,8 @@
 	},
 	"scripts": {
 		"build:wasm": "npm run build:wasm:document && npm run build:wasm:full",
-		"build:wasm:document": "cd ../.. && wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-release --out-dir ../../packages/canvist-collab/wasm --out-name canvist_collab --no-pack -- --features collab && rm packages/canvist-collab/wasm/.gitignore",
-		"build:wasm:full": "cd ../.. && wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-release --out-dir ../../packages/canvist-collab/wasm-full --out-name canvist_collab_full --no-pack -- --features full,collab && rm packages/canvist-collab/wasm-full/.gitignore",
+		"build:wasm:document": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-collab/wasm --out-name canvist_collab --no-pack -- --features collab && rm packages/canvist-collab/wasm/.gitignore && cd packages/canvist-collab && node ../../tools/wasm/optimize-wasm.ts wasm/canvist_collab_bg.wasm",
+		"build:wasm:full": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-collab/wasm-full --out-name canvist_collab_full --no-pack -- --features full,collab && rm packages/canvist-collab/wasm-full/.gitignore && cd packages/canvist-collab && node ../../tools/wasm/optimize-wasm.ts wasm-full/canvist_collab_full_bg.wasm",
 		"check:types": "tsc --noEmit",
 		"test": "node --test tests/*.test.ts",
 		"test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/*.test.ts",
@@ -54,6 +54,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^24.0.0",
+		"binaryen": "^132.0.0",
 		"typescript": "^7.0.2"
 	}
 }

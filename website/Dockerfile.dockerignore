@@ -34,6 +34,7 @@ services/*
 tools/*
 !tools/footage
 !tools/release
+!tools/wasm
 assets/*
 !assets/brand
 packages/*

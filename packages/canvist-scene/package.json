@@ -31,7 +31,7 @@
 		"node": ">=22"
 	},
 	"scripts": {
-		"build:wasm": "cd ../.. && wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-release --out-dir ../../packages/canvist-scene/wasm --out-name canvist_scene --no-pack -- --features scene && rm packages/canvist-scene/wasm/.gitignore",
+		"build:wasm": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs -C target-feature=+simd128\" wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-scene/wasm --out-name canvist_scene --no-pack -- --no-default-features --features scene && rm packages/canvist-scene/wasm/.gitignore && cd packages/canvist-scene && node ../../tools/wasm/optimize-wasm.ts wasm/canvist_scene_bg.wasm --simd",
 		"check:types": "tsc --noEmit",
 		"test": "node --test tests/*.test.ts",
 		"test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/*.test.ts",
@@ -43,6 +43,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^24.0.0",
+		"binaryen": "^132.0.0",
 		"typescript": "^7.0.2"
 	}
 }

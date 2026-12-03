@@ -1,6 +1,5 @@
 //! Building a display list from a laid-out document, in paint order.
 
-use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -693,16 +692,19 @@ impl Builder<'_> {
 /// Every container enclosing one of `rows`, by span index. Spans are
 /// numbered in document order, so ascending order puts outer containers
 /// first.
-fn visible_spans(layout: &DocumentLayout, rows: &[usize]) -> BTreeSet<u32> {
-	let mut visible = BTreeSet::new();
+fn visible_spans(layout: &DocumentLayout, rows: &[usize]) -> Vec<u32> {
+	let mut visible = Vec::new();
 
 	for &index in rows {
 		let mut span = layout.rows()[index].span;
 
 		// Stop at the first container already seen: its ancestors are too.
-		while let Some(current) = span
-			&& visible.insert(current)
-		{
+		while let Some(current) = span {
+			let Err(pos) = visible.binary_search(&current) else {
+				break;
+			};
+
+			visible.insert(pos, current);
 			span = layout.spans()[current as usize].parent;
 		}
 	}

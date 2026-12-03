@@ -11,12 +11,18 @@
 //! `Uint8Array`s, and every failure is an `Error` named `CanvistError` whose
 //! `code` property is the [`ErrorCode`](canvist_headless::ErrorCode) name.
 
+#[cfg(feature = "document")]
 use canvist_headless::Doc;
+#[cfg(feature = "document")]
 use canvist_headless::Engine;
+#[cfg(any(feature = "document", feature = "ssr"))]
 use canvist_headless::Format;
 use canvist_headless::HeadlessError;
+#[cfg(feature = "document")]
 use canvist_headless::Position;
+#[cfg(feature = "document")]
 use canvist_headless::Snapshot;
+#[cfg(any(feature = "document", feature = "scene"))]
 use canvist_headless::canvist_model::write_json_value;
 #[cfg(any(feature = "collab", feature = "scene"))]
 use js_sys::Array;
@@ -32,6 +38,7 @@ mod ssr;
 
 type Result<T> = std::result::Result<T, JsValue>;
 
+#[cfg(any(feature = "document", feature = "scene"))]
 pub(crate) fn json_to_string(value: &Json) -> String {
 	let mut out = String::new();
 	write_json_value(value, &mut out);
@@ -62,6 +69,7 @@ pub(crate) fn parse_json(text: &str) -> Result<Json> {
 	serde_json::from_str(text).map_err(|reason| invalid_json(&reason))
 }
 
+#[cfg(any(feature = "document", feature = "ssr"))]
 fn format(name: &str) -> Result<Format> {
 	name.parse().map_err(error)
 }
@@ -88,11 +96,13 @@ pub fn load_emoji(table: String) -> bool {
 }
 
 /// A configured set of extensions that creates documents.
+#[cfg(feature = "document")]
 #[wasm_bindgen(js_name = WasmEngine)]
 pub struct WasmEngine {
 	engine: Engine,
 }
 
+#[cfg(feature = "document")]
 #[wasm_bindgen(js_class = WasmEngine)]
 impl WasmEngine {
 	/// An engine with the named extensions, allocating block ids as
@@ -178,17 +188,20 @@ impl WasmEngine {
 }
 
 /// One document and its editor.
+#[cfg(feature = "document")]
 #[wasm_bindgen(js_name = WasmDoc)]
 pub struct WasmDoc {
 	doc: Doc,
 }
 
+#[cfg(feature = "document")]
 impl From<Doc> for WasmDoc {
 	fn from(doc: Doc) -> Self {
 		Self { doc }
 	}
 }
 
+#[cfg(feature = "document")]
 fn write_position_json(position: &Position, out: &mut String) {
 	use std::fmt::Write as _;
 
@@ -207,6 +220,7 @@ fn write_position_json(position: &Position, out: &mut String) {
 	out.push_str("]}");
 }
 
+#[cfg(feature = "document")]
 #[wasm_bindgen(js_class = WasmDoc)]
 impl WasmDoc {
 	/// The document as `format`.
