@@ -1,9 +1,11 @@
 //! Scene limits a peer cannot talk the mirrored scene past: remote updates
-//! that would deepen the tree beyond [`MAX_SCENE_DEPTH`] are refused, and
-//! the scene keeps exactly what it had.
+//! that would deepen the tree beyond [`MAX_SCENE_DEPTH`] or hold a polygon
+//! past [`MAX_POLYGON_POINTS`] are refused, and the scene keeps exactly
+//! what it had.
 
 #![cfg(feature = "scene")]
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use canvist_collab::Encoding;
@@ -12,12 +14,17 @@ use canvist_collab::canvist_crdt::CrdtDoc;
 use canvist_collab::canvist_crdt::FracKey as CrdtFracKey;
 use canvist_collab::canvist_crdt::NodeId as CrdtNodeId;
 use canvist_collab::canvist_crdt::PeerId;
+use canvist_collab::canvist_crdt::PropKey as CrdtPropKey;
 use canvist_collab::canvist_crdt::Track;
+use canvist_collab::canvist_crdt::Value as CrdtValue;
+use canvist_collab::scene::keys;
 use canvist_scene::FracKey;
+use canvist_scene::MAX_POLYGON_POINTS;
 use canvist_scene::MAX_SCENE_DEPTH;
 use canvist_scene::Scene;
 use canvist_scene::SceneError;
 use canvist_scene::SceneSchema;
+use canvist_scene::Shape;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -25,6 +32,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// (`canvist_collab::scene::keys` keeps them private).
 const KIND_PAGE: u16 = 1;
 const KIND_FRAME: u16 = 2;
+const KIND_POLYGON: u16 = 6;
 
 fn schema() -> Arc<SceneSchema> {
 	let text = Arc::new(
@@ -116,5 +124,60 @@ fn remote_chain_at_the_maximum_is_accepted() -> TestResult {
 
 	assert_eq!(scene.len(), MAX_SCENE_DEPTH);
 	assert_eq!(scene.check(), Ok(()));
+	Ok(())
+}
+
+#[test]
+fn remote_polygon_with_more_than_the_maximum_points_is_refused() -> TestResult {
+	let mut source = CrdtDoc::new(PeerId::new(1).expect("peer"));
+
+	// A page holding a polygon whose shape asks for one point more than
+	// the scene allows, written straight into the CRDT the way a hostile
+	// peer could.
+	source.insert_node_with_id(
+		crdt_id(1),
+		CrdtNodeId::ROOT,
+		fresh_key(),
+		KIND_PAGE,
+		None,
+		Track::Untracked,
+	);
+	source.insert_node_with_id(
+		crdt_id(2),
+		crdt_id(1),
+		fresh_key(),
+		KIND_POLYGON,
+		None,
+		Track::Untracked,
+	);
+
+	let mut shape = BTreeMap::new();
+	shape.insert("type".to_owned(), CrdtValue::Str("polygon".to_owned()));
+	shape.insert(
+		"points".to_owned(),
+		CrdtValue::Int(i64::from(MAX_POLYGON_POINTS) + 1),
+	);
+	shape.insert("ratio".to_owned(), CrdtValue::Float(1.0));
+	source.set_prop(
+		crdt_id(2),
+		CrdtPropKey::Slot(keys::SLOT_SHAPE),
+		CrdtValue::Map(shape),
+		Track::Untracked,
+	);
+
+	let update = source.take_delta();
+	let schema = schema();
+	let mut scene = Scene::empty(schema.clone(), 2);
+	let mut binding = SceneBinding::with_client_id(schema.clone(), 2)?;
+
+	binding.apply_update(&mut scene, &update, Encoding::V1, None)?;
+
+	// The node arrives; its oversized shape does not. The value this
+	// schema rejects decodes to the type's default instead.
+	let polygon = scene.children(scene.pages()[0])[0];
+	assert_eq!(
+		scene.node(polygon).map(|node| node.props().shape.clone()),
+		Some(Shape::polygon(3))
+	);
 	Ok(())
 }

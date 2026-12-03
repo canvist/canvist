@@ -73,6 +73,11 @@ impl TextSizing {
 	}
 }
 
+/// The most points one polygon may hold, wherever it came from: a file, a
+/// step, or a peer. The index turns the count into a path at once, so the
+/// count is bounded here, in one place; real polygons stay far under it.
+pub const MAX_POLYGON_POINTS: u32 = 4096;
+
 /// A node's type-specific geometry. Which variant is valid depends on the
 /// node's [`NodeKind`](crate::NodeKind); [`Shape::fits`] checks it.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,7 +99,8 @@ pub enum Shape {
 	},
 	/// A regular polygon or star inscribed in the node's size.
 	Polygon {
-		/// The number of outer points, at least 3.
+		/// The number of outer points, at least 3 and at most
+		/// [`MAX_POLYGON_POINTS`].
 		points: u32,
 		/// The inner radius as a fraction of the outer one; 1 for a plain
 		/// polygon.
@@ -188,8 +194,8 @@ impl Shape {
 		}
 	}
 
-	/// Whether the numbers in this shape are usable: finite, with at least
-	/// three polygon points.
+	/// Whether the numbers in this shape are usable: finite, with three to
+	/// [`MAX_POLYGON_POINTS`] polygon points.
 	#[must_use]
 	pub fn is_valid(&self) -> bool {
 		match self {
@@ -198,7 +204,9 @@ impl Shape {
 				sweep,
 				inner,
 			} => start.is_finite() && sweep.is_finite() && (0.0..=1.0).contains(inner),
-			Self::Polygon { points, ratio } => *points >= 3 && (0.0..=1.0).contains(ratio),
+			Self::Polygon { points, ratio } => {
+				(3..=MAX_POLYGON_POINTS).contains(points) && (0.0..=1.0).contains(ratio)
+			}
 			_ => true,
 		}
 	}

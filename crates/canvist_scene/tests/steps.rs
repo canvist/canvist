@@ -8,6 +8,7 @@ use canvist_model::MarkSet;
 use canvist_model::Point;
 use canvist_scene::Color;
 use canvist_scene::FracKey;
+use canvist_scene::MAX_POLYGON_POINTS;
 use canvist_scene::MAX_SCENE_DEPTH;
 use canvist_scene::NodeId;
 use canvist_scene::NodeKind;
@@ -509,6 +510,84 @@ fn move_refuses_to_deepen_past_the_maximum_and_moves_within_it() -> Result<(), S
 
 	assert_eq!(scene.children(within), [deep[87], other[0]]);
 	assert_eq!(scene.check(), Ok(()));
+	Ok(())
+}
+
+/// Scene JSON holding one polygon of `points` under a page.
+fn polygon_json(points: u32) -> serde_json::Value {
+	json!({
+		"type": "canvist-scene",
+		"nodes": [{
+			"type": "page",
+			"children": [{
+				"type": "polygon",
+				"props": {
+					"size": [100, 100],
+					"shape": { "type": "polygon", "points": points, "ratio": 1.0 },
+				},
+			}],
+		}]
+	})
+}
+
+#[test]
+fn json_refuses_a_polygon_with_more_than_the_maximum_points() {
+	match Scene::from_json(support::schema(), 2, &polygon_json(MAX_POLYGON_POINTS + 1)) {
+		Err(SceneError::InvalidProp { key, .. }) => assert_eq!(key, "shape"),
+		other => panic!("expected an invalid `shape` error, got {other:?}"),
+	}
+}
+
+#[test]
+fn json_loads_a_polygon_exactly_at_the_maximum_points() -> Result<(), SceneError> {
+	let scene = Scene::from_json(support::schema(), 2, &polygon_json(MAX_POLYGON_POINTS))?;
+
+	assert_eq!(scene.check(), Ok(()));
+	Ok(())
+}
+
+#[test]
+fn steps_refuse_polygons_with_more_than_the_maximum_points() -> Result<(), SceneError> {
+	let mut scene = Scene::new(support::schema(), 1)?;
+	let page = scene.pages()[0];
+	let polygon = scene.schema().node_type("polygon").expect("polygon type");
+
+	// An insert.
+	let key = scene.key_at(page, None, None)?;
+	let record = NodeRecord::new(scene.allocate_id()?, polygon, page, key).with_props(Props {
+		shape: Shape::polygon(MAX_POLYGON_POINTS + 1),
+		..Props::default()
+	});
+	let before = scene.to_json();
+	let version = scene.version();
+	assert!(matches!(
+		scene.apply_steps([Step::InsertNodes { nodes: vec![record] }]),
+		Err(SceneError::InvalidProp { key, .. }) if key == "shape",
+	));
+	assert_eq!(scene.to_json(), before);
+	assert_eq!(scene.version(), version);
+
+	// A property update on a node the scene already holds.
+	let id = {
+		let mut transaction = scene.transaction();
+		let id = transaction.insert(page, None, "polygon", Props::default())?;
+		let _ = transaction.commit();
+		id
+	};
+	assert!(matches!(
+		scene.apply_steps([Step::SetProp {
+			node: id,
+			prop: Prop::Shape(Shape::polygon(MAX_POLYGON_POINTS + 1)),
+		}]),
+		Err(SceneError::InvalidProp { .. }),
+	));
+
+	// The update was refused: the node keeps its type's default shape.
+	assert_eq!(
+		scene.node(id).map(|node| node.props().shape.clone()),
+		Some(Shape::polygon(3))
+	);
+	assert_eq!(scene.len(), 2);
 	Ok(())
 }
 

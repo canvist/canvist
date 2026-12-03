@@ -7,6 +7,7 @@ use std::f64::consts::PI;
 
 use canvist_scene::BoolOp;
 use canvist_scene::FillRule;
+use canvist_scene::MAX_POLYGON_POINTS;
 use canvist_scene::Node;
 use canvist_scene::NodeKind;
 use canvist_scene::NodeSpec;
@@ -127,12 +128,20 @@ fn point_on(center: Point, radii: Vec2, angle: f64) -> Point {
 }
 
 /// A regular polygon (or star, when `ratio` < 1) with `points` outer
-/// corners, the first at the top, inscribed in `rect`.
+/// corners, the first at the top, inscribed in `rect`. Validation refuses
+/// more than [`MAX_POLYGON_POINTS`] points; a caller that bypasses it still
+/// gets a bounded path: the count clamps to the limit and a star's doubled
+/// corner count saturates instead of overflowing.
 fn polygon(rect: Rect, points: u32, ratio: f64) -> BezPath {
+	let points = points.min(MAX_POLYGON_POINTS);
 	let center = rect.center();
 	let radii = Vec2::new(rect.width() / 2.0, rect.height() / 2.0);
 	let star = ratio < 1.0;
-	let corners = if star { points * 2 } else { points };
+	let corners = if star {
+		points.saturating_mul(2)
+	} else {
+		points
+	};
 
 	closed_polygon((0..corners).map(|corner| {
 		let angle = -PI / 2.0 + f64::from(corner) * 2.0 * PI / f64::from(corners);
@@ -295,6 +304,16 @@ mod tests {
 		assert_eq!(star.segments().count(), 10);
 		assert!(contains(&star, FillRule::NonZero, BOX.center()));
 		assert!(!contains(&star, FillRule::NonZero, NEAR_CORNER));
+	}
+
+	#[test]
+	fn polygons_stay_bounded_when_a_count_past_the_limit_slips_through() {
+		let plain = polygon(BOX, u32::MAX, 1.0);
+		let star = polygon(BOX, u32::MAX, 0.5);
+
+		assert_eq!(plain.segments().count(), MAX_POLYGON_POINTS as usize);
+		assert_eq!(star.segments().count(), MAX_POLYGON_POINTS as usize * 2);
+		assert!(contains(&star, FillRule::NonZero, BOX.center()));
 	}
 
 	#[test]

@@ -167,6 +167,7 @@ pub use schema::SceneSchemaBuilder;
 pub use schema::SceneSchemaError;
 pub use shape::BoolOp;
 pub use shape::FillRule;
+pub use shape::MAX_POLYGON_POINTS;
 pub use shape::Shape;
 pub use shape::TextSizing;
 pub use step::Applied;

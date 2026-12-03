@@ -410,15 +410,17 @@ fn a_chain_at_the_maximum_depth_loads_and_indexes() {
 	let nodes: Vec<serde_json::Value> = (1..=MAX_SCENE_DEPTH as u32)
 		.rev()
 		.map(|seq| {
+			let parent = if seq == 1 {
+				NodeId::ROOT
+			} else {
+				NodeId::new(1, seq - 1)
+			};
+			let kind = if seq == 1 { "page" } else { "frame" };
+
 			serde_json::json!({
 				"id": NodeId::new(1, seq).to_string(),
-				"type": if seq == 1 { "page" } else { "frame" },
-				"parent": (if seq == 1 {
-					NodeId::ROOT
-				} else {
-					NodeId::new(1, seq - 1)
-				})
-				.to_string(),
+				"type": kind,
+				"parent": parent.to_string(),
 			})
 		})
 		.collect();
