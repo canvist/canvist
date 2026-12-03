@@ -966,11 +966,14 @@ pub(super) fn url_spans(out: &str) -> Vec<std::ops::Range<usize>> {
 	let bytes = out.as_bytes();
 	let mut spans = Vec::new();
 	let mut index = 0;
+	let mut scan = UrlScan::new(out);
 
 	while index < bytes.len() {
 		// A scheme is ASCII, and an ASCII byte is always a character boundary.
+		scan_count::examined(1);
+
 		if matches!(bytes[index], b'h' | b'H' | b'w' | b'W')
-			&& let Some(length) = url_length(out, index)
+			&& let Some(length) = scan.url_length_at(index)
 		{
 			spans.push(index..index + length);
 			index += length.max(1);
@@ -985,47 +988,220 @@ pub(super) fn url_spans(out: &str) -> Vec<std::ops::Range<usize>> {
 
 /// The length of the bare URL starting at `index`, if one does.
 pub(super) fn url_length(text: &str, index: usize) -> Option<usize> {
-	let rest = &text[index..];
-	let before = text[..index].chars().next_back();
-	let starts = ["https://", "http://", "www."].iter().any(|scheme| {
-		rest.len() > scheme.len()
-			&& rest
-				.get(..scheme.len())
-				.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
-	});
+	UrlScan::new(text).url_length_at(index)
+}
 
-	if !starts
-		|| !before.is_none_or(|near| near.is_whitespace() || matches!(near, '(' | '*' | '_' | '~'))
-	{
-		return None;
+/// What one text remembers about its bare URLs, so that no stretch of it is
+/// scanned twice. A URL ends at the first whitespace or `<` from its start,
+/// so every start inside a searched stretch ends where it stops, and the
+/// trailing trim looks only at how many more `)` than `(` the URL starts
+/// with, so the same balance trims to the same end. A paragraph of URL
+/// starts or of trailing parentheses then costs one pass over it, not one
+/// per start or per character dropped.
+struct UrlScan<'t> {
+	text: &'t str,
+	/// The start of the stretch the counts cover. The URLs found so far
+	/// begin here or later, and everything before it is already counted.
+	origin: usize,
+	/// The whitespace or `<` that ends the stretch searched, or the text's
+	/// end.
+	stop: usize,
+	/// The `(`, `)`, and `.` between `origin` and `stop`.
+	open: usize,
+	close: usize,
+	dots: usize,
+	/// The `)` more than `(` the searches have passed, which is the only
+	/// way a start inside the stretch differs from where the counts began.
+	balance: isize,
+	/// The balance the trailing trim ran for, with the end it found and the
+	/// dots it dropped.
+	trim: Option<(isize, usize, usize)>,
+}
+
+impl<'t> UrlScan<'t> {
+	fn new(text: &'t str) -> Self {
+		Self {
+			text,
+			origin: 0,
+			stop: 0,
+			open: 0,
+			close: 0,
+			dots: 0,
+			balance: 0,
+			trim: None,
+		}
 	}
 
-	let end = rest
-		.find(|character: char| character.is_whitespace() || character == '<')
-		.unwrap_or(rest.len());
-	let mut url = &rest[..end];
+	/// The length of the bare URL starting at `index`, if one does.
+	fn url_length_at(&mut self, index: usize) -> Option<usize> {
+		let rest = &self.text[index..];
+		let before = self.text[..index].chars().next_back();
+		let starts = ["https://", "http://", "www."].iter().any(|scheme| {
+			scan_count::examined(scheme.len());
+			rest.len() > scheme.len()
+				&& rest
+					.get(..scheme.len())
+					.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+		});
 
-	// Trailing punctuation, and a `)` with no `(` to match, end the URL.
-	loop {
-		// A backslash goes too, so an escaped `\_` at the end reads as the `_` it escapes.
-		let trimmed =
-			url.trim_end_matches(['?', '!', '.', ',', ':', '*', '_', '~', '\'', '"', '\\']);
-		let unmatched =
-			trimmed.ends_with(')') && trimmed.matches(')').count() > trimmed.matches('(').count();
-		let next = if unmatched {
-			&trimmed[..trimmed.len() - 1]
-		} else {
-			trimmed
-		};
-
-		if next.len() == url.len() {
-			break;
+		if !starts
+			|| !before
+				.is_none_or(|near| near.is_whitespace() || matches!(near, '(' | '*' | '_' | '~'))
+		{
+			return None;
 		}
 
-		url = next;
+		if index >= self.stop {
+			self.search(index);
+		} else {
+			self.pass(index);
+		}
+
+		// A URL with no dot in it is not a URL, whichever characters trail it.
+		if self.dots == 0 {
+			return None;
+		}
+
+		let (end, dropped) = self.trimmed_end(index);
+
+		(self.dots > dropped).then_some(end - index)
 	}
 
-	url.contains('.').then_some(url.len())
+	/// Search from `index` for the whitespace or `<` that ends a URL,
+	/// counting the parentheses and dots on the way, so the stretch is
+	/// examined once for every URL start inside it.
+	fn search(&mut self, index: usize) {
+		self.origin = index;
+		self.open = 0;
+		self.close = 0;
+		self.dots = 0;
+		self.balance = 0;
+		self.trim = None;
+
+		for (offset, character) in self.text[index..].char_indices() {
+			scan_count::examined(character.len_utf8());
+
+			match character {
+				'(' => self.open += 1,
+				')' => self.close += 1,
+				'.' => self.dots += 1,
+				_ => {}
+			}
+
+			if character.is_whitespace() || character == '<' {
+				self.stop = index + offset;
+
+				return;
+			}
+		}
+
+		self.stop = self.text.len();
+	}
+
+	/// Count the parentheses and dots the text holds between `origin` and
+	/// `index`, where a later URL inside the searched stretch starts, so
+	/// the counts cover the URL from there.
+	fn pass(&mut self, index: usize) {
+		for byte in &self.text.as_bytes()[self.origin..index] {
+			scan_count::examined(1);
+
+			match byte {
+				b'(' => {
+					self.open -= 1;
+					self.balance -= 1;
+				}
+				b')' => {
+					self.close -= 1;
+					self.balance += 1;
+				}
+				b'.' => self.dots -= 1,
+				_ => {}
+			}
+		}
+
+		self.origin = index;
+	}
+
+	/// Where the URL that starts at `index` ends once its trailing
+	/// punctuation and its unmatched `)`s are gone, with the dots they
+	/// took. The trim looks only at the [`UrlScan::balance`] the URL
+	/// starts with, so the same balance trims to the same end, and one
+	/// trim answers every start that shares it.
+	fn trimmed_end(&mut self, index: usize) -> (usize, usize) {
+		if let Some((remembered, end, dots)) = self.trim
+			&& remembered == self.balance
+			&& end > index
+		{
+			return (end, dots);
+		}
+
+		let (end, dots) = self.walk_back(index);
+		self.trim = Some((self.balance, end, dots));
+		(end, dots)
+	}
+
+	/// Walk back from `stop` over the characters that [`is_dropped`]
+	/// keeps dropping, so the URL that starts at `index` ends at the
+	/// first character that stays.
+	fn walk_back(&self, index: usize) -> (usize, usize) {
+		let open = self.open;
+		let mut close = self.close;
+		let mut dots = 0;
+		let mut walked = 0;
+
+		for character in self.text[index..self.stop].chars().rev() {
+			scan_count::examined(character.len_utf8());
+
+			if !is_dropped(character, open, close) {
+				break;
+			}
+
+			dots += usize::from(character == '.');
+			close -= usize::from(character == ')');
+			walked += character.len_utf8();
+		}
+
+		(self.stop - walked, dots)
+	}
+}
+
+/// Whether the character at a URL's end goes: trailing punctuation does,
+/// and a `)` while more `)` than `(` come before it in the URL. A
+/// backslash goes too, so an escaped `\_` at the end reads as the `_` it
+/// escapes.
+fn is_dropped(character: char, open: usize, close: usize) -> bool {
+	match character {
+		')' => close > open,
+		'?' | '!' | '.' | ',' | ':' | '*' | '_' | '~' | '\'' | '"' | '\\' => true,
+		_ => false,
+	}
+}
+
+/// The bytes the URL scans examine, for the linearity test.
+#[cfg(test)]
+mod scan_count {
+	use std::cell::Cell;
+
+	thread_local! {
+		/// The bytes examined since the test last read the count.
+		static SCANNED: Cell<u64> = const { Cell::new(0) };
+	}
+
+	/// Count `bytes` a URL scan examined, for the linearity test.
+	pub(super) fn examined(bytes: usize) {
+		SCANNED.with(|scanned| scanned.set(scanned.get() + bytes as u64));
+	}
+
+	/// The bytes the URL scans examined since the last call.
+	pub(super) fn since_last_read() -> u64 {
+		SCANNED.with(Cell::take)
+	}
+}
+
+/// The count compiles away outside `cargo test`.
+#[cfg(not(test))]
+mod scan_count {
+	pub(super) fn examined(_bytes: usize) {}
 }
 
 /// Inline text as Markdown. Markdown cannot break a line inside emphasis
@@ -1105,4 +1281,144 @@ fn code_fence(code: &str) -> (String, String) {
 	};
 
 	(format!("{fence}{pad}"), format!("{pad}{fence}"))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::sync::Arc;
+
+	use canvist_model::MarkSet;
+
+	use super::*;
+
+	/// The schema of a small editor, which carries the paragraphs the
+	/// writer's tests need.
+	fn schema() -> Arc<Schema> {
+		use canvist_core::Editor;
+
+		Editor::builder()
+			.extension(canvist_extension_document::Document)
+			.extension(canvist_extension_paragraph::Paragraph)
+			.schema()
+			.expect("the extensions fit together")
+	}
+
+	/// The bytes the URL scans examined, and the Markdown, writing `text`
+	/// as one paragraph's inline content.
+	fn scanned(schema: &Schema, text: &str) -> (u64, String) {
+		let markdown = inline(schema, &InlineText::plain(text, MarkSet::empty()));
+
+		(scan_count::since_last_read(), markdown)
+	}
+
+	/// The most scan work writing a paragraph may cause, per byte of
+	/// input.
+	const SCAN_BUDGET: u64 = 32;
+
+	/// The most the work may grow when the input quadruples. A quadratic
+	/// scan would grow it about sixteen times.
+	const GROWTH_BUDGET: u64 = 5;
+
+	/// The bytes of each case's paragraph.
+	const PARAGRAPH_BYTES: usize = 1_500;
+
+	/// Regression: every scheme start scanned from itself to the next
+	/// whitespace for the URL's end, so a paragraph of URL starts with no
+	/// whitespace cost one scan of the rest at every start. The work now
+	/// stays within [`SCAN_BUDGET`] bytes of scan per byte of input, and
+	/// four times the input multiplies the work by at most
+	/// [`GROWTH_BUDGET`].
+	#[test]
+	fn url_starts_scan_linear_not_quadratic() {
+		let schema = schema();
+		let source = "(https://a_".repeat(PARAGRAPH_BYTES / "(https://a_".len());
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= SCAN_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let (quadrupled, _) = scanned(&schema, &source.repeat(4));
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			source.len() * 4,
+			source.len(),
+		);
+	}
+
+	/// Regression: every trailing character dropped recounted every
+	/// parenthesis in the whole URL, so a paragraph with one URL and many
+	/// unmatched `)` cost the URL's length for each of them. The work now
+	/// stays within [`SCAN_BUDGET`] bytes of scan per byte of input, and
+	/// four times the input multiplies the work by at most
+	/// [`GROWTH_BUDGET`].
+	#[test]
+	fn unmatched_parentheses_scan_linear_not_quadratic() {
+		let schema = schema();
+		let url = "https://canvist.dev/a_b";
+		let source = format!("{url}{}", ")".repeat(PARAGRAPH_BYTES - url.len()));
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= SCAN_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let (quadrupled, _) = scanned(&schema, &source.repeat(4));
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			source.len() * 4,
+			source.len(),
+		);
+	}
+
+	/// Paragraphs keep the Markdown the writer always wrote for them: URLs
+	/// inside parentheses, URLs ending in punctuation, escaped characters,
+	/// and plain text.
+	#[test]
+	fn url_paragraphs_write_as_before() {
+		let schema = schema();
+		let cases = [
+			(
+				"a URL in parentheses",
+				"(see https://canvist.dev/a_b now)",
+				"(see https://canvist.dev/a_b now)",
+			),
+			(
+				"a URL ending in punctuation",
+				"go to https://canvist.dev. then https://a_b.c! next",
+				"go to https://canvist.dev. then https://a_b.c! next",
+			),
+			(
+				"a URL with matched parentheses",
+				"on (https://a.b_(c)_d) and (www.x_y.z)",
+				"on (https://a.b_(c)_d) and (www.x_y.z)",
+			),
+			(
+				"escaped characters",
+				"_a_ *b* [c] ~d~ and \\ a",
+				"\\_a\\_ \\*b\\* [c] \\~d\\~ and \\ a",
+			),
+			(
+				"plain text",
+				"plain words, a comma, and a period. nothing else",
+				"plain words, a comma, and a period. nothing else",
+			),
+		];
+
+		for (label, text, expected) in &cases {
+			let markdown = inline(&schema, &InlineText::plain(text, MarkSet::empty()));
+
+			assert_eq!(markdown, *expected, "{label} writes differently");
+		}
+	}
 }
