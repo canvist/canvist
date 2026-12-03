@@ -397,19 +397,56 @@ fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, Scen
 		}
 	}
 
-	if max_depth == 0 {
-		return Ok(records);
+	#[cfg(not(target_arch = "wasm32"))]
+	{
+		let _ = max_depth;
+		let mut keyed: Vec<_> = depths
+			.into_iter()
+			.zip(records)
+			.map(|(depth, record)| {
+				let Depth::Complete(depth) = depth else {
+					unreachable!("all parent depths have been resolved");
+				};
+
+				(depth, record)
+			})
+			.collect();
+		keyed.sort_by_key(|(depth, _)| *depth);
+
+		Ok(keyed.into_iter().map(|(_, record)| record).collect())
 	}
 
-	// Stable O(n) counting sort: every resolved depth is strictly less than
-	// `records.len()`, so bucket offsets preserve input order within each depth
-	// without pulling a comparison sort into WASM or scanning long chains twice.
+	#[cfg(target_arch = "wasm32")]
+	{
+		let resolved: Vec<usize> = depths
+			.into_iter()
+			.map(|depth| {
+				let Depth::Complete(depth) = depth else {
+					unreachable!("all parent depths have been resolved");
+				};
+
+				depth
+			})
+			.collect();
+
+		Ok(order_by_depth_counting(records, &resolved, max_depth))
+	}
+}
+
+/// Stable O(n) counting sort by resolved node depth.
+///
+/// Used on `wasm32` so JSON loading preserves input order within each depth
+/// without pulling a `driftsort` monomorphization for `(usize, NodeRecord)`
+/// into WebAssembly bundles.
+#[cfg(any(target_arch = "wasm32", test))]
+fn order_by_depth_counting<T>(mut items: Vec<T>, depths: &[usize], max_depth: usize) -> Vec<T> {
+	if max_depth == 0 || items.len() < 2 {
+		return items;
+	}
+
 	let mut offsets = vec![0usize; max_depth + 1];
 
-	for &depth in &depths {
-		let Depth::Complete(depth) = depth else {
-			unreachable!("all parent depths have been resolved");
-		};
+	for &depth in depths {
 		offsets[depth] += 1;
 	}
 
@@ -421,31 +458,25 @@ fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, Scen
 		next += bucket;
 	}
 
-	let mut target_slot = Vec::with_capacity(records.len());
+	let mut target_slot = Vec::with_capacity(items.len());
 
-	for &depth in &depths {
-		let Depth::Complete(depth) = depth else {
-			unreachable!("all parent depths have been resolved");
-		};
+	for &depth in depths {
 		let slot = offsets[depth];
 		offsets[depth] = slot + 1;
 		target_slot.push(slot);
 	}
 
-	let mut records = records;
-
-	// Permute `records` in place: each swap places `records[dest]` into its
-	// final slot, so the inner loop executes fewer than `records.len()` swaps
-	// total with no second `Vec<NodeRecord>` allocation.
-	for start in 0..records.len() {
+	// Permute `items` in place: each swap places `items[dest]` into its final
+	// slot, completing in fewer than `items.len()` swaps.
+	for start in 0..items.len() {
 		while target_slot[start] != start {
 			let dest = target_slot[start];
-			records.swap(start, dest);
+			items.swap(start, dest);
 			target_slot.swap(start, dest);
 		}
 	}
 
-	Ok(records)
+	items
 }
 
 #[cfg(test)]
@@ -490,5 +521,14 @@ mod tests {
 			order_parents_first(input),
 			Err(SceneError::Cycle(NodeId::new(1, 1)))
 		);
+	}
+
+	#[test]
+	fn counting_sort_matches_stable_depth_order() {
+		let depths = [2usize, 2, 1, 1, 0, 0, 0];
+		let items = vec![7u32, 6, 5, 4, 2, 1, 9];
+		let ordered = order_by_depth_counting(items, &depths, 2);
+
+		assert_eq!(ordered, [2, 1, 9, 5, 4, 7, 6]);
 	}
 }
