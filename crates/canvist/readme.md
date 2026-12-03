@@ -57,12 +57,13 @@ Each module is the crate it names, so `canvist::headless::Engine` is `canvist_he
 | `canvist::extensions` | [`canvist_extensions`](../canvist_extensions) | always; `starter-kit`, `extras`, `full`        |
 | `canvist::headless`   | [`canvist_headless`](../canvist_headless)     | `headless`; `journal`, `ssr`, `headless-scene` |
 | `canvist::collab`     | [`canvist_collab`](../canvist_collab)         | `collab`                                       |
+| `canvist::crdt`       | [`canvist_crdt`](../canvist_crdt)             | `collab`                                       |
 | `canvist::layout`     | [`canvist_layout`](../canvist_layout)         | `layout`; `parley` for real font measurement   |
 | `canvist::scene`      | [`canvist_scene`](../canvist_scene)           | `canvas`                                       |
 | `canvist::canvas`     | [`canvist_canvas`](../canvist_canvas)         | `canvas`                                       |
 | `canvist::paint`      | [`canvist_paint`](../canvist_paint)           | `paint`; `png` (CPU), `gpu` (vello on wgpu)    |
 
-- **`collab`:** Yjs collaboration. With `headless`, a document is a Yjs peer and a y-sync endpoint; with `canvas`, so is a scene.
+- **`collab`:** native CRDT collaboration (`canvist_crdt` + `canvist-sync` v1). With `headless`, a document is a collaborative peer and sync endpoint; with `canvas`, so is a scene.
 - **`ssr`:** server-side HTML and SVG, laid out exactly as the canvas editor paints them.
 - **`headless-scene`:** load, edit, and export canvas scenes as SVG and PNG on a server.
 

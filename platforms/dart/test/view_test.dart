@@ -251,7 +251,7 @@ void _changesMadeOnTheDocumentReachTheLayout() {
 void _collaboratorsUpdatesReachTheView() {
   final alice = _engine.parse(Format.markdown, 'Shared');
   alice.share(1);
-  final bob = _engine.fromYjs(alice.encodeState(), clientId: 2);
+  final bob = _engine.fromState(alice.encodeState(), clientId: 2);
   final view = viewOf(bob);
   expect(text(view), 'Shared');
 

@@ -22,13 +22,13 @@
 
 The server behind canvist Cloud, and the exact binary self-hosters run. It is not published to crates.io; build it from this repository or run the container image.
 
-- **Sync:** a multi-tenant y-sync relay. Stock [`y-websocket`](https://github.com/yjs/y-websocket) and [Hocuspocus](https://tiptap.dev/docs/hocuspocus) clients connect without changes, with presence, read-only sessions, and per-document access from short-lived tokens.
-- **Durable:** documents persist to Postgres as Yjs updates and are compacted into snapshots; idle documents leave memory and reload on demand. A graceful shutdown persists everything and tells clients to reconnect.
+- **Sync:** a multi-tenant `canvist-sync` v1 binary relay supporting both single-document direct sockets (`/v1/sync/:doc`) and multiplexed multi-document sockets (`/v1/hocuspocus`), with `O(changed_peers)` presence, read-only sessions, and per-document access from short-lived tokens.
+- **Durable:** documents persist to Postgres as `canvist_crdt` binary deltas (`CVDL`) and compact into columnar snapshots (`CVSN`); idle documents leave memory and reload on demand. A graceful shutdown persists everything and tells clients to reconnect.
 - **Webhooks:** a debounced, signed `document.updated` webhook per environment.
 - **REST:** server-side keys mint client tokens, list, read, write, and delete documents.
 - **Admin:** the API behind `canvist.dev/admin`. It signs people in by email, creates Stripe coupons (public codes, or private ones for one project), lists projects, and reports first-party analytics.
 
-Updates waiting for missing dependencies count toward `CANVIST_MAX_DOCUMENT_BYTES`, including updates retained internally by yrs. A room accepts at most 128 distinct submissions while dependencies remain unresolved; identical replays do not use more capacity. Charges are released when all waiting updates integrate. Admission is conservative: partially integrated submissions remain charged until then. Once either limit is reached, further new submissions are refused; disconnecting all peers and waiting for idle eviction allows a fresh sync from each client's local state.
+Incoming frames are validated under `DecodeLimits::relay_default()` before reaching room state. Updates waiting for missing causal dependencies count toward `CANVIST_MAX_DOCUMENT_BYTES`, including updates buffered inside `CrdtDoc`. A room accepts at most 128 distinct submissions while dependencies remain unresolved; identical replays do not use more capacity. Charges are released when all waiting updates integrate. Admission is conservative: partially integrated submissions remain charged until then. Once either limit is reached, further new submissions are refused; disconnecting all peers and waiting for idle eviction allows a fresh sync from each client's local state.
 
 Measured on Apple silicon (`test:perf`): one keystroke reaches the last of 100 connected peers in 0.6 ms; a loaded 50-paragraph document holds about 130 KiB; an idle connection about 17 KiB.
 
@@ -47,4 +47,4 @@ CANVIST_ADMIN_URL=http://localhost:4321/admin \
 cargo run -p canvist_cloud
 ```
 
-The integration tests drive real JavaScript clients under [Deno](https://deno.com), which the devenv shell provides. Set `CANVIST_TEST_DATABASE_URL` to run them against Postgres instead of memory.
+The integration tests drive real in-process `canvist_collab::SyncSession` WebSocket clients against the server (no Deno runtime required). Set `CANVIST_TEST_DATABASE_URL` to run them against Postgres instead of memory.

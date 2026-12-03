@@ -65,14 +65,14 @@ From `@canvist/web`. It returns a promise of an `Editor`. `@canvist/web/collab` 
 
 `connect(editor, options)` joins an editor from this module's `createEditor` to a room, and returns a `Connection`. The connection has `status` (`"connecting"`, `"connected"`, or `"disconnected"`), `synced`, `clientId`, `subscribe(listener)`, `whenSynced()`, and `disconnect()`.
 
-| Option      | Type                     | Default    | What it does                                               |
-| ----------- | ------------------------ | ---------- | ---------------------------------------------------------- |
-| `url`       | `string`                 | (required) | The y-websocket server's URL. The room is added as a path. |
-| `room`      | `string`                 | (required) | Every peer in a room edits one document.                   |
-| `params`    | `Record<string, string>` | none       | Query parameters, such as a short-lived token.             |
-| `clientId`  | `number`                 | random     | This peer's Yjs client id, unique in the room.             |
-| `reconnect` | `boolean`                | `true`     | Reconnect with backoff when the connection drops.          |
-| `WebSocket` | `typeof WebSocket`       | the global | The `WebSocket` class to use.                              |
+| Option      | Type                     | Default    | What it does                                                  |
+| ----------- | ------------------------ | ---------- | ------------------------------------------------------------- |
+| `url`       | `string`                 | (required) | The `canvist-sync` server's URL. The room is added as a path. |
+| `room`      | `string`                 | (required) | Every peer in a room edits one document.                      |
+| `params`    | `Record<string, string>` | none       | Query parameters, such as a short-lived token.                |
+| `clientId`  | `number`                 | random     | This peer's non-zero CRDT client id, unique in the room.      |
+| `reconnect` | `boolean`                | `true`     | Reconnect with backoff when the connection drops.             |
+| `WebSocket` | `typeof WebSocket`       | the global | The `WebSocket` class to use.                                 |
 
 ## `@canvist/ssr`
 

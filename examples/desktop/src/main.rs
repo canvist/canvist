@@ -7,7 +7,7 @@
 //!
 //! The toolbar runs the editor's typed StarterKit commands. Cmd-O and Cmd-S
 //! (Ctrl elsewhere) open and save Markdown. With `--collab`, the document is
-//! the y-websocket room's, shared live with every other client in it.
+//! the `canvist-sync` v1 room's, shared live with every other client in it.
 
 mod network;
 mod toolbar;
@@ -49,7 +49,7 @@ const COLUMN: f32 = 720.0;
 const PADDING: f32 = 40.0;
 /// The window's first size, in logical pixels.
 const WINDOW: (f64, f64) = (1_040.0, 760.0);
-/// Yjs client ids are 53-bit, so JavaScript peers read them exactly.
+/// Peer ids fit in 53 bits so JavaScript peers read them without precision loss.
 const CLIENT_ID_BITS: u32 = 53;
 
 /// What the network thread tells the window.
@@ -529,13 +529,13 @@ fn status_line(file: Option<&PathBuf>, collab: Option<&Collab>) -> String {
 	)
 }
 
-/// A yrs client id for this run: unique enough among a room's peers.
+/// A non-zero peer id for this run: unique enough among a room's peers.
 fn client_id() -> u64 {
 	let nanos = SystemTime::now()
 		.duration_since(UNIX_EPOCH)
 		.map_or(0, |elapsed| elapsed.as_nanos());
 	let process = u64::from(std::process::id()).rotate_left(u32::BITS);
-	(nanos as u64 ^ process) & ((1 << CLIENT_ID_BITS) - 1)
+	((nanos as u64 ^ process) & ((1 << CLIENT_ID_BITS) - 1)).max(1)
 }
 
 /// winit's modifier state in the editor's terms.

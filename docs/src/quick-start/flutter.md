@@ -2,7 +2,7 @@
 
 In this guide you add canvist's editor to a Flutter app, with a toolbar that formats the selection. It takes about five minutes.
 
-**Status: Available.** `CanvistEditor` is a rich-text editor painted from canvist's Rust layout and measured by Flutter's own text engine. It supports platform text input (IME composition, autocorrect, dictation), selection handles and a toolbar on touch devices, mouse and keyboard selection on desktop, undo and redo, scrolling, accessibility, and Yjs collaboration. Every change is tested on iOS and Android devices, and on macOS and Linux hosts. Windows desktop builds use the same code but aren't tested yet. Flutter web isn't supported yet; use [`@canvist/web`](./web.md) in the browser.
+**Status: Available.** `CanvistEditor` is a rich-text editor painted from canvist's Rust layout and measured by Flutter's own text engine. It supports platform text input (IME composition, autocorrect, dictation), selection handles and a toolbar on touch devices, mouse and keyboard selection on desktop, undo and redo, scrolling, accessibility, and real-time CRDT collaboration. Every change is tested on iOS and Android devices, and on macOS and Linux hosts. Windows desktop builds use the same code but aren't tested yet. Flutter web isn't supported yet; use [`@canvist/web`](./web.md) in the browser.
 
 ## 1. Install
 
@@ -98,7 +98,7 @@ Type `##` at the start of a line for a heading, or `-` for a list. Select text a
 
 ## 3. Collaborate
 
-A controller's document is a Yjs peer. Share it, send what it produces to your provider, and apply what arrives through the controller so the editor repaints:
+A controller's document is a native CRDT peer. Share it, send what it produces to your provider, and apply what arrives through the controller so the editor repaints:
 
 ```dart no_run
 import 'dart:typed_data';
@@ -128,5 +128,5 @@ Undo on a shared document reverts only this peer's changes. The example app's **
 ## Next steps
 
 - [Commands and typed handles](../concepts/commands.md): toolbar buttons map one-to-one onto commands.
-- [Collaboration](../guides/collaboration.md): sync documents with Yjs.
+- [Collaboration](../guides/collaboration.md): sync documents with canvist's native CRDT.
 - [Quick start: Dart](./server-dart.md): the same engine on a Dart server, including server rendering with `doc.toHtml`.

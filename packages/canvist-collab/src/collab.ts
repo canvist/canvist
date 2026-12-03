@@ -1,6 +1,7 @@
 /**
- * Engines whose documents are Yjs peers: they join shared state, merge
- * updates from other peers, and serve y-websocket's sync protocol.
+ * Engines whose documents are native `canvist_crdt` peers: they join shared
+ * state, merge updates from other peers, and serve the `canvist-sync` v1
+ * binary sync protocol.
  *
  * @module
  */
@@ -14,7 +15,10 @@ import {
 
 /** A collaborating module's engine. */
 export interface WasmCollabEngine extends WasmEngine {
+	fromState(state: Uint8Array, clientId: number): WasmCollabDoc;
 	fromYjs(state: Uint8Array, clientId: number): WasmCollabDoc;
+	joinMessage(): Uint8Array;
+	joinSync(message: Uint8Array, clientId: number): WasmCollabDoc | undefined;
 }
 
 /** A collaborating module's document. */
@@ -65,13 +69,44 @@ export class CollabEngine<E extends Extensions>
 		this.#wasm = wasm;
 	}
 
-	/** Join a shared document from v1 Yjs state as yrs client `clientId`. */
+	/** Join a shared document from encoded CRDT state as non-zero peer `clientId`. */
+	fromState(state: Uint8Array, clientId: number): CollabDoc<E> {
+		return new CollabDoc(
+			this.#wasm.fromState(state, clientId),
+			this.extensions,
+		);
+	}
+
+	/**
+	 * Join a shared document from encoded CRDT state as non-zero peer `clientId`.
+	 *
+	 * @deprecated Use {@link fromState} instead.
+	 */
 	fromYjs(state: Uint8Array, clientId: number): CollabDoc<E> {
-		return new CollabDoc(this.#wasm.fromYjs(state, clientId), this.extensions);
+		return this.fromState(state, clientId);
+	}
+
+	/**
+	 * The `canvist-sync` v1 message a client sends to join a room it has no
+	 * state for yet. Pass the server's replies to {@link joinSync}.
+	 */
+	joinMessage(): Uint8Array {
+		return this.#wasm.joinMessage();
+	}
+
+	/**
+	 * Join a shared document from a server's `canvist-sync` v1 message after
+	 * sending {@link joinMessage}. Returns `undefined` until sync step 2 arrives.
+	 */
+	joinSync(message: Uint8Array, clientId: number): CollabDoc<E> | undefined {
+		const joined = this.#wasm.joinSync(message, clientId);
+		return joined === undefined
+			? undefined
+			: new CollabDoc(joined, this.extensions);
 	}
 }
 
-/** A document that can be a Yjs peer. Every call is one undo step. */
+/** A document that collaborates over `canvist_crdt`. Every call is one undo step. */
 export class CollabDoc<E extends Extensions> extends Doc<E> {
 	readonly #wasm: WasmCollabDoc;
 
@@ -81,32 +116,32 @@ export class CollabDoc<E extends Extensions> extends Doc<E> {
 		this.#wasm = wasm;
 	}
 
-	/** Start sharing the document as yrs client `clientId`. */
+	/** Start sharing the document as non-zero peer `clientId`. */
 	share(clientId: number): void {
 		this.#wasm.share(clientId);
 	}
 
-	/** Apply a v1 Yjs update from another peer; returns whether the document changed. */
+	/** Apply a binary CRDT update from another peer; returns whether the document changed. */
 	applyUpdate(update: Uint8Array): boolean {
 		return this.#wasm.applyUpdate(update);
 	}
 
-	/** The whole shared state as one v1 update. */
+	/** The whole shared state as one binary CRDT snapshot. */
 	encodeState(): Uint8Array {
 		return this.#wasm.encodeState();
 	}
 
-	/** The v1 state vector. */
+	/** The binary version vector. */
 	stateVector(): Uint8Array {
 		return this.#wasm.stateVector();
 	}
 
-	/** Everything a peer at `stateVector` is missing, as one v1 update. */
+	/** Everything a peer at `stateVector` is missing, as one binary CRDT delta. */
 	encodeDiff(stateVector: Uint8Array): Uint8Array {
 		return this.#wasm.encodeDiff(stateVector);
 	}
 
-	/** Drain this peer's own v1 updates for broadcasting. */
+	/** Drain this peer's own binary CRDT updates for broadcasting. */
 	takeUpdates(): Uint8Array[] {
 		return this.#wasm.takeUpdates();
 	}
@@ -116,18 +151,18 @@ export class CollabDoc<E extends Extensions> extends Doc<E> {
 		return JSON.parse(this.#wasm.validate());
 	}
 
-	/** The y-sync message to greet a connecting client with. */
+	/** The `canvist-sync` v1 message to greet a connecting client with. */
 	syncStart(): Uint8Array {
 		return this.#wasm.syncStart();
 	}
 
-	/** Handle one y-sync message from a client connection. */
+	/** Handle one `canvist-sync` v1 message from a client connection. */
 	receiveSync(message: Uint8Array): SyncReply {
 		const [reply, broadcast, changed] = this.#wasm.receiveSync(message);
 		return { reply, broadcast, changed };
 	}
 
-	/** This peer's changes since the last call, as y-sync messages for every connection. */
+	/** This peer's changes since the last call, as `canvist-sync` v1 messages for every connection. */
 	flushSync(): Uint8Array[] {
 		return this.#wasm.flushSync();
 	}

@@ -14,10 +14,10 @@ cargo add canvist --git https://github.com/canvist/canvist
 
 `canvist` is the one crate you need: the engine's other crates are its modules, such as `canvist::headless` and `canvist::extensions`. The default build includes the headless engine and the StarterKit (paragraphs, headings, lists, tasks, quotes, code blocks, bold, italic, underline, strike, code, links, and undo). Optional features add more:
 
-| Feature  | Adds                                                                  |
-| -------- | --------------------------------------------------------------------- |
-| `collab` | Yjs collaboration: join, merge updates, and serve y-websocket clients |
-| `ssr`    | Server-side rendering to HTML and SVG                                 |
+| Feature  | Adds                                                                        |
+| -------- | --------------------------------------------------------------------------- |
+| `collab` | Native CRDT collaboration: join, merge updates, and serve `canvist-sync` v1 |
+| `ssr`    | Server-side rendering to HTML and SVG                                       |
 
 ```sh
 cargo add canvist --git https://github.com/canvist/canvist --features collab,ssr
@@ -93,5 +93,5 @@ This engine has no `italic` handle, so code that tries to make text italic can't
 
 - [Import and export](../guides/import-export.md) every format canvist reads and writes.
 - [Server-side transforms](../guides/server-transforms.md): script edits over many documents.
-- [Collaboration](../guides/collaboration.md): merge Yjs updates and serve y-websocket clients.
+- [Collaboration](../guides/collaboration.md): merge CRDT updates and serve `canvist-sync` v1 clients.
 - [Server-side rendering](./ssr.md): render HTML and SVG that match the editor.

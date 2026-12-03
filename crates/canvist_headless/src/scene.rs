@@ -140,10 +140,10 @@ impl SceneEngine {
 		self.open(scene)
 	}
 
-	/// A scene joined from a peer's Yjs state, shared so it produces
+	/// A scene joined from a peer's encoded CRDT state, shared so it produces
 	/// updates.
 	#[cfg(feature = "collab-local")]
-	pub fn from_yjs(&self, state: &[u8]) -> Result<SceneDoc, HeadlessError> {
+	pub fn from_state(&self, state: &[u8]) -> Result<SceneDoc, HeadlessError> {
 		let mut binding = canvist_collab::SceneBinding::with_client_id(
 			self.schema.clone(),
 			u64::from(self.client),
@@ -153,6 +153,12 @@ impl SceneEngine {
 		let mut doc = self.open(scene)?;
 		doc.shared = Some(binding);
 		Ok(doc)
+	}
+
+	/// Alias for [`SceneEngine::from_state`].
+	#[cfg(feature = "collab-local")]
+	pub fn from_yjs(&self, state: &[u8]) -> Result<SceneDoc, HeadlessError> {
+		self.from_state(state)
 	}
 
 	fn open(&self, scene: Scene) -> Result<SceneDoc, HeadlessError> {
@@ -484,8 +490,8 @@ fn undo_track(merge: bool) -> canvist_collab::Track {
 
 #[cfg(feature = "collab-local")]
 impl SceneDoc {
-	/// Share the scene: seed a Yjs document from it, so it produces updates
-	/// other peers can join from with [`SceneEngine::from_yjs`].
+	/// Share the scene: seed a CRDT document from it, so it produces updates
+	/// other peers can join from with [`SceneEngine::from_state`].
 	pub fn share(&mut self, client_id: u64) -> Result<(), HeadlessError> {
 		if self.shared.is_some() {
 			return Err(HeadlessError::AlreadyShared);
@@ -498,13 +504,13 @@ impl SceneDoc {
 		Ok(())
 	}
 
-	/// The whole shared scene as one v1 Yjs update.
+	/// The whole shared scene as one binary CRDT state snapshot.
 	pub fn encode_state(&self) -> Result<Vec<u8>, HeadlessError> {
 		let binding = self.shared.as_ref().ok_or(HeadlessError::NotShared)?;
 		Ok(binding.encode_state(canvist_collab::Encoding::V1))
 	}
 
-	/// Merge a peer's v1 update. Returns whether the scene changed.
+	/// Merge a peer's binary CRDT update. Returns whether the scene changed.
 	pub fn apply_update(&mut self, update: &[u8]) -> Result<bool, HeadlessError> {
 		let binding = self.shared.as_mut().ok_or(HeadlessError::NotShared)?;
 		let state = self.canvas.state_mut();
@@ -518,7 +524,7 @@ impl SceneDoc {
 		Ok(!commit.is_empty())
 	}
 
-	/// The v1 updates this scene produced since the last call.
+	/// The binary CRDT updates this scene produced since the last call.
 	pub fn take_updates(&mut self) -> Vec<Vec<u8>> {
 		self.shared
 			.as_mut()

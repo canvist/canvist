@@ -6,7 +6,7 @@ canvist is a rich-text editor that owns every pixel. One Rust core holds the doc
 
 1. **Speed you can measure.** The time from a keystroke to the painted character is a tracked number with a budget, benchmarked on every change.
 2. **Feature parity with TipTap v3**, built from opt-in extensions so an app pays only for what it registers.
-3. **Collaboration as a first-class feature**, built on `yrs` and wire-compatible with Yjs peers and servers (y-websocket, Hocuspocus).
+3. **Collaboration as a first-class feature**, built on canvist's native `#![forbid(unsafe_code)]` CRDT engine (`canvist_crdt`) and binary `canvist-sync` v1 wire protocol.
 4. **Every platform:** the web (vanilla DOM, React, Vue, SSR), native desktop (macOS, Windows, Linux), native iOS and Android, Flutter, React Native, and Lynx.
 5. **No jank on handoff.** A server-rendered HTML or SVG representation is replaced by the live canvas with no layout shift, and an end-to-end test checks it.
 
@@ -23,10 +23,10 @@ canvist is a rich-text editor that owns every pixel. One Rust core holds the doc
 │ canvist_core: commands, selection motion, keymaps, input rules,           │
 │ history, extensions (schema + behaviour), IME composition state           │
 ├───────────────────────────────────┬───────────────────────────────────────┤
-│ canvist_layout                    │ canvist_collab (optional)             │
-│ TextMeasurer, line breaking,      │ yrs binding: Step ⇄ Y.Text / Y.Array  │
-│ bidi, per-block layout cache,     │ awareness, remote carets,             │
-│ virtualization, hit testing,      │ shared undo manager                   │
+│ canvist_layout                    │ canvist_collab + canvist_crdt (opt)   │
+│ TextMeasurer, line breaking,      │ Step ⇄ FugueMax / Peritext /          │
+│ bidi, per-block layout cache,     │ MovableTree / SplitMarker, O(changed) │
+│ virtualization, hit testing,      │ presence, shared undo                 │
 │ display list, SVG/HTML renderers  │                                       │
 ├───────────────────────────────────┴───────────────────────────────────────┤
 │ canvist_model: Schema, Document, InlineText, Step, Transaction            │
@@ -49,7 +49,7 @@ Inline atoms such as mentions, inline images, and hard breaks are embeds. Each o
 
 - **Typing touches one block.** Inserting a character costs `O(runs in that block)` whatever the document's size. The benchmark shows about 280 ns at 100 to 100,000 blocks.
 - **Positions don't move.** A position is `Point { block, offset }`. ProseMirror uses one integer position for the whole document, so every edit shifts everything after it. Here an edit in one block never moves positions in another. Remote carets, comments, and decorations stay put without remapping.
-- **The shape matches the CRDT.** Block ids map to `Y.Map`s and inline text maps to `Y.Text` with format attributes, as in Quill/Yjs. Containers map to `Y.Array`s.
+- **The shape matches the CRDT.** `BlockId`s map directly to `canvist_crdt::NodeId`s in a commutative `MovableTree`, inline text maps to UTF-8 `FugueMax` streams with `Peritext` marks, and block splits insert `SplitMarker` boundaries inside the shared text stream.
 - **Layout can be cached.** Each block carries a `rev` counter that layout caches key on, so only blocks whose `rev` changed are laid out again.
 
 **Rejected alternatives:**
@@ -72,21 +72,18 @@ Applying a step returns:
 
 A `Transaction` applies steps atomically and can roll back. If any step fails, the document is left exactly as it was, and a property test checks this.
 
-**Why:** every step corresponds to one `yrs` operation, or a short fixed sequence of them. So the collaboration binding translates in both directions without diffing. The research found that diffing is the root cause of y-prosemirror's problems: whole-document replaces, lost positions, and deleted nodes on schema conflicts.
+**Why:** every step corresponds to one `canvist_crdt` operation, or a short fixed sequence of them. So the collaboration binding translates directly without whole-document diffing, lost positions, or deleted nodes on schema conflicts.
 
-**The tradeoff we accepted:**
+**How `canvist_crdt` solves previous `yrs` limitations:**
 
-- **The research brief recommends making the Yjs document itself the source of truth.** We keep a plain Rust mirror instead, for three reasons:
-  - Layout, painting, and hit testing read the document thousands of times per frame, and plain struct reads are far cheaper than yrs reads.
-  - Apps that don't collaborate shouldn't pay for yrs in wasm size or startup time. M3 measures that cost.
-  - The 1:1 step mapping makes the mirror a translation, not a reconciliation.
-- **This is a known risk.** If the binding turns out to need diffing anywhere, revisit the decision.
-- **`Split` loses concurrent edits.** If a peer edits the tail of a block while another peer splits it, the tail is re-created in a new `Y.Text` and the edit lands on the deleted original. M4 measured it (`canvist_collab/tests/concurrent_split.rs`): inserted text survives but moves to the end of the first block, while deletions and formatting in the tail are lost. Edits before the split point are unaffected. Every Yjs editor shares this limitation.
-- **Moving a block deletes and copies it.** yrs 0.28 has no move, so text typed concurrently into a moved block is lost, and when two peers move the same block at once every peer keeps the shown copy with the smallest yrs item id and deletes the others (a hidden copy claims nothing until it becomes valid).
+- **Keeping a plain Rust mirror remains fast and opt-in.** Layout, painting, and hit testing read plain Rust structs with zero CRDT overhead, and apps that don't collaborate never compile or download `canvist_crdt`.
+- **Lossless `Split` and `Join`.** Splitting a block inserts a `SplitMarker` into the shared FugueMax stream rather than copying text into a new block. Concurrent inserts, deletions, and Peritext marks in the split tail all survive in the second half at their exact positions (`canvist_collab/tests/concurrent_split.rs`).
+- **Atomic `MoveBlocks`.** `MovableTree` implements Kleppmann's commutative cycle-free tree move with base-254 fractional keys. Concurrent moves converge to one copy without repairs, and text typed concurrently into a moved block survives.
+- **O(1) drag undo coalescing.** Canvas drags collapse into a single compensating undo step via `Track::Merge` with zero snapshot leak.
 
-## Decision 3: UTF-8 offsets inside, UTF-16 at the edges
+## Decision 3: UTF-8 offsets inside, UTF-16 only at JS/Dart/Mobile edges
 
-The model uses UTF-8 byte offsets, validated to fall on character boundaries, because Rust strings are UTF-8 and slicing them is free. JavaScript hosts and the `yrs` binding convert offsets at the boundary. The binding sets `OffsetKind::Utf16`: the setting only changes how yrs reads indices locally (the wire format always counts UTF-16), but yrs's sticky indexes, which awareness carets use, mix units under `OffsetKind::Bytes`. Converting within one block costs `O(block length)`. Grapheme-cluster rules for caret movement live in `canvist_core`, not the model.
+Both `canvist_model` and `canvist_crdt` use UTF-8 byte offsets natively, validated to fall on character boundaries, so mirroring between the model and the CRDT requires zero UTF-8 ↔ UTF-16 offset translation. Only JavaScript, Dart, Swift, and Kotlin host boundaries convert to UTF-16 code units. Grapheme-cluster rules for caret movement live in `canvist_core`, not the model.
 
 ## Decision 4: the host measures text, Rust lays it out
 

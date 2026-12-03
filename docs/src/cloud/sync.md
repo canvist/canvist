@@ -1,6 +1,6 @@
 # canvist Cloud Sync
 
-In this guide you connect clients to canvist Cloud Sync, so people can edit documents together without you running a sync server. Sync speaks the standard y-websocket and Hocuspocus protocols, so the providers you already know work unchanged.
+In this guide you connect clients to canvist Cloud Sync, so people can edit documents together without you running a sync server. Sync speaks the binary `canvist-sync` v1 protocol over single-document (`/v1/sync`) and multiplexed multi-document (`/v1/hocuspocus`) WebSockets.
 
 ## 1. Mint a client token on your server
 
@@ -34,50 +34,49 @@ async function clientToken(userId: string): Promise<string> {
 - `scope` is `write` or `read`. Updates from read-only sessions are dropped, and the client stays connected.
 - Tokens last from 1 second to 24 hours. Mint a new one before it expires, and reconnect.
 
-The relay closes a token-backed connection with WebSocket code `1008` when its token expires, including a five-second clock-skew allowance. This also applies to connections paused by the free-plan document limit. A Hocuspocus socket carrying several documents closes when the earliest document token expires; reconnect all its documents with fresh tokens. Hocuspocus can also refresh an open or paused document by sending a new auth message before expiry. Each refresh validates the token and replaces its scope, user, and expiry; the project and environment must still match that document's existing grant. API-key connections have no token expiry.
+The relay closes a token-backed connection with WebSocket code `1008` when its token expires, including a five-second clock-skew allowance. This also applies to connections paused by the free-plan document limit. A multiplexed socket carrying several documents closes when the earliest document token expires; reconnect all its documents with fresh tokens. Multiplexed clients can also refresh an open or paused document by sending a new `AuthToken` frame before expiry. Each refresh validates the token and replaces its scope, user, and expiry; the project and environment must still match that document's existing grant. API-key connections have no token expiry.
 
-## 2. Connect with y-websocket or Hocuspocus
+## 2. Connect with `@canvist/web/collab` or `SyncSession`
+
+In the browser, `@canvist/web/collab` connects a live editor directly to `/v1/sync`:
 
 ```ts no_run
-import { WebsocketProvider } from "y-websocket";
-import * as Y from "yjs";
+import { connect, createEditor } from "@canvist/web/collab";
 
 const token = await fetch("/api/canvist-token").then((response) =>
 	response.text()
 );
-const ydoc = new Y.Doc();
-const provider = new WebsocketProvider(
-	"wss://SYNC_HOST/v1/sync",
-	"team/notes",
-	ydoc,
-	{
-		params: { token },
+const editor = await createEditor(document.querySelector("#editor")!);
+const connection = connect(editor, {
+	url: "wss://SYNC_HOST/v1/sync",
+	room: "team/notes",
+	params: { token },
+});
+await connection.whenSynced();
+```
+
+In Rust, connect to either `/v1/sync/<doc>` with `Framing::Direct` or multiplex many documents over one `/v1/hocuspocus` socket with `Framing::Multiplexed { document, token }`:
+
+```rust,ignore
+use canvist::collab::{Binding, Framing, Presence, SyncSession};
+
+let binding = Binding::with_client_id(schema, 2)?;
+let presence = Presence::new(&binding);
+let mut session = SyncSession::new(
+	binding,
+	presence,
+	Framing::Multiplexed {
+		document: "team/notes".into(),
+		token: Some(token),
 	},
 );
 ```
 
-```ts no_run
-import { HocuspocusProvider } from "@hocuspocus/provider";
-import * as Y from "yjs";
-
-const token = await fetch("/api/canvist-token").then((response) =>
-	response.text()
-);
-const provider = new HocuspocusProvider({
-	url: "wss://SYNC_HOST/v1/hocuspocus",
-	name: "team/notes",
-	document: new Y.Doc(),
-	token,
-});
-```
-
-Hocuspocus can open several documents on one socket. Each one authenticates with its own token.
-
 ## What Sync does for you
 
-- **Persistence.** Documents are stored and come back when anyone reconnects.
-- **Presence.** Awareness states (carets, names, colours) are relayed to everyone else, never echoed back to their sender. One person can't overwrite another's state. Quiet connections get a small keepalive every 15 seconds, so clients never hit their reconnect timeout.
-- **Schema checks.** Updates that write outside canvist's document structure are refused. A refused update never disconnects anyone: the client keeps editing, and the change just doesn't reach others.
+- **Persistence.** Documents are stored as compact `CVDL` deltas and compacted into columnar `CVSN` snapshots so they reload quickly when anyone reconnects.
+- **Presence.** Binary `O(changed_peers)` awareness deltas (carets, names, colours) are relayed to everyone else, never echoed back to their sender. One person can't overwrite another's state. Quiet connections get a lightweight keepalive every 15 seconds, so clients never hit their reconnect timeout.
+- **Schema & wire checks.** Frames are validated under `DecodeLimits::relay_default()`, and updates that write outside canvist's document structure are refused. A refused update never disconnects anyone: the client keeps editing, and the change just doesn't reach others.
 - **Webhooks.** A signed `document.updated` event after a document goes quiet. See [the API reference](./api.md#webhooks).
 - **Your server can join in.** Read, write, and convert stored documents over HTTP with your API key. See [Documents](./api.md#documents).
 
@@ -87,14 +86,14 @@ Hocuspocus can open several documents on one socket. Each one authenticates with
 | --------------- | --------------------------------------------------- |
 | Document name   | 1 to 256 characters: letters, digits, and `-_.~:@/` |
 | Message size    | 1 MiB                                               |
-| Document size   | 16 MiB of Yjs state                                 |
+| Document size   | 16 MiB of CRDT state                                |
 | Presence states | 16 KiB each, eight per connection                   |
 
 ## When the free plan is full
 
 Clients are never cut off. On a full free plan, a session on a document that isn't active yet this month **pauses**: the socket stays open, the person keeps editing locally, and nothing syncs. Every document already active this month keeps syncing. A paused session checks again every 30 seconds, and catches up on its own once you upgrade or the month turns.
 
-y-websocket clients log a permission warning when they pause. Hocuspocus clients receive a stateless message, `{ "type": "canvist.paused", "reason": "document_limit" }`, which you can use to show a banner.
+Direct clients receive an `AuthDenied` pause notification; multiplexed clients receive a `Close` / status frame carrying `{ "type": "canvist.paused", "reason": "document_limit" }`, which you can use to show a banner.
 
 Paid plans never pause.
 

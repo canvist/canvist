@@ -22,7 +22,7 @@
 
 # @canvist/scene
 
-canvist canvas scenes on a server, for Node, Deno, Bun, and Workers: load scene JSON or Yjs state, run canvas commands and inspector edits, and export SVG and PNG with the renderer [`@canvist/canvas`](../canvist-canvas) draws with. Use it for thumbnails, social cards, and designs an agent writes.
+canvist canvas scenes on a server, for Node, Deno, Bun, and Workers: load scene JSON or binary CRDT state, run canvas commands and inspector edits, and export SVG and PNG with the renderer [`@canvist/canvas`](../canvist-canvas) draws with. Use it for thumbnails, social cards, and designs an agent writes.
 
 ```sh
 npm install @canvist/scene
@@ -49,7 +49,7 @@ const png = doc.exportPng({ scale: 2 });
 - **Scenes:** `engine.create()` starts from one empty page, `engine.fromJson(scene)` reads scene JSON, nested or flat, and `doc.toJson()` returns the canonical flat form.
 - **Edits:** `run(name, args)` runs a canvas command, `select(ids)` and `selection()` set and read the selection, `inspect()` and `setField(key, value)` read and edit it as the inspector does, and `undo()` reverts the latest change. `engine.metadata()` lists the tools, commands, node types, and inspector sections.
 - **Export:** `exportSvg(options)` and `exportPng(options)` export the scene, or the nodes `options` names. `addImage(asset, width, height, rgba)` provides an image's pixels; without them, an image is drawn as a grey placeholder.
-- **Collaboration:** `share()`, `encodeState()`, `applyUpdate(update)`, and `takeUpdates()`, and `engine.fromYjs(state)` joins a peer's scene.
+- **Collaboration:** `share()`, `encodeState()`, `applyUpdate(update)`, and `takeUpdates()`, and `engine.fromState(state)` joins a peer's scene.
 - **Workers:** runtimes without a file system pass the module they imported: `createSceneEngine({ wasm })`, with `wasm` from `@canvist/scene/wasm/canvist_scene_bg.wasm`.
 
 The scene types (`SceneJson`, `ExportOptions`, `NodeId`, …) are exported here, and from `@canvist/core/scene` for code that only needs the types. Scenes live in their own WebAssembly module, so document packages such as `@canvist/headless` stay small.

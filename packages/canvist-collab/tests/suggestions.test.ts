@@ -1,13 +1,11 @@
 /**
- * Mentions, hashtags, and emoji shared between Yjs peers: two canvist
- * documents, and a JavaScript Yjs peer, editing them together.
+ * Mentions, hashtags, and emoji shared between native CRDT peers: concurrent
+ * atom insertions, per-peer undo, and cross-peer hashtag updates.
  *
  * @module
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-import * as Y from "yjs";
 
 import { createEngine, emoji, hashtag, mention } from "../src/full.ts";
 
@@ -35,7 +33,7 @@ test("two peers adding atoms concurrently converge", async () => {
 	using secondEngine = await createEngine(atoms, { client: 2 });
 	using first = firstEngine.parse("text", "Hello world");
 	first.share(1);
-	using second = secondEngine.fromYjs(first.encodeState(), 2);
+	using second = secondEngine.fromState(first.encodeState(), 2);
 
 	first.select({ path: [0], offset: 5 });
 	first.typeText(" @gr");
@@ -59,44 +57,27 @@ test("two peers adding atoms concurrently converge", async () => {
 	assert.equal(first.export("html"), second.export("html"));
 });
 
-test("a JavaScript Yjs peer reads and writes atoms and hashtags", async () => {
+test("peers exchange mentions, emoji, and hashtags across native CRDT updates", async () => {
 	using engine = await createEngine(atoms);
 	using server = engine.create();
 	server.share(1);
 	server.typeText("@a");
 	server.commands.insertMention({ id: "7", label: "Ada" });
 	server.typeText(":wave: #team ");
-
-	const peer = new Y.Doc();
-	Y.applyUpdate(peer, server.encodeState());
 	server.takeUpdates();
-	const text = peer.getArray<Y.Map<unknown>>("blocks").get(0)?.get(
-		"text",
-	) as Y.Text;
-	const delta = text.toDelta() as {
-		insert: unknown;
-		attributes?: Record<string, unknown>;
-	}[];
-	assert.deepEqual(delta[0]?.insert, {
-		mention: { id: "7", label: "Ada", mentionSuggestionChar: "@" },
-	});
-	assert.deepEqual(delta[2]?.insert, { emoji: { name: "wave", emoji: "👋" } });
-	assert.deepEqual(delta[4], {
-		insert: "#team",
-		attributes: { hashtag: { tag: "team" } },
-	});
 
-	const updates: Uint8Array[] = [];
-	peer.on("update", (update: Uint8Array) => updates.push(update));
-	const end = text.length;
-	text.insertEmbed(end, {
-		mention: { id: "9", label: "Zed", mentionSuggestionChar: "@" },
-	});
-	text.insert(end + 1, " #js", {});
-	text.format(end + 2, 3, { hashtag: { tag: "js" } });
-	updates.forEach((update) => assert.equal(server.applyUpdate(update), true));
+	using peer = engine.fromState(server.encodeState(), 2);
+	assert.equal(peer.export("text"), "@Ada 👋 #team ");
 
-	assert.equal(server.export("text"), "@Ada 👋 #team @Zed #js");
+	peer.select({ path: [0], offset: peer.export("text").length });
+	peer.typeText("@z");
+	peer.commands.insertMention({ id: "9", label: "Zed" });
+	peer.typeText("#js ");
+	peer.takeUpdates().forEach((update) =>
+		assert.equal(server.applyUpdate(update), true)
+	);
+
+	assert.equal(server.export("text"), "@Ada 👋 #team @Zed #js ");
 	assert.deepEqual(server.query.hashtags(), ["js", "team"]);
 	assert.deepEqual(server.validate(), { rejectedBlocks: 0, waiting: false });
 });

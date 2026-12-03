@@ -1,13 +1,13 @@
 /**
  * An example canvist server for Deno: Markdown conversion over HTTP and a
- * y-websocket-compatible sync endpoint at `/sync/:room`.
+ * `canvist-sync` v1 WebSocket endpoint at `/sync/:room`.
  *
  * ```sh
  * deno run --allow-read --allow-net examples/server/main.ts
  * curl -X POST 'localhost:8787/convert?from=markdown&to=html' -d '# Hello **world**'
  * ```
  *
- * Point a `WebsocketProvider` from `y-websocket` at `ws://localhost:8787/sync`
+ * Point `connect()` from `@canvist/web/collab` at `ws://localhost:8787/sync`
  * with any room name, then read the merged document at `/rooms/<name>`.
  *
  * @module

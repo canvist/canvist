@@ -107,13 +107,19 @@ impl WasmSceneEngine {
 			.map_err(error)
 	}
 
-	/// A scene joined from a peer's v1 Yjs state.
-	#[wasm_bindgen(js_name = fromYjs)]
-	pub fn join_yjs(&self, state: &[u8]) -> Result<WasmSceneDoc> {
+	/// A scene joined from a peer's encoded CRDT state.
+	#[wasm_bindgen(js_name = fromState)]
+	pub fn join_state(&self, state: &[u8]) -> Result<WasmSceneDoc> {
 		self.engine
-			.from_yjs(state)
+			.from_state(state)
 			.map(WasmSceneDoc::from)
 			.map_err(error)
+	}
+
+	/// Alias for [`WasmSceneEngine::join_state`].
+	#[wasm_bindgen(js_name = fromYjs)]
+	pub fn join_yjs(&self, state: &[u8]) -> Result<WasmSceneDoc> {
+		self.join_state(state)
 	}
 }
 
@@ -203,24 +209,24 @@ impl WasmSceneDoc {
 			.map_err(error)
 	}
 
-	/// Share the scene as yrs client `client_id`.
+	/// Share the scene as non-zero peer `client_id`.
 	pub fn share(&mut self, client_id: u32) -> Result<()> {
 		self.doc.share(u64::from(client_id)).map_err(error)
 	}
 
-	/// The whole shared scene as one v1 Yjs update.
+	/// The whole shared scene as one binary CRDT state snapshot.
 	#[wasm_bindgen(js_name = encodeState)]
 	pub fn encode_state(&self) -> Result<Vec<u8>> {
 		self.doc.encode_state().map_err(error)
 	}
 
-	/// Merge a peer's v1 update; returns whether the scene changed.
+	/// Merge a peer's binary CRDT update; returns whether the scene changed.
 	#[wasm_bindgen(js_name = applyUpdate)]
 	pub fn apply_update(&mut self, update: &[u8]) -> Result<bool> {
 		self.doc.apply_update(update).map_err(error)
 	}
 
-	/// The v1 updates produced since the last call.
+	/// The binary CRDT updates produced since the last call.
 	#[wasm_bindgen(js_name = takeUpdates)]
 	pub fn take_updates(&mut self) -> Array {
 		bytes(self.doc.take_updates())

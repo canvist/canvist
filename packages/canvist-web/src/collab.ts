@@ -1,13 +1,12 @@
 /**
- * Collaborative editing over y-websocket, out of the box.
+ * Collaborative editing over `canvist-sync` v1, out of the box.
  *
- * `createEditor` here makes an editor from a build of canvist with Yjs
- * inside (a second WebAssembly module, so editors that don't collaborate
- * never download it), and `connect` joins it to a room on any server that
- * speaks y-websocket's protocol: y-websocket's own server, canvist's
- * `receiveSync` servers, or canvist Cloud Sync. The editor is the Yjs peer
- * itself, so there is no `Y.Doc` to keep in step, and JavaScript Yjs peers
- * in the same room see the same document.
+ * `createEditor` here makes an editor from a build of canvist with
+ * `canvist_crdt` inside (a second WebAssembly module, so editors that don't
+ * collaborate never download it), and `connect` joins it to a room on any
+ * server that speaks `canvist-sync` v1: canvist's `receiveSync` servers or
+ * canvist Cloud Sync. The editor is the CRDT peer itself, so there is no
+ * external document object to keep in step.
  *
  * ```ts
  * import { connect, createEditor } from "@canvist/web/collab";
@@ -54,8 +53,8 @@ export function loadCollab(source?: WasmSource): Promise<void> {
 
 /**
  * Create an editor that can collaborate: `@canvist/web`'s `createEditor`,
- * with Yjs inside. `options.wasm` is where the collaborative module comes
- * from.
+ * with `canvist_crdt` inside. `options.wasm` is where the collaborative
+ * module comes from.
  */
 export async function createEditor<
 	const E extends Extensions = StarterKit,
@@ -86,14 +85,14 @@ type Peer = Pick<Editor<StarterKit>, "documentChanged" | "subscribe">;
 export interface ConnectOptions {
 	/**
 	 * The server's WebSocket URL, such as `wss://sync.example.com`. The room
-	 * is added as a path segment, as y-websocket's `WebsocketProvider` does.
+	 * is added as a path segment.
 	 */
 	readonly url: string;
 	/** The room: every peer in it edits one document. */
 	readonly room: string;
 	/** Query parameters for the URL, such as a short-lived token. */
 	readonly params?: Readonly<Record<string, string>>;
-	/** This peer's Yjs client id, unique in the room. Random by default. */
+	/** This peer's non-zero CRDT peer id, unique in the room. Random by default. */
 	readonly clientId?: number;
 	/** Reconnect, with backoff, when the connection drops. Default `true`. */
 	readonly reconnect?: boolean;
@@ -167,7 +166,7 @@ export class Connection {
 		return this.#synced;
 	}
 
-	/** This peer's Yjs client id. */
+	/** This peer's non-zero CRDT peer id. */
 	get clientId(): number {
 		return this.#clientId;
 	}
@@ -306,7 +305,7 @@ export class Connection {
 	}
 }
 
-/** The room's URL, as y-websocket's `WebsocketProvider` builds it. */
+/** Build the room's WebSocket URL with optional query parameters. */
 function roomUrl(options: ConnectOptions): string {
 	const base = options.url.replace(/\/+$/, "");
 	const query = new URLSearchParams(options.params ?? {}).toString();
@@ -314,7 +313,7 @@ function roomUrl(options: ConnectOptions): string {
 	return `${base}/${options.room}${query === "" ? "" : `?${query}`}`;
 }
 
-/** A random 32-bit Yjs client id, as Yjs picks its own. */
+/** A random non-zero 32-bit peer id for `canvist_crdt`. */
 function randomClientId(): number {
-	return crypto.getRandomValues(new Uint32Array(1))[0] ?? 0;
+	return (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) || 1;
 }

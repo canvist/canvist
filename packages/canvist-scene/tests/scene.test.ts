@@ -157,7 +157,7 @@ test("a shared scene syncs with a peer", async () => {
 	using engine = await createSceneEngine({ client: 3 });
 	using ada = engine.fromJson(poster);
 	ada.share();
-	using grace = engine.fromYjs(ada.encodeState());
+	using grace = engine.fromState(ada.encodeState());
 	assert.deepEqual(grace.toJson(), ada.toJson());
 
 	ada.select([idOf(ada.toJson(), "Sun")]);

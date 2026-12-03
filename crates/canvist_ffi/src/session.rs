@@ -228,7 +228,7 @@ impl Session {
 	}
 
 	/// Run a [`Doc`] call that changes the document outside
-	/// [`Session::edit`], such as shared undo or a Yjs update.
+	/// [`Session::edit`], such as shared undo or a CRDT update.
 	pub(crate) fn with_doc<T>(
 		&mut self,
 		call: impl FnOnce(&mut Doc) -> std::result::Result<T, canvist_headless::HeadlessError>,

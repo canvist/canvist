@@ -837,6 +837,7 @@ dependencies = [
  "canvist_canvas",
  "canvist_collab",
  "canvist_core",
+ "canvist_crdt",
  "canvist_extensions",
  "canvist_headless",
  "canvist_layout",

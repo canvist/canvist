@@ -139,7 +139,7 @@ By default a bubble menu shows while the editor is editable and focused and the 
 
 ## 7. Collaborate
 
-`@canvist/web/collab` puts editors in a room on any y-websocket server, with no Yjs code of your own:
+`@canvist/web/collab` puts editors in a room on any `canvist-sync` server (such as [canvist Cloud Sync](../cloud/sync.md)), with no CRDT wiring of your own:
 
 ```ts no_run
 import { connect, createEditor } from "@canvist/web/collab";

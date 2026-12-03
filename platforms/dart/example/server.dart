@@ -2,9 +2,9 @@
 ///
 /// - `POST /convert?from=markdown&to=json` converts the request body.
 /// - `GET /rooms/<name>` returns a room's document (`?format=` picks one).
-/// - `/sync/<name>` is a y-websocket-compatible WebSocket endpoint: plain
-///   Yjs clients (`WebsocketProvider`) edit one shared document per room,
-///   which the server keeps schema-checked and readable at any time.
+/// - `/sync/<name>` is a `canvist-sync` v1 WebSocket endpoint: native canvist
+///   clients edit one shared document per room, which the server keeps
+///   schema-checked and readable at any time.
 ///
 /// ```sh
 /// dart run example/server.dart
@@ -19,7 +19,7 @@ import 'dart:typed_data';
 
 import 'package:canvist/canvist.dart';
 
-/// The yrs client id the server writes its own changes as.
+/// The non-zero peer id the server writes its own changes as.
 const _serverClient = 1;
 
 const _contentTypes = {

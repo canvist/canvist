@@ -197,10 +197,10 @@ void main() {
     );
   });
 
-  test('documents collaborate through Yjs updates', () async {
+  test('documents collaborate through native CRDT updates', () async {
     final (:engine, :kit) = await Engine.starterKit();
     final server = engine.parse(Format.markdown, 'Hello')..share(1);
-    final peer = engine.fromYjs(server.encodeState(), clientId: 2);
+    final peer = engine.fromState(server.encodeState(), clientId: 2);
 
     peer
       ..select(const Position([0], 5))
@@ -217,6 +217,30 @@ void main() {
     expect(peer.export(Format.markdown), '*Hello* world');
     expect(server.validate(), (rejectedBlocks: 0, waiting: false));
   });
+
+  test(
+    'splitting a block preserves concurrent tail edits losslessly',
+    () async {
+      final (:engine, kit: _) = await Engine.starterKit();
+      final alice = engine.parse(Format.text, 'Hello world')..share(1);
+      final bob = engine.fromState(alice.encodeState(), clientId: 2);
+
+      alice
+        ..select(const Position([0], 5))
+        ..press('Enter');
+      bob
+        ..select(const Position([0], 11))
+        ..insertText('!');
+
+      final fromAlice = alice.takeUpdates();
+      final fromBob = bob.takeUpdates();
+      fromBob.forEach(alice.applyUpdate);
+      fromAlice.forEach(bob.applyUpdate);
+
+      expect(alice.export(Format.text), 'Hello\n world!');
+      expect(bob.export(Format.text), alice.export(Format.text));
+    },
+  );
 
   test('snapshots keep content and selection, with UTF-16 offsets', () async {
     final (:engine, kit: _) = await Engine.starterKit();

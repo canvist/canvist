@@ -84,11 +84,15 @@ fn full_compiles_the_emoji_table_in() {
 
 #[cfg(feature = "collab")]
 #[test]
-fn collab_binds_a_document_to_yjs() -> TestResult {
+fn collab_binds_a_document_to_native_crdt() -> TestResult {
 	let mut builder = canvist::core::Editor::builder();
 	builder.add(canvist::extensions::Document);
 	builder.add(canvist::extensions::Paragraph);
 	let editor = builder.build()?;
+
+	let peer = canvist::crdt::PeerId::new(1)?;
+	let crdt = canvist::crdt::CrdtDoc::new(peer);
+	assert_eq!(crdt.local_peer(), peer);
 
 	let mut binding = canvist::collab::Binding::new(editor.schema().clone())?;
 	binding.seed(editor.state().doc())?;
@@ -103,11 +107,11 @@ fn collab_binds_a_document_to_yjs() -> TestResult {
 
 #[cfg(all(feature = "collab", feature = "headless", feature = "starter-kit"))]
 #[test]
-fn collab_makes_headless_documents_yjs_peers() -> TestResult {
+fn collab_makes_headless_documents_crdt_peers() -> TestResult {
 	let engine = canvist::headless::Engine::starter_kit();
 	let mut doc = engine.parse(canvist::headless::Format::Text, "shared")?;
 	doc.share(1)?;
-	let peer = engine.from_yjs(&doc.encode_state()?, 2)?;
+	let peer = engine.from_state(&doc.encode_state()?, 2)?;
 
 	assert_eq!(peer.export(canvist::headless::Format::Text), "shared");
 	Ok(())

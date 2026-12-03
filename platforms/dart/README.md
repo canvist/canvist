@@ -22,7 +22,7 @@
 
 # canvist (Dart)
 
-canvist's document model and editing engine in pure Dart, with no Flutter. Convert ProseMirror/TipTap JSON, HTML, Markdown, and text, run typed editing commands on a server, and serve Yjs collaboration from the same Rust core the editor uses. A Dart build hook compiles it, so `dart pub get` is all a project needs, plus a Rust toolchain while building.
+canvist's document model and editing engine in pure Dart, with no Flutter. Convert ProseMirror/TipTap JSON, HTML, Markdown, and text, run typed editing commands on a server, and serve native CRDT collaboration (`canvist_crdt` / `canvist-sync` v1) from the same Rust core the editor uses. A Dart build hook compiles it, so `dart pub get` is all a project needs, plus a Rust toolchain while building.
 
 ```sh
 dart pub add canvist
@@ -67,7 +67,7 @@ final reply = doc.receiveSync(message);      // for each message
 reply.reply.forEach(socket.add);             // and relay reply.broadcast to the others
 ```
 
-[`example/server.dart`](./example/server.dart) is a `dart:io` server with `POST /convert` and a y-websocket-compatible `/sync/<room>` endpoint.
+Clients join from stored state with `engine.fromState(state, clientId: 2)` or over a live WebSocket with `Engine.joinMessage()` and `engine.joinSync(message, clientId: 2)`. [`example/server.dart`](./example/server.dart) is a `dart:io` server with `POST /convert` and a `canvist-sync` v1 `/sync/<room>` endpoint.
 
 ## Server rendering
 

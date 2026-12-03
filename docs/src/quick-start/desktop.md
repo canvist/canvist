@@ -165,14 +165,10 @@ git clone https://github.com/canvist/canvist && cd canvist
 cargo run -p canvist_desktop_example -- notes.md
 ```
 
-To collaborate, start a y-websocket server and open the same room in two windows:
+To collaborate, connect two windows to the same room on [canvist Cloud Sync](../cloud/sync.md) or a self-hosted `canvist-sync` server:
 
 ```sh
-npx y-websocket
-```
-
-```sh
-cargo run -p canvist_desktop_example -- --collab ws://localhost:1234/notes
+cargo run -p canvist_desktop_example -- --collab ws://localhost:8080/v1/sync/notes
 ```
 
 ## Next steps

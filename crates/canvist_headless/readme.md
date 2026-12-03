@@ -31,9 +31,9 @@ Most apps add it through [`canvist`](../canvist), the crate to install, as `canv
 - **Formats:** load and export ProseMirror/TipTap JSON, HTML, Markdown, and plain text.
 - **Typed commands:** register extensions once on an `Engine` and get typed handles, so an unregistered extension's commands do not compile. Bindings and scripts use named commands and queries, whose argument types come from the extension metadata.
 - **Explicit selections:** no layout is needed. Select by model points, or by `Position`s (block path plus UTF-16 offset) that mean the same thing in Rust, TypeScript, and Dart.
-- **Collaboration** (`collab` feature): join from Yjs state, merge updates in any order, answer y-sync messages as a y-websocket server would, and check the merged state against the schema.
+- **Collaboration** (`collab` feature): join from encoded CRDT state (`Engine::from_state`), merge updates in any order, answer `canvist-sync` v1 messages as a sync server would, and check the merged state against the schema.
 - **Server rendering** (`ssr` feature): HTML and SVG laid out exactly as the canvas editor paints them, using `parley` and a bundled font.
-- **Canvas scenes** (`scene` feature): load canvas scenes of shapes, frames, images, vector paths, and text frames from JSON or Yjs state, run canvas commands and inspector edits, and export SVG and PNG with the renderer the canvas draws with. Loading a 10,000-node scene takes about 25 ms, exporting it as SVG about 23 ms, and a PNG thumbnail about 10 ms.
+- **Canvas scenes** (`scene` feature): load canvas scenes of shapes, frames, images, vector paths, and text frames from JSON or CRDT state, run canvas commands and inspector edits, and export SVG and PNG with the renderer the canvas draws with. Loading a 10,000-node scene takes about 25 ms, exporting it as SVG about 23 ms, and a PNG thumbnail about 10 ms.
 - **Thread-safe:** an `Engine` is `Send + Sync`, and a `Doc` is `Send`.
 
 ```rust
@@ -52,7 +52,7 @@ assert_eq!(doc.export(Format::Html), "<p>Hello <strong>world</strong></p>");
 # Ok::<(), canvist_headless::HeadlessError>(())
 ```
 
-The examples convert Markdown to JSON, run a scripted transform, and merge Yjs updates on a server:
+The examples convert Markdown to JSON, run a scripted transform, and merge CRDT updates on a server:
 
 ```sh
 echo '# Hello' | cargo run -p canvist_headless --example markdown_to_json

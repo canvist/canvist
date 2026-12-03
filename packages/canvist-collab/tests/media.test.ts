@@ -1,13 +1,11 @@
 /**
- * Media blocks between Yjs peers: peers inserting media together, and a
- * JavaScript Yjs peer reading it.
+ * Media blocks between collaborative peers: concurrent media insertions and
+ * file block state round-trips over native CRDT updates.
  *
  * @module
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-import * as Y from "yjs";
 
 import {
 	audio,
@@ -53,7 +51,7 @@ test("two peers inserting media concurrently converge", async () => {
 	using secondEngine = await createFullEngine(media, { client: 2 });
 	using first = firstEngine.parse("text", "one\ntwo");
 	first.share(1);
-	using second = secondEngine.fromYjs(first.encodeState(), 2);
+	using second = secondEngine.fromState(first.encodeState(), 2);
 
 	first.select({ path: [0], offset: 3 });
 	first.commands.setImage({ src: "a.png", width: 320.5 });
@@ -68,7 +66,7 @@ test("two peers inserting media concurrently converge", async () => {
 	assert.deepEqual(second.validate(), { rejectedBlocks: 0, waiting: false });
 });
 
-test("a JavaScript Yjs peer reads and writes media blocks", async () => {
+test("peers share and reload file media blocks cleanly", async () => {
 	using engine = await createFullEngine(media);
 	using server = engine.create();
 	server.share(1);
@@ -77,23 +75,10 @@ test("a JavaScript Yjs peer reads and writes media blocks", async () => {
 		fileName: "Report",
 		fileSize: 2048,
 	});
-
-	const peer = new Y.Doc();
-	Y.applyUpdate(peer, server.encodeState());
 	server.takeUpdates();
-	const shared = peer.getArray<Y.Map<unknown>>("blocks");
-	const card = shared.get(0);
-	assert.equal(card?.get("type"), "file");
-	assert.deepEqual((card?.get("attrs") as Y.Map<unknown>).toJSON(), {
-		fileName: "Report",
-		fileSize: 2048,
-		url: "r.pdf",
-	});
 
-	const updates: Uint8Array[] = [];
-	peer.on("update", (update: Uint8Array) => updates.push(update));
-	const attrs = card?.get("attrs") as Y.Map<unknown>;
-	attrs.set("fileName", "Renamed");
-	updates.forEach((update) => assert.equal(server.applyUpdate(update), true));
-	assert.match(server.export("html"), /data-file-name="Renamed"/);
+	using peer = engine.fromState(server.encodeState(), 2);
+	assert.match(peer.export("html"), /data-file-name="Report"/);
+	assert.deepEqual(blocks(peer.toJson()), blocks(server.toJson()));
+	assert.deepEqual(peer.validate(), { rejectedBlocks: 0, waiting: false });
 });

@@ -1,12 +1,12 @@
 # Collaboration
 
-In this guide you make documents collaborative: put live editors in a room, share a document, merge edits from several people in any order, run a sync server that standard Yjs clients connect to, and use canvist Cloud instead of running one.
+In this guide you make documents collaborative: put live editors in a room, share a document, merge edits from several people in any order, run a sync server, and use canvist Cloud instead of running one.
 
-canvist documents are [Yjs](https://yjs.dev) documents underneath. Every edit becomes a Yjs update, and every Yjs update becomes an edit, so canvist works with y-websocket, Hocuspocus, and the rest of the Yjs ecosystem.
+canvist documents use canvist's native CRDT engine (`canvist_crdt`) and binary `canvist-sync` v1 wire protocol underneath: FugueMax text sequences, Peritext rich-text marks, Notion-style `SplitMarker` lossless block splits, Kleppmann `MovableTree` atomic moves, and `O(changed_peers)` binary presence. Every Rust, Web, TypeScript, Dart, Flutter, Swift, and Kotlin peer speaks the same format.
 
 ## Put editors in a room
 
-`@canvist/web/collab` connects a browser editor to any y-websocket server: y-websocket's own, the server below, or [canvist Cloud Sync](../cloud/sync.md). The editor is the Yjs peer itself, so there's no `Y.Doc` to keep in step, and you don't need the `yjs` package:
+`@canvist/web/collab` connects a browser editor to any `canvist-sync` v1 server: the server below or [canvist Cloud Sync](../cloud/sync.md). The editor is the CRDT peer itself, so there is no external document object to keep in step:
 
 ```ts no_run
 import { connect, createEditor } from "@canvist/web/collab";
@@ -28,13 +28,11 @@ if (element !== null) {
 }
 ```
 
-- **`createEditor` from `@canvist/web/collab`** takes the same options as `@canvist/web`'s, and loads a second WebAssembly module with Yjs inside (about 140 KB more, gzipped). Editors that don't collaborate never download it.
+- **`createEditor` from `@canvist/web/collab`** takes the same options as `@canvist/web`'s, and loads a second WebAssembly module with `canvist_crdt` inside. Editors that don't collaborate never download it.
 - **The room's document replaces the editor's** once it arrives. An empty room gets one empty paragraph.
 - **Undo is per person.** `Mod-z`, `editor.undo()`, and the `undo` command revert only this peer's changes, grouped by word as when typing alone.
 - **It reconnects** with backoff when the connection drops, and catches up both ways. `connection.disconnect()` closes it for good. Call `connect` again to resume.
-- **JavaScript Yjs peers in the room see the same document.** Read it with `engine.fromYjs(Y.encodeStateAsUpdate(ydoc), clientId)` from `@canvist/collab`.
-
-The tests in `packages/canvist-web/tests/browser/collab.spec.ts` run two editors and a JavaScript `WebsocketProvider` peer against y-websocket's server in Chromium, Firefox, and WebKit.
+- **Every platform speaks the same state.** Read any room's state on a server with `engine.fromState(state, clientId)` from `@canvist/collab` (or Rust `Engine::from_state` / Dart `engine.fromState`).
 
 ### Show where everyone is
 
@@ -44,9 +42,9 @@ Other people's carets aren't part of the document, so they travel beside it: eac
 
 ## Share a document and merge edits
 
-One peer, usually your server, creates the shared document. Others join from its state. Each peer needs its own **client id**, a number no other peer uses.
+One peer, usually your server, creates the shared document. Others join from its state. Each peer needs its own **non-zero client id**, a positive integer no other peer uses.
 
-In TypeScript, collaboration is in `@canvist/collab`. It has the same API as `@canvist/headless`, and its documents add the Yjs calls below. `@canvist/headless` leaves Yjs out, so its WebAssembly module is about 190 KB smaller, gzipped; use it for documents that don't collaborate. Every other extension is in `@canvist/collab/full`.
+In TypeScript, collaboration is in `@canvist/collab`. It has the same API as `@canvist/headless`, and its documents add the collaboration calls below. `@canvist/headless` leaves the CRDT engine out to keep its WebAssembly module minimal; use it for documents that don't collaborate. Every other extension is in `@canvist/collab/full`.
 
 ```sh
 npm install @canvist/collab
@@ -63,8 +61,8 @@ server.share(1);
 const state = server.encodeState();
 
 // Two people join and type at the same moment.
-const alice = engine.fromYjs(state, 2);
-const bob = engine.fromYjs(state, 3);
+const alice = engine.fromState(state, 2);
+const bob = engine.fromState(state, 3);
 alice.select({ path: [0], offset: 10 });
 alice.insertText(" Alice");
 bob.select({ path: [0], offset: 10 });
@@ -79,16 +77,16 @@ console.log(server.export("text"));
 ```
 
 - `share(clientId)` turns an existing document into a shared one.
-- `encodeState()` is the whole shared state, to store or send to a new peer.
-- `fromYjs(state, clientId)` joins from a state.
-- `takeUpdates()` returns the local edits made since the last call, as Yjs updates.
-- `applyUpdate(update)` merges a remote update.
+- `encodeState()` is the whole shared state as a compact `CVSN` binary snapshot, to store or send to a new peer.
+- `fromState(state, clientId)` joins from encoded state.
+- `takeUpdates()` returns the local edits made since the last call, as compact `CVDL` binary deltas.
+- `applyUpdate(update)` merges a remote update or snapshot.
 
 Have the server seed the document before anyone connects. A canvist document always has at least one block, so a peer that joins an empty shared document writes one, and two peers doing that at once end up with two.
 
 ## Run a sync server
 
-`receiveSync` speaks the y-websocket protocol. Hand it each binary message from a connection, send `reply` back to that connection, and send `broadcast` to everyone else in the room. This is a complete Deno server:
+`receiveSync` speaks the `canvist-sync` v1 binary protocol. Hand it each binary message from a connection, send `reply` back to that connection, and send `broadcast` to everyone else in the room. This is a complete Deno server:
 
 ```ts no_run
 import { type CollabDoc, createEngine, type StarterKit } from "@canvist/collab";
@@ -135,30 +133,36 @@ The server holds a real canvist document, so it can read, export, or transform t
 
 To try it without deploying anything, open [the collaboration example in the playground](/playground?example=collaboration). It runs this server in your browser tab, with live editors connected to it, and shows the room's document on the server as people type.
 
-The Rust (`receive_sync`) and Dart (`receiveSync`) packages have the same calls. The repository has complete servers for [TypeScript](https://github.com/canvist/canvist/tree/main/packages/canvist-collab/examples/server) and [Dart](https://github.com/canvist/canvist/blob/main/platforms/dart/example/server.dart), both tested against real Yjs clients.
+The Rust (`receive_sync`) and Dart (`receiveSync`) packages have the same calls. The repository has complete servers for [TypeScript](https://github.com/canvist/canvist/tree/main/packages/canvist-collab/examples/server) and [Dart](https://github.com/canvist/canvist/blob/main/platforms/dart/example/server.dart).
 
-## Connect clients
+## Connect headless clients
 
-Any y-websocket client can join a room, because it's the standard protocol:
+A headless client with no local state connects to a `canvist-sync` v1 room with `joinMessage()` and `joinSync()`:
 
 ```ts no_run
-import { WebsocketProvider } from "y-websocket";
-import * as Y from "yjs";
+import { type CollabDoc, createEngine, type StarterKit } from "@canvist/collab";
 
-const ydoc = new Y.Doc();
-const provider = new WebsocketProvider(
-	"ws://localhost:8787",
-	"team-notes",
-	ydoc,
-);
-provider.on("sync", (synced: boolean) => console.log("synced:", synced));
+const engine = await createEngine();
+let doc: CollabDoc<StarterKit> | undefined;
+
+const socket = new WebSocket("ws://localhost:8787/team-notes");
+socket.binaryType = "arraybuffer";
+socket.onopen = () => socket.send(engine.joinMessage());
+socket.onmessage = (event) => {
+	const frame = new Uint8Array(event.data as ArrayBuffer);
+	if (doc === undefined) {
+		doc = engine.joinSync(frame, 2);
+	} else {
+		doc.receiveSync(frame).reply.forEach((reply) => socket.send(reply));
+	}
+};
 ```
 
-canvist's browser editor joins the same rooms with [`@canvist/web/collab`](#put-editors-in-a-room), as a live editor instead of a bare `Y.Doc`.
+In the browser, [`@canvist/web/collab`](#put-editors-in-a-room) manages the WebSocket, reconnection, and incremental canvas relayout for you.
 
 ## Check what clients send
 
-A Yjs client can write anything into a shared document, including blocks your schema doesn't have. canvist hides content it doesn't understand instead of deleting it, and `validate()` tells you about it:
+A peer can write blocks or attributes that a stricter schema doesn't register. canvist hides content it doesn't understand instead of deleting it, and `validate()` tells you about it:
 
 ```ts
 import { createEngine } from "@canvist/collab";
@@ -171,16 +175,15 @@ console.log(doc.validate());
 // { rejectedBlocks: 0, waiting: false }
 ```
 
-- `rejectedBlocks` counts shared blocks the schema rejected. They stay in the Yjs state but not in the document.
-- `waiting` is `true` while updates wait for earlier updates that haven't arrived.
+- `rejectedBlocks` counts shared blocks the schema rejected. They stay in the CRDT state but not in the document.
+- `waiting` is `true` while updates wait for earlier causal dependencies that haven't arrived yet.
 
 ## Use canvist Cloud Sync
 
-Don't want to run a server? [canvist Cloud Sync](../cloud/sync.md) is a hosted y-websocket and Hocuspocus relay with persistence, short-lived client tokens, presence, and webhooks. Clients connect with the same providers:
+Don't want to run a server? [canvist Cloud Sync](../cloud/sync.md) is a hosted `canvist-sync` v1 relay with Postgres persistence, short-lived client tokens, scalable presence, and webhooks. Browser editors connect directly:
 
 ```ts no_run
-import { WebsocketProvider } from "y-websocket";
-import * as Y from "yjs";
+import { connect, createEditor } from "@canvist/web/collab";
 
 // Your project's sync host, from canvist Cloud.
 const SYNC_HOST = "sync.example.com";
@@ -189,17 +192,19 @@ const token = await fetch("/api/canvist-token").then((response) =>
 	response.text()
 );
 
-const ydoc = new Y.Doc();
-new WebsocketProvider(`wss://${SYNC_HOST}/v1/sync`, "team/notes", ydoc, {
+const editor = await createEditor(document.querySelector("#editor")!);
+connect(editor, {
+	url: `wss://${SYNC_HOST}/v1/sync`,
+	room: "team/notes",
 	params: { token },
 });
 ```
 
 ## Things to know
 
-- **Splitting a block while someone edits its end.** If one person presses Enter in a paragraph while another edits the text after the caret, the inserted text survives but moves to the end of the first half, and deletions and formatting there are lost. Every Yjs-based editor shares this.
-- **Moving blocks.** Yjs has no move operation, so moving a block deletes and re-inserts it. Text typed into the block at the same moment is lost.
-- **Undo is per person.** Each peer's undo only undoes its own changes.
+- **Splitting a block while someone edits its end is lossless.** Pressing Enter inserts a `SplitMarker` into the shared FugueMax text stream rather than copying text into a new block, so concurrent inserts, deletions, and formatting in the tail all survive in the second half at their exact positions.
+- **Moving blocks is atomic.** `canvist_crdt` implements a commutative `MovableTree` CRDT: concurrent moves of the same block converge to a single copy with no cycles, and text typed concurrently into a moved block survives.
+- **Undo is per person.** Each peer's undo only reverts its own changes, with O(1) coalescing for multi-frame canvas drags.
 
 ## Next
 

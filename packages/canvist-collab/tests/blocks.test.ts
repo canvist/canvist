@@ -1,13 +1,11 @@
 /**
  * Details, callouts, and math through `@canvist/collab/full`: peers editing
- * them concurrently converge, through a JavaScript Yjs peer.
+ * them concurrently converge through native CRDT updates.
  *
  * @module
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
-import * as Y from "yjs";
 
 import {
 	callout,
@@ -19,7 +17,7 @@ import {
 
 const blocks = [...starterKit, details, callout, mathematics] as const;
 
-test("peers editing blocks concurrently converge, through a JavaScript Yjs peer", async () => {
+test("peers editing blocks concurrently converge through native CRDT updates", async () => {
 	using engine = await createEngine(blocks);
 	using first = engine.parse(
 		"markdown",
@@ -27,21 +25,7 @@ test("peers editing blocks concurrently converge, through a JavaScript Yjs peer"
 	);
 	first.share(1);
 
-	// The second peer joins through a plain JavaScript Yjs document, which
-	// carries the block types and attributes it does not understand.
-	const relay = new Y.Doc();
-	Y.applyUpdate(relay, first.encodeState());
-	const roots = relay.getArray<Y.Map<unknown>>("blocks");
-	assert.equal(roots.get(0)?.get("type"), "callout");
-	assert.equal(
-		(roots.get(0)?.get("attrs") as Y.Map<unknown>).get("type"),
-		"info",
-	);
-	assert.equal(
-		(roots.get(1)?.get("attrs") as Y.Map<unknown>).get("open"),
-		true,
-	);
-	using second = engine.fromYjs(Y.encodeStateAsUpdate(relay), 2);
+	using second = engine.fromState(first.encodeState(), 2);
 	assert.deepEqual(second.toJson(), first.toJson());
 
 	first.select({ path: [0, 0], offset: 0 });
@@ -57,16 +41,13 @@ test("peers editing blocks concurrently converge, through a JavaScript Yjs peer"
 	const fromSecond = second.takeUpdates();
 	fromSecond.forEach((update) => first.applyUpdate(update));
 	fromFirst.forEach((update) => second.applyUpdate(update));
-	fromFirst.concat(fromSecond).forEach((update) =>
-		Y.applyUpdate(relay, update)
-	);
 
 	assert.deepEqual(first.toJson(), second.toJson());
 	assert.equal(
 		first.export("markdown"),
 		"> [!WARNING]\n> Careful now\n\n<details>\n<summary>Sum</summary>\n\nBody$x$\n\n</details>",
 	);
-	using third = engine.fromYjs(Y.encodeStateAsUpdate(relay), 3);
+	using third = engine.fromState(first.encodeState(), 3);
 	assert.deepEqual(third.toJson(), first.toJson());
 	assert.deepEqual(first.validate(), { rejectedBlocks: 0, waiting: false });
 });

@@ -1,5 +1,5 @@
 /// The `dart:io` example server end to end: HTTP conversion, and two peers
-/// editing one room over WebSockets with the y-sync protocol.
+/// editing one room over WebSockets with the `canvist-sync` v1 protocol.
 library;
 
 import 'dart:async';
@@ -12,15 +12,8 @@ import 'package:test/test.dart';
 
 import '../example/server.dart';
 
-/// y-sync's message type for sync messages, and its step-2 subtype.
-const _messageSync = 0;
-const _syncStep2 = 1;
-
-/// Sync step 1 with an empty state vector: "send me everything".
-final _askForEverything = Uint8List.fromList([_messageSync, 0, 1, 0]);
-
-/// A peer that joins a room the way y-websocket clients do, holding its
-/// copy of the document in a canvist [Doc].
+/// A peer that joins a room over `canvist-sync` v1, holding its copy of the
+/// document in a canvist [Doc].
 final class Peer {
   Peer._(this._socket, this._engine, this._clientId);
 
@@ -34,7 +27,7 @@ final class Peer {
     peer._socket.listen(
       (data) => peer._receive(Uint8List.fromList(data as List<int>)),
     );
-    peer._socket.add(_askForEverything);
+    peer._socket.add(Engine.joinMessage());
 
     return peer;
   }
@@ -48,10 +41,7 @@ final class Peer {
       return;
     }
 
-    // Before joining, only the server's answer to "everything" matters.
-    if (message[0] == _messageSync && message[1] == _syncStep2) {
-      this.doc = _engine.fromYjs(_payload(message), clientId: _clientId);
-    }
+    this.doc = _engine.joinSync(message, clientId: _clientId);
   }
 
   /// Type [text] at the start of top-level block [block] and send it.
@@ -62,26 +52,6 @@ final class Peer {
   }
 
   Future<void> close() => _socket.close();
-}
-
-/// The update in a sync step 2 message: `[0, 1, length, ...bytes]` with a
-/// lib0 varint length.
-Uint8List _payload(Uint8List message) {
-  var offset = 2;
-  var length = 0;
-  var shift = 0;
-
-  while (true) {
-    final byte = message[offset++];
-    length |= (byte & 0x7f) << shift;
-    shift += 7;
-
-    if (byte < 0x80) {
-      break;
-    }
-  }
-
-  return Uint8List.sublistView(message, offset, offset + length);
 }
 
 Future<void> _until(bool Function() condition, String what) async {
@@ -134,7 +104,7 @@ void main() {
     expect(unknown, 400);
   });
 
-  test('peers edit one room through the y-sync endpoint', () async {
+  test('peers edit one room through the canvist-sync endpoint', () async {
     final alice = await Peer.connect(at('/sync/notes', 'ws'), engine, 21);
     final bob = await Peer.connect(at('/sync/notes', 'ws'), engine, 22);
     addTearDown(alice.close);

@@ -22,7 +22,7 @@
 
 # @canvist/collab
 
-canvist documents as Yjs peers, for Node, Deno, Bun, and Workers: join shared state, merge updates from other peers, and serve y-websocket's sync protocol, with the same typed commands as [`@canvist/headless`](../canvist-headless). Browser editors in the same room join with `@canvist/web/collab`.
+canvist documents as native `canvist_crdt` peers, for Node, Deno, Bun, and Workers: join shared state, merge updates from other peers, and serve the `canvist-sync` v1 binary sync protocol, with the same typed commands as [`@canvist/headless`](../canvist-headless). Browser editors in the same room join with `@canvist/web/collab`.
 
 ```sh
 npm install @canvist/collab
@@ -34,7 +34,7 @@ import { createEngine } from "@canvist/collab";
 const engine = await createEngine();
 using server = engine.parse("markdown", "Hello world");
 server.share(1);
-using peer = engine.fromYjs(server.encodeState(), 2);
+using peer = engine.fromState(server.encodeState(), 2);
 peer.selectAll();
 peer.commands.toggleBold();
 peer.takeUpdates().forEach((update) => server.applyUpdate(update));
@@ -43,11 +43,11 @@ server.export("html"); // "<p><strong>Hello world</strong></p>"
 
 `createEngine` returns a `CollabEngine`, whose documents are `CollabDoc`s: everything a `@canvist/headless` document does, plus these calls.
 
-- **Peers:** `share(clientId)`, `encodeState()`, `stateVector()`, `encodeDiff(stateVector)`, `takeUpdates()`, and `applyUpdate(update)`. `engine.fromYjs(state, clientId)` joins from a state.
-- **Sync server:** `syncStart()` greets a connection, `receiveSync(message)` returns `{ reply, broadcast, changed }`, and `flushSync()` sends the server's own changes. [`examples/server`](./examples/server) serves `POST /convert` and a `/sync/:room` WebSocket in a few lines, and is tested against real Yjs clients.
-- **Checks:** `validate()` reports shared blocks the schema rejected, and updates still waiting for earlier ones.
+- **Peers:** `share(clientId)`, `encodeState()`, `stateVector()`, `encodeDiff(stateVector)`, `takeUpdates()`, and `applyUpdate(update)`. `engine.fromState(state, clientId)` joins from encoded state.
+- **Sync server & clients:** `syncStart()` greets a connection, `receiveSync(message)` returns `{ reply, broadcast, changed }`, `flushSync()` sends the server's own changes, and `engine.joinMessage()` / `engine.joinSync(message, clientId)` join a room with no local state. [`examples/server`](./examples/server) serves `POST /convert` and a `/sync/:room` WebSocket in a few lines.
+- **Checks:** `validate()` reports shared blocks the schema rejected, and updates still waiting for earlier causal dependencies.
 
-Yjs adds about 190 KB, gzipped, to the module, so use `@canvist/headless` for documents that don't collaborate. A collaborator's keystroke costs about 4.6 µs in Node at 10,000 paragraphs; `node bench/overhead.ts` reproduces it.
+Use `@canvist/headless` for documents that don't collaborate so you only ship the CRDT WebAssembly module where collaboration is needed. Run `node bench/overhead.ts` to measure local command and sync overhead.
 
 ## Every other extension
 

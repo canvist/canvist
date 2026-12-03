@@ -97,7 +97,7 @@ model.view.editor.load(DocFormat.JSON, json)
 
 ## 5. Collaborate
 
-Editors are Yjs peers. Share one document, join it from another editor, and send each editor's updates to the other over whatever transport you use:
+Editors are native CRDT peers. Share one document, join it from another editor, and send each editor's updates to the other over whatever transport you use:
 
 ```kotlin
 alice.editor.share(1uL)
@@ -110,7 +110,7 @@ alice.onChange = { change ->
 }
 ```
 
-For a y-websocket server such as [canvist Sync](../cloud/sync.md), use `syncStart()`, `receiveSync(message)`, and `flushSync()` instead. See [Collaboration](../guides/collaboration.md).
+For a `canvist-sync` server such as [canvist Sync](../cloud/sync.md), use `syncStart()`, `receiveSync(message)`, and `flushSync()` instead. See [Collaboration](../guides/collaboration.md).
 
 ## Next steps
 

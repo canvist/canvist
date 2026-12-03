@@ -197,7 +197,7 @@ void main() {
     final a = await media();
     final b = await media(client: 2);
     final first = a.engine.parse(Format.text, 'one\ntwo')..share(1);
-    final second = b.engine.fromYjs(first.encodeState(), clientId: 2);
+    final second = b.engine.fromState(first.encodeState(), clientId: 2);
 
     first
       ..select(const Position([0], 3))

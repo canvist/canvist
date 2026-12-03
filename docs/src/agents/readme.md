@@ -16,7 +16,7 @@ canvist hasn't had its first release, so nothing is on a package registry yet. D
 | Browser editor                 | Build `packages/canvist-web` and install the tarball ([how](../quick-start/web.md)): `createEditor`    | Yes           |
 | Server-side rendering          | `@canvist/ssr` ([how](../quick-start/ssr.md))                                                          | Yes           |
 | Node, Deno, Bun, Workers       | Build `packages/canvist-headless` and install the tarball ([how](../quick-start/server-typescript.md)) | Yes           |
-| Yjs collaboration on a server  | `@canvist/collab` ([how](../guides/collaboration.md))                                                  | Yes           |
+| CRDT collaboration on a server | `@canvist/collab` ([how](../guides/collaboration.md))                                                  | Yes           |
 | Canvas scenes on a server      | `@canvist/scene` ([how](../quick-start/canvas.md))                                                     | Yes           |
 | Design canvas                  | `@canvist/canvas` ([how](../quick-start/canvas.md))                                                    | Yes           |
 | Flutter                        | Git dependency on `platforms/flutter`: `CanvistEditor` ([how](../quick-start/flutter.md))              | Yes           |
@@ -226,7 +226,7 @@ Give the model the document as Markdown or JSON, and the positions it needs, so 
 
 ## 6. Common pitfalls
 
-- **Inventing packages.** Check section 1. `@canvist/headless` has no Yjs: collaboration calls such as `share`, `receiveSync`, and `fromYjs` are on `@canvist/collab`, and server rendering is `@canvist/ssr`, not `@canvist/headless/ssr`.
+- **Inventing packages.** Check section 1. `@canvist/headless` has no collaboration: calls such as `share`, `receiveSync`, and `fromState` are on `@canvist/collab`, and server rendering is `@canvist/ssr`, not `@canvist/headless/ssr`.
 - **Byte offsets.** Offsets count UTF-16 code units in every language, including Rust. An emoji is two units. Convert with `text[..byte].encode_utf16().count()` in Rust.
 - **Flat positions in nested blocks.** Text inside a list item lives at `[list, item, 0]`, not `[list]`. Selecting a container fails with `invalidPosition`.
 - **Running commands without a selection.** Commands apply to the selection. A new document's selection is at its start, which is rarely what you want.

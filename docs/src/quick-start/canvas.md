@@ -98,7 +98,7 @@ if (element !== null) {
 }
 ```
 
-Give every peer in a room **the same starting scene**. Every peer builds it the same way, so their shared states start identical, and merging them duplicates nothing. To store a live scene, keep `canvas.encodeState()` (a Yjs update) and merge it into a new canvas with `canvas.applyUpdate(state)`. Undo reverts only your own changes.
+Give every peer in a room **the same starting scene**. Every peer builds it the same way, so their shared states start identical, and merging them duplicates nothing. To store a live scene, keep `canvas.encodeState()` (a binary CRDT snapshot) and merge it into a new canvas with `canvas.applyUpdate(state)`. Undo reverts only your own changes.
 
 ## 4. Render scenes on a server
 

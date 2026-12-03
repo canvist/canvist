@@ -19,8 +19,8 @@ Send the API key as `Authorization: Bearer ck_…`. Errors are JSON with a stabl
 
 ## Sync
 
-- `GET /v1/sync/{document}?token=…` opens a y-websocket session. The token can also go in `Authorization: Bearer`.
-- `GET /v1/hocuspocus` opens a Hocuspocus session, with one token per document.
+- `GET /v1/sync/{document}?token=…` opens a single-document `canvist-sync` WebSocket session. The token can also go in `Authorization: Bearer`.
+- `GET /v1/hocuspocus` opens a multiplexed multi-document `canvist-sync` session, with one token per document.
 
 See [Sync](./sync.md) for clients, limits, pausing, and close codes.
 
@@ -48,12 +48,12 @@ It returns `{ "token": "eyJ…", "expires_at": 1792400000 }`.
 
 ## Documents
 
-| Route                         | What it does                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/documents`           | Lists documents: `{ "documents": [{ "name", "pending_updates" }] }`                                                             |
-| `GET /v1/documents/{name}`    | The document as one Yjs update. Add `?format=json`, `html`, `markdown`, or `text` to convert it. `404` if it was never written. |
-| `POST /v1/documents/{name}`   | Applies a Yjs update, as a peer would. Connected clients receive it at once. Returns `{ "changed": bool }`.                     |
-| `DELETE /v1/documents/{name}` | Deletes the document and its history, and disconnects its clients. `204`.                                                       |
+| Route                         | What it does                                                                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/documents`           | Lists documents: `{ "documents": [{ "name", "pending_updates" }] }`                                                                |
+| `GET /v1/documents/{name}`    | The document as one CRDT snapshot. Add `?format=json`, `html`, `markdown`, or `text` to convert it. `404` if it was never written. |
+| `POST /v1/documents/{name}`   | Applies a CRDT update, as a peer would. Connected clients receive it at once. Returns `{ "changed": bool }`.                       |
+| `DELETE /v1/documents/{name}` | Deletes the document and its history, and disconnects its clients. `204`.                                                          |
 
 `POST` refuses updates that break canvist's document structure with `422`, and oversized ones with `413`. Writing a new document on a full free plan returns `429` with the code `document_limit_reached`.
 

@@ -23,8 +23,8 @@
 //!   text by UTF-16 offsets into one string; the editor converts them to
 //!   model points and runs every change through its key bindings, input
 //!   rules, and history.
-//! - **Collaboration.** Documents are Yjs peers, through Yjs updates or
-//!   the y-sync protocol.
+//! - **Collaboration.** Documents are native `canvist_crdt` peers, through
+//!   binary CRDT updates or the `canvist-sync` v1 protocol.
 //!
 //! ```
 //! use std::sync::Arc;

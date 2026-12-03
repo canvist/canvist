@@ -265,7 +265,7 @@ pub struct EditorChange {
 	pub composition: bool,
 	/// Dictation's provisional text appeared, changed, or went.
 	pub dictation: bool,
-	/// The document is shared and has Yjs updates waiting in
+	/// The document is shared and has binary CRDT updates waiting in
 	/// [`Editor::take_updates`](crate::Editor::take_updates).
 	pub updates: bool,
 }
@@ -291,7 +291,7 @@ impl EditorChange {
 }
 
 /// What to send after [`Editor::receive_sync`](crate::Editor::receive_sync)
-/// handled a y-sync message.
+/// handled a `canvist-sync` v1 message.
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
 pub struct SyncReply {
 	/// Messages for the connection the message came from.

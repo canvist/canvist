@@ -767,7 +767,7 @@ impl CrdtDoc {
 						stream: stream_id,
 						anchor,
 						kind,
-						attrs,
+						attrs: *attrs,
 						byte_offset: removed_offset,
 					}
 				}

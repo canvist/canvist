@@ -87,5 +87,5 @@ dart build cli
 ## Next steps
 
 - [Flutter](./flutter.md): the same package, inside a Flutter app.
-- [Collaboration](../guides/collaboration.md): serve y-websocket clients from `dart:io`.
+- [Collaboration](../guides/collaboration.md): serve `canvist-sync` v1 clients from `dart:io`.
 - [Import and export](../guides/import-export.md) JSON, HTML, Markdown, and text.
