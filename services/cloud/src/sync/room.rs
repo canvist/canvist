@@ -698,11 +698,27 @@ impl RoomState {
 			.size
 			.checked_add(self.retained_bytes)
 			.and_then(|bytes| bytes.checked_add(update.len()));
+		let at_bound = self.retained.len() >= MAX_RETAINED_UPDATES
+			|| admitted_bytes.is_none_or(|bytes| bytes > limits.max_document_bytes);
 
-		if self.retained.len() >= MAX_RETAINED_UPDATES
-			|| admitted_bytes.is_none_or(|bytes| bytes > limits.max_document_bytes)
-		{
-			return Err(Rejected::DocumentFull);
+		if at_bound {
+			// Retained charges cover updates that are still waiting, never the
+			// document itself. An update that fits the document without them
+			// drops the queue, so one peer's operation that never integrates
+			// cannot lock the room; clients resend what was dropped on their
+			// next sync exchange.
+			let fits_document = self
+				.size
+				.checked_add(update.len())
+				.is_some_and(|bytes| bytes <= limits.max_document_bytes);
+
+			if !fits_document {
+				return Err(Rejected::DocumentFull);
+			}
+
+			self.doc.discard_pending();
+			self.retained.clear();
+			self.retained_bytes = 0;
 		}
 
 		let delta = self
@@ -869,9 +885,9 @@ mod tests {
 	}
 
 	#[test]
-	fn held_updates_count_toward_the_document_limit() {
+	fn a_byte_bound_drops_the_queue_for_an_update_that_fits_the_document() {
 		let mut source = doc(1);
-		let (block, _first) = create_block(&mut source, "a");
+		let (block, first) = create_block(&mut source, "a");
 		let second = append_text(&mut source, block, "b");
 		let third = append_text(&mut source, block, "c");
 		let room = room();
@@ -880,10 +896,162 @@ mod tests {
 			..LIMITS
 		};
 
+		// `second` waits for its prerequisite and is charged while it waits.
 		assert_eq!(apply(&room, &second, limits), Ok(false));
-		assert_eq!(apply(&room, &third, limits), Err(Rejected::DocumentFull));
-		assert!(!room.is_dirty());
-		assert_eq!(room.lock().doc.tree().children(NodeId::ROOT).count(), 0);
+		assert!(room.lock().doc.pending_count() > 0);
+
+		// The charge pushes `third` over the byte bound, but `third` fits the
+		// document by itself, so the room drops the waiting charge and admits
+		// it: `third` then waits in the freshly emptied queue.
+		assert_eq!(apply(&room, &third, limits), Ok(false));
+		assert_eq!(room.lock().doc.pending_count(), 1);
+		assert_eq!(room.lock().retained.len(), 1);
+
+		// `first` integrates what it can; the resent `second` is applied
+		// rather than dropped as a duplicate, and both edits then converge.
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert_eq!(room.lock().doc.block_text(block).as_deref(), Some("a"));
+		assert_eq!(apply(&room, &second, LIMITS), Ok(true));
+		assert_eq!(apply(&room, &third, LIMITS), Ok(false));
+		assert_eq!(room.lock().doc.block_text(block).as_deref(), Some("abc"));
+		assert_eq!(room.lock().doc.pending_count(), 0);
+		assert!(room.lock().retained.is_empty());
+	}
+
+	#[test]
+	fn a_document_that_is_itself_full_still_refuses_updates() {
+		let mut source = doc(1);
+		let (block, first) = create_block(&mut source, "a");
+		let second = append_text(&mut source, block, "b");
+		let room = room();
+
+		// A waiting operation is charged against the room.
+		assert_eq!(apply(&room, &second, LIMITS), Ok(false));
+		assert_eq!(room.lock().retained.len(), 1);
+
+		// `first` integrates and drains the charge, but the document itself is
+		// now full: an update that does not fit the document by itself is
+		// still refused, charges or not.
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert!(room.lock().retained.is_empty());
+		let limits = Limits {
+			max_document_bytes: room.lock().size + second.len() - 1,
+			..LIMITS
+		};
+		assert_eq!(apply(&room, &second, limits), Err(Rejected::DocumentFull));
+
+		// The document still has room for an update that fits.
+		let third = append_text(&mut source, block, "c");
+		let limits = Limits {
+			max_document_bytes: room.lock().size + third.len(),
+			..LIMITS
+		};
+		assert_eq!(apply(&room, &third, limits), Ok(true));
+		assert_eq!(room.lock().doc.block_text(block).as_deref(), Some("abc"));
+	}
+
+	#[test]
+	fn a_growing_waiting_set_stays_charged_within_the_bounds() {
+		// Four withheld block creations leave the room's document empty, so
+		// updates on those blocks wait; `first_z` is later delivered inside a
+		// swap update that also carries a new waiting operation.
+		let mut source = doc(1);
+		let (block_x, first_x) = create_block(&mut source, "x");
+		let (block_y, first_y) = create_block(&mut source, "y");
+		let (block_z, first_z) = create_block(&mut source, "z");
+		let (block_w, first_w) = create_block(&mut source, "w");
+		let mut writer = doc(2);
+		writer.apply_update(&first_x).expect("applies");
+		let big_x = append_text(&mut writer, block_x, &"A".repeat(2_000));
+		writer.apply_update(&first_y).expect("applies");
+		let small_y = append_text(&mut writer, block_y, "s");
+		writer.apply_update(&first_z).expect("applies");
+		let small_z = append_text(&mut writer, block_z, "t");
+		writer.apply_update(&first_w).expect("applies");
+		let big_w = append_text(&mut writer, block_w, &"B".repeat(2_000));
+		let big_x2 = append_text(&mut writer, block_x, &"C".repeat(1_000));
+		let swap = canvist_crdt::merge_updates(&[&first_z, &big_w], DecodeLimits::relay_default())
+			.expect("merges");
+
+		let room = room();
+		let mut charged = 0usize;
+
+		// A small waiting operation is charged by its own bytes.
+		assert_eq!(apply(&room, &small_y, LIMITS), Ok(false));
+		charged += small_y.len();
+		// A large waiting operation is charged too.
+		assert_eq!(apply(&room, &big_x, LIMITS), Ok(false));
+		charged += big_x.len();
+		// Integrating one small waiting operation does not release the charge
+		// of the large operation that still waits.
+		assert_eq!(apply(&room, &first_y, LIMITS), Ok(true));
+		charged += first_y.len();
+		assert_eq!(room.lock().doc.pending_count(), 1);
+		assert_eq!(room.lock().retained_bytes, charged);
+		let state = room.lock();
+		assert!(state.retained.len() <= MAX_RETAINED_UPDATES);
+		assert!(state.size + state.retained_bytes <= LIMITS.max_document_bytes);
+		drop(state);
+
+		// Another small waiting operation and a second large one.
+		assert_eq!(apply(&room, &small_z, LIMITS), Ok(false));
+		charged += small_z.len();
+		assert_eq!(apply(&room, &big_x2, LIMITS), Ok(false));
+		charged += big_x2.len();
+		// The swap integrates one small waiting operation and adds one large
+		// waiting operation, and it is charged by its own bytes all the same.
+		assert_eq!(apply(&room, &swap, LIMITS), Ok(true));
+		charged += swap.len();
+		assert_eq!(room.lock().doc.pending_count(), 3);
+
+		let state = room.lock();
+		assert_eq!(state.retained_bytes, charged);
+		assert_eq!(state.retained.len(), 6);
+		// The charges never exceed the room's two bounds.
+		assert!(state.retained.len() <= MAX_RETAINED_UPDATES);
+		assert!(state.size + state.retained_bytes <= LIMITS.max_document_bytes);
+		drop(state);
+
+		// Delivering the remaining prerequisites drains the queue and
+		// releases every charge.
+		assert_eq!(apply(&room, &first_x, LIMITS), Ok(true));
+		assert_eq!(apply(&room, &first_w, LIMITS), Ok(true));
+		assert_eq!(room.lock().doc.pending_count(), 0);
+		assert!(room.lock().retained.is_empty());
+		assert_eq!(room.lock().retained_bytes, 0);
+	}
+
+	#[test]
+	fn honest_updates_are_admitted_past_the_retained_bound() {
+		let mut attacker = doc(1);
+		let (block, _first) = create_block(&mut attacker, "a");
+		let orphan = append_text(&mut attacker, block, "b");
+		let room = room();
+
+		// One operation whose prerequisite is never sent parks in the pending
+		// queue, and the room charges every later update while it waits.
+		assert_eq!(apply(&room, &orphan, LIMITS), Ok(false));
+		assert!(room.lock().doc.pending_count() > 0);
+
+		// Honest in-order edits that integrate at once must all be admitted,
+		// and the room's charges must stay within its two bounds throughout.
+		let mut honest = doc(2);
+		for _ in 0..MAX_RETAINED_UPDATES + 10 {
+			let (_, update) = create_block(&mut honest, "edit");
+			assert_eq!(apply(&room, &update, LIMITS), Ok(true));
+
+			let state = room.lock();
+			assert!(state.retained.len() <= MAX_RETAINED_UPDATES);
+			assert!(state.size + state.retained_bytes <= LIMITS.max_document_bytes);
+		}
+
+		// The room keeps admitting afterwards, and every honest edit is intact.
+		let (_, update) = create_block(&mut honest, "after");
+		assert_eq!(apply(&room, &update, LIMITS), Ok(true));
+		assert_eq!(
+			room.lock().doc.tree().children(NodeId::ROOT).count(),
+			MAX_RETAINED_UPDATES + 11
+		);
 	}
 
 	#[test]
@@ -936,19 +1104,29 @@ mod tests {
 			..LIMITS
 		};
 
+		// Another peer's waiting update is charged against the room.
 		assert_eq!(apply(&room, &second, limits), Ok(false));
 		assert!(room.lock().doc.pending_count() > 0);
-		assert_eq!(apply(&room, &third, limits), Err(Rejected::DocumentFull));
 
+		// The charge pushes `third` over the byte bound, but `third` fits the
+		// document by itself, so the room drops the queue and its charges and
+		// admits it; `third` then waits in the emptied queue.
+		assert_eq!(apply(&room, &third, limits), Ok(false));
+		assert_eq!(room.lock().doc.pending_count(), 1);
+		assert_eq!(room.lock().retained.len(), 1);
+
+		// The dropped update comes back and everything converges.
 		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert_eq!(room.lock().doc.block_text(block).as_deref(), Some("a"));
+		assert_eq!(apply(&room, &second, LIMITS), Ok(true));
+		assert_eq!(apply(&room, &third, LIMITS), Ok(false));
 		assert!(room.lock().retained.is_empty());
 		assert_eq!(room.lock().doc.pending_count(), 0);
-		assert_eq!(apply(&room, &third, LIMITS), Ok(true));
 		assert_eq!(room.lock().doc.block_text(block).as_deref(), Some("abc"));
 	}
 
 	#[test]
-	fn tiny_updates_hit_the_room_count_limit_even_across_peers() {
+	fn tiny_updates_at_the_count_bound_drop_the_queue_and_keep_admitting() {
 		let mut source = doc(1);
 		let (block, _first) = create_block(&mut source, "x");
 		let room = room();
@@ -957,15 +1135,14 @@ mod tests {
 
 		for index in 0..MAX_RETAINED_UPDATES + 10 {
 			let update = append_text(&mut source, block, "y");
-			let expected = if index < MAX_RETAINED_UPDATES {
-				Ok(false)
-			} else {
-				Err(Rejected::DocumentFull)
-			};
 			assert_eq!(
 				room.apply(Some(index as u64), &editor, &update, LIMITS),
-				expected
+				Ok(false)
 			);
+
+			let state = room.lock();
+			assert!(state.retained.len() <= MAX_RETAINED_UPDATES);
+			assert!(state.size + state.retained_bytes <= LIMITS.max_document_bytes);
 
 			if index == 0 {
 				replay = update;
@@ -973,8 +1150,37 @@ mod tests {
 		}
 
 		assert_eq!(apply(&room, &replay, LIMITS), Ok(false));
-		assert_eq!(room.lock().retained.len(), MAX_RETAINED_UPDATES);
 		assert!(!room.is_dirty());
+	}
+
+	#[tokio::test]
+	async fn a_stored_waiting_update_loads_with_the_same_bounds_and_recovery() {
+		let mut source = doc(1);
+		let (block, first) = create_block(&mut source, "a");
+		let second = append_text(&mut source, block, "b");
+		let key = DocumentKey {
+			project: ProjectId::new("prj_test"),
+			environment: Environment::parse("test").expect("environment"),
+			name: DocumentName::parse("test").expect("name"),
+		};
+		let store = Store::memory();
+		store.append(&key, &second).await.expect("append");
+
+		let room = Room::new(key);
+		room.load(&store).await.expect("loads");
+		{
+			let state = room.lock();
+			assert!(state.doc.pending_count() > 0);
+			assert_eq!(state.retained.len(), 1);
+			assert!(state.retained.len() <= MAX_RETAINED_UPDATES);
+		}
+
+		// The loaded room recovers the same way: `first` integrates and the
+		// queue drains, releasing the stored charge.
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert_eq!(room.lock().doc.block_text(block).as_deref(), Some("ab"));
+		assert_eq!(room.lock().doc.pending_count(), 0);
+		assert!(room.lock().retained.is_empty());
 	}
 
 	#[test]
