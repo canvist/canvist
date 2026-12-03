@@ -1,0 +1,124 @@
+//! Compact sorting helpers that delegate to `std` on native targets and use a
+//! small comparator-erased heapsort on `wasm32` to avoid `driftsort`/`quicksort`
+//! monomorphization bloat in WebAssembly bundles.
+
+use std::cmp::Ordering;
+
+/// Sort `slice` in ascending order without preserving equal-element order.
+pub fn sort_unstable<T: Ord>(slice: &mut [T]) {
+	#[cfg(not(target_arch = "wasm32"))]
+	slice.sort_unstable();
+
+	#[cfg(target_arch = "wasm32")]
+	heapsort_by(slice, &mut Ord::cmp);
+}
+
+/// Sort `slice` using `compare` without preserving equal-element order.
+pub fn sort_unstable_by<T, F>(slice: &mut [T], compare: F)
+where
+	F: FnMut(&T, &T) -> Ordering,
+{
+	#[cfg(not(target_arch = "wasm32"))]
+	slice.sort_unstable_by(compare);
+
+	#[cfg(target_arch = "wasm32")]
+	{
+		let mut compare = compare;
+		heapsort_by(slice, &mut compare);
+	}
+}
+
+/// Sort `slice` by an extracted key without preserving equal-element order.
+pub fn sort_unstable_by_key<T, K, F>(slice: &mut [T], key: F)
+where
+	K: Ord,
+	F: FnMut(&T) -> K,
+{
+	#[cfg(not(target_arch = "wasm32"))]
+	slice.sort_unstable_by_key(key);
+
+	#[cfg(target_arch = "wasm32")]
+	{
+		let mut key = key;
+		heapsort_by(slice, &mut |left, right| key(left).cmp(&key(right)));
+	}
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn heapsort_by<T>(slice: &mut [T], compare: &mut dyn FnMut(&T, &T) -> Ordering) {
+	let len = slice.len();
+
+	if len < 2 {
+		return;
+	}
+
+	for start in (0..len / 2).rev() {
+		sift_down(slice, start, len, compare);
+	}
+
+	for end in (1..len).rev() {
+		slice.swap(0, end);
+		sift_down(slice, 0, end, compare);
+	}
+}
+
+/// Restore the max-heap invariant below `root` within `slice[..end]`.
+///
+/// Kept iterative with a type-erased comparator so `wasm32` bundles emit one
+/// small loop per element type instead of full `driftsort` trees.
+#[cfg(any(target_arch = "wasm32", test))]
+fn sift_down<T>(
+	slice: &mut [T],
+	mut root: usize,
+	end: usize,
+	compare: &mut dyn FnMut(&T, &T) -> Ordering,
+) {
+	loop {
+		let left = root * 2 + 1;
+
+		if left >= end {
+			break;
+		}
+
+		let right = left + 1;
+		let largest = if right < end && compare(&slice[left], &slice[right]) == Ordering::Less {
+			right
+		} else {
+			left
+		};
+
+		if compare(&slice[root], &slice[largest]) != Ordering::Less {
+			break;
+		}
+
+		slice.swap(root, largest);
+		root = largest;
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	const SAMPLE_COUNT: usize = 257;
+	const LCG_MUL: u64 = 6_364_136_223_846_793_005;
+	const LCG_SHIFT: u32 = 48;
+	const VALUE_MOD: u16 = 64;
+
+	#[test]
+	fn heapsort_matches_std_sorting() {
+		let mut state = 0xfeed_face_cafe_babe_u64;
+		let mut data = Vec::with_capacity(SAMPLE_COUNT);
+
+		for _ in 0..SAMPLE_COUNT {
+			state = state.wrapping_mul(LCG_MUL).wrapping_add(1);
+			data.push((state >> LCG_SHIFT) as u16 % VALUE_MOD);
+		}
+
+		let mut expected = data.clone();
+		expected.sort_unstable();
+
+		heapsort_by(&mut data, &mut Ord::cmp);
+		assert_eq!(data, expected);
+	}
+}

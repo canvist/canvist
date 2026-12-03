@@ -116,6 +116,7 @@ mod prop;
 mod scene;
 mod schema;
 mod shape;
+pub mod sort;
 mod step;
 mod transaction;
 

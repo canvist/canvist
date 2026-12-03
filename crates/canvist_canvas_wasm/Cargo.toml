@@ -23,16 +23,17 @@ canvist_core = { workspace = true }
 canvist_extensions = { workspace = true, features = ["starter-kit"] }
 canvist_layout = { workspace = true, features = ["parley", "ink", "kinetic", "tables", "theme-extensions"] }
 canvist_model = { workspace = true }
-canvist_paint = { workspace = true, features = ["cpu", "gpu"] }
+canvist_paint = { workspace = true, features = ["gpu"] }
 canvist_scene = { workspace = true }
 js-sys = { workspace = true, features = ["std"] }
 kurbo = { workspace = true, features = ["std"] }
+rustc-hash = { workspace = true }
 serde_json = { workspace = true, features = ["alloc"] }
 thiserror = { workspace = true }
 vello = { version = "^0.11", default-features = false, features = ["wgpu"] }
 wasm-bindgen = { workspace = true, features = ["std"] }
 wasm-bindgen-futures = { workspace = true, features = ["std"] }
-web-sys = { workspace = true, features = ["std", "CanvasRenderingContext2d", "HtmlCanvasElement", "ImageData", "console"] }
+web-sys = { workspace = true, features = ["std", "CanvasGradient", "CanvasRenderingContext2d", "CanvasWindingRule", "Document", "HtmlCanvasElement", "ImageData", "Window", "console"] }
 wgpu = { version = "^30", default-features = false, features = ["std", "wgsl", "webgpu"] }
 
 [lints]

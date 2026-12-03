@@ -397,17 +397,18 @@ fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, Scen
 	let mut keyed: Vec<_> = depths
 		.into_iter()
 		.zip(records)
-		.map(|(depth, record)| {
+		.enumerate()
+		.map(|(index, (depth, record))| {
 			let Depth::Complete(depth) = depth else {
 				unreachable!("all parent depths have been resolved");
 			};
 
-			(depth, record)
+			(depth, index, record)
 		})
 		.collect();
-	keyed.sort_by_key(|(depth, _)| *depth);
+	crate::sort::sort_unstable_by_key(&mut keyed, |&(depth, index, _)| (depth, index));
 
-	Ok(keyed.into_iter().map(|(_, record)| record).collect())
+	Ok(keyed.into_iter().map(|(_, _, record)| record).collect())
 }
 
 #[cfg(test)]

@@ -13,6 +13,8 @@
 )]
 
 mod app;
+#[cfg(target_arch = "wasm32")]
+mod canvas2d;
 pub mod demo;
 #[cfg(target_arch = "wasm32")]
 mod render;

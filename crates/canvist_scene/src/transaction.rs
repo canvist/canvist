@@ -69,7 +69,7 @@ impl TouchedSet {
 			}
 			Self::Large(set) => set.into_iter().filter(|&id| scene.contains(id)).collect(),
 		};
-		touched.sort_unstable();
+		crate::sort::sort_unstable(&mut touched);
 		touched
 	}
 }
