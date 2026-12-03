@@ -108,12 +108,38 @@ impl Rooms {
 		self.lock().get(key).cloned()
 	}
 
-	/// Unload `key`'s room without persisting it, disconnecting its peers.
-	/// Used when the document is deleted.
-	pub fn discard(&self, key: &DocumentKey) {
-		if let Some(room) = self.lock().remove(key) {
+	/// Close and unload `key`'s room without persisting it, waiting for
+	/// any persistence in progress, then delete the document from the
+	/// store while holding the room's persist lock.
+	pub async fn delete(&self, key: &DocumentKey) -> Result<bool, StoreError> {
+		loop {
+			let Some(room) = self.get(key) else {
+				return self.store.delete(key).await;
+			};
+
+			let _persisting = room.lock_persisting().await;
+			let removed = self.remove_if_same(key, &room);
 			room.close();
+
+			if !removed {
+				continue;
+			}
+
+			return self.store.delete(key).await;
 		}
+	}
+
+	fn remove_if_same(&self, key: &DocumentKey, room: &Arc<Room>) -> bool {
+		let mut rooms = self.lock();
+		let same = rooms
+			.get(key)
+			.is_some_and(|loaded| Arc::ptr_eq(loaded, room));
+
+		if same {
+			rooms.remove(key);
+		}
+
+		same
 	}
 
 	/// Loaded rooms and their peers.
@@ -164,16 +190,7 @@ impl Rooms {
 		let claims: Vec<Claim<'_>> = rooms
 			.iter()
 			.filter(|room| room.is_dirty())
-			.filter_map(|room| {
-				let guard = room.try_claim()?;
-				let (pending, rows) = room.take_rows();
-				Some(Claim {
-					room,
-					_guard: guard,
-					pending,
-					rows,
-				})
-			})
+			.filter_map(Self::claim_for_flush)
 			.collect();
 
 		if claims.is_empty() {
@@ -212,6 +229,27 @@ impl Rooms {
 		stream::iter(claims)
 			.for_each_concurrent(FLUSH_CONCURRENCY, |claim| self.compact_if_due(claim))
 			.await;
+	}
+
+	fn claim_for_flush(room: &Arc<Room>) -> Option<Claim<'_>> {
+		let guard = room.try_claim()?;
+
+		if room.is_closed() {
+			return None;
+		}
+
+		let (pending, rows) = room.take_rows();
+
+		if rows.is_empty() {
+			return None;
+		}
+
+		Some(Claim {
+			room,
+			_guard: guard,
+			pending,
+			rows,
+		})
 	}
 
 	async fn compact_if_due(&self, claim: Claim<'_>) {
@@ -279,5 +317,269 @@ impl Rooms {
 		if let Some(changes) = room.take_changes() {
 			self.webhooks.notify(room.key(), &changes);
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use std::time::Duration;
+
+	use canvist_collab::keys;
+	use yrs::Array;
+	use yrs::Doc;
+	use yrs::MapPrelim;
+	use yrs::Transact;
+	use yrs::Update;
+	use yrs::updates::decoder::Decode;
+
+	use super::*;
+	use crate::names::DocumentName;
+	use crate::names::Environment;
+	use crate::names::ProjectId;
+	use crate::sync::room::Limits;
+
+	const ONE_MIB: usize = 1024 * 1024;
+	const SIXTEEN_MIB: usize = 16 * ONE_MIB;
+	const LIMITS: Limits = Limits {
+		max_update_bytes: ONE_MIB,
+		max_document_bytes: SIXTEEN_MIB,
+	};
+	const COMPACT_IMMEDIATELY: usize = 1;
+	const FIRST_CLIENT: u64 = 1;
+	const SECOND_CLIENT: u64 = 2;
+	const EXTRA_IDLE_SECS: u64 = 1;
+	const SETTLE_YIELDS: usize = 8;
+
+	fn doc_key(name: &str) -> DocumentKey {
+		DocumentKey {
+			project: ProjectId::new("prj_test"),
+			environment: Environment::parse("test").expect("environment"),
+			name: DocumentName::parse(name).expect("name"),
+		}
+	}
+
+	fn setup() -> (Store, Arc<Rooms>, crate::sync::WebhookWorker) {
+		let store = Store::memory();
+		let (webhooks, worker) = Webhooks::start(store.clone(), false);
+		let rooms = Arc::new(Rooms::new(store.clone(), SyncConfig::default(), webhooks));
+
+		(store, rooms, worker)
+	}
+
+	fn append_block(source: &Doc) -> Vec<u8> {
+		let blocks = source.get_or_insert_array(keys::ROOT);
+		let mut txn = source.transact_mut();
+		blocks.push_back(&mut txn, MapPrelim::default());
+
+		txn.encode_update_v1()
+	}
+
+	fn stored_blocks(stored: &crate::store::StoredDocument) -> u32 {
+		let parts: Vec<&[u8]> = stored
+			.snapshot
+			.iter()
+			.chain(&stored.updates)
+			.map(Vec::as_slice)
+			.collect();
+		let merged = yrs::merge_updates_v1(&parts).expect("merges");
+		let doc = Doc::new();
+		doc.transact_mut()
+			.apply_update(Update::decode_v1(&merged).expect("decodes"))
+			.expect("applies");
+
+		doc.get_or_insert_array(keys::ROOT).len(&doc.transact())
+	}
+
+	async fn seed_stored_document(rooms: &Rooms, key: &DocumentKey, source: &Doc) -> Arc<Room> {
+		let editor: Arc<str> = Arc::from("writer");
+		let (room, membership) = rooms.join(key).await.expect("joins");
+		assert!(
+			room.apply(
+				Some(membership.peer),
+				&editor,
+				&append_block(source),
+				LIMITS
+			)
+			.expect("applies")
+		);
+		room.leave(membership.peer);
+		rooms.tick(Instant::now()).await;
+
+		room
+	}
+
+	async fn yield_until_settled() {
+		for _ in 0..SETTLE_YIELDS {
+			tokio::task::yield_now().await;
+		}
+	}
+
+	#[tokio::test]
+	async fn delete_excludes_inflight_flush_and_refuses_later_writes() {
+		let (store, rooms, _worker) = setup();
+		let key = doc_key("flush-race");
+		let source = Doc::with_client_id(FIRST_CLIENT);
+		let editor: Arc<str> = Arc::from("writer");
+		let room = seed_stored_document(&rooms, &key, &source).await;
+
+		assert!(!store.load(&key).await.expect("loads").is_empty());
+		assert!(
+			room.apply(None, &editor, &append_block(&source), LIMITS)
+				.expect("applies")
+		);
+
+		let claim = room.try_claim().expect("flush claims room");
+		let (_pending, rows) = room.take_rows();
+		let delete_task = tokio::spawn({
+			let rooms = Arc::clone(&rooms);
+			let key = key.clone();
+			async move { rooms.delete(&key).await }
+		});
+
+		yield_until_settled().await;
+		assert!(
+			!delete_task.is_finished(),
+			"delete waits for the in-flight flush claim"
+		);
+
+		let batch: Vec<(&DocumentKey, &[u8])> =
+			rows.iter().map(|row| (&key, row.as_slice())).collect();
+		store.append_batch(&batch).await.expect("appends");
+		room.compact(&store).await.expect("compacts");
+		drop(claim);
+
+		assert!(delete_task.await.expect("joins").expect("deletes"));
+		assert!(store.load(&key).await.expect("loads").is_empty());
+
+		// Even if a stale peer applies after close, no later flush, persist,
+		// or compaction may recreate the deleted document.
+		let _ = room.apply(None, &editor, &append_block(&source), LIMITS);
+		rooms.flush(&[Arc::clone(&room)]).await;
+		room.compact(&store).await.expect("compact is a no-op");
+		room.persist(&store, COMPACT_IMMEDIATELY, true)
+			.await
+			.expect("persist is a no-op");
+
+		let after = store.load(&key).await.expect("loads");
+		assert!(after.snapshot.is_none());
+		assert!(after.updates.is_empty());
+	}
+
+	#[tokio::test]
+	async fn delete_excludes_inflight_eviction_and_refuses_later_eviction() {
+		let (store, rooms, _worker) = setup();
+		let key = doc_key("evict-race");
+		let source = Doc::with_client_id(FIRST_CLIENT);
+		let editor: Arc<str> = Arc::from("writer");
+		let room = seed_stored_document(&rooms, &key, &source).await;
+
+		assert!(
+			room.apply(None, &editor, &append_block(&source), LIMITS)
+				.expect("applies")
+		);
+
+		let persisting = room.lock_persisting().await;
+		let (_pending, rows) = room.take_rows();
+		let delete_task = tokio::spawn({
+			let rooms = Arc::clone(&rooms);
+			let key = key.clone();
+			async move { rooms.delete(&key).await }
+		});
+
+		yield_until_settled().await;
+		assert!(
+			!delete_task.is_finished(),
+			"delete waits for the in-flight eviction persist"
+		);
+
+		let batch: Vec<(&DocumentKey, &[u8])> =
+			rows.iter().map(|row| (&key, row.as_slice())).collect();
+		let appended = store.append_batch(&batch).await.expect("appends");
+
+		if let Some(appended_rows) = appended.get(&key) {
+			room.record_rows(*appended_rows);
+		}
+
+		room.compact(&store).await.expect("compacts");
+		drop(persisting);
+
+		assert!(delete_task.await.expect("joins").expect("deletes"));
+		assert!(store.load(&key).await.expect("loads").is_empty());
+
+		// An eviction snapshotted before the delete that runs afterwards must
+		// neither write to the store nor evict a reopened room.
+		let _ = room.apply(None, &editor, &append_block(&source), LIMITS);
+		rooms.evict(&room).await;
+
+		let after = store.load(&key).await.expect("loads");
+		assert!(after.snapshot.is_none());
+		assert!(after.updates.is_empty());
+	}
+
+	#[tokio::test]
+	async fn snapshotted_eviction_after_delete_leaves_store_empty() {
+		let (store, rooms, _worker) = setup();
+		let key = doc_key("evict-after-delete");
+		let source = Doc::with_client_id(FIRST_CLIENT);
+		let editor: Arc<str> = Arc::from("writer");
+		let stale = seed_stored_document(&rooms, &key, &source).await;
+
+		assert!(
+			stale
+				.apply(None, &editor, &append_block(&source), LIMITS)
+				.expect("applies")
+		);
+		assert!(rooms.delete(&key).await.expect("deletes"));
+
+		rooms.evict(&stale).await;
+
+		let after = store.load(&key).await.expect("loads");
+		assert!(after.snapshot.is_none());
+		assert!(after.updates.is_empty());
+	}
+
+	#[tokio::test]
+	async fn reopening_a_deleted_document_starts_empty_and_persists() {
+		let (store, rooms, _worker) = setup();
+		let key = doc_key("reopen");
+		let first = Doc::with_client_id(FIRST_CLIENT);
+		let original = seed_stored_document(&rooms, &key, &first).await;
+
+		assert!(rooms.delete(&key).await.expect("deletes"));
+		assert!(store.load(&key).await.expect("loads").is_empty());
+
+		let (reopened, membership) = rooms.join(&key).await.expect("rejoins");
+		assert!(!Arc::ptr_eq(&original, &reopened));
+		assert!(!reopened.is_closed());
+		assert_eq!(reopened.encode_state(), Update::EMPTY_V1);
+
+		let second = Doc::with_client_id(SECOND_CLIENT);
+		let editor: Arc<str> = Arc::from("writer");
+		assert!(
+			reopened
+				.apply(
+					Some(membership.peer),
+					&editor,
+					&append_block(&second),
+					LIMITS
+				)
+				.expect("applies")
+		);
+		reopened.leave(membership.peer);
+
+		rooms.tick(Instant::now()).await;
+		let flushed = store.load(&key).await.expect("loads");
+		assert_eq!(flushed.updates.len(), 1);
+		assert_eq!(stored_blocks(&flushed), 1);
+
+		let after_idle =
+			Instant::now() + rooms.config().idle_eviction + Duration::from_secs(EXTRA_IDLE_SECS);
+		rooms.tick(after_idle).await;
+
+		let compacted = store.load(&key).await.expect("loads");
+		assert!(compacted.snapshot.is_some());
+		assert!(compacted.updates.is_empty());
+		assert_eq!(stored_blocks(&compacted), 1);
+		assert!(rooms.get(&key).is_none());
 	}
 }

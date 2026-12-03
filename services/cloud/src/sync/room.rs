@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -101,6 +102,7 @@ pub struct Room {
 	fanout: broadcast::Sender<Fanout>,
 	loaded: OnceCell<()>,
 	persisting: tokio::sync::Mutex<()>,
+	closed: AtomicBool,
 	next_peer: AtomicU64,
 	peers: AtomicUsize,
 }
@@ -173,6 +175,7 @@ impl Room {
 			fanout,
 			loaded: OnceCell::new(),
 			persisting: tokio::sync::Mutex::new(()),
+			closed: AtomicBool::new(false),
 			next_peer: AtomicU64::new(1),
 			peers: AtomicUsize::new(0),
 		}
@@ -375,9 +378,23 @@ impl Room {
 		});
 	}
 
-	/// Disconnect every peer, as when the document is deleted.
+	/// Mark the room closed and disconnect every peer, as when the document
+	/// is deleted. A closed room never persists to the store again.
 	pub fn close(&self) {
+		self.closed.store(true, Ordering::Release);
+
+		{
+			let mut state = self.lock();
+			state.pending.clear();
+			state.changes = None;
+		}
+
 		let _ = self.fanout.send(Fanout::Closed);
+	}
+
+	/// Whether the room has been closed.
+	pub fn is_closed(&self) -> bool {
+		self.closed.load(Ordering::Acquire)
 	}
 
 	/// Whether the room has had no peers for at least `ttl`.
@@ -389,7 +406,7 @@ impl Room {
 
 	/// Whether changes are waiting to be persisted.
 	pub fn is_dirty(&self) -> bool {
-		!self.lock().pending.is_empty()
+		!self.is_closed() && !self.lock().pending.is_empty()
 	}
 
 	/// The changes due for a webhook: quiet for `debounce`, or pending for
@@ -400,6 +417,10 @@ impl Room {
 		debounce: std::time::Duration,
 		max_wait: std::time::Duration,
 	) -> Option<Changes> {
+		if self.is_closed() {
+			return None;
+		}
+
 		let mut state = self.lock();
 		let due = state.changes.as_ref().is_some_and(|changes| {
 			now.duration_since(changes.last) >= debounce
@@ -410,6 +431,10 @@ impl Room {
 
 	/// Changes not yet reported by a webhook, regardless of debounce.
 	pub fn take_changes(&self) -> Option<Changes> {
+		if self.is_closed() {
+			return None;
+		}
+
 		self.lock().changes.take()
 	}
 
@@ -422,6 +447,11 @@ impl Room {
 		force_compact: bool,
 	) -> Result<(), StoreError> {
 		let _persisting = self.persisting.lock().await;
+
+		if self.is_closed() {
+			return Ok(());
+		}
+
 		let (pending, rows) = self.take_rows();
 
 		if !rows.is_empty() {
@@ -448,6 +478,11 @@ impl Room {
 		}
 
 		Ok(())
+	}
+
+	/// Wait for any persistence in progress and hold the lock until dropped.
+	pub(super) async fn lock_persisting(&self) -> tokio::sync::MutexGuard<'_, ()> {
+		self.persisting.lock().await
 	}
 
 	/// Claim the room for a batched flush, unless another persist (an
@@ -503,6 +538,10 @@ impl Room {
 	/// Fold the stored updates into a snapshot of the current state. The
 	/// caller holds the persist claim.
 	pub(super) async fn compact(&self, store: &Store) -> Result<(), StoreError> {
+		if self.is_closed() {
+			return Ok(());
+		}
+
 		let (snapshot, through) = {
 			let state = self.lock();
 			let snapshot = state
