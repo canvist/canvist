@@ -485,6 +485,7 @@ impl<'a> Reader<'a> {
 		}
 
 		let clock = self.read_var_u32()?;
+		crate::peer::check_remote_clock(clock)?;
 
 		Ok(WireOpId::new(PeerId(raw_peer), clock))
 	}

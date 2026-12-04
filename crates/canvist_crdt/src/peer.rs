@@ -15,6 +15,42 @@ use crate::error::Result;
 /// Sentinel index for absent references.
 pub const NONE_INDEX: u32 = u32::MAX;
 
+/// Exclusive upper bound on logical clocks accepted from remote operations and
+/// snapshots.
+///
+/// Reserves `64 MiB` of headroom below [`u32::MAX`] (twice the default
+/// `max_blob_bytes` decode budget) so adding a valid operation span or deriving
+/// `next_clock = frontier + 1` cannot wrap or saturate `u32`.
+pub const REMOTE_CLOCK_CEILING: u32 = u32::MAX - (64 * 1024 * 1024);
+
+/// Verify that a single remote clock lies strictly below [`REMOTE_CLOCK_CEILING`].
+pub(crate) const fn check_remote_clock(clock: u32) -> Result<()> {
+	check_remote_clock_span(clock, 1)
+}
+
+/// Verify that a remote operation covering `[clock, clock + span)` stays
+/// strictly below [`REMOTE_CLOCK_CEILING`].
+pub(crate) const fn check_remote_clock_span(clock: u32, span: u32) -> Result<()> {
+	let max_clock = (REMOTE_CLOCK_CEILING - 1) as u64;
+	let end_clock = (clock as u64) + (span.saturating_sub(1) as u64);
+
+	if end_clock > max_clock {
+		let actual = if end_clock > (usize::MAX as u64) {
+			usize::MAX
+		} else {
+			end_clock as usize
+		};
+
+		return Err(CrdtError::LimitExceeded {
+			kind: "remote_clock",
+			actual,
+			limit: max_clock as usize,
+		});
+	}
+
+	Ok(())
+}
+
 /// A globally unique collaborator identifier (must be non-zero).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PeerId(pub u64);
