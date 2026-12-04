@@ -1,4 +1,6 @@
 target/
+# Xcode derived data when the root `Package.swift` is built or tested.
+/.build/
 /.helix
 /result
 /.direnv
@@ -14,6 +16,8 @@ devenv.local.nix
 # editor config
 /.helix
 /.vscode
+# Local state written by the ZCode video-agent plugin.
+/.video_agent/
 
 # cargo binaries
 .bin/
@@ -21,6 +25,10 @@ devenv.local.nix
 
 # wasm
 **/pkg/
+# wasm-pack output left in `@canvist/headless` before scene and ssr became
+# their own packages. They now build into their own ignored `wasm/` folders.
+/packages/canvist-headless/wasm-scene/
+/packages/canvist-headless/wasm-ssr/
 
 # node
 **/node_modules
