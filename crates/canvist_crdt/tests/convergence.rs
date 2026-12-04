@@ -346,6 +346,51 @@ fn out_of_order_delivery_gc_safe_undo_and_drag_coalescing() {
 }
 
 #[test]
+fn discard_pending_leaves_document_undo_and_version_vector_untouched() {
+	let mut alice = CrdtDoc::new(peer(1));
+	let para = alice.insert_node(NodeId::ROOT, 0, KIND_PARAGRAPH, Some("abcd"), Track::Step);
+	let first = alice.take_delta();
+
+	let mut bob = CrdtDoc::new(peer(2));
+	bob.apply_update(&first).expect("bob joins");
+	bob.insert_text(para, 4, "e", Track::Step);
+	let second = bob.take_delta();
+	bob.insert_text(para, 5, "f", Track::Step);
+	let third = bob.take_delta();
+
+	// Carol receives only `third`, which parks in the pending queue while its
+	// prerequisite is missing.
+	let mut carol = CrdtDoc::new(peer(3));
+	carol.apply_update(&third).expect("third held");
+	assert_eq!(carol.pending_count(), 1);
+
+	// Carol makes a local, undoable edit while the remote op waits.
+	let mine = carol.insert_node(NodeId::ROOT, 0, KIND_PARAGRAPH, Some("mine"), Track::Step);
+	assert!(carol.can_undo());
+
+	let text_before = carol.block_text(mine);
+	let vv_before = carol.version_vector();
+
+	let dropped = carol.discard_pending();
+
+	assert_eq!(dropped, 1);
+	assert_eq!(carol.pending_count(), 0);
+	assert_eq!(carol.block_text(mine), text_before);
+	assert_eq!(carol.version_vector(), vv_before);
+	assert!(carol.can_undo());
+	assert!(carol.undo());
+	assert_eq!(carol.block_text(mine), None);
+
+	// What was dropped comes back on the next sync exchange and applies.
+	carol.apply_update(&first).expect("first applies");
+	carol.apply_update(&second).expect("second applies");
+	assert_eq!(carol.block_text(para).as_deref(), Some("abcde"));
+	carol.apply_update(&third).expect("resent third applies");
+	assert_eq!(carol.block_text(para).as_deref(), Some("abcdef"));
+	assert_eq!(carol.pending_count(), 0);
+}
+
+#[test]
 fn lazy_snapshot_hydrates_single_stream_on_demand_and_matches_eager() {
 	let mut doc = CrdtDoc::new(peer(1));
 	let mut ids = Vec::new();

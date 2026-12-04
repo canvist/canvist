@@ -327,6 +327,16 @@ impl CrdtDoc {
 		self.pending.len()
 	}
 
+	/// Drop every operation still waiting for a causal dependency without
+	/// integrating it, and return how many were dropped.
+	///
+	/// The document's content, version vector and undo history are untouched:
+	/// only operations that were never integrated are dropped. Clients resend
+	/// what was dropped on their next sync exchange.
+	pub fn discard_pending(&mut self) -> usize {
+		std::mem::take(&mut self.pending).len()
+	}
+
 	/// Export this document's wire-portable [`VersionVector`].
 	pub fn version_vector(&self) -> VersionVector {
 		self.frontier.to_wire(&self.peers, self.epoch)
