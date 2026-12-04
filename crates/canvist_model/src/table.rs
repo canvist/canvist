@@ -130,7 +130,9 @@ impl TableMap {
 		let height = rows.len();
 		// Every row is resized to the widest one, so bounding the width
 		// bounds the grid: no row grows past the budget shared over the
-		// rows, never below one column, and `MAX_TABLE_SLOTS` holds.
+		// rows, never below one column, so the grid holds at most
+		// `MAX_TABLE_SLOTS` slots, or one a row when the table has more
+		// rows than the budget.
 		let most = (MAX_TABLE_SLOTS / height.max(1)).max(1);
 		let mut slots: Vec<Vec<Option<usize>>> = vec![Vec::new(); height];
 		let mut cells = Vec::new();
