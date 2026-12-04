@@ -1018,7 +1018,7 @@ struct UrlScan<'t> {
 /// The dropped tail of one stretch: where it starts, the dots it holds,
 /// and one trim answer per `)` of it, rightmost first. The tail is the
 /// run of characters [`is_trailing`] drops at the stretch's end, so it
-/// holds every `)` of the stretch and nothing else a walk could stop at.
+/// holds every `)` a trim could stop at.
 /// Walking it from the stretch's end, a `)` drops exactly while fewer
 /// `)` stand to its right than the URL has `)` beyond its `(`, so a walk
 /// with `n` of them drops the tail's rightmost `n` `)`s and stops at the
