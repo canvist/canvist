@@ -42,14 +42,15 @@ pub fn is_safe_link_url(href: &str) -> bool {
 #[must_use]
 pub fn video_kind(src: &str) -> Option<&'static str> {
 	// The URL standard removes ASCII tabs and newlines from a URL before
-	// reading it; lower-case on the way through, then trim as before.
+	// reading it; lower-case on the way through, then trim ASCII whitespace
+	// only (non-ASCII whitespace such as U+00A0 is not trimmed by browsers).
 	let mut cleaned = String::with_capacity(src.len());
 	for ch in src.chars() {
 		if !matches!(ch, '\t' | '\n' | '\r') {
 			cleaned.push(ch.to_ascii_lowercase());
 		}
 	}
-	let lower = cleaned.trim();
+	let lower = cleaned.trim_ascii();
 
 	let rest = ["https://", "http://", "//"]
 		.into_iter()
@@ -213,6 +214,8 @@ mod tests {
 		// control character: after the scheme, in the host, and before an
 		// `@`.
 		let refused = [
+			"\u{a0}https://www.youtube.com/watch?v=1",
+			"https://www.youtube.com\u{a0}",
 			"https:// www.youtube.com/watch?v=1",
 			"https://\u{a0}www.youtube.com/watch?v=1",
 			"https://www.yout ube.com/watch?v=1",
