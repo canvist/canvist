@@ -152,7 +152,7 @@ impl<'scene> Reader<'scene> {
 	/// previous sibling in list order), then order the records parents first.
 	fn read(self, nodes: &[Json]) -> Result<Vec<NodeRecord>, SceneError> {
 		let mut pending = Vec::with_capacity(nodes.len());
-		flatten(nodes, &Arc::from("nodes"), None, &mut pending)?;
+		flatten(nodes, &Arc::from("nodes"), None, 1, &mut pending)?;
 
 		for item in &mut pending {
 			item.id = optional_id(item.node, &item.path)?;
@@ -237,6 +237,7 @@ fn flatten<'json>(
 	nodes: &'json [Json],
 	path: &Arc<str>,
 	parent: Option<usize>,
+	depth: usize,
 	out: &mut Vec<Pending<'json>>,
 ) -> Result<(), SceneError> {
 	for (index, node) in nodes.iter().enumerate() {
@@ -247,6 +248,12 @@ fn flatten<'json>(
 		let map = node
 			.as_object()
 			.ok_or_else(|| SceneError::json(node_path.to_string(), "expected an object"))?;
+
+		if depth > crate::MAX_SCENE_DEPTH {
+			let id = optional_id(map, &node_path)?.unwrap_or(NodeId::ROOT);
+			return Err(SceneError::TooDeep(id));
+		}
+
 		let children = map
 			.get("children")
 			.map(|children| -> Result<_, SceneError> {
@@ -267,7 +274,7 @@ fn flatten<'json>(
 		});
 
 		if let Some((children, path)) = children {
-			flatten(children, &path, Some(me), out)?;
+			flatten(children, &path, Some(me), depth + 1, out)?;
 		}
 	}
 

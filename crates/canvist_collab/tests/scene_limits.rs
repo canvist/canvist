@@ -181,3 +181,80 @@ fn remote_polygon_with_more_than_the_maximum_points_is_refused() -> TestResult {
 	);
 	Ok(())
 }
+
+#[test]
+fn remote_very_deep_chain_is_refused_without_stack_overflow() -> TestResult {
+	let mut source = chain_source(5_000);
+	let update = source.take_delta();
+	let schema = schema();
+	let mut scene = Scene::empty(schema.clone(), 2);
+	let mut binding = SceneBinding::with_client_id(schema.clone(), 2)?;
+
+	let result = binding.apply_update(&mut scene, &update, Encoding::V1, None);
+
+	assert!(matches!(
+		result,
+		Err(canvist_collab::CollabError::Scene(SceneError::TooDeep(_)))
+	));
+	Ok(())
+}
+
+#[test]
+fn concurrent_shallow_and_reparent_moves_succeed() -> TestResult {
+	// Build a max-depth chain (page=1, frames=2..=128) plus a 2-level sibling
+	// subtree Y (129) -> Z (130) directly under the page. Give Y a smaller
+	// NodeId than X? Actually `128` > `2`, so place X at seq 130 (at depth 128)
+	// and Y at seq 129 -> Z at seq 131 so `Y` sorts before `X` in `plan.moves`
+	// if moves are not ordered by target placement depth.
+	let mut source = chain_source(MAX_SCENE_DEPTH as u32 - 2);
+	let deep_parent = crdt_id(MAX_SCENE_DEPTH as u32 - 1);
+	let y_id = crdt_id(MAX_SCENE_DEPTH as u32);
+	let x_id = crdt_id(MAX_SCENE_DEPTH as u32 + 1);
+	let z_id = crdt_id(MAX_SCENE_DEPTH as u32 + 2);
+	let page_id = crdt_id(1);
+	let key_a = FracKey::between(None, None).expect("key a");
+	let key_b = FracKey::between(Some(&key_a), None).expect("key b");
+	let key_c = FracKey::between(Some(&key_b), None).expect("key c");
+
+	source.insert_node_with_id(
+		x_id,
+		deep_parent,
+		crdt_key(&key_a),
+		KIND_FRAME,
+		None,
+		Track::Untracked,
+	);
+	source.insert_node_with_id(
+		y_id,
+		page_id,
+		crdt_key(&key_b),
+		KIND_FRAME,
+		None,
+		Track::Untracked,
+	);
+	source.insert_node_with_id(
+		z_id,
+		y_id,
+		crdt_key(&key_a),
+		KIND_FRAME,
+		None,
+		Track::Untracked,
+	);
+
+	let initial = source.take_delta();
+	let schema = schema();
+	let mut scene = Scene::empty(schema.clone(), 2);
+	let mut binding = SceneBinding::with_client_id(schema.clone(), 2)?;
+	binding.apply_update(&mut scene, &initial, Encoding::V1, None)?;
+	assert_eq!(scene.check(), Ok(()));
+
+	// Move X from depth 128 up to depth 2 (under page) AND move Y->Z under X
+	// in a single remote delta. Final depths: X=2, Y=3, Z=4.
+	source.move_node_with_key(x_id, page_id, crdt_key(&key_c), Track::Untracked);
+	source.move_node_with_key(y_id, x_id, crdt_key(&key_a), Track::Untracked);
+	let delta = source.take_delta();
+
+	binding.apply_update(&mut scene, &delta, Encoding::V1, None)?;
+	assert_eq!(scene.check(), Ok(()));
+	Ok(())
+}

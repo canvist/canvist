@@ -1,6 +1,7 @@
 ---
 "rust:canvist_scene": fix
 "rust:canvist_canvas": fix
+"rust:canvist_collab": fix
 ---
 
 # Bound what untrusted scene input can ask for
