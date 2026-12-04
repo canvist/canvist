@@ -36,20 +36,21 @@ pub(super) fn insert_nodes(
 	}
 
 	// A bulk load is not the common path; it keeps the batch bookkeeping the
-	// single-node path skips. `node_levels` carries each record's final level
-	// so the insertion loop reads a vector, not the hash map.
-	let (texts, node_levels) = validate_inserts(scene, &records)?;
+	// single-node path skips. The insertion loop reads each record's final
+	// level from the batch map `validate_inserts` returns.
+	let (texts, inserted) = validate_inserts(scene, &records)?;
 	let batch: FxHashSet<NodeId> = records.iter().map(|record| record.id).collect();
 	let mut roots = Vec::new();
 	let mut touched = Vec::with_capacity(records.len() + 1);
 
-	for ((record, text), level) in records.into_iter().zip(texts).zip(node_levels) {
+	for (record, text) in records.into_iter().zip(texts) {
 		if !batch.contains(&record.parent) {
 			roots.push(record.id);
 			push_parent(&mut touched, record.parent);
 		}
 
 		touched.push(record.id);
+		let level = inserted[&record.id].1;
 		insert_one(scene, record, level, text);
 	}
 
@@ -119,24 +120,28 @@ fn insert_one(scene: &mut Scene, record: NodeRecord, level: u16, text: Option<Do
 	}
 }
 
+/// The batch bookkeeping of [`validate_inserts`]: every record's kind and
+/// final level, keyed by the record's id.
+type BatchLevels = FxHashMap<NodeId, (NodeTypeId, u16)>;
+
 /// Check every record and build text frames' documents, before anything
-/// changes. Returns the built documents and, parallel to `records`, each
-/// record's final level for the insertion loop.
+/// changes. Returns the built documents and the batch map that holds each
+/// record's kind and final level; the insertion loop reads the levels from
+/// it in record order.
 fn validate_inserts(
 	scene: &Scene,
 	records: &[NodeRecord],
-) -> Result<(Vec<Option<Document>>, Vec<u16>), SceneError> {
-	let mut inserted: FxHashMap<NodeId, NodeTypeId> = FxHashMap::default();
-	let mut levels: FxHashMap<NodeId, u16> = FxHashMap::default();
+) -> Result<(Vec<Option<Document>>, BatchLevels), SceneError> {
+	let mut inserted: BatchLevels =
+		FxHashMap::with_capacity_and_hasher(records.len(), rustc_hash::FxBuildHasher);
 	let mut texts = Vec::with_capacity(records.len());
-	let mut node_levels = Vec::with_capacity(records.len());
 
 	for record in records {
 		if scene.contains(record.id) || record.id.is_root() || inserted.contains_key(&record.id) {
 			return Err(SceneError::DuplicateNode(record.id));
 		}
 
-		let (parent_kind, parent_level) = parent_info(scene, &inserted, &levels, record.parent)?;
+		let (parent_kind, parent_level) = parent_info(scene, &inserted, record.parent)?;
 		check_accepts(scene, parent_kind, record.kind)?;
 		let level = parent_level + 1;
 
@@ -147,12 +152,10 @@ fn validate_inserts(
 		let kind = scene.schema().spec(record.kind).kind();
 		check_props(record.id, &record.props, kind)?;
 		texts.push(build_text(scene, record, kind)?);
-		inserted.insert(record.id, record.kind);
-		levels.insert(record.id, level);
-		node_levels.push(level);
+		inserted.insert(record.id, (record.kind, level));
 	}
 
-	Ok((texts, node_levels))
+	Ok((texts, inserted))
 }
 
 #[inline]
@@ -168,20 +171,14 @@ fn parent_in_scene(scene: &Scene, parent: NodeId) -> Result<(Option<NodeTypeId>,
 #[inline]
 fn parent_info(
 	scene: &Scene,
-	inserted: &FxHashMap<NodeId, NodeTypeId>,
-	levels: &FxHashMap<NodeId, u16>,
+	inserted: &BatchLevels,
 	parent: NodeId,
 ) -> Result<(Option<NodeTypeId>, u16), SceneError> {
 	if parent.is_root() {
 		return Ok((None, 0));
 	}
 
-	if let Some(&kind) = inserted.get(&parent) {
-		let level = levels
-			.get(&parent)
-			.copied()
-			.expect("a batch record's level is recorded with its kind");
-
+	if let Some(&(kind, level)) = inserted.get(&parent) {
 		return Ok((Some(kind), level));
 	}
 
