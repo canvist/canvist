@@ -1496,6 +1496,178 @@ mod tests {
 		assert_eq!(props.len(), FLAT_LIMIT + 2);
 	}
 
+	/// Fresh keys that fill the upgraded last chunk from `CHUNK_LIMIT / 2` to
+	/// exactly `CHUNK_LIMIT` entries.
+	const LAST_CHUNK_FILL: usize = CHUNK_LIMIT - CHUNK_LIMIT / 2;
+
+	/// Chunk lengths of a container in the chunked form (panics on the flat
+	/// form).
+	fn chunk_lengths<K: Ord, V>(storage: &SortedProps<K, V>) -> Vec<usize> {
+		match storage {
+			SortedProps::Chunked(chunks) => chunks.iter().map(Vec::len).collect(),
+			SortedProps::Flat(entries) => {
+				panic!(
+					"expected the chunked form, found flat with {} entries",
+					entries.len(),
+				)
+			}
+		}
+	}
+
+	/// Bring a slot-keyed container into the chunked form with its last chunk
+	/// holding exactly `CHUNK_LIMIT` entries: `FLAT_LIMIT` entries load flat,
+	/// then fresh keys that sort after every stored key upgrade the storage
+	/// and fill the last chunk. Returns the container and its entry count.
+	fn fast_props_with_full_last_chunk(peer: PeerId) -> (FastProps, usize) {
+		let stored = FLAT_LIMIT;
+		let entries: Vec<(u16, LwwRegister<Value>)> = (0..stored as u16)
+			.map(|slot| {
+				let stamp = LamportStamp::new(u64::from(slot) + 1, peer);
+				(slot, LwwRegister::new(Value::Int(i64::from(slot)), stamp))
+			})
+			.collect();
+		let mut props = FastProps::from_sorted_unique(entries);
+
+		for slot in stored as u16..(stored + LAST_CHUNK_FILL) as u16 {
+			assert!(
+				props.set(
+					slot,
+					Value::Int(i64::from(slot)),
+					LamportStamp::new(u64::from(slot) + 1, peer),
+				),
+				"fresh slot {slot}",
+			);
+		}
+
+		(props, stored + LAST_CHUNK_FILL)
+	}
+
+	/// The name-keyed twin of [`fast_props_with_full_last_chunk`].
+	fn named_props_with_full_last_chunk(peer: PeerId) -> (NamedProps, usize) {
+		let stored = FLAT_LIMIT;
+		let entries: Vec<(String, LwwRegister<Value>)> = (0..stored)
+			.map(|idx| {
+				let stamp = LamportStamp::new(idx as u64 + 1, peer);
+				(
+					format!("k_{idx:04}"),
+					LwwRegister::new(Value::Int(idx as i64), stamp),
+				)
+			})
+			.collect();
+		let mut props = NamedProps::from_sorted_unique(entries);
+
+		for idx in stored..stored + LAST_CHUNK_FILL {
+			assert!(
+				props.set(
+					format!("k_{idx:04}"),
+					Value::Int(idx as i64),
+					LamportStamp::new(idx as u64 + 1, peer),
+				),
+				"fresh name {idx}",
+			);
+		}
+
+		(props, stored + LAST_CHUNK_FILL)
+	}
+
+	/// A slot-keyed container whose last chunk holds exactly `CHUNK_LIMIT`
+	/// entries must still split when a fresh key larger than every stored key
+	/// arrives: afterwards no chunk holds more than `CHUNK_LIMIT` entries,
+	/// and the contents and the iteration order stay strictly ascending with
+	/// every value intact.
+	#[test]
+	fn fast_props_full_last_chunk_splits_when_a_larger_key_arrives() {
+		let peer = PeerId::new(24).expect("peer");
+		let (mut props, count) = fast_props_with_full_last_chunk(peer);
+		let lengths = chunk_lengths(&props.0);
+		assert_eq!(
+			lengths.last().copied(),
+			Some(CHUNK_LIMIT),
+			"the last chunk must hold exactly CHUNK_LIMIT entries: {lengths:?}",
+		);
+
+		let key = count as u16;
+		assert!(
+			props.set(
+				key,
+				Value::Int(i64::from(key)),
+				LamportStamp::new(u64::from(key) + 1, peer),
+			),
+			"fresh slot {key}",
+		);
+
+		let lengths = chunk_lengths(&props.0);
+		assert!(
+			lengths.iter().all(|&len| len <= CHUNK_LIMIT),
+			"a chunk holds more than CHUNK_LIMIT entries after the split: {lengths:?}",
+		);
+		assert_eq!(props.len(), count + 1);
+		assert_eq!(
+			props
+				.iter()
+				.map(|(&slot, reg)| (slot, int_of(reg)))
+				.collect::<Vec<_>>(),
+			(0..=count as u16)
+				.map(|slot| (slot, i64::from(slot)))
+				.collect::<Vec<_>>(),
+			"contents and iteration order after the split",
+		);
+		assert_eq!(
+			props.get(key).map(|reg| &reg.value),
+			Some(&Value::Int(i64::from(key)))
+		);
+	}
+
+	/// The name-keyed twin of
+	/// [`fast_props_full_last_chunk_splits_when_a_larger_key_arrives`].
+	#[test]
+	fn named_props_full_last_chunk_splits_when_a_larger_key_arrives() {
+		let peer = PeerId::new(25).expect("peer");
+		let (mut props, count) = named_props_with_full_last_chunk(peer);
+		let lengths = chunk_lengths(&props.0);
+		assert_eq!(
+			lengths.last().copied(),
+			Some(CHUNK_LIMIT),
+			"the last chunk must hold exactly CHUNK_LIMIT entries: {lengths:?}",
+		);
+
+		assert!(
+			props.set(
+				format!("k_{count:04}"),
+				Value::Int(count as i64),
+				LamportStamp::new(count as u64 + 1, peer),
+			),
+			"fresh name {count}",
+		);
+
+		let lengths = chunk_lengths(&props.0);
+		assert!(
+			lengths.iter().all(|&len| len <= CHUNK_LIMIT),
+			"a chunk holds more than CHUNK_LIMIT entries after the split: {lengths:?}",
+		);
+		assert_eq!(props.len(), count + 1);
+
+		let expected_names: Vec<String> = (0..=count).map(|idx| format!("k_{idx:04}")).collect();
+		assert_eq!(
+			props
+				.iter()
+				.map(|(name, reg)| (name.as_str(), int_of(reg)))
+				.collect::<Vec<_>>(),
+			expected_names
+				.iter()
+				.enumerate()
+				.map(|(idx, name)| (name.as_str(), idx as i64))
+				.collect::<Vec<_>>(),
+			"contents and iteration order after the split",
+		);
+		assert_eq!(
+			props
+				.get(format!("k_{count:04}").as_str())
+				.map(|reg| &reg.value),
+			Some(&Value::Int(count as i64)),
+		);
+	}
+
 	/// Total moved entries per fresh key must stay within a constant, and the
 	/// per-key ratio must not grow with the container size.
 	fn assert_bounded_fresh_key_work(sizes: &[usize], totals: &[usize], label: &str) {
