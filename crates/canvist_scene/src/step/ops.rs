@@ -43,8 +43,7 @@ pub(super) fn insert_nodes(
 	let mut roots = Vec::new();
 	let mut touched = Vec::with_capacity(records.len() + 1);
 
-	for (((at, record), text), level) in records.into_iter().enumerate().zip(texts).zip(node_levels)
-	{
+	for ((record, text), level) in records.into_iter().zip(texts).zip(node_levels) {
 		if !batch.contains(&record.parent) {
 			roots.push(record.id);
 			push_parent(&mut touched, record.parent);
