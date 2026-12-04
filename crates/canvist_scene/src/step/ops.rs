@@ -92,6 +92,11 @@ fn insert_single(scene: &mut Scene, record: NodeRecord) -> Result<Applied, Scene
 	})
 }
 
+/// The one mutation every insert path shares, and the hottest loop in the
+/// crate: a second caller must never turn it into an out-of-line call inside
+/// the batch loop, so it is always inlined.
+#[allow(clippy::inline_always)]
+#[inline(always)]
 fn insert_one(scene: &mut Scene, record: NodeRecord, level: u16, text: Option<Document>) {
 	let id = record.id;
 	scene.observe_id(id);
@@ -146,6 +151,7 @@ fn validate_inserts(
 	Ok((texts, inserted))
 }
 
+#[inline]
 fn parent_in_scene(scene: &Scene, parent: NodeId) -> Result<(Option<NodeTypeId>, u16), SceneError> {
 	if parent.is_root() {
 		return Ok((None, 0));
@@ -155,6 +161,7 @@ fn parent_in_scene(scene: &Scene, parent: NodeId) -> Result<(Option<NodeTypeId>,
 	Ok((Some(target.kind), target.level))
 }
 
+#[inline]
 fn parent_info(
 	scene: &Scene,
 	inserted: &InsertedBatch,
@@ -173,6 +180,7 @@ fn parent_info(
 
 /// Refuse moves that would push `id` or any descendant past [`MAX_SCENE_DEPTH`].
 /// Moving to the same or a shallower level can never deepen the subtree.
+#[inline]
 fn check_move_depth(
 	scene: &Scene,
 	id: NodeId,
