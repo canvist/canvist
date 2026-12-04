@@ -1,5 +1,39 @@
 All notable changes to this project will be documented in this file. This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.3.0](https://github.com/canvist/canvist/releases/tag/v0.3.0) (2026-12-04)
+
+### 🚀 Feature
+
+#### Native CRDT ergonomics across Rust, WASM, TypeScript, Dart, Flutter, and UniFFI
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #284](https://github.com/canvist/canvist/pull/284)
+
+Expose uniform, idiomatic native CRDT APIs across every downstream language binding after migrating off `yrs`:
+
+- **Rust (`canvist`, `canvist_headless`, `canvist_ffi`):** re-export `canvist::crdt` behind the `collab` feature, add `SceneEngine::from_state` matching `Engine::from_state`, and update UniFFI (`canvist_ffi`) Swift/Kotlin bindings and docs for `canvist_crdt` and `canvist-sync` v1.
+- **WASM & TypeScript (`@canvist/collab`, `@canvist/scene`, `@canvist/web`, `@canvist/core`):** add `fromState`, `joinMessage`, and `joinSync` on `CollabEngine`, add `fromState` on `SceneEngine` (keeping `fromYjs` as a deprecated alias), fix `@canvist/web`'s `randomClientId()` to guarantee non-zero `PeerId`s, and drop `yjs` / `y-protocols` / `y-websocket` / `lib0` devDependencies and test harnesses.
+- **Dart & Flutter (`dart:canvist`, `canvist_flutter`):** add `Engine.fromState`, `Engine.joinMessage()`, and `Engine.joinSync()` matching Rust and TypeScript ergonomics, keeping `fromYjs` as a `@Deprecated` alias.
+- **WASM32 cleanup (`canvist_crdt`):** box `RemovedInline::Embed`'s `Value` payload to shrink the enum and eliminate `variant-size-differences` on `wasm32-unknown-unknown`.
+
+### 🐛 Fixed
+
+#### Unify gzip-optimal WASM build pipeline and gate unused module exports
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #291](https://github.com/canvist/canvist/pull/291)
+
+- Added shared `tools/wasm/optimize-wasm.ts` running `binaryen@132` `wasm-opt -O3` with inlining disabled (`--*-inline-max-function-size=0`, `--low-memory-unused`, `--zero-filled-memory`, `--converge` on `<2.5 MiB` modules, `--enable-simd` when requested), replacing the package-local script in `@canvist/web`.
+- Switched `@canvist/headless`, `@canvist/collab`, `@canvist/ssr`, and `@canvist/scene` to `--profile wasm-web --no-opt` with `RUSTFLAGS="--cfg canvist_omit_docs"` (plus `-C target-feature=+simd128` for `@canvist/scene` so `vello_cpu`/`fearless_simd` emits hardware SIMD128 instead of a 1.2 MiB scalar fallback).
+- Gated `WasmEngine` and `WasmDoc` in `canvist_headless_wasm` behind the default `document` feature so `@canvist/ssr` (`--no-default-features --features ssr`) and `@canvist/scene` (`--no-default-features --features scene`) only link the classes they export.
+- Replaced `BTreeSet<u32>` in `canvist_layout`'s `visible_spans` with a sorted `Vec<u32>`, eliminating a `BTreeSet<u32>` monomorphization across all layout WASM modules.
+
+#### Replace vello_cpu Canvas2D fallback in `@canvist/canvas` with direct Canvas2D painting
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #292](https://github.com/canvist/canvist/pull/292)
+
+- Implemented `Canvas2dPainter` directly on `web_sys::CanvasRenderingContext2d` for the non-WebGPU fallback in `canvist_canvas_wasm`, removing the `canvist_paint/cpu` (`vello_cpu` + `fearless_simd` + `vello_common` + `glifo`) dependency from `@canvist/canvas` while keeping the `webgpu` backend and `"cpu"` fallback API contract intact.
+- Switched `@canvist/canvas` (`package.json`, `deno.json`, and `tools/bench/size.json`) to `--profile wasm-web --no-opt` and `tools/wasm/optimize-wasm.ts` (`binaryen@132`).
+- Added target-specialized `canvist_scene::sort` (delegating to `std` on native and a compact comparator-erased heapsort on `wasm32`) and switched `canvist_scene` and `canvist_canvas` sort sites to eliminate `driftsort`/`quicksort` monomorphizations in both `@canvist/canvas` and `@canvist/scene`.
+
 ## [0.2.2](https://github.com/canvist/canvist/releases/tag/v0.2.2) (2026-11-25)
 
 ### 🚀 Feature

@@ -1,5 +1,11 @@
 All notable changes to this project will be documented in this file. This changelog is managed by [monochange](https://github.com/monochange/monochange).
 
+## [0.3.0](https://github.com/canvist/canvist/releases/tag/v0.3.0) (2026-12-04)
+
+### 🐛 Fixed
+
+- **Update locked dependencies with published advisories.** `@canvist/lynx` now locks `serialize-javascript` 7.1.4 (moving past 7.1.2, covered by GHSA-m5mm-p8h7-m29v) and `@canvist/react-native` now locks `cross-spawn` 7.1.2 (moving past 7.0.6, covered by CVE-2026-137199). _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #304](https://github.com/canvist/canvist/pull/304)
+
 ## [0.2.2](https://github.com/canvist/canvist/releases/tag/v0.2.2) (2026-11-25)
 
 ### 📝 Changed

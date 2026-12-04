@@ -1,5 +1,159 @@
 # Changelog
 
+## [0.3.0](https://github.com/canvist/canvist/releases/tag/v0.3.0) (2026-12-04)
+
+Grouped release for `sdk`.
+
+### 💥 Breaking Change
+
+#### Replace yrs with native canvist_crdt across document sync and Cloud
+
+_Packages:_ 🔴 _rust:canvist_collab_, 🟠 _rust:canvist_crdt_, 🟠 _rust:canvist_desktop_, 🟠 _rust:canvist_headless_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #283](https://github.com/canvist/canvist/pull/283)
+
+Replace `yrs` (`y-crdt`) completely across document collaboration (`canvist_collab`), headless collaboration (`canvist_headless`), desktop collaboration (`canvist_desktop`), and the multi-tenant sync relay (`canvist_cloud`) with the native `#![forbid(unsafe_code)]` `canvist_crdt` engine and `canvist-sync` v1 binary protocol.
+
+- **Lossless concurrent split, move, and formatting:** `SplitMarker` splits preserve concurrent inserts, deletes, and Peritext marks in the split tail block; `MovableTree` moves preserve concurrent typing; Peritext mark undo/redo and inline embed undo/redo anchor accurately across concurrent edits.
+- **Native UTF-8 & `O(changed_peers)` presence:** eliminates UTF-8 ↔ UTF-16 offset conversion and replaces JSON awareness re-serialization with binary `WireAnchor` carets that follow across block splits.
+- **Hardened relay & zero `yrs` dependency:** `canvist_cloud` validates `CVDL`/`CVSN` frames with `DecodeLimits::relay_default()`, handles causal out-of-order updates natively inside `CrdtDoc`, and removes `yrs` (along with the unmaintained `smallstr` / `RUSTSEC-2026-0215` advisory) from the workspace.
+- **Document benchmarks (`yrs 0.28` → `canvist_crdt`):**
+  - `encode_keystroke` (100 / 10k / 100k paragraphs): `2.75 µs → 966 ns` (2.85×), `2.73 µs → 924 ns` (2.96×), `3.02 µs → 1.09 µs` (2.77×)
+  - `apply_remote_keystroke` (100 / 10k / 100k paragraphs): `3.36 µs → 1.21 µs` (2.77×), `3.77 µs → 1.00 µs` (3.76×), `4.23 µs → 1.10 µs` (3.85×)
+  - `initial_load` (10,000 paragraphs): `77.31 ms → 31.23 ms fastest / 40.73 ms median` (1.9×–2.5× faster eager load; 3.33 ms / 23× lazy viewport load in `canvist_crdt`)
+
+###### Migration
+
+Replace `canvist_collab::yrs` and `Framing::YWebsocket` / `Framing::Hocuspocus` with `canvist_crdt` and `Framing::Direct` / `Framing::Multiplexed`:
+
+```rust
+use canvist_collab::{Binding, Framing, Presence, SyncSession};
+
+let binding = Binding::with_client_id(schema, 1)?;
+let presence = Presence::new(&binding);
+let session = SyncSession::new(binding, presence, Framing::Direct);
+```
+
+### 🚀 Feature
+
+#### Native CRDT ergonomics across Rust, WASM, TypeScript, Dart, Flutter, and UniFFI
+
+_Packages:_ 🟠 _@canvist/collab_, 🟠 _@canvist/core_, 🟠 _@canvist/scene_, 🟠 _dart:canvist_, 🟠 _rust:canvist_, 🟠 _rust:canvist_ffi_, 🟠 _canvist_flutter_, 🟠 _rust:canvist_headless_, 🟠 _rust:canvist_headless_wasm_, 🟢 _@canvist/web_, 🟢 _rust:canvist_crdt_, 🟢 _rust:canvist_web_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #284](https://github.com/canvist/canvist/pull/284)
+
+Expose uniform, idiomatic native CRDT APIs across every downstream language binding after migrating off `yrs`:
+
+- **Rust (`canvist`, `canvist_headless`, `canvist_ffi`):** re-export `canvist::crdt` behind the `collab` feature, add `SceneEngine::from_state` matching `Engine::from_state`, and update UniFFI (`canvist_ffi`) Swift/Kotlin bindings and docs for `canvist_crdt` and `canvist-sync` v1.
+- **WASM & TypeScript (`@canvist/collab`, `@canvist/scene`, `@canvist/web`, `@canvist/core`):** add `fromState`, `joinMessage`, and `joinSync` on `CollabEngine`, add `fromState` on `SceneEngine` (keeping `fromYjs` as a deprecated alias), fix `@canvist/web`'s `randomClientId()` to guarantee non-zero `PeerId`s, and drop `yjs` / `y-protocols` / `y-websocket` / `lib0` devDependencies and test harnesses.
+- **Dart & Flutter (`dart:canvist`, `canvist_flutter`):** add `Engine.fromState`, `Engine.joinMessage()`, and `Engine.joinSync()` matching Rust and TypeScript ergonomics, keeping `fromYjs` as a `@Deprecated` alias.
+- **WASM32 cleanup (`canvist_crdt`):** box `RemovedInline::Embed`'s `Value` payload to shrink the enum and eliminate `variant-size-differences` on `wasm32-unknown-unknown`.
+
+- **Migrate canvas scene collaboration (`SceneBinding`) to native `canvist_crdt`.** Reimplement `canvist_collab::SceneBinding` on top of `canvist_crdt::CrdtDoc` with incremental `ChangeSet` tracking, Kleppmann's commutative movable tree, unboxed hot property slots (`Transform`, `Size`, `Opacity`, `Visible`, `Locked`, `Clip`, `Name`, `Radius`), reusable native text-frame mirroring, deterministic byte-identical snapshots, and GC-safe compensating collaborative undo — eliminating `yrs`'s `skip_gc: true` drag memory leak and improving scene collaboration performance by 1.9x to 15.7x across all hot paths. _Packages:_ 🟠 _rust:canvist_collab_, 🟠 _rust:canvist_crdt_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #289](https://github.com/canvist/canvist/pull/289)
+- **Introduce `canvist_crdt`, the native CRDT engine for documents and canvas scenes.** Add `crates/canvist_crdt`, a `#![forbid(unsafe_code)]`, purpose-built CRDT core unifying document blocks and canvas scene nodes with Kleppmann's commutative movable tree, integer-prefix base-256 fractional indexing, UTF-8 native B+ tree FugueMax text with lossless `SplitMarker` slices and inline embeds, Peritext rich-text marks (including overlapping marks), unboxed scene property values, GC-safe compensating collaborative undo, deterministic columnar snapshots with on-demand lazy hydration, decode limits, and a scalable `canvist-sync` v1 wire protocol and dirty-delta awareness. _Packages:_ 🟠 _rust:canvist_crdt_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #281](https://github.com/canvist/canvist/pull/281)
+
+### 🐛 Fixed
+
+#### Replace vello_cpu Canvas2D fallback in `@canvist/canvas` with direct Canvas2D painting
+
+_Packages:_ 🟢 _@canvist/canvas_, 🟢 _@canvist/scene_, 🟢 _rust:canvist_canvas_, 🟢 _rust:canvist_canvas_wasm_, 🟢 _rust:canvist_scene_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #292](https://github.com/canvist/canvist/pull/292)
+
+- Implemented `Canvas2dPainter` directly on `web_sys::CanvasRenderingContext2d` for the non-WebGPU fallback in `canvist_canvas_wasm`, removing the `canvist_paint/cpu` (`vello_cpu` + `fearless_simd` + `vello_common` + `glifo`) dependency from `@canvist/canvas` while keeping the `webgpu` backend and `"cpu"` fallback API contract intact.
+- Switched `@canvist/canvas` (`package.json`, `deno.json`, and `tools/bench/size.json`) to `--profile wasm-web --no-opt` and `tools/wasm/optimize-wasm.ts` (`binaryen@132`).
+- Added target-specialized `canvist_scene::sort` (delegating to `std` on native and a compact comparator-erased heapsort on `wasm32`) and switched `canvist_scene` and `canvist_canvas` sort sites to eliminate `driftsort`/`quicksort` monomorphizations in both `@canvist/canvas` and `@canvist/scene`.
+
+#### Unify gzip-optimal WASM build pipeline and gate unused module exports
+
+_Packages:_ 🟢 _@canvist/collab_, 🟢 _@canvist/headless_, 🟢 _@canvist/scene_, 🟢 _@canvist/ssr_, 🟢 _@canvist/web_, 🟢 _rust:canvist_headless_wasm_, 🟢 _rust:canvist_layout_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #291](https://github.com/canvist/canvist/pull/291)
+
+- Added shared `tools/wasm/optimize-wasm.ts` running `binaryen@132` `wasm-opt -O3` with inlining disabled (`--*-inline-max-function-size=0`, `--low-memory-unused`, `--zero-filled-memory`, `--converge` on `<2.5 MiB` modules, `--enable-simd` when requested), replacing the package-local script in `@canvist/web`.
+- Switched `@canvist/headless`, `@canvist/collab`, `@canvist/ssr`, and `@canvist/scene` to `--profile wasm-web --no-opt` with `RUSTFLAGS="--cfg canvist_omit_docs"` (plus `-C target-feature=+simd128` for `@canvist/scene` so `vello_cpu`/`fearless_simd` emits hardware SIMD128 instead of a 1.2 MiB scalar fallback).
+- Gated `WasmEngine` and `WasmDoc` in `canvist_headless_wasm` behind the default `document` feature so `@canvist/ssr` (`--no-default-features --features ssr`) and `@canvist/scene` (`--no-default-features --features scene`) only link the classes they export.
+- Replaced `BTreeSet<u32>` in `canvist_layout`'s `visible_spans` with a sorted `Vec<u32>`, eliminating a `BTreeSet<u32>` monomorphization across all layout WASM modules.
+
+#### Shrink CRDT and collaboration WASM footprint without sacrificing native speed
+
+_Packages:_ 🟢 _@canvist/collab_, 🟢 _@canvist/web_, 🟢 _rust:canvist_collab_, 🟢 _rust:canvist_crdt_, 🟢 _rust:canvist_headless_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #290](https://github.com/canvist/canvist/pull/290)
+
+- Added target-specialized `canvist_crdt::sort` (delegating to `std` on native and a type-erased in-place heapsort on `wasm32`) and compact `wasm32` backends for `TextStream::op_index` and `MovableTree::children` while preserving full `BTreeMap`/`BTreeSet` asymptotics on native targets.
+- Replaced `TreeNode::named_props`, `LazySnapshot::stream_ranges`, `BlockMap` split-tail maps, snapshot active-peer sets, and `BTreeMap::from_iter` calls with sorted vectors and direct inserts, boxed `RunKind::Embed` attributes, and replaced `to_lowercase()` in ASCII history key matching with `eq_ignore_ascii_case`.
+- Reduced `canvist_headless_wasm` (`collab`) by 62.0 KiB raw (-20.6 KiB gzip) and `canvist_web` (`collab`) by 58.2 KiB raw (-18.0 KiB gzip) on stable Rust with zero public API changes.
+
+- **Update locked dependencies with published advisories.** `@canvist/lynx` now locks `serialize-javascript` 7.1.4 (moving past 7.1.2, covered by GHSA-m5mm-p8h7-m29v) and `@canvist/react-native` now locks `cross-spawn` 7.1.2 (moving past 7.0.6, covered by CVE-2026-137199). _Packages:_ 🟢 _@canvist/lynx_, 🟢 _@canvist/react-native_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #304](https://github.com/canvist/canvist/pull/304)
+- **Patch Vite past the dev-server module injection advisory.** Vite 8.3.4 is inside the affected range for GHSA-p4f5-76q4-ffq7 (CVE-2026-140097). `@canvist/web` and the web example now resolve Vite 8.4.0. The website lock resolves Vite 8.4.0, with Rolldown 1.3.4, through an npm override of `^8.3.7`. _Packages:_ 🟢 _@canvist/web_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #278](https://github.com/canvist/canvist/pull/278)
+
+#### Bound what untrusted scene input can ask for
+
+_Packages:_ 🟢 _rust:canvist_canvas_, 🟢 _rust:canvist_collab_, 🟢 _rust:canvist_scene_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #301](https://github.com/canvist/canvist/pull/301)
+
+- Added `canvist_scene::MAX_SCENE_DEPTH` (128 levels). Scene JSON, `InsertNodes` steps, and moves now refuse a parent chain deeper than it, so a malformed or hostile scene file can no longer walk the index build and paint recursion off the call stack. Collaborative updates go through the same step validation.
+- Added `canvist_scene::MAX_POLYGON_POINTS` (4096). A polygon shape with more points than that is refused by the existing out-of-range property validation, wherever it comes from, and `canvist_canvas`'s polygon geometry clamps the corner count and saturates a star's doubled corner count, so a caller that bypasses validation cannot overflow the count or grow one path past the limit.
+
+- **Drop a `CrdtDoc`'s pending queue on demand.** `CrdtDoc::discard_pending()` discards every operation still waiting in the causal pending queue without integrating it and returns how many were dropped. Document content, version vector, and undo history are untouched, and clients resend what was dropped on their next sync exchange. _Packages:_ 🟢 _rust:canvist_crdt_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #294](https://github.com/canvist/canvist/pull/294)
+- **Make snapshot and property intake independent of key order.** Snapshot decoding for the stream directory, node named properties, and node fast properties now collects entries first, sorts once by key with original position as tie-breaker, and keeps the last entry for each repeated key instead of inserting into a sorted vector one entry at a time or trusting wire order. `TreeNode::named_props` and `TreeNode::fast_props` now use one `SortedProps` collection on every target: loads build it from the decoder's already-sorted vector with no allocation of its own, lookups stay logarithmic, and inserting fresh keys moves a bounded number of entries whatever order they arrive in. _Packages:_ 🟢 _rust:canvist_crdt_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #295](https://github.com/canvist/canvist/pull/295)
+
+#### Harden `canvist_crdt` and `canvist_cloud` for multi-agent swarms and high fanout
+
+_Packages:_ 🟢 _rust:canvist_crdt_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #285](https://github.com/canvist/canvist/pull/285)
+
+- Prune unreferenced ephemeral peer IDs from `PeerTable` and `DenseVersionVector` during `CrdtDoc::compact_epoch()` (re-anchoring purged origins cleanly) and add allocation-free `canvist_crdt::protocol::encoded_presence_size()`.
+- Replace `O(N)` scans in `canvist_cloud`'s `AwarenessTable` (`owned_by` / `remove_peer`) with an `O(1)` `by_owner` index and bound greeting awareness snapshots (`2,048` entries / `256 KiB`).
+- Raise `Room` `FANOUT_CAPACITY` and `MAX_RETAINED_UPDATES` to `1,024`, share lazy-invalidated `Arc<[u8]>` greeting/snapshot frames zero-copy across concurrent joiners, release the room lock before presence fanout, add `Room::apply_batch` for coalesced multi-agent bursts, and run `compact_gc()` / `compact_epoch()` during compaction.
+
+- **Enforce a remote clock ceiling in `canvist_crdt`.** Refuse remote delta operations and snapshots whose logical clock or clock span reaches or exceeds `REMOTE_CLOCK_CEILING` before mutating document state, and widen `Run::contains_op` range checks to `u64` so runs at the top of the clock range cannot become invisible to `find_op`. _Packages:_ 🟢 _rust:canvist_crdt_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #297](https://github.com/canvist/canvist/pull/297)
+- **Keep tokenizing HTML proportional to the document's length.** Tokenizing HTML could slow down far faster than the document grew: the search for a raw-text element's closing tag made a lower-cased copy of everything after the element, and the search for the semicolon of a character reference ran over the whole remaining text before applying its length bound. Both searches now stay within the bounds the parser already allows, so tokenizing takes time and allocations proportional to the document's length, and the tokens it produces are unchanged. _Packages:_ 🟢 _rust:canvist_extension_clipboard_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #305](https://github.com/canvist/canvist/pull/305)
+
+#### Keep Markdown inline parsing linear on unclosed delimiters and bare URLs
+
+_Packages:_ 🟢 _rust:canvist_extension_clipboard_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #293](https://github.com/canvist/canvist/pull/293)
+
+The Markdown reader searched for a construct's closer from every delimiter position, so one paragraph of unclosed delimiters — an unclosed `[`, `_a`, `<sub>`, or a run of backticks — cost time quadratic in the paragraph's length. Pasting such a paragraph kept the reader busy far out of proportion to its size, and the same reader serves the Cloud conversion endpoint.
+
+Each inline scan now remembers what it has already examined, so a region of the paragraph is read once per kind of question and parsing a paragraph costs time proportional to its length, whatever delimiters it holds. Bare URLs take part in the same guarantee: the reader asks the writer's scan of each whitespace-free stretch, so a paragraph of URL starts that yields no URL costs one pass over it as well. What the reader recognises and what it produces is unchanged; the reader's tests now also carry a deterministic work counter that holds the scan work to a small constant factor of the paragraph.
+
+- **Keep writing Markdown proportional to the paragraph's length.** Writing a paragraph to Markdown could slow down far faster than the paragraph grew: the search for where a bare URL ends ran again from every scheme start in the paragraph, and every trailing character dropped recounted the whole URL. The writer now searches each stretch once and counts the parentheses once, so writing takes time proportional to the paragraph's length, and what it recognises as a URL and writes is unchanged. _Packages:_ 🟢 _rust:canvist_extension_clipboard_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #298](https://github.com/canvist/canvist/pull/298)
+
+#### Bound the raster sizes untrusted scene input can cause
+
+_Packages:_ 🟢 _rust:canvist_headless_, 🟢 _rust:canvist_paint_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #299](https://github.com/canvist/canvist/pull/299)
+
+- `CpuPainter::new` and `CpuPainter::reset` now refuse a raster of more than `MAX_RASTER_PIXELS` (33,554,432 pixels, 128 MiB as RGBA8) or a side beyond what `vello_cpu` renders (65,408 wide, 65,532 tall), returning `CpuError::TooLarge` instead of allocating an unbounded pixmap or panicking inside the rasteriser; `SceneDoc::export_png` surfaces the refusal as a `render` error.
+- `SceneDoc::add_image` now counts an image's bytes with checked arithmetic and refuses a zero side, a side beyond the rasteriser's 16-bit image format, or a byte count beyond the raster budget's memory as `invalidArgs`; `Assets::insert_rgba8` keeps its documented panic with a checked length check, so a wrapping byte count can never store an image.
+
+- **Bound the grid a table's spans can make.** `TableMap::new` sized a table's dense grid from its row and column spans alone, so spans read from imported content could ask for a grid far larger than the table holding them. The grid now shares a fixed budget of slots, the new public `MAX_TABLE_SLOTS`, over the table's rows, and no row grows past its share: a cell crossing the row's last column is cut short there, the way a cell already is by one spanning down into its slot from above, and a cell past it leaves the grid. Tables whose grid fits the budget are built exactly as before, and a table with more rows than the budget still builds a grid one column wide. _Packages:_ 🟢 _rust:canvist_layout_, 🟢 _rust:canvist_model_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #300](https://github.com/canvist/canvist/pull/300)
+- **Stop scaling parsed numbers once their result is known.** `parse_finite_f64` scaled its mantissa one 22-digit chunk at a time for the full exponent the text declared, so a declared exponent far beyond what an `f64` can express kept the loop running long after the result could no longer change. The scaling loop now stops as soon as the value becomes infinite (positive exponent) or zero (negative exponent), which it reaches within a small constant number of chunks, so the work of a parse is bounded by its text rather than its exponent. Parsed results are unchanged bit for bit, verified against fixtures captured from the previous behaviour, including signed zeros and values outside the finite range. _Packages:_ 🟢 _rust:canvist_model_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #303](https://github.com/canvist/canvist/pull/303)
+- **End a video URL's authority where a browser ends it.** `video_kind` now terminates the authority at `\` as well as `/`, `?`, and `#`, matching how browsers parse `http`, `https`, and protocol-relative URLs. It also removes ASCII tabs and newlines from the input first, as the URL standard does, then refuses whitespace or control characters in the URL's authority only (a browser percent-encodes them in the path, the query, and the fragment), as well as hosts containing characters outside ASCII letters, digits, dots, and hyphens. _Packages:_ 🟢 _rust:canvist_model_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #302](https://github.com/canvist/canvist/pull/302)
+
+<details>
+<summary><strong>⚡ Performance</strong></summary>
+
+#### Reduce latency, WASM bundle sizes, and bytes transferred across the workspace
+
+_Packages:_ ⚪ _@canvist/canvas_, ⚪ _@canvist/core_, ⚪ _@canvist/web_, ⚪ _rust:canvist_canvas_, ⚪ _rust:canvist_canvas_wasm_, ⚪ _rust:canvist_collab_, ⚪ _rust:canvist_core_, ⚪ _rust:canvist_desktop_, ⚪ _rust:canvist_dictation_relay_, ⚪ _rust:canvist_extension_clipboard_, ⚪ _rust:canvist_extension_ink_, ⚪ _rust:canvist_extension_list_, ⚪ _rust:canvist_extension_markdown_reveal_, ⚪ _rust:canvist_ffi_, ⚪ _rust:canvist_headless_, ⚪ _rust:canvist_headless_wasm_, ⚪ _rust:canvist_layout_, ⚪ _rust:canvist_model_, ⚪ _rust:canvist_paint_, ⚪ _rust:canvist_scene_, ⚪ _rust:canvist_web_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #279](https://github.com/canvist/canvist/pull/279)
+
+- **Core, layout, collab, FFI, and scene latency:** eliminated per-keystroke allocations and full-document rescans across `canvist_model`, `canvist_core`, `canvist_layout`, `canvist_collab`, `canvist_ffi`, `canvist_headless`, `canvist_paint`, `canvist_canvas`, `canvist_scene`, and `canvist_desktop` (Fenwick-tree `TextIndex`, incremental wrap and scroll caches, pre-indexed keymaps, fast JSON/HTML/Markdown codecs, and compact PikeVM regex matching).
+- **WASM bundle minimization:** replaced `core::fmt` float formatting/parsing tables, drift-sort monomorphizations, `serde_json/std`, and small hash maps across WASM crates with table-free helpers and compact arrays, switched `@canvist/canvas` to `--profile wasm-release` with `--cfg canvist_omit_docs`, and reduced `@canvist/web` WASM from 910 KB raw (356.8 KB gz / 282.7 KB br) to 783.8 KB raw (312.2 KB gz / 246.5 KB br) and the Vite app bundle from 371.0 KB gz to 326.8 KB gz.
+- **Website and services:** pinned the Bricolage display font axis (`-23.7 KB` per page), removed the `/playground` boot waterfall (`-47.4%` editor-ready latency), and cut allocation and serialization overhead in `canvist_cloud` and `canvist_dictation_relay`.
+- **PR regression gates:** re-enabled `bench / speed` and `bench / bundle size` on pull requests and tightened the WASM bundle budgets in `tools/bench/size.json` and `packages/canvist-web/package.json`.
+
+</details>
+
 ## [0.2.2](https://github.com/canvist/canvist/releases/tag/v0.2.2) (2026-11-25)
 
 Grouped release for `sdk`.

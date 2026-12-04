@@ -1,0 +1,38 @@
+{
+	"title": "0.1.4 (2026-12-04)",
+	"summary": [
+		"Grouped release for `app`."
+	],
+	"sections": [
+		{
+			"title": "New",
+			"collapsed": false,
+			"entries": [
+				{
+					"summary": "Enter a promotion code when you subscribe",
+					"details_markdown": "##### User impact\n\nWhen you subscribe to a monthly Builder or Scale plan, Checkout now has a field for a promotion code. canvist can give you a code for a discount, a free trial, or a plan that is free for your project. If your project already pays, a code made for it is applied to your subscription straight away.",
+					"change_type": "user_feature",
+					"bump": "minor",
+					"stream": "user",
+					"style": "expanded",
+					"provenance": {
+						"source_path": ".changeset/promotion-codes-at-checkout.md",
+						"changeset_path": ".changeset/promotion-codes-at-checkout.md",
+						"change_owner": {
+							"label": "@ifiokjr",
+							"url": "https://github.com/ifiokjr"
+						},
+						"review_request": {
+							"label": "PR #274",
+							"url": "https://github.com/canvist/canvist/pull/274"
+						},
+						"introduced_commit": {
+							"label": "2d616ce",
+							"url": "https://github.com/canvist/canvist/commit/2d616cedeb69327b74716c51940fb5e66b30a49e"
+						}
+					}
+				}
+			]
+		}
+	]
+}

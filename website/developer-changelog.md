@@ -2,6 +2,117 @@
 
 Deployment, infrastructure, and implementation notes for the website and canvist Cloud. The user-facing changelog lives at `/changelog` on the website.
 
+## 0.1.4 (2026-12-04)
+
+Grouped release for `app`.
+
+### 🚀 Feature
+
+#### Add the admin dashboard, Stripe coupons, and first-party analytics
+
+_Packages:_ 🟠 _rust:canvist_cloud_, 🟠 _website_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #274](https://github.com/canvist/canvist/pull/274)
+
+`canvist.dev/admin` is the admin dashboard. It has analytics, Stripe coupons, and projects.
+
+- **Sign-in by email:** only addresses in `CANVIST_ADMIN_EMAILS` are sent a 15-minute link, through Resend (or the server log on localhost). The link is traded for a week-long `HttpOnly`, `SameSite=Strict` session cookie, signed with a key derived from `CANVIST_TOKEN_SECRET`. No session is stored, and removing an address locks it out. `CANVIST_ADMIN_TOKEN` still works for scripts.
+- **Coupons:** `POST /v1/admin/coupons` creates a Stripe coupon and its promotion code.
+  - A public code works for anyone at Checkout.
+  - A private code is bound to one project's Stripe customer, and is applied to the project's subscription if it already pays.
+  - The dashboard has presets for free forever, open source, free trials, small teams, and launch codes.
+  - Monthly Checkout now accepts promotion codes.
+- **Analytics:** the website sends page views and clicks on `data-capture` elements to `POST /v1/events`. It sends no query strings and stores no addresses; one address is read, in memory, only to rate-limit a client's batches. Bots are dropped, and browsers that ask not to be tracked send nothing. `GET /v1/admin/analytics` reports visitors, sessions, page views, bounce rate, time per session, daily visitors and top lists against the period before. The server records `project created` and `checkout started` itself.
+- **Projects:** `GET /v1/admin/projects` lists projects with their plan and this month's usage. The existing admin routes moved into the admin module unchanged.
+- **Proxy:** Caddy proxies `/v1/admin` and `/v1/events` to the cloud service at `CANVIST_CLOUD_URL`, so the dashboard's cookie stays first-party. `astro dev` does the same.
+
+#### Replace yrs with native canvist_crdt across document sync and Cloud
+
+_Packages:_ 🟠 _rust:canvist_cloud_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #283](https://github.com/canvist/canvist/pull/283)
+
+Replace `yrs` (`y-crdt`) completely across document collaboration (`canvist_collab`), headless collaboration (`canvist_headless`), desktop collaboration (`canvist_desktop`), and the multi-tenant sync relay (`canvist_cloud`) with the native `#![forbid(unsafe_code)]` `canvist_crdt` engine and `canvist-sync` v1 binary protocol.
+
+- **Lossless concurrent split, move, and formatting:** `SplitMarker` splits preserve concurrent inserts, deletes, and Peritext marks in the split tail block; `MovableTree` moves preserve concurrent typing; Peritext mark undo/redo and inline embed undo/redo anchor accurately across concurrent edits.
+- **Native UTF-8 & `O(changed_peers)` presence:** eliminates UTF-8 ↔ UTF-16 offset conversion and replaces JSON awareness re-serialization with binary `WireAnchor` carets that follow across block splits.
+- **Hardened relay & zero `yrs` dependency:** `canvist_cloud` validates `CVDL`/`CVSN` frames with `DecodeLimits::relay_default()`, handles causal out-of-order updates natively inside `CrdtDoc`, and removes `yrs` (along with the unmaintained `smallstr` / `RUSTSEC-2026-0215` advisory) from the workspace.
+- **Document benchmarks (`yrs 0.28` → `canvist_crdt`):**
+  - `encode_keystroke` (100 / 10k / 100k paragraphs): `2.75 µs → 966 ns` (2.85×), `2.73 µs → 924 ns` (2.96×), `3.02 µs → 1.09 µs` (2.77×)
+  - `apply_remote_keystroke` (100 / 10k / 100k paragraphs): `3.36 µs → 1.21 µs` (2.77×), `3.77 µs → 1.00 µs` (3.76×), `4.23 µs → 1.10 µs` (3.85×)
+  - `initial_load` (10,000 paragraphs): `77.31 ms → 31.23 ms fastest / 40.73 ms median` (1.9×–2.5× faster eager load; 3.33 ms / 23× lazy viewport load in `canvist_crdt`)
+
+###### Migration
+
+Replace `canvist_collab::yrs` and `Framing::YWebsocket` / `Framing::Hocuspocus` with `canvist_crdt` and `Framing::Direct` / `Framing::Multiplexed`:
+
+```rust
+use canvist_collab::{Binding, Framing, Presence, SyncSession};
+
+let binding = Binding::with_client_id(schema, 1)?;
+let presence = Presence::new(&binding);
+let session = SyncSession::new(binding, presence, Framing::Direct);
+```
+
+### 🐛 Fixed
+
+- **Keep in-flight persistence from restoring a deleted document.** `DELETE /v1/documents/{*name}` now waits for any in-flight flush or idle eviction on the document's room, marks the room closed while holding its persistence lock through the store deletion, and prevents closed rooms from flushing, persisting, or compacting afterwards. _Packages:_ 🟢 _rust:canvist_cloud_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #288](https://github.com/canvist/canvist/pull/288)
+- **Do not count unwritten documents opened by read-only sync sessions.** `App::admit` now takes the session's `Scope` and leaves monthly active document usage untouched when a read-only session opens a document name that is not active this month and has no stored state; admission checks the store with a byte-free existence lookup. Upgrading an already-open Hocuspocus document from read-only to write scope now re-runs admission with write scope before upgrading the session. Rooms that have never held content and have no peers are unloaded on the next flush pass instead of waiting out the idle eviction, and reading an unwritten name over REST answers 404. _Packages:_ 🟢 _rust:canvist_cloud_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #286](https://github.com/canvist/canvist/pull/286)
+- **Let a sync room recover from updates that never integrate.** A sync room no longer refuses edits because of the charges left by other peers' updates that are still waiting for a causal prerequisite. When a room reaches a retention bound, an update that fits the document by itself now drops the waiting queue and its charges and is admitted; only a document that is itself full is refused with `DocumentFull`. Charging is unchanged, so retained bytes stay under the document byte limit as before. Clients resend dropped operations on their next sync exchange. _Packages:_ 🟢 _rust:canvist_cloud_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #294](https://github.com/canvist/canvist/pull/294)
+
+#### Harden `canvist_crdt` and `canvist_cloud` for multi-agent swarms and high fanout
+
+_Packages:_ 🟢 _rust:canvist_cloud_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #285](https://github.com/canvist/canvist/pull/285)
+
+- Prune unreferenced ephemeral peer IDs from `PeerTable` and `DenseVersionVector` during `CrdtDoc::compact_epoch()` (re-anchoring purged origins cleanly) and add allocation-free `canvist_crdt::protocol::encoded_presence_size()`.
+- Replace `O(N)` scans in `canvist_cloud`'s `AwarenessTable` (`owned_by` / `remove_peer`) with an `O(1)` `by_owner` index and bound greeting awareness snapshots (`2,048` entries / `256 KiB`).
+- Raise `Room` `FANOUT_CAPACITY` and `MAX_RETAINED_UPDATES` to `1,024`, share lazy-invalidated `Arc<[u8]>` greeting/snapshot frames zero-copy across concurrent joiners, release the room lock before presence fanout, add `Room::apply_batch` for coalesced multi-agent bursts, and run `compact_gc()` / `compact_epoch()` during compaction.
+
+- **Hash Stripe webhook bodies once per request.** `POST /v1/stripe/webhook` now computes the expected HMAC-SHA256 tag once per request and compares each decoded `v1=` signature against it in constant time, caps the number of `v1=` signatures accepted in a `Stripe-Signature` header to 8, refuses empty hex signature values, and limits the route's request body to one mebibyte. _Packages:_ 🟢 _rust:canvist_cloud_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #296](https://github.com/canvist/canvist/pull/296)
+
+#### Bound the work one sync frame can cause
+
+_Packages:_ 🟢 _rust:canvist_cloud_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #277](https://github.com/canvist/canvist/pull/277)
+
+The sync relay answered every y-protocols message packed into one WebSocket frame. A frame of a few hundred bytes could repeat a sync step 1 or an awareness query a hundred times and be answered with the whole document, or everyone's presence, each time.
+
+- **Limits:** a frame is refused when it carries more than 16 messages or when its replies would exceed twice the largest document a room admits.
+- **Repeated questions:** a sync step 1 and an awareness query are each answered at most once per frame.
+- **Refusal:** a refused frame closes the socket with code 1007 and the reason `malformed message`, the same as a frame that cannot be read. y-websocket and Hocuspocus clients send one message per frame, so they are not affected.
+
+- **Patch Vite past the dev-server module injection advisory.** Vite 8.3.4 is inside the affected range for GHSA-p4f5-76q4-ffq7 (CVE-2026-140097). `@canvist/web` and the web example now resolve Vite 8.4.0. The website lock resolves Vite 8.4.0, with Rolldown 1.3.4, through an npm override of `^8.3.7`. _Packages:_ 🟢 _website_ _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #278](https://github.com/canvist/canvist/pull/278)
+
+#### Unify gzip-optimal WASM build pipeline and gate unused module exports
+
+_Packages:_ 🟢 _website_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #291](https://github.com/canvist/canvist/pull/291)
+
+- Added shared `tools/wasm/optimize-wasm.ts` running `binaryen@132` `wasm-opt -O3` with inlining disabled (`--*-inline-max-function-size=0`, `--low-memory-unused`, `--zero-filled-memory`, `--converge` on `<2.5 MiB` modules, `--enable-simd` when requested), replacing the package-local script in `@canvist/web`.
+- Switched `@canvist/headless`, `@canvist/collab`, `@canvist/ssr`, and `@canvist/scene` to `--profile wasm-web --no-opt` with `RUSTFLAGS="--cfg canvist_omit_docs"` (plus `-C target-feature=+simd128` for `@canvist/scene` so `vello_cpu`/`fearless_simd` emits hardware SIMD128 instead of a 1.2 MiB scalar fallback).
+- Gated `WasmEngine` and `WasmDoc` in `canvist_headless_wasm` behind the default `document` feature so `@canvist/ssr` (`--no-default-features --features ssr`) and `@canvist/scene` (`--no-default-features --features scene`) only link the classes they export.
+- Replaced `BTreeSet<u32>` in `canvist_layout`'s `visible_spans` with a sorted `Vec<u32>`, eliminating a `BTreeSet<u32>` monomorphization across all layout WASM modules.
+
+<details>
+<summary><strong>⚡ Performance</strong></summary>
+
+#### Reduce latency, WASM bundle sizes, and bytes transferred across the workspace
+
+_Packages:_ ⚪ _rust:canvist_cloud_, ⚪ _website_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #279](https://github.com/canvist/canvist/pull/279)
+
+- **Core, layout, collab, FFI, and scene latency:** eliminated per-keystroke allocations and full-document rescans across `canvist_model`, `canvist_core`, `canvist_layout`, `canvist_collab`, `canvist_ffi`, `canvist_headless`, `canvist_paint`, `canvist_canvas`, `canvist_scene`, and `canvist_desktop` (Fenwick-tree `TextIndex`, incremental wrap and scroll caches, pre-indexed keymaps, fast JSON/HTML/Markdown codecs, and compact PikeVM regex matching).
+- **WASM bundle minimization:** replaced `core::fmt` float formatting/parsing tables, drift-sort monomorphizations, `serde_json/std`, and small hash maps across WASM crates with table-free helpers and compact arrays, switched `@canvist/canvas` to `--profile wasm-release` with `--cfg canvist_omit_docs`, and reduced `@canvist/web` WASM from 910 KB raw (356.8 KB gz / 282.7 KB br) to 783.8 KB raw (312.2 KB gz / 246.5 KB br) and the Vite app bundle from 371.0 KB gz to 326.8 KB gz.
+- **Website and services:** pinned the Bricolage display font axis (`-23.7 KB` per page), removed the `/playground` boot waterfall (`-47.4%` editor-ready latency), and cut allocation and serialization overhead in `canvist_cloud` and `canvist_dictation_relay`.
+- **PR regression gates:** re-enabled `bench / speed` and `bench / bundle size` on pull requests and tightened the WASM bundle budgets in `tools/bench/size.json` and `packages/canvist-web/package.json`.
+
+</details>
+
 ## 0.1.3 (2026-11-25)
 
 Grouped release for `app`.
