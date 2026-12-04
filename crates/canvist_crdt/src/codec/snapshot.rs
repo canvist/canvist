@@ -621,7 +621,9 @@ fn sort_and_dedup_last<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
 		})
 		.collect();
 
-	crate::sort::sort_unstable_by(&mut indexed, |left, right| {
+	// Cold path: only unsorted intake reaches this sort, so keep the standard
+	// library's sort un-instantiated for `(K, usize, V)` in native binaries.
+	crate::sort::sort_unstable_by_compact(&mut indexed, |left, right| {
 		record_intake_work(1);
 		left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1))
 	});
