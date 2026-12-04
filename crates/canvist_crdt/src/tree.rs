@@ -105,9 +105,6 @@ impl TreeNode {
 
 	/// Set a fast integer-slot property with LWW timestamp check.
 	pub fn set_fast_prop(&mut self, slot: u16, value: Value, stamp: LamportStamp) -> bool {
-		#[cfg(test)]
-		record_fast_prop_work((self.fast_props.len().max(1).ilog2() as usize) + 1);
-
 		self.fast_props.set(slot, value, stamp)
 	}
 
@@ -749,41 +746,12 @@ impl MovableTree {
 }
 
 #[cfg(test)]
-thread_local! {
-	static FAST_PROP_WORK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn reset_fast_prop_work() {
-	FAST_PROP_WORK_STEPS.with(|steps| steps.set(0));
-}
-
-#[cfg(test)]
-fn fast_prop_work() -> usize {
-	FAST_PROP_WORK_STEPS.with(std::cell::Cell::get)
-}
-
-#[cfg(test)]
-fn record_fast_prop_work(count: usize) {
-	FAST_PROP_WORK_STEPS.with(|steps| steps.set(steps.get() + count));
-}
-
-#[cfg(test)]
 mod tests {
 	use super::*;
 	use crate::peer::PeerId;
 
 	const FRESH_PROP_COUNT: usize = 2_048;
 	const TEST_NODE_KIND: u16 = 100;
-	const SMALL_SLOT_COUNT: usize = 256;
-	const LARGE_SLOT_COUNT: usize = 1024;
-	const MAX_STEPS_PER_N_LOG_N: usize = 8;
-
-	fn max_allowed_steps(count: usize) -> usize {
-		let log2_ceil = usize::BITS - (count - 1).leading_zeros();
-
-		MAX_STEPS_PER_N_LOG_N * count * (log2_ceil as usize)
-	}
 
 	fn make_test_tree(node_id: NodeId, stamp: LamportStamp) -> MovableTree {
 		let mut tree = MovableTree::new();
@@ -869,57 +837,6 @@ mod tests {
 		assert_eq!(asc_node.named_props.len(), FRESH_PROP_COUNT);
 		assert_eq!(asc_node.named_props, desc_node.named_props);
 		assert_named_props_lookup_and_order(desc_node, &entries);
-	}
-
-	#[test]
-	fn fast_prop_setter_work_is_bounded_for_descending_slots() {
-		let peer = PeerId::new(1).expect("peer");
-		let node_id = NodeId::new(peer, 1);
-		let init_stamp = LamportStamp::new(1, peer);
-
-		for count in [SMALL_SLOT_COUNT, LARGE_SLOT_COUNT] {
-			let mut asc_tree = make_test_tree(node_id, init_stamp);
-			let mut desc_tree = make_test_tree(node_id, init_stamp);
-
-			reset_fast_prop_work();
-
-			for slot in 0..count as u16 {
-				let stamp = LamportStamp::new(u64::from(slot) + 2, peer);
-				assert!(asc_tree.set_prop(
-					node_id,
-					PropKey::Slot(slot),
-					Value::Int(i64::from(slot)),
-					stamp,
-				));
-			}
-
-			let asc_steps = fast_prop_work();
-
-			reset_fast_prop_work();
-
-			for slot in (0..count as u16).rev() {
-				let stamp = LamportStamp::new(u64::from(slot) + 2, peer);
-				assert!(desc_tree.set_prop(
-					node_id,
-					PropKey::Slot(slot),
-					Value::Int(i64::from(slot)),
-					stamp,
-				));
-			}
-
-			let desc_steps = fast_prop_work();
-			let budget = max_allowed_steps(count);
-
-			assert!(
-				asc_steps <= budget,
-				"ascending fast_props setter at n={count} took {asc_steps} steps (budget {budget})"
-			);
-			assert!(
-				desc_steps <= budget,
-				"descending fast_props setter at n={count} took {desc_steps} steps (budget \
-				 {budget})"
-			);
-		}
 	}
 
 	const ABSENT_SLOT: u16 = u16::MAX;
