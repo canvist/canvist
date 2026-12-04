@@ -1606,6 +1606,28 @@ mod tests {
 		);
 	}
 
+	/// The scanner's queries never go backwards in one text. A query that
+	/// does anyway must be loud, never a wrong answer: the stretch walk's
+	/// slice bounds reject it in any build profile.
+	#[test]
+	#[allow(
+		clippy::should_panic_without_expect,
+		reason = "the bounds' message differs by profile, so the test pins only the panic"
+	)]
+	#[should_panic]
+	fn backwards_query_is_rejected_loudly() {
+		let text = "https://a.b/x and https://c.d/y end";
+		let mut scan = UrlScan::new(text);
+
+		// Forward: searches the second stretch.
+		let _ = scan.url_length_at(18);
+
+		// Backwards: a scheme start before the stretch already searched,
+		// with a qualifying character before it, so the query reaches the
+		// stretch walk instead of failing the scheme check.
+		let _ = scan.url_length_at(0);
+	}
+
 	/// Paragraphs keep the Markdown the writer always wrote for them: URLs
 	/// inside parentheses, URLs ending in punctuation, escaped characters,
 	/// and plain text.
