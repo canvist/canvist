@@ -1,6 +1,11 @@
 //! Compact sorting helpers that delegate to `std` on native targets and use a
 //! tiny in-place heapsort on `wasm32` to avoid `driftsort`/`quicksort`
 //! monomorphization bloat in WebAssembly bundles.
+//!
+//! [`sort_unstable_by_compact`] runs the same in-place heapsort on every
+//! target: use it for element types that only a cold path sorts, so the
+//! standard library's sort is not instantiated for them in a native binary
+//! (snapshot intake is the current user).
 
 use std::cmp::Ordering;
 
@@ -44,7 +49,22 @@ where
 	}
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
+/// Sort `slice` with the compact in-place heapsort on every target, without
+/// preserving equal-element order.
+///
+/// For element types that only a cold path sorts: routing them through the
+/// standard library's sort would instantiate its `driftsort`/`quicksort`
+/// machinery for them in a native binary. Snapshot intake
+/// (`sort_and_dedup_last`) uses this so a rarely-disordered cold path never
+/// pays for those monomorphizations.
+pub fn sort_unstable_by_compact<T, F>(slice: &mut [T], compare: F)
+where
+	F: FnMut(&T, &T) -> Ordering,
+{
+	let mut compare = compare;
+	heapsort_by(slice, &mut compare);
+}
+
 fn heapsort_by<T>(slice: &mut [T], compare: &mut dyn FnMut(&T, &T) -> Ordering) {
 	let len = slice.len();
 
@@ -66,7 +86,6 @@ fn heapsort_by<T>(slice: &mut [T], compare: &mut dyn FnMut(&T, &T) -> Ordering) 
 ///
 /// Kept iterative with a type-erased comparator so `wasm32` bundles emit a
 /// single small loop per element type instead of full `driftsort` trees.
-#[cfg(any(target_arch = "wasm32", test))]
 fn sift_down<T>(
 	slice: &mut [T],
 	mut root: usize,
