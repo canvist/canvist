@@ -388,9 +388,7 @@ mod tests {
 				.expect("table schema"),
 		);
 
-		let cell = |attrs: serde_json::Value| {
-			json!({ "type": "tableCell", "attrs": attrs, "content": [{ "type": "paragraph" }] })
-		};
+		let cell = |attrs: serde_json::Value| json!({ "type": "tableCell", "attrs": attrs, "content": [{ "type": "paragraph" }] });
 		// 151 rows => budget allows 262_144 / 151 = 1_736 columns per row.
 		// Row 0 has three colspan=1_000 cells, so cell 2 is dropped past the budget.
 		let mut row_json = vec![json!({
