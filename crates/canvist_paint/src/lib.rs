@@ -84,6 +84,8 @@ pub use chrome::paint_overlay;
 pub use cpu::CpuError;
 #[cfg(feature = "cpu")]
 pub use cpu::CpuPainter;
+#[cfg(feature = "cpu")]
+pub use cpu::MAX_RASTER_PIXELS;
 pub use display::DisplayStyle;
 pub use display::GREEK_PIXELS;
 pub use display::paint_display_list;

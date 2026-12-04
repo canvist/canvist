@@ -24,11 +24,45 @@ use crate::painter::Painter;
 use crate::painter::Text;
 use crate::text::Shaper;
 
+/// The most pixels one raster may hold, in [`CpuPainter::new`] or
+/// [`CpuPainter::reset`]. RGBA8 costs four bytes a pixel, so this also
+/// bounds one pixmap at 128 MiB: enough for every window the desktop host
+/// can ask for (a window's physical pixels, and no display ships larger
+/// than 8K, which is 33,177,600 pixels), while a scene can no longer turn a
+/// few bytes of bounds into gigabytes of allocation.
+pub const MAX_RASTER_PIXELS: u32 = 33_554_432;
+
+/// The widest raster `vello_cpu` renders; drawing anything wider panics
+/// inside its tile spans. Found by test.
+const MAX_RENDERED_WIDTH: u16 = 65_408;
+
+/// The tallest raster `vello_cpu` renders; drawing anything taller panics
+/// the same way. Found by test.
+const MAX_RENDERED_HEIGHT: u16 = 65_532;
+
+/// The sizes `vello_cpu` renders for `width` by `height`: each side within
+/// the rasteriser's tile spans, and the raster within
+/// [`MAX_RASTER_PIXELS`]. A zero side clamps to one pixel.
+fn renderable(width: u32, height: u32) -> Option<(u16, u16)> {
+	let (Ok(w), Ok(h)) = (u16::try_from(width), u16::try_from(height)) else {
+		return None;
+	};
+	let (w, h) = (w.max(1), h.max(1));
+	(u32::from(w) <= u32::from(MAX_RENDERED_WIDTH)
+		&& u32::from(h) <= u32::from(MAX_RENDERED_HEIGHT)
+		&& u32::from(w) * u32::from(h) <= MAX_RASTER_PIXELS)
+		.then_some((w, h))
+}
+
 /// Why a CPU render failed.
 #[derive(Debug, thiserror::Error)]
 pub enum CpuError {
-	/// The image is wider or taller than `vello_cpu` supports.
-	#[error("{0}×{1} is too large to render; both sides must fit in 16 bits")]
+	/// The raster is too large to draw: more pixels than
+	/// [`MAX_RASTER_PIXELS`], or a side beyond what `vello_cpu` can span.
+	#[error(
+		"{0}×{1} is too large to render; each side must stay within the rasteriser's limits and \
+		 the raster within {MAX_RASTER_PIXELS} pixels"
+	)]
 	TooLarge(u32, u32),
 	/// PNG encoding failed.
 	#[error("PNG encoding failed: {0}")]
@@ -55,12 +89,12 @@ impl std::fmt::Debug for CpuPainter {
 impl CpuPainter {
 	/// A painter for an image `width` by `height` pixels.
 	pub fn new(width: u32, height: u32) -> Result<Self, CpuError> {
-		let (Ok(w), Ok(h)) = (u16::try_from(width), u16::try_from(height)) else {
+		let Some((w, h)) = renderable(width, height) else {
 			return Err(CpuError::TooLarge(width, height));
 		};
 
 		Ok(Self {
-			context: RenderContext::new(w.max(1), h.max(1)),
+			context: RenderContext::new(w, h),
 			resources: Resources::default(),
 			shaper: Shaper::new(),
 			images: FxHashMap::default(),
@@ -70,10 +104,10 @@ impl CpuPainter {
 	/// Clear the canvas for a new frame of `width` by `height`, keeping the
 	/// shaping and image caches.
 	pub fn reset(&mut self, width: u32, height: u32) -> Result<(), CpuError> {
-		let (Ok(w), Ok(h)) = (u16::try_from(width), u16::try_from(height)) else {
+		let Some((w, h)) = renderable(width, height) else {
 			return Err(CpuError::TooLarge(width, height));
 		};
-		self.context.reset_and_resize(w.max(1), h.max(1));
+		self.context.reset_and_resize(w, h);
 		Ok(())
 	}
 
@@ -209,5 +243,62 @@ impl Painter for CpuPainter {
 			(shadow.blur / 2.0) as f32,
 			false,
 		);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_raster_over_the_pixel_budget_is_refused() {
+		// 8192×4097 is one pixel over the 33,554,432-pixel budget, with both
+		// sides well within what `vello_cpu` renders.
+		assert!(matches!(
+			CpuPainter::new(8192, 4097),
+			Err(CpuError::TooLarge(8192, 4097))
+		));
+	}
+
+	#[test]
+	fn a_raster_at_the_pixel_budget_is_accepted() {
+		assert!(CpuPainter::new(8192, 4096).is_ok());
+	}
+
+	#[test]
+	fn sides_the_rasteriser_cannot_render_are_refused() {
+		// Drawing anything wider than 65,408 or taller than 65,532 panics
+		// inside `vello_cpu`, so the painter refuses those sides itself and
+		// accepts exactly what the rasteriser renders.
+		assert!(matches!(
+			CpuPainter::new(65_535, 1),
+			Err(CpuError::TooLarge(65_535, 1))
+		));
+		assert!(matches!(
+			CpuPainter::new(65_532, 1),
+			Err(CpuError::TooLarge(65_532, 1))
+		));
+		assert!(matches!(
+			CpuPainter::new(1, 65_535),
+			Err(CpuError::TooLarge(1, 65_535))
+		));
+		assert!(matches!(
+			CpuPainter::new(1, 65_533),
+			Err(CpuError::TooLarge(1, 65_533))
+		));
+		assert!(CpuPainter::new(65_408, 1).is_ok());
+		assert!(CpuPainter::new(1, 65_532).is_ok());
+	}
+
+	#[test]
+	fn reset_enforces_the_same_limits() {
+		let mut painter = CpuPainter::new(16, 16).expect("a small painter");
+		assert!(matches!(
+			painter.reset(8192, 4097),
+			Err(CpuError::TooLarge(8192, 4097))
+		));
+		assert!(painter.reset(65_409, 1).is_err());
+		assert!(painter.reset(1, 65_533).is_err());
+		assert!(painter.reset(400, 300).is_ok());
 	}
 }

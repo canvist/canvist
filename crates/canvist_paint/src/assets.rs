@@ -28,9 +28,14 @@ impl Assets {
 	///
 	/// Panics when `pixels` is not `width * height * 4` bytes long.
 	pub fn insert_rgba8(&mut self, asset: &str, width: u32, height: u32, pixels: Vec<u8>) {
+		// Counted in `u64` with checked arithmetic, so a product that wraps
+		// `usize` can never pass the length check.
+		let expected = u64::from(width)
+			.checked_mul(u64::from(height))
+			.and_then(|pixels| pixels.checked_mul(4));
 		assert_eq!(
-			pixels.len(),
-			width as usize * height as usize * 4,
+			u64::try_from(pixels.len()).ok(),
+			expected,
 			"RGBA8 needs four bytes per pixel"
 		);
 		let image = ImageData {
@@ -52,5 +57,34 @@ impl Assets {
 	/// Forget `asset`.
 	pub fn remove(&mut self, asset: &str) {
 		self.images.remove(asset);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn stores_pixels_against_the_asset_id() {
+		let mut assets = Assets::new();
+		assets.insert_rgba8("dot", 2, 2, vec![1; 16]);
+		let image = assets.get("dot").expect("dot");
+		assert_eq!((image.width, image.height), (2, 2));
+	}
+
+	#[test]
+	#[should_panic(expected = "RGBA8 needs four bytes per pixel")]
+	fn a_mismatched_length_panics() {
+		let mut assets = Assets::new();
+		assets.insert_rgba8("dot", 2, 2, vec![1; 15]);
+	}
+
+	/// Two billion by two billion times four wraps a `usize` product; the
+	/// length check must still panic, in a release build too.
+	#[test]
+	#[should_panic(expected = "RGBA8 needs four bytes per pixel")]
+	fn a_product_that_wraps_never_stores() {
+		let mut assets = Assets::new();
+		assets.insert_rgba8("dot", 1 << 31, 1 << 31, Vec::new());
 	}
 }

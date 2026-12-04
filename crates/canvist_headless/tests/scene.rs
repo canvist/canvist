@@ -221,6 +221,102 @@ fn failures_carry_stable_codes() -> TestResult {
 	Ok(())
 }
 
+#[test]
+fn impossible_image_sizes_are_refused() -> TestResult {
+	let mut doc = doc()?;
+	// Two billion by two billion: the byte count overflows anything an
+	// image may hold, and the arithmetic must say so without wrapping.
+	let huge = 1u32 << 31;
+	let refused = |result: Result<(), HeadlessError>| {
+		let error = result.err().ok_or("an impossible image was stored")?;
+		assert!(
+			error.to_string().contains("at most"),
+			"the reason should name the limit: {error}"
+		);
+		assert_eq!(error.code(), ErrorCode::InvalidArgs);
+		Ok::<(), Box<dyn std::error::Error>>(())
+	};
+
+	refused(doc.add_image("huge", huge, huge, Vec::new()))?;
+	refused(doc.add_image("huge", huge, huge, vec![0; 4]))?;
+	// A zero side holds no pixels.
+	assert!(doc.add_image("zero", 0, 8, Vec::new()).is_err());
+	assert!(doc.add_image("zero", 8, 0, Vec::new()).is_err());
+	// One over the 16-bit sides the rasteriser's image format spans: the
+	// correct byte count, so only the side limit can refuse it.
+	refused(doc.add_image("wide", 65_536, 2, vec![0; 524_288]))?;
+	// Sides the format allows, but four bytes a pixel beyond the memory an
+	// image may hold; a short byte count must not mask the real reason.
+	refused(doc.add_image("big", 16_384, 16_384, Vec::new()))?;
+	Ok(())
+}
+
+#[test]
+fn a_normal_image_still_stores_and_exports() -> TestResult {
+	let mut doc = doc()?;
+	let sun = named(&doc, "Sun").ok_or("the poster has a sun")?;
+
+	doc.add_image("photo.png", 2, 2, vec![u8::MAX; 16])?;
+	let png = doc.export_png(&ExportOptions {
+		nodes: vec![sun],
+		..ExportOptions::default()
+	})?;
+
+	assert!(png.starts_with(PNG_SIGNATURE));
+	assert_eq!(png_size(&png), Some((80, 80)));
+	Ok(())
+}
+
+#[test]
+fn an_export_beyond_the_pixel_budget_is_refused() -> TestResult {
+	let doc = doc()?;
+	// The poster's page is 300×200 world units, so a scale of 24 asks for a
+	// 7200×4800 raster: 34,560,000 pixels, more than one raster may hold.
+	let options = ExportOptions {
+		scale: 24.0,
+		..ExportOptions::default()
+	};
+
+	assert!(matches!(
+		doc.export_png(&options),
+		Err(HeadlessError::Paint(_))
+	));
+	Ok(())
+}
+
+#[test]
+fn an_export_the_rasteriser_cannot_render_is_refused() -> TestResult {
+	let doc = doc()?;
+	// A scale of 218.2 asks for a 65,460-pixel-wide raster: still inside 16
+	// bits, but beyond the 65,408 `vello_cpu` can span. It is refused, never
+	// a panic mid-render.
+	let options = ExportOptions {
+		scale: 218.2,
+		..ExportOptions::default()
+	};
+
+	assert!(matches!(
+		doc.export_png(&options),
+		Err(HeadlessError::Paint(_))
+	));
+	Ok(())
+}
+
+#[test]
+fn an_export_inside_the_budget_still_renders() -> TestResult {
+	let doc = doc()?;
+	let options = ExportOptions {
+		scale: 2.0,
+		..ExportOptions::default()
+	};
+
+	let png = doc.export_png(&options)?;
+
+	assert!(png.starts_with(PNG_SIGNATURE));
+	assert_eq!(png_size(&png), Some((600, 400)));
+	Ok(())
+}
+
 #[cfg(feature = "collab")]
 #[test]
 fn a_shared_scene_syncs_with_a_peer() -> TestResult {
