@@ -145,9 +145,10 @@ impl TableMap {
 					column += 1;
 				}
 
-				// A cell past the row's last column leaves the grid.
+				// A cell past the row's last column leaves the grid, and
+				// subsequent cells in this row can only sit further right.
 				if column >= most {
-					continue;
+					break;
 				}
 
 				// A slot spanned down into from above stops the cell short.

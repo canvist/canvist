@@ -1,5 +1,6 @@
 ---
 "rust:canvist_model": fix
+"rust:canvist_layout": fix
 ---
 
 # Bound the grid a table's spans can make

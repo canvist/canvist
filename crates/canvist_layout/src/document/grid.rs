@@ -196,9 +196,10 @@ pub(crate) fn table_map(
 			)
 		})
 	}));
-	let hints = cells
+	let hints = map
+		.cells()
 		.iter()
-		.flat_map(|(_, row)| row.iter().map(|cell| colwidth(cell)))
+		.map(|placed| colwidth(cells[placed.row].1[placed.index]))
 		.collect();
 
 	(map, hints)
@@ -362,5 +363,79 @@ mod tests {
 
 		assert!(widths[1] > 20.0, "{widths:?}");
 		assert!((widths.iter().sum::<f32>() - 400.0).abs() < 0.01);
+	}
+
+	#[test]
+	fn dropped_cells_do_not_shift_colwidth_hints_onto_later_rows() {
+		use std::sync::Arc;
+
+		use canvist_model::Attrs;
+		use canvist_model::BlockSpec;
+		use canvist_model::Schema;
+		use serde_json::json;
+
+		let cell_defaults = Attrs::new()
+			.with("colspan", Value::Int(1))
+			.with("rowspan", Value::Int(1))
+			.with("colwidth", Value::Null);
+		let schema = Arc::new(
+			Schema::builder()
+				.block(BlockSpec::text("paragraph"))
+				.block(BlockSpec::container("table", &["tableRow"]))
+				.block(BlockSpec::container("tableRow", &["tableCell"]))
+				.block(BlockSpec::container("tableCell", &["paragraph"]).attrs(cell_defaults))
+				.build()
+				.expect("table schema"),
+		);
+
+		let cell = |attrs: serde_json::Value| {
+			json!({ "type": "tableCell", "attrs": attrs, "content": [{ "type": "paragraph" }] })
+		};
+		// 151 rows => budget allows 262_144 / 151 = 1_736 columns per row.
+		// Row 0 has three colspan=1_000 cells, so cell 2 is dropped past the budget.
+		let mut row_json = vec![json!({
+			"type": "tableRow",
+			"content": [
+				cell(json!({ "colspan": 1000 })),
+				cell(json!({ "colspan": 1000 })),
+				cell(json!({ "colspan": 1000, "colwidth": [999] })),
+			],
+		})];
+		row_json.push(json!({
+			"type": "tableRow",
+			"content": [cell(json!({ "colwidth": [120] }))],
+		}));
+		row_json.extend(std::iter::repeat_n(
+			json!({ "type": "tableRow", "content": [cell(json!({}))] }),
+			149,
+		));
+		let doc = Document::from_json(
+			schema,
+			1,
+			&json!({ "type": "doc", "content": [{ "type": "table", "content": row_json }] }),
+		)
+		.expect("valid table");
+
+		let table_block = doc.block(doc.children(None)[0]).expect("table block");
+		let rows: Vec<(&Block, Vec<&Block>)> = table_block
+			.children()
+			.iter()
+			.map(|&row_id| {
+				let row = doc.block(row_id).expect("row");
+				let cells = row
+					.children()
+					.iter()
+					.map(|&cell_id| doc.block(cell_id).expect("cell"))
+					.collect();
+				(row, cells)
+			})
+			.collect();
+		let (grid, hints) = table_map(&doc, &rows);
+
+		assert_eq!(grid.find(0, 2), None, "third wide cell was dropped");
+		assert_eq!(hints.len(), grid.cells().len());
+		let row1_idx = grid.find(1, 0).expect("row 1 cell 0 placed");
+		assert_eq!(hints[row1_idx], Some(vec![120.0]));
+		assert_eq!(hinted_columns(&grid, &hints)[0], Some(120.0));
 	}
 }
