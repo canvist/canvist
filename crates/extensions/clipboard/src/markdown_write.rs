@@ -986,19 +986,16 @@ pub(super) fn url_spans(out: &str) -> Vec<std::ops::Range<usize>> {
 	spans
 }
 
-/// The length of the bare URL starting at `index`, if one does.
-pub(super) fn url_length(text: &str, index: usize) -> Option<usize> {
-	UrlScan::new(text).url_length_at(index)
-}
-
 /// What one text remembers about its bare URLs, so that no stretch of it is
 /// scanned twice. A URL ends at the first whitespace or `<` from its start,
 /// so every start inside a searched stretch ends where it stops, and the
 /// trailing trim reads the stretch's dropped tail from a record one walk
 /// made, so no start walks a tail an earlier start's walk crossed. A
 /// paragraph of URL starts or of trailing parentheses then costs one pass
-/// over it, not one per start or per character dropped.
-struct UrlScan<'t> {
+/// over it, not one per start or per character dropped. Queries never go
+/// backwards in one text: every start asked sits at or past the start
+/// searched before it, as both the writer's walk and the reader's parse do.
+pub(super) struct UrlScan<'t> {
 	text: &'t str,
 	/// The start of the stretch the counts cover. The URLs found so far
 	/// begin here or later, and everything before it is already counted.
@@ -1037,7 +1034,7 @@ struct Tail {
 }
 
 impl<'t> UrlScan<'t> {
-	fn new(text: &'t str) -> Self {
+	pub(super) fn new(text: &'t str) -> Self {
 		Self {
 			text,
 			origin: 0,
@@ -1050,7 +1047,7 @@ impl<'t> UrlScan<'t> {
 	}
 
 	/// The length of the bare URL starting at `index`, if one does.
-	fn url_length_at(&mut self, index: usize) -> Option<usize> {
+	pub(super) fn url_length_at(&mut self, index: usize) -> Option<usize> {
 		let rest = &self.text[index..];
 		let before = self.text[..index].chars().next_back();
 		let starts = ["https://", "http://", "www."].iter().any(|scheme| {
@@ -1118,6 +1115,13 @@ impl<'t> UrlScan<'t> {
 	/// `index`, where a later URL inside the searched stretch starts, so
 	/// the counts cover the URL from there.
 	fn pass(&mut self, index: usize) {
+		debug_assert!(
+			index >= self.origin,
+			"URL queries never go backwards in one text: {index} precedes the stretch searched \
+			 from {}",
+			self.origin,
+		);
+
 		for byte in &self.text.as_bytes()[self.origin..index] {
 			scan_count::examined(1);
 
@@ -1203,7 +1207,7 @@ fn is_trailing(character: u8) -> bool {
 
 /// The bytes the URL scans examine, for the linearity test.
 #[cfg(test)]
-mod scan_count {
+pub(super) mod scan_count {
 	use std::cell::Cell;
 
 	thread_local! {
@@ -1217,7 +1221,7 @@ mod scan_count {
 	}
 
 	/// The bytes the URL scans examined since the last call.
-	pub(super) fn since_last_read() -> u64 {
+	pub(crate) fn since_last_read() -> u64 {
 		SCANNED.with(Cell::take)
 	}
 }

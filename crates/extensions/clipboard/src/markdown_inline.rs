@@ -6,6 +6,7 @@ use canvist_model::InlineText;
 use canvist_model::Mark;
 use canvist_model::MarkSet;
 
+use super::markdown_write::UrlScan;
 use super::tree::Builder;
 
 /// Parse inline Markdown into formatted text. Line breaks are soft (a
@@ -65,6 +66,11 @@ impl InlineParser<'_, '_> {
 		}
 
 		let mut scan = ScanIndex::new(source);
+		// One bare-URL scan per text, held for the whole parse: every
+		// start in a stretch is answered from the one search the stretch
+		// took, and the parse only moves forward, so its queries never go
+		// backwards in the scanner.
+		let mut urls = UrlScan::new(source);
 		let mut rest = source;
 
 		while let Some(next) = rest.chars().next() {
@@ -73,7 +79,7 @@ impl InlineParser<'_, '_> {
 			}
 
 			let consumed = self
-				.construct(next, rest, source, &mut scan)
+				.construct(next, rest, source, &mut scan, &mut urls)
 				.unwrap_or_else(|| {
 					self.buffer.push(next);
 					next.len_utf8()
@@ -95,6 +101,7 @@ impl InlineParser<'_, '_> {
 		rest: &str,
 		source: &str,
 		scan: &mut ScanIndex<'_>,
+		urls: &mut UrlScan<'_>,
 	) -> Option<usize> {
 		match next {
 			'\\' => self.escape(rest),
@@ -102,7 +109,7 @@ impl InlineParser<'_, '_> {
 			'`' => self.code_span(rest, source, scan),
 			'*' | '_' | '~' | '=' => self.emphasis(rest, source, scan),
 			'[' => self.link(rest, source, scan),
-			'h' | 'H' | 'w' | 'W' => self.url(rest, source),
+			'h' | 'H' | 'w' | 'W' => self.url(rest, source, urls),
 			'<' => self.tag(rest, source, scan),
 			'$' => self.math(rest, source, scan),
 			_ => None,
@@ -152,9 +159,9 @@ impl InlineParser<'_, '_> {
 
 	/// A bare URL is text, as in GitHub's Markdown: `_` and `~` inside it
 	/// never format it. Escapes still read as the character they escape.
-	fn url(&mut self, rest: &str, source: &str) -> Option<usize> {
+	fn url(&mut self, rest: &str, source: &str, urls: &mut UrlScan<'_>) -> Option<usize> {
 		let index = source.len() - rest.len();
-		let length = super::markdown_write::url_length(source, index)?;
+		let length = urls.url_length_at(index)?;
 		let mut characters = rest[..length].chars().peekable();
 
 		while let Some(character) = characters.next() {
@@ -784,6 +791,7 @@ mod tests {
 	use std::sync::Arc;
 
 	use super::*;
+	use crate::markdown_write::scan_count;
 	use crate::tree::plain_text;
 
 	/// The marks, embeds, and text blocks the inline syntax reads, as a
@@ -801,10 +809,13 @@ mod tests {
 			.expect("the extensions fit together")
 	}
 
-	/// The bytes the scan helpers examined, and the text they produced,
-	/// parsing `source` as one paragraph.
+	/// The bytes the scan helpers and the shared URL scanner examined, and
+	/// the text they produced, parsing `source` as one paragraph. The URL
+	/// scanner counts its examinations on its own, so the reader's test
+	/// reads both counters.
 	fn scanned(schema: &canvist_model::Schema, source: &str) -> (u64, String) {
 		let build = Builder::new(schema);
+		let _ = scan_count::since_last_read();
 		let mut parser = InlineParser {
 			build: &build,
 			text: InlineText::new(),
@@ -814,7 +825,8 @@ mod tests {
 		};
 		parser.parse(source);
 		parser.flush();
-		(parser.scanned, plain_text(schema, &parser.text))
+		let scanned = parser.scanned + scan_count::since_last_read();
+		(scanned, plain_text(schema, &parser.text))
 	}
 
 	/// The most scan work a paragraph of unclosed delimiters may cause,
@@ -876,6 +888,154 @@ mod tests {
 				source.len(),
 			);
 		}
+	}
+
+	/// The most scan work a balance paragraph may cause, per byte of
+	/// input. Every start of such a paragraph shares the stretch and its
+	/// dropped tail, so the work is a couple of passes over the text plus
+	/// a little per start.
+	const TAIL_BUDGET: u64 = 8;
+
+	/// The URL starts of a balance paragraph.
+	const BALANCE_UNITS: usize = 100;
+
+	/// A stretch of URL starts separated by `)~`, so each start carries a
+	/// parenthesis balance of its own, closed by a tail of dropped dots
+	/// and unmatched `)`. `taken`, when given, is the one start whose unit
+	/// carries a dot the trim keeps.
+	fn balance_paragraph(
+		unit: &str,
+		units: usize,
+		dots: usize,
+		closes: usize,
+		taken: Option<usize>,
+	) -> String {
+		let mut text = String::from("((");
+
+		for index in 0..units {
+			if index > 0 {
+				text.push_str(")~");
+			}
+
+			if taken == Some(index) {
+				text.push_str("https://a.b~");
+			} else {
+				text.push_str(unit);
+			}
+		}
+
+		for _ in 0..dots {
+			text.push('.');
+		}
+
+		for _ in 0..closes {
+			text.push(')');
+		}
+
+		text
+	}
+
+	/// Regression: the bare-URL length scanned from every scheme start to
+	/// the end of the whitespace-free stretch before answering, so a
+	/// paragraph of bare-URL starts that yield no URL — no whitespace, no
+	/// `<`, no dot that survives the trailing trim — cost one scan of the
+	/// rest at every start, and the work counter did not see the scan at
+	/// all. The reader now asks the one scan per stretch the writer's
+	/// scanner keeps, so every start in a stretch is answered from the one
+	/// search the stretch took: the work stays within [`SCAN_BUDGET`] or
+	/// [`TAIL_BUDGET`] bytes of scan per byte of input, four times the
+	/// input multiplies the work by at most [`GROWTH_BUDGET`], and the
+	/// counter sees at least the stretch itself.
+	#[test]
+	fn bare_url_starts_scan_linear_not_quadratic() {
+		let schema = schema();
+		let cases = [
+			(
+				"URL starts that yield no URL",
+				"(http://aaa".repeat(PARAGRAPH_BYTES / "(http://aaa".len()),
+				SCAN_BUDGET,
+			),
+			(
+				"URL starts whose only dots trail the stretch",
+				"(https://a".repeat(PARAGRAPH_BYTES / "(https://a".len())
+					+ &".".repeat(3 * PARAGRAPH_BYTES / "(https://a".len()),
+				SCAN_BUDGET,
+			),
+			(
+				"one URL taken between failing starts",
+				balance_paragraph(
+					"https://aaa~",
+					BALANCE_UNITS,
+					BALANCE_UNITS,
+					BALANCE_UNITS,
+					Some(BALANCE_UNITS / 2),
+				),
+				TAIL_BUDGET,
+			),
+		];
+
+		for (label, source, budget) in &cases {
+			let (single, text) = scanned(&schema, source);
+
+			assert_eq!(text, *source, "{label}: bare URLs read as plain text");
+
+			assert!(
+				single >= source.len() as u64,
+				"{label}: the counter saw only {single} bytes of the {} the stretch holds",
+				source.len(),
+			);
+
+			assert!(
+				single <= budget * source.len() as u64,
+				"{label}: {single} bytes examined to parse {} bytes",
+				source.len(),
+			);
+
+			let quadrupled_source = match *label {
+				"one URL taken between failing starts" => {
+					balance_paragraph(
+						"https://aaa~",
+						BALANCE_UNITS * 4,
+						BALANCE_UNITS * 4,
+						BALANCE_UNITS * 4,
+						Some(BALANCE_UNITS * 2),
+					)
+				}
+				_ => source.repeat(4),
+			};
+			let (quadrupled, _) = scanned(&schema, &quadrupled_source);
+
+			assert!(
+				quadrupled <= GROWTH_BUDGET * single,
+				"{label}: {} bytes of input examined {quadrupled} bytes, against {single} for {}",
+				quadrupled_source.len(),
+				source.len(),
+			);
+		}
+	}
+
+	/// The scanner's queries never go backwards in one text, and the
+	/// reader's parse only moves forward, so it cannot ask for one. A
+	/// query at a smaller index than the last one still answers what the
+	/// free length answered at the earlier head of this branch, without
+	/// reaching the counts a backward scheme start would take.
+	#[test]
+	fn url_scan_smaller_index_answers_as_before() {
+		let text = "xhttps://a.b and https://c.d(https://e.f";
+		let mut scan = UrlScan::new(text);
+
+		// The first start searched answers as the free length did.
+		assert_eq!(scan.url_length_at(17), Some(23));
+		// A scheme start whose preceding character disqualifies it answers
+		// None at any index, and smaller than the start searched it must
+		// not reach the counts.
+		assert_eq!(scan.url_length_at(1), None);
+		assert_eq!(scan.url_length_at(1), None);
+		// No scheme at a smaller index answers None the same way.
+		assert_eq!(scan.url_length_at(0), None);
+		// A later start inside the searched stretch is answered from the
+		// counts the first search took, as the free length answered.
+		assert_eq!(scan.url_length_at(29), Some(11));
 	}
 
 	/// Closed constructs keep reading as they did, and their scans stay
