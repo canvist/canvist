@@ -12,6 +12,7 @@ use crate::Props;
 pub struct Node {
 	pub(crate) id: NodeId,
 	pub(crate) kind: NodeTypeId,
+	pub(crate) level: u16,
 	pub(crate) parent: NodeId,
 	pub(crate) key: FracKey,
 	pub(crate) props: Props,

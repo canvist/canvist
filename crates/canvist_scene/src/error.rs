@@ -33,6 +33,9 @@ pub enum SceneError {
 	/// The move would make a node its own ancestor.
 	#[error("moving {0} there would create a cycle")]
 	Cycle(NodeId),
+	/// The change would put a node past [`MAX_SCENE_DEPTH`](crate::MAX_SCENE_DEPTH).
+	#[error("{0} would make the scene deeper than the maximum depth")]
+	TooDeep(NodeId),
 	/// A property value is out of range or does not fit the node's type.
 	#[error("invalid `{key}` for node {node}: {reason}")]
 	InvalidProp {

@@ -24,6 +24,12 @@ pub(crate) enum TextSlot {
 	Lent,
 }
 
+/// The most levels a scene tree may hold: the longest chain of nodes from a
+/// page to a leaf. Loading, inserting, and moving all refuse deeper chains,
+/// in one place, so layout and paint may recurse once per level; a few
+/// dozen levels covers every real design.
+pub const MAX_SCENE_DEPTH: usize = 128;
+
 /// A tree of nodes under [`NodeId::ROOT`], whose children are pages.
 ///
 /// Steps are the only way to change it (see [`Step`](crate::Step)), through
@@ -163,7 +169,24 @@ impl Scene {
 			return self.contains(id);
 		}
 
-		self.ancestors(id).any(|candidate| candidate == ancestor)
+		let (Some(ancestor_node), Some(id_node)) = (self.node(ancestor), self.node(id)) else {
+			return false;
+		};
+
+		if ancestor_node.level >= id_node.level {
+			return false;
+		}
+
+		let mut current = id_node.parent;
+
+		for _ in 1..(id_node.level - ancestor_node.level) {
+			let Some(node) = self.node(current) else {
+				return false;
+			};
+			current = node.parent;
+		}
+
+		current == ancestor
 	}
 
 	/// The page containing `id`.
@@ -291,11 +314,30 @@ impl Scene {
 		Ok(())
 	}
 
+	/// Verify every per-node invariant: valid parent, accurate cached level
+	/// within [`MAX_SCENE_DEPTH`], schema acceptance, shape/text consistency,
+	/// and membership in its parent's child list.
 	fn check_node(&self, node: &Node) -> Result<(), String> {
-		let parent_kind = (!node.parent.is_root())
-			.then(|| self.node(node.parent).map(Node::kind))
-			.map(|kind| kind.ok_or(format!("{} has a missing parent", node.id)))
+		let parent = (!node.parent.is_root())
+			.then(|| {
+				self.node(node.parent)
+					.ok_or_else(|| format!("{} has a missing parent", node.id))
+			})
 			.transpose()?;
+		let parent_kind = parent.map(Node::kind);
+		let expected_level = parent.map_or(1, |parent| parent.level + 1);
+
+		if node.level != expected_level {
+			return Err(format!(
+				"{} has level {}, expected {expected_level}",
+				node.id, node.level
+			));
+		}
+
+		if usize::from(node.level) > MAX_SCENE_DEPTH {
+			return Err(format!("{} exceeds the maximum scene depth", node.id));
+		}
+
 		let spec = self.schema.spec(node.kind);
 
 		if !self.schema.accepts(parent_kind, node.kind) {

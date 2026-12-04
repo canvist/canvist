@@ -13,6 +13,7 @@ use canvist_scene::AutoLayout;
 use canvist_scene::BoolOp;
 use canvist_scene::Direction;
 use canvist_scene::LayoutChild;
+use canvist_scene::MAX_SCENE_DEPTH;
 use canvist_scene::NodeId;
 use canvist_scene::Padding;
 use canvist_scene::Prop;
@@ -400,6 +401,35 @@ proptest! {
 			}
 		}
 	}
+}
+
+#[test]
+fn a_chain_at_the_maximum_depth_loads_and_indexes() {
+	// The index build recurses once per level of the parent chain, so a
+	// chain at the deepest allowed level must open cleanly.
+	let nodes: Vec<serde_json::Value> = (1..=MAX_SCENE_DEPTH as u32)
+		.rev()
+		.map(|seq| {
+			let parent = if seq == 1 {
+				NodeId::ROOT
+			} else {
+				NodeId::new(1, seq - 1)
+			};
+			let kind = if seq == 1 { "page" } else { "frame" };
+
+			serde_json::json!({
+				"id": NodeId::new(1, seq).to_string(),
+				"type": kind,
+				"parent": parent.to_string(),
+			})
+		})
+		.collect();
+	let json = serde_json::json!({ "type": "canvist-scene", "nodes": nodes });
+
+	let scene = Scene::from_json(support::schema(), 2, &json).expect("chain at the maximum loads");
+	let index = build(&scene);
+
+	assert_eq!(index.len(), MAX_SCENE_DEPTH);
 }
 
 #[test]

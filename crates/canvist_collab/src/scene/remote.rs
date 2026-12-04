@@ -37,8 +37,8 @@ use super::codec::scene_node_to_crdt;
 use crate::CollabError;
 use crate::crdt_doc::CrdtDocMirror;
 
-/// Where a scene node sits: `(parent, key, kind)`.
-type Placement = (NodeId, FracKey, NodeTypeId);
+/// Where a scene node sits: `(parent, key, kind, depth)`.
+type Placement = (NodeId, FracKey, NodeTypeId, usize);
 
 /// Reconciles one CRDT [`ChangeSet`] against a [`Scene`] and its embedded text
 /// frame mirrors.
@@ -61,7 +61,7 @@ struct ClassifiedChanges {
 struct StructurePlan {
 	inserts: Vec<NodeId>,
 	placed: FxHashMap<NodeId, Placement>,
-	moves: Vec<(NodeId, NodeId, FracKey)>,
+	moves: Vec<(NodeId, NodeId, FracKey, usize)>,
 	rebuilt: Vec<NodeId>,
 	vanished: Vec<NodeId>,
 }
@@ -361,7 +361,7 @@ impl Reconciler<'_> {
 			let desired = self.resolve_placement(id, &mut cache);
 			let current = scene
 				.node(id)
-				.map(|node| (node.parent(), node.key().clone(), node.kind()));
+				.map(|node| (node.parent(), node.key().clone(), node.kind(), 0));
 			classify_node_placement(&mut plan, id, desired, current);
 		}
 
@@ -407,29 +407,68 @@ impl Reconciler<'_> {
 		}
 	}
 
-	/// Resolve whether `id` is visible in `scene` and its `(parent, key, kind)`.
+	/// Resolve whether `start` is visible in `scene` and its
+	/// `(parent, key, kind, depth)` iteratively so arbitrarily deep hostile
+	/// CRDT parent chains cannot overflow the call stack.
 	fn resolve_placement(
 		&self,
-		id: NodeId,
+		start: NodeId,
 		cache: &mut FxHashMap<NodeId, Option<Placement>>,
 	) -> Option<Placement> {
-		if let Some(cached) = cache.get(&id) {
+		if let Some(cached) = cache.get(&start) {
 			return cached.clone();
 		}
 
-		// Placeholder guards against any malformed cyclic snapshot.
-		cache.insert(id, None);
-		let resolved = self.compute_placement(id, cache);
-		cache.insert(id, resolved.clone());
+		let mut chain: Vec<(NodeId, NodeId, FracKey, NodeTypeId)> = Vec::new();
+		let mut current = start;
+		let mut base: Option<(Option<NodeTypeId>, usize)> = None;
 
-		resolved
+		loop {
+			if let Some(cached) = cache.get(&current) {
+				base = cached
+					.as_ref()
+					.map(|&(_, _, kind, depth)| (Some(kind), depth));
+				break;
+			}
+
+			// Placeholder guards against any malformed cyclic snapshot.
+			cache.insert(current, None);
+
+			let Some((parent, key, kind)) = self.read_raw_placement(current) else {
+				break;
+			};
+
+			chain.push((current, parent, key, kind));
+
+			if parent.is_root() {
+				base = Some((None, 0));
+				break;
+			}
+
+			current = parent;
+		}
+
+		let mut parent_state = base;
+
+		while let Some((id, parent, key, kind)) = chain.pop() {
+			let resolved = parent_state.and_then(|(parent_kind, parent_depth)| {
+				self.schema.accepts(parent_kind, kind).then_some((
+					parent,
+					key,
+					kind,
+					parent_depth + 1,
+				))
+			});
+			parent_state = resolved
+				.as_ref()
+				.map(|&(_, _, kind, depth)| (Some(kind), depth));
+			cache.insert(id, resolved);
+		}
+
+		cache.get(&start).and_then(Clone::clone)
 	}
 
-	fn compute_placement(
-		&self,
-		id: NodeId,
-		cache: &mut FxHashMap<NodeId, Option<Placement>>,
-	) -> Option<Placement> {
+	fn read_raw_placement(&self, id: NodeId) -> Option<(NodeId, FracKey, NodeTypeId)> {
 		let crdt_id = scene_node_to_crdt(id);
 		let node = self.crdt.tree().get(crdt_id)?;
 
@@ -441,16 +480,7 @@ impl Reconciler<'_> {
 		let key = crdt_key_to_scene(&node.key)?;
 		let parent = crdt_to_scene_node(node.parent)?;
 
-		let parent_kind = if parent.is_root() {
-			None
-		} else {
-			let (_, _, p_kind) = self.resolve_placement(parent, cache)?;
-			Some(p_kind)
-		};
-
-		self.schema
-			.accepts(parent_kind, kind)
-			.then_some((parent, key, kind))
+		Some((parent, key, kind))
 	}
 
 	fn apply_inserts(
@@ -666,25 +696,18 @@ fn classify_node_placement(
 			plan.inserts.push(id);
 			plan.placed.insert(id, target);
 		}
-		(Some((parent, key, _)), Some((cur_parent, cur_key, _)))
+		(Some((parent, key, _, depth)), Some((cur_parent, cur_key, ..)))
 			if parent != cur_parent || key != cur_key =>
 		{
-			plan.moves.push((id, parent, key));
+			plan.moves.push((id, parent, key, depth));
 		}
 		(None, Some(_)) => plan.vanished.push(id),
 		_ => {}
 	}
 }
 
-fn placement_depth(mut id: NodeId, placed: &FxHashMap<NodeId, Placement>) -> usize {
-	let mut count = 0usize;
-
-	while let Some((parent, ..)) = placed.get(&id) {
-		count += 1;
-		id = *parent;
-	}
-
-	count
+fn placement_depth(id: NodeId, placed: &FxHashMap<NodeId, Placement>) -> usize {
+	placed.get(&id).map_or(0, |placement| placement.3)
 }
 
 fn all_prop_keys(left: &Props, right: &Props) -> Vec<canvist_scene::PropKey> {
@@ -707,18 +730,22 @@ fn all_prop_keys(left: &Props, right: &Props) -> Vec<canvist_scene::PropKey> {
 	keys
 }
 
-/// Apply moves in an order that never makes a node its own ancestor.
+/// Apply moves in an order that never makes a node its own ancestor and
+/// executes shallower target placements before deeper ones so valid concurrent
+/// reparents do not transiently exceed `MAX_SCENE_DEPTH`.
 fn move_all(
 	transaction: &mut Transaction<'_>,
-	mut moves: Vec<(NodeId, NodeId, FracKey)>,
+	mut moves: Vec<(NodeId, NodeId, FracKey, usize)>,
 ) -> Result<(), CollabError> {
+	canvist_crdt::sort::sort_unstable_by_key(&mut moves, |&(_, _, _, depth)| depth);
+
 	while !moves.is_empty() {
 		let scene = transaction.scene();
 		let ready = moves
 			.iter()
-			.position(|&(node, parent, _)| parent != node && !scene.is_ancestor(node, parent))
+			.position(|&(node, parent, ..)| parent != node && !scene.is_ancestor(node, parent))
 			.ok_or(CollabError::Diverged)?;
-		let (node, parent, key) = moves.swap_remove(ready);
+		let (node, parent, key, _) = moves.remove(ready);
 		transaction.step(Step::Move { node, parent, key })?;
 	}
 

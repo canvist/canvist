@@ -7,6 +7,8 @@ use canvist_headless::ExportOptions;
 use canvist_headless::HeadlessError;
 use canvist_headless::SceneDoc;
 use canvist_headless::SceneEngine;
+use canvist_headless::canvist_scene::MAX_POLYGON_POINTS;
+use canvist_headless::canvist_scene::MAX_SCENE_DEPTH;
 use canvist_headless::canvist_scene::Node;
 use canvist_headless::canvist_scene::NodeId;
 use canvist_headless::canvist_scene::Props;
@@ -343,6 +345,80 @@ fn a_shared_scene_syncs_with_a_peer() -> TestResult {
 	assert!(named(&grace, "Moon").is_some());
 	assert_eq!(grace.to_json(), ada.to_json());
 	assert!(matches!(ada.share(1), Err(HeadlessError::AlreadyShared)));
+	Ok(())
+}
+
+/// A chain of `count` nodes, each the child of the previous one, in the
+/// nested scene JSON an agent would write.
+fn chain(count: u32) -> Json {
+	let nodes: Vec<Json> = (1..=count)
+		.rev()
+		.map(|seq| {
+			let parent = if seq == 1 {
+				NodeId::ROOT
+			} else {
+				NodeId::new(1, seq - 1)
+			};
+			let kind = if seq == 1 { "page" } else { "frame" };
+
+			json!({
+				"id": NodeId::new(1, seq).to_string(),
+				"type": kind,
+				"parent": parent.to_string(),
+			})
+		})
+		.collect();
+
+	json!({ "type": "canvist-scene", "nodes": nodes })
+}
+
+#[test]
+fn a_chain_at_the_maximum_depth_opens() -> TestResult {
+	// Opening a scene builds its index, which recurses once per level, so
+	// the deepest allowed chain must open cleanly.
+	let engine = SceneEngine::design_kit();
+	let doc = engine.from_json(&chain(MAX_SCENE_DEPTH as u32))?;
+
+	assert_eq!(doc.scene().len(), MAX_SCENE_DEPTH);
+	assert!(
+		doc.export_svg(&ExportOptions::default())?
+			.starts_with("<svg")
+	);
+	Ok(())
+}
+
+#[test]
+fn a_polygon_at_the_maximum_points_loads_indexes_and_paints() -> TestResult {
+	let json = json!({
+		"type": "canvist-scene",
+		"nodes": [{
+			"type": "page",
+			"children": [{
+				"type": "polygon",
+				"props": {
+					"size": [100, 100],
+					"fills": [{ "type": "solid", "color": "#3b2cf5ff" }],
+					"shape": {
+						"type": "polygon",
+						"points": MAX_POLYGON_POINTS,
+						"ratio": 1.0
+					},
+				},
+			}],
+		}]
+	});
+
+	let engine = SceneEngine::design_kit();
+	let doc = engine.from_json(&json)?;
+
+	assert_eq!(doc.scene().len(), 2);
+	let svg = doc.export_svg(&ExportOptions::default())?;
+
+	assert!(svg.starts_with("<svg"));
+	// The polygon painted: its outline's corners are the line segments of
+	// one `move_to`-`line_to`-`close` path.
+	assert!(svg.contains("<path"));
+	assert_eq!(svg.matches('L').count(), MAX_POLYGON_POINTS as usize - 1);
 	Ok(())
 }
 
