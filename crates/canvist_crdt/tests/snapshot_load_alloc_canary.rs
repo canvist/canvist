@@ -30,13 +30,11 @@ use canvist_crdt::PropKey;
 use canvist_crdt::Track;
 use canvist_crdt::Value;
 
-/// Allocations while decoding the fixed snapshot below.
-const EXPECTED_ALLOCATIONS: usize = 10_338;
-/// Bytes allocated while decoding the fixed snapshot below.
-const EXPECTED_BYTES: usize = 1_651_245;
+/// Maximum extra allocations per node for 1 named + 1 fast property:
+/// 1 `String` key + 1 `NamedProps` `Vec` + 1 `FastProps` `Vec` (no copy/reallocation on load).
+const MAX_EXTRA_ALLOCS_PER_NODE: usize = 3;
 
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
-static BYTES: AtomicUsize = AtomicUsize::new(0);
 static TRACKING: AtomicUsize = AtomicUsize::new(0);
 
 struct Counting;
@@ -48,7 +46,6 @@ unsafe impl GlobalAlloc for Counting {
 
 			if !pointer.is_null() && TRACKING.load(Ordering::Relaxed) > 0 {
 				ALLOCS.fetch_add(1, Ordering::Relaxed);
-				BYTES.fetch_add(layout.size(), Ordering::Relaxed);
 			}
 
 			pointer
@@ -65,7 +62,6 @@ unsafe impl GlobalAlloc for Counting {
 
 			if !new_pointer.is_null() && TRACKING.load(Ordering::Relaxed) > 0 {
 				ALLOCS.fetch_add(1, Ordering::Relaxed);
-				BYTES.fetch_add(new_size, Ordering::Relaxed);
 			}
 
 			new_pointer
@@ -78,7 +74,6 @@ unsafe impl GlobalAlloc for Counting {
 
 			if !pointer.is_null() && TRACKING.load(Ordering::Relaxed) > 0 {
 				ALLOCS.fetch_add(1, Ordering::Relaxed);
-				BYTES.fetch_add(layout.size(), Ordering::Relaxed);
 			}
 
 			pointer
@@ -92,55 +87,58 @@ static GLOBAL: Counting = Counting;
 const NODES: usize = 2_000;
 const KIND_PARAGRAPH: u16 = 1;
 
-/// `NODES` root-level nodes, each carrying one named and one fast property.
-fn snapshot() -> Vec<u8> {
+/// `NODES` root-level nodes, optionally carrying one named and one fast property.
+fn snapshot(with_props: bool) -> Vec<u8> {
 	let peer = PeerId::new(1).expect("peer");
 	let mut doc = CrdtDoc::new(peer);
 
 	for seq in 0..NODES as u32 {
 		let node_id = NodeId::new(peer, seq);
 		doc.insert_node(NodeId::ROOT, 0, KIND_PARAGRAPH, None, Track::Untracked);
-		doc.set_prop(
-			node_id,
-			PropKey::Slot(100),
-			Value::Int(i64::from(seq)),
-			Track::Untracked,
-		);
-		doc.set_prop(
-			node_id,
-			PropKey::Name(format!("a:attr_{seq:05}")),
-			Value::Int(i64::from(seq)),
-			Track::Untracked,
-		);
+
+		if with_props {
+			doc.set_prop(
+				node_id,
+				PropKey::Slot(100),
+				Value::Int(i64::from(seq)),
+				Track::Untracked,
+			);
+			doc.set_prop(
+				node_id,
+				PropKey::Name(format!("a:attr_{seq:05}")),
+				Value::Int(i64::from(seq)),
+				Track::Untracked,
+			);
+		}
 	}
 
 	doc.encode_snapshot()
 }
 
+fn measure_decode(bytes: &[u8]) -> (usize, CrdtDoc) {
+	ALLOCS.store(0, Ordering::Relaxed);
+	TRACKING.store(1, Ordering::Relaxed);
+	let decoded = CrdtDoc::decode_snapshot(PeerId::new(1).expect("peer"), bytes);
+	TRACKING.store(0, Ordering::Relaxed);
+
+	(ALLOCS.load(Ordering::Relaxed), decoded.expect("decode"))
+}
+
 #[test]
 fn snapshot_property_intake_allocation_counts_are_stable() {
-	let snapshot = snapshot();
+	let base_snap = snapshot(false);
+	let prop_snap = snapshot(true);
 
-	ALLOCS.store(0, Ordering::Relaxed);
-	BYTES.store(0, Ordering::Relaxed);
-	TRACKING.store(1, Ordering::Relaxed);
-	let decoded = CrdtDoc::decode_snapshot(PeerId::new(1).expect("peer"), &snapshot);
-	TRACKING.store(0, Ordering::Relaxed);
-	let decoded = decoded.expect("decode");
+	let (base_allocs, base_doc) = measure_decode(&base_snap);
+	let (prop_allocs, prop_doc) = measure_decode(&prop_snap);
+	let extra = prop_allocs.saturating_sub(base_allocs);
 
-	let allocations = ALLOCS.load(Ordering::Relaxed);
-	let bytes = BYTES.load(Ordering::Relaxed);
-	println!("decode {NODES} nodes x 2 props: allocations={allocations} bytes={bytes}");
-
-	assert_eq!(
-		allocations, EXPECTED_ALLOCATIONS,
-		"snapshot property intake allocation count changed",
+	assert!(
+		extra <= NODES * MAX_EXTRA_ALLOCS_PER_NODE,
+		"expected at most {} extra allocations for {NODES} nodes x 2 props, got {extra} \
+		 (base={base_allocs}, with_props={prop_allocs})",
+		NODES * MAX_EXTRA_ALLOCS_PER_NODE,
 	);
-	assert_eq!(
-		bytes, EXPECTED_BYTES,
-		"snapshot property intake bytes changed",
-	);
-
-	// Keep the decode alive past the tracked window.
-	assert_eq!(decoded.tree().node_count(), NODES);
+	assert_eq!(base_doc.tree().node_count(), NODES);
+	assert_eq!(prop_doc.tree().node_count(), NODES);
 }

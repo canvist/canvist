@@ -611,34 +611,41 @@ fn sort_and_dedup_last<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
 		return entries;
 	}
 
-	let mut indexed: Vec<(K, usize, V)> = entries
-		.into_iter()
-		.enumerate()
-		.map(|(pos, (key, value))| {
-			record_intake_work(1);
+	sort_and_dedup_cold(entries)
+}
 
-			(key, pos, value)
-		})
-		.collect();
+/// Cold unsorted/duplicate intake path: sorts a `Vec<usize>` permutation so
+/// `sort_unstable_by_compact` instantiates `heapsort_by::<usize>` once across
+/// all snapshot entry types instead of once per fat `(K, usize, V)` tuple.
+#[cold]
+#[inline(never)]
+fn sort_and_dedup_cold<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
+	let mut order: Vec<usize> = (0..entries.len()).collect();
+	record_intake_work(order.len());
 
-	// Cold path: only unsorted intake reaches this sort, so keep the standard
-	// library's sort un-instantiated for `(K, usize, V)` in native binaries.
-	crate::sort::sort_unstable_by_compact(&mut indexed, |left, right| {
+	crate::sort::sort_unstable_by_compact(&mut order, |&left, &right| {
 		record_intake_work(1);
-		left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1))
+		entries[left]
+			.0
+			.cmp(&entries[right].0)
+			.then_with(|| left.cmp(&right))
 	});
 
-	let mut deduped: Vec<(K, V)> = Vec::with_capacity(indexed.len());
+	let mut slots: Vec<Option<(K, V)>> = entries.into_iter().map(Some).collect();
+	let mut deduped: Vec<(K, V)> = Vec::with_capacity(order.len());
 
-	for (key, _, value) in indexed {
+	for (pos, &idx) in order.iter().enumerate() {
 		record_intake_work(1);
 
-		if let Some(last) = deduped.last_mut()
-			&& last.0 == key
-		{
-			last.1 = value;
-		} else {
-			deduped.push((key, value));
+		let is_shadowed = order.get(pos + 1).is_some_and(|&next| {
+			slots[idx]
+				.as_ref()
+				.zip(slots[next].as_ref())
+				.is_some_and(|(cur, following)| cur.0 == following.0)
+		});
+
+		if !is_shadowed && let Some(entry) = slots[idx].take() {
+			deduped.push(entry);
 		}
 	}
 

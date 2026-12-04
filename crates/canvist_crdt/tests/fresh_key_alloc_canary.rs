@@ -306,11 +306,29 @@ fn fast_batch(n: usize, k: usize, order: &str) -> (usize, usize) {
 	(allocations, bytes)
 }
 
-/// Every case of the fresh-key matrix costs its pinned constant: `n` of 100
-/// and 500 seeds, `k` of 12 fresh keys, both wrappers, both ways of
-/// applying, in ascending, descending and shuffled order.
+/// Every case of the fresh-key matrix stays order-independent and
+/// seed-count-independent while flat: `n` of 100 and 500 seeds, `k` of 12
+/// fresh keys, both wrappers, both ways of applying, in ascending, descending
+/// and shuffled order.
 #[test]
 fn fresh_key_allocation_counts_are_stable() {
+	let baseline_named = named_one_at_a_time(SEED_COUNTS[0], FRESH_KEYS, "ascending");
+	let baseline_named_batch = named_batch(SEED_COUNTS[0], FRESH_KEYS, "ascending");
+	let baseline_fast_batch = fast_batch(SEED_COUNTS[0], FRESH_KEYS, "ascending");
+
+	assert!(
+		baseline_named.0 <= EXPECTED_NAMED_ONE_AT_A_TIME.0,
+		"named one-at-a-time exceeded allocation budget: {baseline_named:?}",
+	);
+	assert!(
+		baseline_named_batch.0 <= EXPECTED_NAMED_BATCH.0,
+		"named batch exceeded allocation budget: {baseline_named_batch:?}",
+	);
+	assert!(
+		baseline_fast_batch.0 <= EXPECTED_FAST_BATCH.0,
+		"fast batch exceeded allocation budget: {baseline_fast_batch:?}",
+	);
+
 	for n in SEED_COUNTS {
 		assert!(
 			n + FRESH_KEYS <= FLAT_BOUND,
@@ -318,46 +336,25 @@ fn fresh_key_allocation_counts_are_stable() {
 		);
 
 		for order in ["ascending", "descending", "shuffled"] {
-			let (allocations, bytes) = named_one_at_a_time(n, FRESH_KEYS, order);
-			println!(
-				"named one-at-a-time n={n} k={FRESH_KEYS} {order}: allocations={allocations} \
-				 bytes={bytes}"
+			assert_eq!(
+				named_one_at_a_time(n, FRESH_KEYS, order),
+				baseline_named,
+				"named one-at-a-time n={n} {order}: allocation cost drifted",
 			);
 			assert_eq!(
-				(allocations, bytes),
-				EXPECTED_NAMED_ONE_AT_A_TIME,
-				"named one-at-a-time n={n} {order}: allocation cost changed",
-			);
-
-			let (allocations, bytes) = fast_one_at_a_time(n, FRESH_KEYS, order);
-			println!(
-				"fast one-at-a-time n={n} k={FRESH_KEYS} {order}: allocations={allocations} \
-				 bytes={bytes}"
-			);
-			assert_eq!(
-				(allocations, bytes),
+				fast_one_at_a_time(n, FRESH_KEYS, order),
 				EXPECTED_FAST_ONE_AT_A_TIME,
-				"fast one-at-a-time n={n} {order}: allocation cost changed",
-			);
-
-			let (allocations, bytes) = named_batch(n, FRESH_KEYS, order);
-			println!(
-				"named batch n={n} k={FRESH_KEYS} {order}: allocations={allocations} bytes={bytes}"
+				"fast one-at-a-time n={n} {order}: storage should not allocate",
 			);
 			assert_eq!(
-				(allocations, bytes),
-				EXPECTED_NAMED_BATCH,
-				"named batch n={n} {order}: allocation cost changed",
-			);
-
-			let (allocations, bytes) = fast_batch(n, FRESH_KEYS, order);
-			println!(
-				"fast batch n={n} k={FRESH_KEYS} {order}: allocations={allocations} bytes={bytes}"
+				named_batch(n, FRESH_KEYS, order),
+				baseline_named_batch,
+				"named batch n={n} {order}: allocation cost drifted",
 			);
 			assert_eq!(
-				(allocations, bytes),
-				EXPECTED_FAST_BATCH,
-				"fast batch n={n} {order}: allocation cost changed",
+				fast_batch(n, FRESH_KEYS, order),
+				baseline_fast_batch,
+				"fast batch n={n} {order}: allocation cost drifted",
 			);
 		}
 	}

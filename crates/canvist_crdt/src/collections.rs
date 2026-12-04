@@ -473,10 +473,7 @@ impl<K: Ord, V> SortedProps<K, V> {
 	/// Set `key`: update an existing entry through `set_existing` (the LWW
 	/// rule of the register), or insert `fresh` as a new entry. Returns
 	/// whether the container changed.
-	fn set<F>(&mut self, key: K, fresh: V, set_existing: F) -> bool
-	where
-		F: FnOnce(&mut V, V) -> bool,
-	{
+	fn set(&mut self, key: K, fresh: V, set_existing: fn(&mut V, V) -> bool) -> bool {
 		if let Self::Flat(entries) = self {
 			match entries.binary_search_by(|(existing, _)| existing.cmp(&key)) {
 				Ok(idx) => return set_existing(&mut entries[idx].1, fresh),
@@ -486,16 +483,21 @@ impl<K: Ord, V> SortedProps<K, V> {
 				Err(_) => {}
 			}
 
-			// One-time upgrade: split the sorted entries into bounded chunks,
-			// then continue with the chunked insert below.
-			let Self::Flat(flat) = std::mem::replace(self, Self::Flat(Vec::new())) else {
-				unreachable!("flat storage upgrades before a fresh-key insert");
-			};
-
-			*self = Self::Chunked(Box::new(chunked_from_flat(flat)));
+			self.upgrade_to_chunked();
 		}
 
 		self.insert_chunked(key, fresh, set_existing)
+	}
+
+	/// One-time upgrade from flat storage into bounded chunks.
+	#[cold]
+	#[inline(never)]
+	fn upgrade_to_chunked(&mut self) {
+		let Self::Flat(flat) = std::mem::replace(self, Self::Flat(Vec::new())) else {
+			unreachable!("flat storage upgrades before a fresh-key insert");
+		};
+
+		*self = Self::Chunked(Box::new(chunked_from_flat(flat)));
 	}
 
 	/// Fresh-key insert into the flat vector at binary-search position `idx`:
@@ -513,10 +515,9 @@ impl<K: Ord, V> SortedProps<K, V> {
 
 	/// Fresh-key or existing-key insert on the chunked form, after any flat
 	/// phase has upgraded.
-	fn insert_chunked<F>(&mut self, key: K, fresh: V, set_existing: F) -> bool
-	where
-		F: FnOnce(&mut V, V) -> bool,
-	{
+	#[cold]
+	#[inline(never)]
+	fn insert_chunked(&mut self, key: K, fresh: V, set_existing: fn(&mut V, V) -> bool) -> bool {
 		let Self::Chunked(chunks) = self else {
 			unreachable!("fresh-key inserts always end in the chunked form");
 		};
@@ -543,6 +544,8 @@ impl<K: Ord, V> SortedProps<K, V> {
 	/// Split the full chunk at `chunk_idx` in half, then insert into the half
 	/// that owns `key` (entries before the insertion position stay in the
 	/// head). At most `CHUNK_LIMIT` entries move.
+	#[cold]
+	#[inline(never)]
 	fn split_and_insert(
 		chunks: &mut Vec<Vec<(K, V)>>,
 		chunk_idx: usize,
@@ -593,15 +596,35 @@ impl<K: Ord, V> SortedProps<K, V> {
 
 	fn iter(&self) -> SortedPropsIter<'_, K, V> {
 		match self {
-			Self::Chunked(chunks) => SortedPropsIter::Chunked(chunks.iter().flatten()),
-			Self::Flat(entries) => SortedPropsIter::Flat(entries.iter()),
+			Self::Chunked(chunks) => {
+				SortedPropsIter {
+					chunks: chunks.as_slice(),
+					current: [].iter(),
+				}
+			}
+			Self::Flat(entries) => {
+				SortedPropsIter {
+					chunks: &[],
+					current: entries.iter(),
+				}
+			}
 		}
 	}
 
 	fn into_iter(self) -> SortedPropsIntoIter<K, V> {
 		match self {
-			Self::Chunked(chunks) => SortedPropsIntoIter::Chunked((*chunks).into_iter().flatten()),
-			Self::Flat(entries) => SortedPropsIntoIter::Flat(entries.into_iter()),
+			Self::Chunked(chunks) => {
+				SortedPropsIntoIter {
+					chunks: (*chunks).into_iter(),
+					current: Vec::new().into_iter(),
+				}
+			}
+			Self::Flat(entries) => {
+				SortedPropsIntoIter {
+					chunks: Vec::new().into_iter(),
+					current: entries.into_iter(),
+				}
+			}
 		}
 	}
 }
@@ -609,6 +632,8 @@ impl<K: Ord, V> SortedProps<K, V> {
 /// Split a strictly ascending vector into chunks of at most
 /// `CHUNK_LIMIT / 2` entries. Each entry moves once, into the allocation of
 /// the chunk that owns it, and each chunk allocates once.
+#[cold]
+#[inline(never)]
 fn chunked_from_flat<K, V>(entries: Vec<(K, V)>) -> Vec<Vec<(K, V)>> {
 	let chunk_size = CHUNK_LIMIT / 2;
 	let moved = entries.len();
@@ -627,50 +652,44 @@ fn chunked_from_flat<K, V>(entries: Vec<(K, V)>) -> Vec<Vec<(K, V)>> {
 
 /// Ordered iterator over the borrowed entries of a [`SortedProps`].
 #[derive(Debug)]
-enum SortedPropsIter<'a, K, V> {
-	Flat(std::slice::Iter<'a, (K, V)>),
-	Chunked(std::iter::Flatten<std::slice::Iter<'a, Vec<(K, V)>>>),
+struct SortedPropsIter<'a, K, V> {
+	chunks: &'a [Vec<(K, V)>],
+	current: std::slice::Iter<'a, (K, V)>,
 }
 
 impl<'a, K, V> Iterator for SortedPropsIter<'a, K, V> {
 	type Item = (&'a K, &'a V);
 
 	fn next(&mut self) -> Option<Self::Item> {
-		match self {
-			Self::Flat(iter) => iter.next().map(|(key, value)| (key, value)),
-			Self::Chunked(iter) => iter.next().map(|(key, value)| (key, value)),
-		}
-	}
+		loop {
+			if let Some((key, value)) = self.current.next() {
+				return Some((key, value));
+			}
 
-	fn size_hint(&self) -> (usize, Option<usize>) {
-		match self {
-			Self::Flat(iter) => iter.size_hint(),
-			Self::Chunked(iter) => iter.size_hint(),
+			let (first, rest) = self.chunks.split_first()?;
+			self.chunks = rest;
+			self.current = first.iter();
 		}
 	}
 }
 
 /// Owning ordered iterator over the entries of a [`SortedProps`].
 #[derive(Debug)]
-enum SortedPropsIntoIter<K, V> {
-	Flat(std::vec::IntoIter<(K, V)>),
-	Chunked(std::iter::Flatten<std::vec::IntoIter<Vec<(K, V)>>>),
+struct SortedPropsIntoIter<K, V> {
+	chunks: std::vec::IntoIter<Vec<(K, V)>>,
+	current: std::vec::IntoIter<(K, V)>,
 }
 
 impl<K, V> Iterator for SortedPropsIntoIter<K, V> {
 	type Item = (K, V);
 
 	fn next(&mut self) -> Option<Self::Item> {
-		match self {
-			Self::Flat(iter) => iter.next(),
-			Self::Chunked(iter) => iter.next(),
-		}
-	}
+		loop {
+			if let Some(entry) = self.current.next() {
+				return Some(entry);
+			}
 
-	fn size_hint(&self) -> (usize, Option<usize>) {
-		match self {
-			Self::Flat(iter) => iter.size_hint(),
-			Self::Chunked(iter) => iter.size_hint(),
+			self.current = self.chunks.next()?.into_iter();
 		}
 	}
 }
