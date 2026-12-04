@@ -65,12 +65,13 @@ impl InlineParser<'_, '_> {
 			return;
 		}
 
-		let mut scan = ScanIndex::new(source);
-		// One bare-URL scan per text, held for the whole parse: every
-		// start in a stretch is answered from the one search the stretch
-		// took, and the parse only moves forward, so its queries never go
-		// backwards in the scanner.
-		let mut urls = UrlScan::new(source);
+		// One bare-URL scan per text, held for the whole parse: every start
+		// in a stretch is answered from the one search the stretch took,
+		// and the parse only moves forward, so its queries never go
+		// backwards in the scanner. Both helpers are built on first use, so
+		// a paragraph of plain text pays nothing for them.
+		let mut scan = None;
+		let mut urls = None;
 		let mut rest = source;
 
 		while let Some(next) = rest.chars().next() {
@@ -87,7 +88,7 @@ impl InlineParser<'_, '_> {
 			rest = &rest[consumed..];
 		}
 
-		self.scanned += scan.work;
+		self.scanned += scan.as_ref().map_or(0, |scan| scan.work);
 
 		self.build.leave();
 	}
@@ -95,13 +96,13 @@ impl InlineParser<'_, '_> {
 	/// Read the construct `next` opens at the start of `rest`, a suffix of
 	/// `source`, returning how many bytes it used, or `None` when `next` is
 	/// plain text there.
-	fn construct(
+	fn construct<'s>(
 		&mut self,
 		next: char,
 		rest: &str,
-		source: &str,
-		scan: &mut ScanIndex<'_>,
-		urls: &mut UrlScan<'_>,
+		source: &'s str,
+		scan: &mut Option<ScanIndex<'s>>,
+		urls: &mut Option<UrlScan<'s>>,
 	) -> Option<usize> {
 		match next {
 			'\\' => self.escape(rest),
@@ -159,9 +160,40 @@ impl InlineParser<'_, '_> {
 
 	/// A bare URL is text, as in GitHub's Markdown: `_` and `~` inside it
 	/// never format it. Escapes still read as the character they escape.
-	fn url(&mut self, rest: &str, source: &str, urls: &mut UrlScan<'_>) -> Option<usize> {
+	fn url<'t>(
+		&mut self,
+		rest: &str,
+		source: &'t str,
+		urls: &mut Option<UrlScan<'t>>,
+	) -> Option<usize> {
+		// A scheme starts `https://`, `http://`, or `www.`, so the three
+		// bytes after the dispatch character decide whether one can start
+		// here. Words such as `the` and `with` fail it and never build the
+		// scanner; a passing gate still gets the scanner's exact answer,
+		// which checks the whole scheme and the character before it.
+		let bytes = rest.as_bytes();
+		let plausible = match bytes.first() {
+			Some(b'h' | b'H') => {
+				bytes
+					.get(1..4)
+					.is_some_and(|next| next.eq_ignore_ascii_case(b"ttp"))
+			}
+			Some(b'w' | b'W') => {
+				bytes
+					.get(1..4)
+					.is_some_and(|next| next.eq_ignore_ascii_case(b"ww."))
+			}
+			_ => false,
+		};
+
+		if !plausible {
+			return None;
+		}
+
 		let index = source.len() - rest.len();
-		let length = urls.url_length_at(index)?;
+		let length = urls
+			.get_or_insert_with(|| UrlScan::new(source))
+			.url_length_at(index)?;
 		let mut characters = rest[..length].chars().peekable();
 
 		while let Some(character) = characters.next() {
@@ -174,8 +206,14 @@ impl InlineParser<'_, '_> {
 		Some(length)
 	}
 
-	fn code_span(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
+	fn code_span<'s>(
+		&mut self,
+		rest: &str,
+		source: &'s str,
+		scan: &mut Option<ScanIndex<'s>>,
+	) -> Option<usize> {
 		let index = source.len() - rest.len();
+		let scan = scan.get_or_insert_with(|| ScanIndex::new(source));
 		let (ticks, close) = scan.code_close(index)?;
 		let after = rest[close + ticks..].chars().next();
 
@@ -195,7 +233,12 @@ impl InlineParser<'_, '_> {
 		Some(close + ticks)
 	}
 
-	fn emphasis(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
+	fn emphasis<'s>(
+		&mut self,
+		rest: &str,
+		source: &'s str,
+		scan: &mut Option<ScanIndex<'s>>,
+	) -> Option<usize> {
 		// `==` only counts with the highlight extension compiled in. Other
 		// delimiters always do, and their marks are dropped when the schema
 		// lacks them, so unknown formatting becomes plain text.
@@ -222,6 +265,7 @@ impl InlineParser<'_, '_> {
 		}
 
 		let inner_start = source.len() - inner.len();
+		let scan = scan.get_or_insert_with(|| ScanIndex::new(source));
 		let close = scan.emph_close(kind, inner_start)? - inner_start;
 		self.with_mark(mark, &Attrs::new(), |parser| parser.parse(&inner[..close]));
 
@@ -231,8 +275,14 @@ impl InlineParser<'_, '_> {
 	/// A `[label](href)` link. The destination ends at the `)` that is
 	/// neither escaped nor closing a `(` inside it, as in CommonMark, so
 	/// URLs with parentheses read whole.
-	fn link(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
+	fn link<'s>(
+		&mut self,
+		rest: &str,
+		source: &'s str,
+		scan: &mut Option<ScanIndex<'s>>,
+	) -> Option<usize> {
 		let index = source.len() - rest.len();
+		let scan = scan.get_or_insert_with(|| ScanIndex::new(source));
 		let label_end = scan.bracket_close(index)? - index;
 		let after = &rest[label_end + 1..];
 		let target = after.strip_prefix('(')?;
@@ -248,7 +298,12 @@ impl InlineParser<'_, '_> {
 	}
 
 	/// An inline `<sub>` or `<sup>` element and its content.
-	fn tag(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
+	fn tag<'s>(
+		&mut self,
+		rest: &str,
+		source: &'s str,
+		scan: &mut Option<ScanIndex<'s>>,
+	) -> Option<usize> {
 		if !cfg!(any(feature = "subscript", feature = "superscript")) {
 			return None;
 		}
@@ -259,6 +314,7 @@ impl InlineParser<'_, '_> {
 		})?;
 		let open = name.len() + 2;
 		let close = format!("</{name}>");
+		let scan = scan.get_or_insert_with(|| ScanIndex::new(source));
 		let end = scan.tag_close(kind, index + open, &close)? - index;
 		self.with_mark(mark, &Attrs::new(), |parser| parser.parse(&rest[open..end]));
 
@@ -269,7 +325,12 @@ impl InlineParser<'_, '_> {
 	/// the formula cannot start or end with a space and the closing `$`
 	/// cannot come before a digit; it also ends at the next `$`, so prices
 	/// such as `$5 and $6` stay text.
-	fn math(&mut self, rest: &str, source: &str, scan: &mut ScanIndex<'_>) -> Option<usize> {
+	fn math<'s>(
+		&mut self,
+		rest: &str,
+		source: &'s str,
+		scan: &mut Option<ScanIndex<'s>>,
+	) -> Option<usize> {
 		if !cfg!(feature = "mathematics") {
 			return None;
 		}
@@ -285,6 +346,7 @@ impl InlineParser<'_, '_> {
 			return None;
 		}
 
+		let scan = scan.get_or_insert_with(|| ScanIndex::new(source));
 		let close = scan.math_close(index + 1)? - (index + 1);
 		let before = inner[..close].chars().next_back();
 		let after = inner[close + 1..].chars().next();
