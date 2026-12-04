@@ -6,6 +6,7 @@ use std::sync::Arc;
 use canvist_model::Document;
 use canvist_model::Schema;
 use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
 
 use super::Applied;
 use super::Step;
@@ -22,8 +23,6 @@ use crate::Scene;
 use crate::SceneError;
 use crate::scene::TextSlot;
 
-type InsertedBatch = FxHashMap<NodeId, (NodeTypeId, u16)>;
-
 pub(super) fn insert_nodes(
 	scene: &mut Scene,
 	mut records: Vec<NodeRecord>,
@@ -36,27 +35,29 @@ pub(super) fn insert_nodes(
 		return insert_single(scene, record);
 	}
 
-	let (texts, inserted) = validate_inserts(scene, &records)?;
+	// A bulk load is not the common path; it keeps the batch bookkeeping the
+	// single-node path skips. `node_levels` carries each record's final level
+	// so the insertion loop reads a vector, not the hash map.
+	let (texts, node_levels) = validate_inserts(scene, &records)?;
+	let batch: FxHashSet<NodeId> = records.iter().map(|record| record.id).collect();
 	let mut roots = Vec::new();
 	let mut touched = Vec::with_capacity(records.len() + 1);
 
-	for (record, text) in records.into_iter().zip(texts) {
-		let parent_level = if let Some(&(_, level)) = inserted.get(&record.parent) {
-			level
-		} else {
+	for (((at, record), text), level) in records.into_iter().enumerate().zip(texts).zip(node_levels)
+	{
+		if !batch.contains(&record.parent) {
 			roots.push(record.id);
 			push_parent(&mut touched, record.parent);
-			scene.node(record.parent).map_or(0, |node| node.level)
-		};
+		}
 
 		touched.push(record.id);
-		insert_one(scene, record, parent_level + 1, text);
+		insert_one(scene, record, level, text);
 	}
 
 	Ok(Applied {
 		inverse: Step::RemoveNodes { ids: roots },
 		touched,
-		structural: !inserted.is_empty(),
+		structural: !batch.is_empty(),
 	})
 }
 
@@ -120,21 +121,23 @@ fn insert_one(scene: &mut Scene, record: NodeRecord, level: u16, text: Option<Do
 }
 
 /// Check every record and build text frames' documents, before anything
-/// changes. Returns the built documents and the batch's `(kind, level)` map so
-/// `insert_nodes` can reuse it without rehashing the batch.
+/// changes. Returns the built documents and, parallel to `records`, each
+/// record's final level for the insertion loop.
 fn validate_inserts(
 	scene: &Scene,
 	records: &[NodeRecord],
-) -> Result<(Vec<Option<Document>>, InsertedBatch), SceneError> {
-	let mut inserted: InsertedBatch = FxHashMap::default();
+) -> Result<(Vec<Option<Document>>, Vec<u16>), SceneError> {
+	let mut inserted: FxHashMap<NodeId, NodeTypeId> = FxHashMap::default();
+	let mut levels: FxHashMap<NodeId, u16> = FxHashMap::default();
 	let mut texts = Vec::with_capacity(records.len());
+	let mut node_levels = Vec::with_capacity(records.len());
 
 	for record in records {
 		if scene.contains(record.id) || record.id.is_root() || inserted.contains_key(&record.id) {
 			return Err(SceneError::DuplicateNode(record.id));
 		}
 
-		let (parent_kind, parent_level) = parent_info(scene, &inserted, record.parent)?;
+		let (parent_kind, parent_level) = parent_info(scene, &inserted, &levels, record.parent)?;
 		check_accepts(scene, parent_kind, record.kind)?;
 		let level = parent_level + 1;
 
@@ -145,10 +148,12 @@ fn validate_inserts(
 		let kind = scene.schema().spec(record.kind).kind();
 		check_props(record.id, &record.props, kind)?;
 		texts.push(build_text(scene, record, kind)?);
-		inserted.insert(record.id, (record.kind, level));
+		inserted.insert(record.id, record.kind);
+		levels.insert(record.id, level);
+		node_levels.push(level);
 	}
 
-	Ok((texts, inserted))
+	Ok((texts, node_levels))
 }
 
 #[inline]
@@ -164,14 +169,20 @@ fn parent_in_scene(scene: &Scene, parent: NodeId) -> Result<(Option<NodeTypeId>,
 #[inline]
 fn parent_info(
 	scene: &Scene,
-	inserted: &InsertedBatch,
+	inserted: &FxHashMap<NodeId, NodeTypeId>,
+	levels: &FxHashMap<NodeId, u16>,
 	parent: NodeId,
 ) -> Result<(Option<NodeTypeId>, u16), SceneError> {
 	if parent.is_root() {
 		return Ok((None, 0));
 	}
 
-	if let Some(&(kind, level)) = inserted.get(&parent) {
+	if let Some(&kind) = inserted.get(&parent) {
+		let level = levels
+			.get(&parent)
+			.copied()
+			.expect("a batch record's level is recorded with its kind");
+
 		return Ok((Some(kind), level));
 	}
 
