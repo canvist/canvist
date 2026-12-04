@@ -88,6 +88,13 @@ pub const MAX_COLSPAN: usize = 1_000;
 /// The most rows one cell spans, the limit HTML puts on `rowspan`.
 pub const MAX_ROWSPAN: usize = 65_534;
 
+/// The most slots one table's grid may hold. The grid is dense, one slot
+/// per row and column, so a slot is sixteen bytes and a write each, and
+/// spans read from imported content must not turn a small table into a
+/// grid no editor holds. Real tables are tens of columns wide and
+/// hundreds of rows tall.
+pub const MAX_TABLE_SLOTS: usize = 262_144;
+
 /// The grid a table's rows of cells make.
 ///
 /// Built from each row's cells as `(colspan, rowspan)` pairs, in document
@@ -95,7 +102,10 @@ pub const MAX_ROWSPAN: usize = 65_534;
 /// cells from rows above span down into. Rows shorter than the widest leave
 /// empty slots. A rowspan running past the last row and a colspan over
 /// 1,000 are clamped, as browsers do, and so is a colspan running into a
-/// cell spanning down from above, as ProseMirror's `fixTables` does.
+/// cell spanning down from above, as ProseMirror's `fixTables` does. A grid
+/// wider than [`MAX_TABLE_SLOTS`] allows for its rows is narrowed to that
+/// budget: a cell crossing the row's last column is cut short there, the
+/// way a spanned-down slot cuts it, and a cell past it leaves the grid.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableMap {
 	width: usize,
@@ -118,6 +128,12 @@ impl TableMap {
 			.map(|cells| cells.into_iter().collect())
 			.collect();
 		let height = rows.len();
+		// Every row is resized to the widest one, so bounding the width
+		// bounds the grid: no row grows past the budget shared over the
+		// rows, never below one column, so the grid holds at most
+		// `MAX_TABLE_SLOTS` slots, or one a row when the table has more
+		// rows than the budget.
+		let most = (MAX_TABLE_SLOTS / height.max(1)).max(1);
 		let mut slots: Vec<Vec<Option<usize>>> = vec![Vec::new(); height];
 		let mut cells = Vec::new();
 
@@ -127,6 +143,12 @@ impl TableMap {
 			for (index, &(colspan, rowspan)) in spans.iter().enumerate() {
 				while slots[row].get(column).is_some_and(Option::is_some) {
 					column += 1;
+				}
+
+				// A cell past the row's last column leaves the grid, and
+				// subsequent cells in this row can only sit further right.
+				if column >= most {
+					break;
 				}
 
 				// A slot spanned down into from above stops the cell short.
@@ -139,7 +161,7 @@ impl TableMap {
 				let colspan = if column + free < slots[row].len() {
 					colspan.clamp(1, free)
 				} else {
-					colspan.clamp(1, MAX_COLSPAN)
+					colspan.clamp(1, MAX_COLSPAN.min(most - column))
 				};
 				let cell = GridCell {
 					row,
@@ -347,5 +369,53 @@ mod tests {
 			}
 		);
 		assert_eq!(table.find(1, 2), Some(4));
+	}
+
+	#[test]
+	fn a_small_table_of_wide_spans_stays_inside_the_slot_budget() {
+		// Twenty wide cells over a hundred plain rows: the grid takes its
+		// width from the spans, so it once grew with them.
+		let mut rows = vec![vec![(MAX_COLSPAN, 1); 20]];
+		rows.extend(std::iter::repeat_n(vec![(1, 1)], 100));
+		let table = TableMap::new(rows);
+
+		assert!(table.width() * table.height() <= MAX_TABLE_SLOTS);
+		assert_eq!(table.width(), MAX_TABLE_SLOTS / table.height());
+		// The boundary cuts the row's third cell short, and the cells past
+		// it leave the grid.
+		assert_eq!(
+			table.cells()[2].colspan,
+			table.width() - table.cells()[2].column
+		);
+		assert_eq!(table.find(0, 3), None);
+	}
+
+	#[test]
+	fn more_rows_than_the_budget_build_a_one_column_grid() {
+		let rows = std::iter::repeat_n(vec![(1, 1), (1, 1)], MAX_TABLE_SLOTS + 1);
+		let table = TableMap::new(rows);
+
+		assert_eq!((table.width(), table.height()), (1, MAX_TABLE_SLOTS + 1));
+		assert_eq!(table.cells().len(), table.height());
+		assert_eq!(table.find(0, 1), None);
+		assert!(table.is_full());
+	}
+
+	#[test]
+	fn a_grid_inside_the_budget_is_built_exactly_as_before() {
+		// 512 rows of 512 plain cells fill the budget exactly; one column
+		// fewer sits just under it.
+		let at = vec![vec![(1, 1); 512]; 512];
+		let table = TableMap::new(at);
+
+		assert_eq!((table.width(), table.height()), (512, 512));
+		assert_eq!(table.cells().len(), 512 * 512);
+		assert!(table.is_full());
+
+		let under = vec![vec![(1, 1); 511]; 512];
+		let table = TableMap::new(under);
+
+		assert_eq!((table.width(), table.height()), (511, 512));
+		assert!(table.is_full());
 	}
 }
