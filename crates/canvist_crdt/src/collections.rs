@@ -13,7 +13,6 @@
 //! own, lookups stay logarithmic, and fresh-key inserts move a bounded number
 //! of entries whatever order the keys arrive in.
 
-use std::borrow::Borrow;
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::BTreeMap;
 #[cfg(not(target_arch = "wasm32"))]
@@ -401,7 +400,7 @@ const CHUNK_LIMIT: usize = 256;
 /// three): the vector's pointer is never null, so the null niche of that
 /// field hosts the variant tag and the container stays
 /// `size_of::<Vec<(K, V)>>()` — the size of the bare vector it replaced.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 enum SortedProps<K: Ord, V> {
 	/// Strictly ascending by key. What `new` and a load build.
 	Flat(Vec<(K, V)>),
@@ -416,13 +415,19 @@ enum SortedProps<K: Ord, V> {
 	Chunked(Box<Vec<Vec<(K, V)>>>),
 }
 
+impl<K: PropKey + std::fmt::Debug, V: std::fmt::Debug> std::fmt::Debug for SortedProps<K, V> {
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		formatter.debug_list().entries(self.iter()).finish()
+	}
+}
+
 impl<K: Ord, V> Default for SortedProps<K, V> {
 	fn default() -> Self {
 		Self::Flat(Vec::new())
 	}
 }
 
-impl<K: Ord, V: PartialEq> PartialEq for SortedProps<K, V> {
+impl<K: PropKey, V: PartialEq> PartialEq for SortedProps<K, V> {
 	/// Compare contents in order (length, then entry by entry), so a `Flat`
 	/// and a `Chunked` container with the same entries are equal.
 	fn eq(&self, other: &Self) -> bool {
@@ -430,11 +435,44 @@ impl<K: Ord, V: PartialEq> PartialEq for SortedProps<K, V> {
 	}
 }
 
-impl<K: Ord, V> SortedProps<K, V> {
+/// Unifies lookup key types so `String` uses `&str` (and `u16` uses `&u16`)
+/// across both `get` and `set`, avoiding duplicate `binary_search_by` and
+/// `partition_point` monomorphizations in WASM.
+trait PropKey: Ord {
+	type Lookup: Ord + ?Sized;
+
+	fn as_lookup(&self) -> &Self::Lookup;
+}
+
+impl PropKey for String {
+	type Lookup = str;
+
+	fn as_lookup(&self) -> &str {
+		self.as_str()
+	}
+}
+
+impl PropKey for u16 {
+	type Lookup = Self;
+
+	fn as_lookup(&self) -> &Self {
+		self
+	}
+}
+
+impl<K: PropKey, V> SortedProps<K, V> {
 	fn len(&self) -> usize {
 		match self {
-			Self::Chunked(chunks) => chunks.iter().map(Vec::len).sum(),
 			Self::Flat(entries) => entries.len(),
+			Self::Chunked(chunks) => {
+				let mut total = 0;
+
+				for chunk in chunks.iter() {
+					total += chunk.len();
+				}
+
+				total
+			}
 		}
 	}
 
@@ -445,59 +483,45 @@ impl<K: Ord, V> SortedProps<K, V> {
 		}
 	}
 
-	fn get<Q>(&self, key: &Q) -> Option<&V>
-	where
-		K: Borrow<Q>,
-		Q: Ord + ?Sized,
-	{
-		match self {
-			Self::Chunked(chunks) => {
-				let chunk_idx = Self::chunk_index_of(chunks, key)?;
-				let chunk = &chunks[chunk_idx];
-				let idx = chunk
-					.binary_search_by(|(existing, _)| existing.borrow().cmp(key))
-					.ok()?;
+	fn find_in_slice(entries: &[(K, V)], key: &K::Lookup) -> Result<usize, usize> {
+		entries.binary_search_by(|(existing, _)| existing.as_lookup().cmp(key))
+	}
 
-				Some(&chunk[idx].1)
-			}
-			Self::Flat(entries) => {
-				let idx = entries
-					.binary_search_by(|(existing, _)| existing.borrow().cmp(key))
-					.ok()?;
+	fn get(&self, key: &K::Lookup) -> Option<&V> {
+		let entries = match self {
+			Self::Flat(entries) => entries.as_slice(),
+			Self::Chunked(chunks) => chunks[Self::chunk_index_of(chunks, key)?].as_slice(),
+		};
+		let idx = Self::find_in_slice(entries, key).ok()?;
 
-				Some(&entries[idx].1)
-			}
-		}
+		Some(&entries[idx].1)
 	}
 
 	/// Set `key`: update an existing entry through `set_existing` (the LWW
 	/// rule of the register), or insert `fresh` as a new entry. Returns
 	/// whether the container changed.
 	fn set(&mut self, key: K, fresh: V, set_existing: fn(&mut V, V) -> bool) -> bool {
-		if let Self::Flat(entries) = self {
-			match entries.binary_search_by(|(existing, _)| existing.cmp(&key)) {
-				Ok(idx) => return set_existing(&mut entries[idx].1, fresh),
-				Err(idx) if entries.len() < FLAT_LIMIT => {
-					return Self::insert_flat(entries, idx, key, fresh);
+		match self {
+			Self::Flat(entries) => {
+				match Self::find_in_slice(entries, key.as_lookup()) {
+					Ok(idx) => set_existing(&mut entries[idx].1, fresh),
+					Err(idx) if entries.len() < FLAT_LIMIT => {
+						Self::insert_flat(entries, idx, key, fresh)
+					}
+					Err(_) => {
+						let flat = std::mem::take(entries);
+						*self = Self::Chunked(Box::new(chunked_from_flat(flat)));
+
+						if let Self::Chunked(chunks) = self {
+							Self::insert_chunked(chunks, key, fresh, set_existing)
+						} else {
+							false
+						}
+					}
 				}
-				Err(_) => {}
 			}
-
-			self.upgrade_to_chunked();
+			Self::Chunked(chunks) => Self::insert_chunked(chunks, key, fresh, set_existing),
 		}
-
-		self.insert_chunked(key, fresh, set_existing)
-	}
-
-	/// One-time upgrade from flat storage into bounded chunks.
-	#[cold]
-	#[inline(never)]
-	fn upgrade_to_chunked(&mut self) {
-		let Self::Flat(flat) = std::mem::replace(self, Self::Flat(Vec::new())) else {
-			unreachable!("flat storage upgrades before a fresh-key insert");
-		};
-
-		*self = Self::Chunked(Box::new(chunked_from_flat(flat)));
 	}
 
 	/// Fresh-key insert into the flat vector at binary-search position `idx`:
@@ -517,17 +541,20 @@ impl<K: Ord, V> SortedProps<K, V> {
 	/// phase has upgraded.
 	#[cold]
 	#[inline(never)]
-	fn insert_chunked(&mut self, key: K, fresh: V, set_existing: fn(&mut V, V) -> bool) -> bool {
-		let Self::Chunked(chunks) = self else {
-			unreachable!("fresh-key inserts always end in the chunked form");
-		};
-		let Some(chunk_idx) = Self::chunk_index_of(chunks, &key) else {
-			unreachable!("chunked storage is never empty after an upgrade");
+	fn insert_chunked(
+		chunks: &mut Vec<Vec<(K, V)>>,
+		key: K,
+		fresh: V,
+		set_existing: fn(&mut V, V) -> bool,
+	) -> bool {
+		let Some(chunk_idx) = Self::chunk_index_of(chunks, key.as_lookup()) else {
+			chunks.push(vec![(key, fresh)]);
+			return true;
 		};
 
 		let chunk = &mut chunks[chunk_idx];
 
-		match chunk.binary_search_by(|(existing, _)| existing.cmp(&key)) {
+		match Self::find_in_slice(chunk, key.as_lookup()) {
 			Ok(idx) => set_existing(&mut chunk[idx].1, fresh),
 			Err(idx) if chunk.len() < CHUNK_LIMIT => {
 				let moved = chunk.len() - idx;
@@ -578,18 +605,18 @@ impl<K: Ord, V> SortedProps<K, V> {
 
 	/// Index of the chunk owning `key`: the first chunk whose last key is at
 	/// least `key`, or the last chunk when `key` sorts after every stored key.
-	fn chunk_index_of<Q>(chunks: &[Vec<(K, V)>], key: &Q) -> Option<usize>
-	where
-		K: Borrow<Q>,
-		Q: Ord + ?Sized,
-	{
+	#[cold]
+	#[inline(never)]
+	fn chunk_index_of(chunks: &[Vec<(K, V)>], key: &K::Lookup) -> Option<usize> {
 		if chunks.is_empty() {
 			return None;
 		}
 
 		Some(
 			chunks
-				.partition_point(|chunk| chunk.last().is_some_and(|(last, _)| last.borrow() < key))
+				.partition_point(|chunk| {
+					chunk.last().is_some_and(|(last, _)| last.as_lookup() < key)
+				})
 				.min(chunks.len() - 1),
 		)
 	}
@@ -630,23 +657,28 @@ impl<K: Ord, V> SortedProps<K, V> {
 }
 
 /// Split a strictly ascending vector into chunks of at most
-/// `CHUNK_LIMIT / 2` entries. Each entry moves once, into the allocation of
-/// the chunk that owns it, and each chunk allocates once.
+/// `CHUNK_LIMIT / 2` entries using `split_off` (already instantiated by
+/// `split_and_insert`).
 #[cold]
 #[inline(never)]
-fn chunked_from_flat<K, V>(entries: Vec<(K, V)>) -> Vec<Vec<(K, V)>> {
+fn chunked_from_flat<K, V>(mut entries: Vec<(K, V)>) -> Vec<Vec<(K, V)>> {
 	let chunk_size = CHUNK_LIMIT / 2;
 	let moved = entries.len();
 	let mut chunks = Vec::with_capacity(moved.div_ceil(chunk_size));
-	let mut rest = entries.into_iter();
 
 	record_sorted_props_alloc_site();
 	record_sorted_props_moves(moved);
 
-	while rest.len() > 0 {
-		chunks.push(rest.by_ref().take(chunk_size).collect());
+	while entries.len() > chunk_size {
+		let tail = entries.split_off(entries.len() - chunk_size);
+		chunks.push(tail);
 	}
 
+	if !entries.is_empty() {
+		chunks.push(entries);
+	}
+
+	chunks.reverse();
 	chunks
 }
 

@@ -616,10 +616,12 @@ fn sort_and_dedup_last<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
 
 /// Cold unsorted/duplicate intake path: sorts a `Vec<usize>` permutation so
 /// `sort_unstable_by_compact` instantiates `heapsort_by::<usize>` once across
-/// all snapshot entry types instead of once per fat `(K, usize, V)` tuple.
+/// all snapshot entry types, then permutes and deduplicates `entries` in place
+/// (keeping the last wire entry for each repeated key) without extra `Option`
+/// or output `Vec` monomorphizations.
 #[cold]
 #[inline(never)]
-fn sort_and_dedup_cold<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
+fn sort_and_dedup_cold<K: Ord, V>(mut entries: Vec<(K, V)>) -> Vec<(K, V)> {
 	let mut order: Vec<usize> = (0..entries.len()).collect();
 	record_intake_work(order.len());
 
@@ -631,25 +633,44 @@ fn sort_and_dedup_cold<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
 			.then_with(|| left.cmp(&right))
 	});
 
-	let mut slots: Vec<Option<(K, V)>> = entries.into_iter().map(Some).collect();
-	let mut deduped: Vec<(K, V)> = Vec::with_capacity(order.len());
+	for start in 0..order.len() {
+		if order[start] == usize::MAX || order[start] == start {
+			continue;
+		}
 
-	for (pos, &idx) in order.iter().enumerate() {
-		record_intake_work(1);
+		let mut cur = start;
 
-		let is_shadowed = order.get(pos + 1).is_some_and(|&next| {
-			slots[idx]
-				.as_ref()
-				.zip(slots[next].as_ref())
-				.is_some_and(|(cur, following)| cur.0 == following.0)
-		});
+		loop {
+			let next = order[cur];
+			order[cur] = usize::MAX;
 
-		if !is_shadowed && let Some(entry) = slots[idx].take() {
-			deduped.push(entry);
+			if next == start {
+				break;
+			}
+
+			entries.swap(cur, next);
+			cur = next;
 		}
 	}
 
-	deduped
+	let mut write = 0;
+
+	for read in 0..entries.len() {
+		record_intake_work(1);
+
+		if write > 0 && entries[write - 1].0 == entries[read].0 {
+			entries.swap(write - 1, read);
+		} else {
+			if write != read {
+				entries.swap(write, read);
+			}
+
+			write += 1;
+		}
+	}
+
+	entries.truncate(write);
+	entries
 }
 
 fn read_stream_directory(
