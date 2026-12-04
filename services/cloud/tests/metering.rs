@@ -565,8 +565,9 @@ async fn unwritten_rooms_do_not_linger_after_their_peers_leave() {
 	let token = fixture.token("team/*", Scope::Read);
 	let mut socket = connect(&fixture.hocuspocus_url()).await;
 
-	// Viewers open and close ten unwritten names. None is counted, and an
-	// unwritten name reads as missing even while its empty room is loaded.
+	// Viewers open ten unwritten names. While a read-only peer is still
+	// connected to an unwritten room, the document is not counted and REST
+	// reads (including conversions) must still answer 404.
 	for index in 0..10 {
 		let address = format!("team/ghost-{index}");
 		assert_eq!(
@@ -575,6 +576,33 @@ async fn unwritten_rooms_do_not_linger_after_their_peers_leave() {
 				.expect("admitted"),
 			"readonly"
 		);
+
+		if index == 0 {
+			assert_eq!(
+				fixture
+					.api()
+					.get("/v1/documents/team/ghost-0")
+					.send()
+					.await
+					.expect("responds")
+					.status(),
+				404,
+				"unwritten room must read as 404 while a read-only peer is connected"
+			);
+			assert_eq!(
+				fixture
+					.api()
+					.get("/v1/documents/team/ghost-0?format=text")
+					.send()
+					.await
+					.expect("responds")
+					.status(),
+				404,
+				"conversion on unwritten room must answer 404 while a read-only peer is connected"
+			);
+			assert_eq!(usage(&fixture).await["active_documents"], 0);
+		}
+
 		send(
 			&mut socket,
 			protocol::envelope(&address, SyncMessage::Close(String::new())),

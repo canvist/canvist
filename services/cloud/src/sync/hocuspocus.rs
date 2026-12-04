@@ -484,11 +484,12 @@ impl Connection {
 			);
 		}
 
-		if let Some(open) = self.documents.get_mut(address) {
-			open.session
-				.reauthorize(grant)
-				.map_err(|error| error.to_string())?;
-		}
+		let Some(open) = self.documents.get_mut(address) else {
+			return Err(AuthError::Forbidden.to_string());
+		};
+		open.session
+			.reauthorize(grant)
+			.map_err(|error| error.to_string())?;
 
 		Ok(scope)
 	}

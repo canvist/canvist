@@ -683,8 +683,9 @@ impl PgStore {
 		})
 	}
 
-	/// Whether any snapshot or update row is stored for `key`, without
-	/// reading document bytes.
+	/// Whether a document row is stored for `key`, without reading document
+	/// bytes. `document_updates` references `documents` by foreign key, so
+	/// checking `documents` alone is sufficient.
 	pub(super) async fn exists(&self, key: &DocumentKey) -> Result<bool, StoreError> {
 		let client = self.pool.get().await?;
 		let ids = document_ids(key);
@@ -692,9 +693,6 @@ impl PgStore {
 			.prepare_cached(
 				"SELECT EXISTS(
 					SELECT 1 FROM documents
-					WHERE project_id = $1 AND environment = $2 AND name = $3
-				) OR EXISTS(
-					SELECT 1 FROM document_updates
 					WHERE project_id = $1 AND environment = $2 AND name = $3
 				)",
 			)

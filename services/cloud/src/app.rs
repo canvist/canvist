@@ -131,7 +131,9 @@ impl App {
 			return Ok(Admission::Admitted);
 		}
 
-		if scope == Scope::Read && !self.store.exists(key).await? {
+		let has_content = room.as_ref().is_some_and(|room| !room.is_unwritten());
+
+		if scope == Scope::Read && !has_content && !self.store.exists(key).await? {
 			return Ok(Admission::Admitted);
 		}
 
