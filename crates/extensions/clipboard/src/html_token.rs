@@ -1,5 +1,8 @@
 //! HTML tokens: tags with their attributes, and decoded text.
 
+#[cfg(test)]
+use std::cell::Cell;
+
 /// One piece of markup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Token {
@@ -33,10 +36,25 @@ impl<'a> Tokenizer<'a> {
 	/// Skip past `end` in any ASCII case, which tag names ignore, or to the
 	/// end of the input.
 	fn skip_past_tag(&mut self, end: &str) {
-		// Lowercasing ASCII keeps every byte where it was.
-		let index = self.rest.to_ascii_lowercase().find(end);
+		// Searching the bytes where they lie charges the scan to the bytes
+		// it skips; tag names are ASCII, so case folds byte by byte.
+		let needle = end.as_bytes();
+		let haystack = self.rest.as_bytes();
+		let index = haystack.len().checked_sub(needle.len()).and_then(|last| {
+			haystack[..=last].iter().enumerate().find(|&(start, byte)| {
+				#[cfg(test)]
+				examined(1);
 
-		self.rest = index.map_or("", |index| &self.rest[index + end.len()..]);
+				byte.eq_ignore_ascii_case(&needle[0]) && {
+					#[cfg(test)]
+					examined(needle.len());
+
+					haystack[start..start + needle.len()].eq_ignore_ascii_case(needle)
+				}
+			})
+		});
+
+		self.rest = index.map_or("", |(index, _)| &self.rest[index + end.len()..]);
 	}
 
 	/// Skip a comment, doctype, or processing instruction, returning
@@ -200,7 +218,15 @@ pub(super) fn decode(text: &str) -> String {
 	while let Some(start) = rest.find('&') {
 		decoded.push_str(&rest[..start]);
 		rest = &rest[start..];
-		let end = rest.find(';').filter(|&end| end <= 10);
+		// Only the bytes the limit allows can hold the `;`; searching on
+		// would rescan the rest of the input for every ampersand.
+		let bytes = rest.as_bytes();
+		let window = &bytes[..(REFERENCE_LIMIT + 1).min(bytes.len())];
+
+		#[cfg(test)]
+		examined(window.len());
+
+		let end = window.iter().position(|&byte| byte == b';');
 		let character = end.and_then(|end| entity(&rest[1..end]));
 
 		if let (Some(end), Some(character)) = (end, character) {
@@ -221,6 +247,9 @@ const HEXADECIMAL: u32 = 16;
 
 /// The radix of a `&#…;` character reference.
 const DECIMAL: u32 = 10;
+
+/// The furthest the `;` of a `&…;` reference may sit from its `&`.
+const REFERENCE_LIMIT: usize = 10;
 
 /// The character a named or numeric character reference stands for.
 fn entity(name: &str) -> Option<char> {
@@ -246,6 +275,24 @@ fn entity(name: &str) -> Option<char> {
 			}
 		}
 	}
+}
+
+// The scanning work charged so far, per thread; each test measures its own.
+#[cfg(test)]
+thread_local! {
+	static EXAMINED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Charge `bytes` to the scanning work the proportionality tests count.
+#[cfg(test)]
+fn examined(bytes: usize) {
+	EXAMINED.with(|total| total.set(total.get() + bytes));
+}
+
+/// The work charged since the last reset, and a reset.
+#[cfg(test)]
+fn examined_work() -> usize {
+	EXAMINED.with(Cell::take)
 }
 
 #[cfg(test)]
@@ -288,5 +335,127 @@ mod tests {
 	#[test]
 	fn keeps_unknown_entities_and_stray_ampersands() {
 		assert_eq!(decode("a & b &bogus; &#xZZ;"), "a & b &bogus; &#xZZ;");
+	}
+
+	/// The scanning steps may examine at most a small constant number of
+	/// bytes per input byte while reading `html`.
+	fn assert_work_is_proportional(html: &str) {
+		examined_work();
+
+		let _tokens: Vec<Token> = Tokenizer::new(html).collect();
+		let examined = examined_work();
+
+		assert!(
+			examined <= 16 * html.len() + 64,
+			"examined {examined} bytes for a {}-byte document",
+			html.len(),
+		);
+	}
+
+	/// Many raw-text elements, so the raw-text search runs once per
+	/// element and each must only cover its own element.
+	#[test]
+	fn work_is_proportional_for_many_raw_text_elements() {
+		assert_work_is_proportional(&"<style></style>".repeat(1_000));
+	}
+
+	/// A run of ampersands that never forms a reference, so the search
+	/// for the semicolon runs once per ampersand.
+	#[test]
+	fn work_is_proportional_for_ampersands_without_semicolons() {
+		assert_work_is_proportional(&"&".repeat(2_000));
+	}
+
+	/// Closing tags that differ from the real one in their last byte,
+	/// so the raw-text search rejects a candidate per element.
+	#[test]
+	fn work_is_proportional_for_near_miss_closing_tags() {
+		assert_work_is_proportional(&"<style></stylx</style>".repeat(1_000));
+	}
+
+	/// A raw-text element that never closes, after many that do.
+	#[test]
+	fn work_is_proportional_for_unterminated_raw_text() {
+		let mut html = "<style></style>".repeat(1_000);
+		html.push_str("<script>");
+		html.push_str(&"x".repeat(1_000));
+
+		assert_work_is_proportional(&html);
+	}
+
+	/// A run of ampersands inside an attribute value, where references
+	/// are decoded too.
+	#[test]
+	fn work_is_proportional_for_entities_in_attribute_values() {
+		let mut html = String::from("<a b=\"");
+		html.push_str(&"&".repeat(2_000));
+		html.push_str("\">");
+
+		assert_work_is_proportional(&html);
+	}
+
+	/// Inputs whose tokens must not change: mixed-case tag and attribute
+	/// names, references at and past the length bound, an entity run in
+	/// an attribute value, comments, a doctype, and raw text whose close
+	/// tag the skip swallows.
+	#[test]
+	fn matches_the_captured_tokens() {
+		for (input, expected) in [
+			(
+				"<DIV CLASS='Wide' DATA-X=big></DIV>",
+				vec![
+					Token::Open {
+						name: "div".to_owned(),
+						attrs: vec![
+							("class".to_owned(), "Wide".to_owned()),
+							("data-x".to_owned(), "big".to_owned()),
+						],
+					},
+					Token::Close("div".to_owned()),
+				],
+			),
+			(
+				"<SCRIPT></SCRIPT>after",
+				vec![
+					Token::Open {
+						name: "script".to_owned(),
+						attrs: vec![],
+					},
+					Token::Text("after".to_owned()),
+				],
+			),
+			(
+				"<style></style>",
+				vec![Token::Open {
+					name: "style".to_owned(),
+					attrs: vec![],
+				}],
+			),
+			(
+				"a&#x41;b &#65; &#0; &#x10FFFF; &#x000041; &#x0000411; &#x00004111; &#1114112; \
+				 &nope; &amp; tail",
+				vec![Token::Text(
+					"aAb A \0 \u{10ffff} A Б &#x00004111; &#1114112; &nope; & tail".to_owned(),
+				)],
+			),
+			(
+				"<a title=\"&amp; &lt; &bogus; &#65;\">t</a>",
+				vec![
+					Token::Open {
+						name: "a".to_owned(),
+						attrs: vec![("title".to_owned(), "& < &bogus; A".to_owned())],
+					},
+					Token::Text("t".to_owned()),
+					Token::Close("a".to_owned()),
+				],
+			),
+			(
+				"<!-- <x> &amp; -->after",
+				vec![Token::Text("after".to_owned())],
+			),
+			("<!DOCTYPE html>body", vec![Token::Text("body".to_owned())]),
+		] {
+			assert_eq!(Tokenizer::new(input).collect::<Vec<Token>>(), expected);
+		}
 	}
 }
