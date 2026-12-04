@@ -744,3 +744,42 @@ async fn billing_is_off_without_stripe() {
 		.expect("responds");
 	assert_eq!(webhook.status(), 404);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_body_over_the_limit_is_refused_before_the_handler() {
+	let stripe = FakeStripe::start().await;
+	let fixture = start(&stripe).await;
+	let limit = canvist_cloud::metering::stripe_webhook::MAX_BODY_BYTES;
+
+	// The limit layer refuses before the handler runs: an unsigned body over
+	// the limit answers 413, not the handler's 400 for a missing signature.
+	let oversized = vec![b' '; limit + 1];
+	let refused = reqwest::Client::new()
+		.post(fixture.http("/v1/stripe/webhook"))
+		.body(oversized)
+		.send()
+		.await
+		.expect("responds");
+	assert_eq!(refused.status(), 413);
+
+	// A large event under the limit, signed as Stripe signs it, is handled
+	// as before.
+	let event = json!({
+		"type": "charge.refunded",
+		"data": { "object": { "id": "ch_1", "note": " ".repeat(limit - 1024) } }
+	});
+	let body = event.to_string();
+	assert!(body.len() < limit);
+	let handled = reqwest::Client::new()
+		.post(fixture.http("/v1/stripe/webhook"))
+		.header("stripe-signature", stripe_signature(WEBHOOK_SECRET, &body))
+		.body(body)
+		.send()
+		.await
+		.expect("responds");
+	assert_eq!(handled.status(), 200);
+	assert_eq!(
+		handled.json::<Json>().await.expect("json")["handled"],
+		false
+	);
+}

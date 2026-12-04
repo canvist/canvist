@@ -18,9 +18,13 @@ pub const TOLERANCE_SECONDS: u64 = 300;
 /// sends one normally and adds a second during secret rotation; a small cap
 /// leaves room for overlapping rotations while bounding header work.
 pub const MAX_SIGNATURES: usize = 8;
-/// Largest webhook request body accepted, in bytes. Stripe events are a few
-/// kilobytes, with room left for large events carrying line items.
-pub const MAX_BODY_BYTES: usize = 128 * 1024;
+/// Largest webhook request body accepted, in bytes: one mebibyte, the
+/// service's default request limit. Stripe documents no maximum event size;
+/// events are a few kilobytes, and large ones carry many line items. A
+/// delivery over the limit is refused and retried by the sender, and
+/// repeated refusals can get the endpoint disabled. One MAC of a body of
+/// this size costs little.
+pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Byte length of an HMAC-SHA256 digest.
 const SIGNATURE_BYTES: usize = 32;
 
