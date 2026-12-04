@@ -423,14 +423,12 @@ impl<'a> ScanIndex<'a> {
 
 	/// The `]` matching the `[` at `index`.
 	fn bracket_close(&mut self, index: usize) -> Option<usize> {
-		let closer = self.matches().bracket[index];
-		(closer != NO_CLOSER).then_some(closer)
+		Matches::lookup(&self.matches().bracket, index)
 	}
 
 	/// The `)` matching the `(` at `index`.
 	fn paren_close(&mut self, index: usize) -> Option<usize> {
-		let closer = self.matches().paren[index];
-		(closer != NO_CLOSER).then_some(closer)
+		Matches::lookup(&self.matches().paren, index)
 	}
 
 	/// The closer of every `[` and every `(` in `source`, filled by one
@@ -554,10 +552,7 @@ fn examined(work: &mut u64, bytes: usize) {
 /// finds, so the pass reports what scanning one opener at a time
 /// reported.
 fn scan_matches(source: &str, work: &mut u64) -> Matches {
-	let mut matches = Matches {
-		bracket: vec![NO_CLOSER; source.len()],
-		paren: vec![NO_CLOSER; source.len()],
-	};
+	let mut matches = Matches::default();
 	let mut brackets = Vec::new();
 	let mut parens = Vec::new();
 	let mut escaped = false;
@@ -573,9 +568,9 @@ fn scan_matches(source: &str, work: &mut u64) -> Matches {
 
 		match byte {
 			b'\\' => escaped = true,
-			b'[' => brackets.push(index),
+			b'[' => open_pair(&mut brackets, &mut matches.bracket, index),
 			b']' => close_latest(&mut brackets, &mut matches.bracket, index),
-			b'(' => parens.push(index),
+			b'(' => open_pair(&mut parens, &mut matches.paren, index),
 			b')' => close_latest(&mut parens, &mut matches.paren, index),
 			_ => {}
 		}
@@ -584,10 +579,16 @@ fn scan_matches(source: &str, work: &mut u64) -> Matches {
 	matches
 }
 
+/// Record an opener in strictly ascending order and push its slot onto `open`.
+fn open_pair(open: &mut Vec<usize>, pairs: &mut Vec<(usize, usize)>, opener: usize) {
+	open.push(pairs.len());
+	pairs.push((opener, NO_CLOSER));
+}
+
 /// Hand `closer` to the innermost opener of `open`, if one is open.
-fn close_latest(open: &mut Vec<usize>, closers: &mut [usize], closer: usize) {
-	if let Some(innermost) = open.pop() {
-		closers[innermost] = closer;
+fn close_latest(open: &mut Vec<usize>, pairs: &mut [(usize, usize)], closer: usize) {
+	if let Some(slot) = open.pop() {
+		pairs[slot].1 = closer;
 	}
 }
 
@@ -614,10 +615,23 @@ fn closes_emphasis(source: &str, delimiter: &str, index: usize) -> bool {
 	flanked && !word_after && !longer && backslashes % 2 == 0
 }
 
-/// The closer of every `[` and every `(` in one parsed paragraph.
+/// Sparse `(opener, closer)` pairs sorted by `opener` for `[` and `(` in
+/// one parsed paragraph, keeping memory proportional to delimiter count
+/// rather than paragraph length.
+#[derive(Default)]
 struct Matches {
-	bracket: Vec<usize>,
-	paren: Vec<usize>,
+	bracket: Vec<(usize, usize)>,
+	paren: Vec<(usize, usize)>,
+}
+
+impl Matches {
+	fn lookup(pairs: &[(usize, usize)], opener: usize) -> Option<usize> {
+		let pos = pairs
+			.binary_search_by_key(&opener, |&(open, _)| open)
+			.ok()?;
+		let closer = pairs[pos].1;
+		(closer != NO_CLOSER).then_some(closer)
+	}
 }
 
 /// A closer never follows this opener.
@@ -667,24 +681,17 @@ enum Recall {
 	Scan,
 }
 
-/// The backtick runs of a paragraph, and the answers for the run a code
-/// span opens in.
+/// The backtick runs of a paragraph, indexed by a max-segment tree so
+/// finding the first later run of at least `fence` backticks takes
+/// `O(log R)` worst-case time regardless of run-length ordering.
 #[derive(Default)]
 struct CodeSpans {
-	/// Every maximal `` ` `` run, filled by one pass on the first code
-	/// span read.
-	runs: Option<Vec<Run>>,
+	/// Every maximal `` ` `` run and its max-segment tree, built once on
+	/// the first code span read.
+	index: Option<RunTree>,
 	/// Runs before this one end at or before the last opener read, so a
 	/// query never searches backwards for its own run.
 	past: usize,
-	/// The answers for the run the last opener is in. An opener whose code
-	/// span closes consumes past its run, so the run read next is never
-	/// one already answered, and one memo per run answers every fence
-	/// length it can hold.
-	active: Option<Active>,
-	/// The answers of `active`, reused across runs: the run that first
-	/// reaches each fence length, at `length - 1`, up to `active.reached`.
-	first: Vec<usize>,
 }
 
 /// A maximal run of backticks.
@@ -693,65 +700,92 @@ struct Run {
 	len: usize,
 }
 
-/// The first later run reaching each fence length, for one opener run,
-/// filled as far as the longest fence asked about so far. Walking the
-/// runs between once answers every fence length the run can hold: the
-/// first run of at least `n` backticks past an opener is also the first
-/// for every shorter fence until a longer run passes it.
-struct Active {
-	/// The opener run these answers belong to.
-	run: usize,
-	/// Runs before this one are folded into `CodeSpans::first`.
-	walked: usize,
-	/// `first` answers fence lengths up to this one.
-	reached: usize,
+/// Iterative max-segment tree over maximal backtick run lengths.
+struct RunTree {
+	runs: Vec<Run>,
+	/// Power-of-two leaf count (`>= runs.len()`).
+	size: usize,
+	/// 1-indexed binary tree of length `2 * size`; each node stores the
+	/// maximum `Run::len` in its covered range.
+	max_len: Vec<usize>,
+}
+
+impl RunTree {
+	fn build(runs: Vec<Run>) -> Self {
+		let size = runs.len().max(1).next_power_of_two();
+		let mut max_len = vec![0; size * 2];
+
+		for (index, run) in runs.iter().enumerate() {
+			max_len[size + index] = run.len;
+		}
+
+		for node in (1..size).rev() {
+			max_len[node] = max_len[node * 2].max(max_len[node * 2 + 1]);
+		}
+
+		Self {
+			runs,
+			size,
+			max_len,
+		}
+	}
+
+	/// The first run index `>= start` whose length is at least `min_len`.
+	fn first_at_least(&self, start: usize, min_len: usize, work: &mut u64) -> Option<usize> {
+		if start >= self.runs.len() {
+			return None;
+		}
+
+		let mut node = self.size + start;
+
+		loop {
+			examined(work, 1);
+
+			if self.max_len[node] >= min_len {
+				break;
+			}
+
+			if (node + 1).is_power_of_two() {
+				return None;
+			}
+
+			node += 1;
+			node >>= node.trailing_zeros();
+		}
+
+		while node < self.size {
+			examined(work, 1);
+			let left = node * 2;
+			node = if self.max_len[left] >= min_len {
+				left
+			} else {
+				left + 1
+			};
+		}
+
+		let index = node - self.size;
+		(index < self.runs.len()).then_some(index)
+	}
 }
 
 impl CodeSpans {
 	/// [`ScanIndex::code_close`], on `source` holding the runs.
 	fn close(&mut self, source: &str, work: &mut u64, opener: usize) -> Option<(usize, usize)> {
-		if self.runs.is_none() {
-			self.runs = Some(backtick_runs(source, work));
-		}
+		let index = self
+			.index
+			.get_or_insert_with(|| RunTree::build(backtick_runs(source, work)));
 
-		let runs = self.runs.as_deref().expect("the runs were just filled");
-
-		while runs[self.past].start + runs[self.past].len <= opener {
+		while index.runs[self.past].start + index.runs[self.past].len <= opener {
 			self.past += 1;
 		}
 
 		let here = self.past;
 		// The opener's fence is the rest of its run, the same run of
 		// backticks a count at the opener walks.
-		let fence = runs[here].start + runs[here].len - opener;
+		let fence = index.runs[here].start + index.runs[here].len - opener;
+		let closer = index.first_at_least(here + 1, fence, work)?;
 
-		let mut active = if self
-			.active
-			.as_ref()
-			.is_some_and(|active| active.run == here)
-		{
-			self.active.take().expect("the active memo was checked")
-		} else {
-			self.first.clear();
-			Active {
-				run: here,
-				walked: here + 1,
-				reached: 0,
-			}
-		};
-
-		let answered = walk_runs(
-			runs,
-			&mut self.first,
-			work,
-			&mut active,
-			runs[here].len,
-			fence,
-		);
-
-		let close = answered.then(|| runs[self.first[fence - 1]].start - opener);
-		self.active = Some(active);
-		close.map(|close| (fence, close))
+		Some((fence, index.runs[closer].start - opener))
 	}
 }
 
@@ -779,38 +813,6 @@ fn backtick_runs(source: &str, work: &mut u64) -> Vec<Run> {
 	}
 
 	runs
-}
-
-/// Walk the runs from `active.walked`, folding the first run reaching
-/// each fence length into `first` and updating `active`, until one
-/// reaches `fence` or the runs end. Returns whether `fence` is answered.
-/// A fence never outgrows `here_len`, the length of the opener's run, so
-/// a longer run answers a fence only up to that.
-fn walk_runs(
-	runs: &[Run],
-	first: &mut Vec<usize>,
-	work: &mut u64,
-	active: &mut Active,
-	here_len: usize,
-	fence: usize,
-) -> bool {
-	while active.reached < fence {
-		let Some(next) = runs.get(active.walked) else {
-			break;
-		};
-
-		active.walked += 1;
-		examined(work, 1);
-
-		let reaches = next.len.min(here_len);
-
-		if reaches > active.reached {
-			first.resize(reaches, active.walked - 1);
-			active.reached = reaches;
-		}
-	}
-
-	active.reached >= fence
 }
 
 /// `text` with its backslash escapes resolved: a backslash before ASCII
@@ -1118,5 +1120,61 @@ mod tests {
 
 		let (_, text) = scanned(&schema, "`a` `b` `c` ");
 		assert_eq!(text, "a b c ", "code spans still pair up");
+	}
+
+	/// Build a paragraph with decreasing `(2k+1, 2k)` backtick pairs followed
+	/// by `m * m` single-backtick runs: a per-run rescan takes `Theta(N^1.5)`
+	/// steps because each `2k+1` opener misses and scans the entire tail
+	/// before byte 1 closes against `2k`.
+	fn decreasing_backtick_pairs(m: usize) -> String {
+		let mut text = String::new();
+
+		for k in (1..=m).rev() {
+			for _ in 0..=(2 * k) {
+				text.push('`');
+			}
+
+			text.push('a');
+
+			for _ in 0..(2 * k) {
+				text.push('`');
+			}
+
+			text.push(' ');
+		}
+
+		for _ in 0..(m * m) {
+			text.push_str("`a");
+		}
+
+		text
+	}
+
+	#[test]
+	fn backtick_decreasing_pairs_stay_near_linear() {
+		let schema = schema();
+		let small = decreasing_backtick_pairs(20);
+		let large = decreasing_backtick_pairs(40);
+		let (small_work, _) = scanned(&schema, &small);
+		let (large_work, _) = scanned(&schema, &large);
+
+		// Doubling `m` quadruples input length; a `Theta(N^1.5)` rescan grows
+		// work by ~8x, while the segment tree stays near linear (~4x).
+		assert!(
+			large_work <= GROWTH_BUDGET * small_work,
+			"large ({} bytes) did {large_work} work vs small ({} bytes) {small_work}",
+			large.len(),
+			small.len(),
+		);
+	}
+
+	#[test]
+	fn sparse_matches_scale_with_delimiters_not_paragraph_length() {
+		let source = format!("[1] {}", "a".repeat(10_000));
+		let mut work = 0;
+		let matches = scan_matches(&source, &mut work);
+
+		assert_eq!(matches.bracket, vec![(0, 2)]);
+		assert!(matches.paren.is_empty());
 	}
 }
