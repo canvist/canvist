@@ -966,11 +966,14 @@ pub(super) fn url_spans(out: &str) -> Vec<std::ops::Range<usize>> {
 	let bytes = out.as_bytes();
 	let mut spans = Vec::new();
 	let mut index = 0;
+	let mut scan = UrlScan::new(out);
 
 	while index < bytes.len() {
 		// A scheme is ASCII, and an ASCII byte is always a character boundary.
+		scan_count::examined(1);
+
 		if matches!(bytes[index], b'h' | b'H' | b'w' | b'W')
-			&& let Some(length) = url_length(out, index)
+			&& let Some(length) = scan.url_length_at(index)
 		{
 			spans.push(index..index + length);
 			index += length.max(1);
@@ -985,47 +988,244 @@ pub(super) fn url_spans(out: &str) -> Vec<std::ops::Range<usize>> {
 
 /// The length of the bare URL starting at `index`, if one does.
 pub(super) fn url_length(text: &str, index: usize) -> Option<usize> {
-	let rest = &text[index..];
-	let before = text[..index].chars().next_back();
-	let starts = ["https://", "http://", "www."].iter().any(|scheme| {
-		rest.len() > scheme.len()
-			&& rest
-				.get(..scheme.len())
-				.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
-	});
+	UrlScan::new(text).url_length_at(index)
+}
 
-	if !starts
-		|| !before.is_none_or(|near| near.is_whitespace() || matches!(near, '(' | '*' | '_' | '~'))
-	{
-		return None;
+/// What one text remembers about its bare URLs, so that no stretch of it is
+/// scanned twice. A URL ends at the first whitespace or `<` from its start,
+/// so every start inside a searched stretch ends where it stops, and the
+/// trailing trim reads the stretch's dropped tail from a record one walk
+/// made, so no start walks a tail an earlier start's walk crossed. A
+/// paragraph of URL starts or of trailing parentheses then costs one pass
+/// over it, not one per start or per character dropped.
+struct UrlScan<'t> {
+	text: &'t str,
+	/// The start of the stretch the counts cover. The URLs found so far
+	/// begin here or later, and everything before it is already counted.
+	origin: usize,
+	/// The whitespace or `<` that ends the stretch searched, or the text's
+	/// end.
+	stop: usize,
+	/// The `(`, `)`, and `.` between `origin` and `stop`.
+	open: usize,
+	close: usize,
+	dots: usize,
+	/// The stretch's dropped tail, walked once for the first trim that
+	/// needed it, with one trim answer per `)` of the tail.
+	tail: Option<Tail>,
+}
+
+/// The dropped tail of one stretch: where it starts, the dots it holds,
+/// and one trim answer per `)` of it, rightmost first. The tail is the
+/// run of characters [`is_trailing`] drops at the stretch's end, so it
+/// holds every `)` a trim could stop at.
+/// Walking it from the stretch's end, a `)` drops exactly while fewer
+/// `)` stand to its right than the URL has `)` beyond its `(`, so a walk
+/// with `n` of them drops the tail's rightmost `n` `)`s and stops at the
+/// next, whose record answers it, and a walk whose `n` reaches the
+/// tail's `)` count, or that has none to stop at, runs past the tail's
+/// first byte. One walk therefore answers every start of the stretch,
+/// whatever parentheses its URLs open with.
+struct Tail {
+	/// The tail's first byte, where a walk that no `)` stops ends.
+	start: usize,
+	/// The dots the whole tail drops.
+	dots: usize,
+	/// Per `)`, rightmost first: the byte where the walk stops, which is
+	/// the URL's end, and the dots that end drops.
+	closes: Vec<(usize, usize)>,
+}
+
+impl<'t> UrlScan<'t> {
+	fn new(text: &'t str) -> Self {
+		Self {
+			text,
+			origin: 0,
+			stop: 0,
+			open: 0,
+			close: 0,
+			dots: 0,
+			tail: None,
+		}
 	}
 
-	let end = rest
-		.find(|character: char| character.is_whitespace() || character == '<')
-		.unwrap_or(rest.len());
-	let mut url = &rest[..end];
+	/// The length of the bare URL starting at `index`, if one does.
+	fn url_length_at(&mut self, index: usize) -> Option<usize> {
+		let rest = &self.text[index..];
+		let before = self.text[..index].chars().next_back();
+		let starts = ["https://", "http://", "www."].iter().any(|scheme| {
+			scan_count::examined(scheme.len());
+			rest.len() > scheme.len()
+				&& rest
+					.get(..scheme.len())
+					.is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+		});
 
-	// Trailing punctuation, and a `)` with no `(` to match, end the URL.
-	loop {
-		// A backslash goes too, so an escaped `\_` at the end reads as the `_` it escapes.
-		let trimmed =
-			url.trim_end_matches(['?', '!', '.', ',', ':', '*', '_', '~', '\'', '"', '\\']);
-		let unmatched =
-			trimmed.ends_with(')') && trimmed.matches(')').count() > trimmed.matches('(').count();
-		let next = if unmatched {
-			&trimmed[..trimmed.len() - 1]
-		} else {
-			trimmed
-		};
-
-		if next.len() == url.len() {
-			break;
+		if !starts
+			|| !before
+				.is_none_or(|near| near.is_whitespace() || matches!(near, '(' | '*' | '_' | '~'))
+		{
+			return None;
 		}
 
-		url = next;
+		if index >= self.stop {
+			self.search(index);
+		} else {
+			self.pass(index);
+		}
+
+		// A URL with no dot in it is not a URL, whichever characters trail it.
+		if self.dots == 0 {
+			return None;
+		}
+
+		let (end, dropped) = self.trimmed_end(index);
+
+		(self.dots > dropped).then_some(end - index)
 	}
 
-	url.contains('.').then_some(url.len())
+	/// Search from `index` for the whitespace or `<` that ends a URL,
+	/// counting the parentheses and dots on the way, so the stretch is
+	/// examined once for every URL start inside it.
+	fn search(&mut self, index: usize) {
+		self.origin = index;
+		self.open = 0;
+		self.close = 0;
+		self.dots = 0;
+		self.tail = None;
+
+		for (offset, character) in self.text[index..].char_indices() {
+			scan_count::examined(character.len_utf8());
+
+			match character {
+				'(' => self.open += 1,
+				')' => self.close += 1,
+				'.' => self.dots += 1,
+				_ => {}
+			}
+
+			if character.is_whitespace() || character == '<' {
+				self.stop = index + offset;
+
+				return;
+			}
+		}
+
+		self.stop = self.text.len();
+	}
+
+	/// Count the parentheses and dots the text holds between `origin` and
+	/// `index`, where a later URL inside the searched stretch starts, so
+	/// the counts cover the URL from there.
+	fn pass(&mut self, index: usize) {
+		for byte in &self.text.as_bytes()[self.origin..index] {
+			scan_count::examined(1);
+
+			match byte {
+				b'(' => self.open -= 1,
+				b')' => self.close -= 1,
+				b'.' => self.dots -= 1,
+				_ => {}
+			}
+		}
+
+		self.origin = index;
+	}
+
+	/// Where the URL that starts at `index` ends once its trailing
+	/// punctuation and its unmatched `)`s are gone, with the dots they
+	/// took. A `)` of the tail drops exactly while fewer `)` stand to
+	/// its right than the URL's [`UrlScan::close`] exceeds its
+	/// [`UrlScan::open`], so the walk drops the tail's rightmost `)`s up
+	/// to that count and stops at the next, whose recorded answer is
+	/// this URL's; a count reaching the tail's `)`s runs past the tail's
+	/// first byte, as does a count below none. Reading the record
+	/// answers a start with no walk of its own, and a start inside the
+	/// tail ends where it starts, every character to the stretch's end
+	/// dropping.
+	fn trimmed_end(&mut self, index: usize) -> (usize, usize) {
+		if self.tail.is_none() {
+			self.tail = Some(self.walk_tail());
+		}
+
+		let tail = self.tail.as_ref().expect("the first trim walked the tail");
+
+		if index >= tail.start {
+			return (index, self.dots);
+		}
+
+		let balance = self.close.saturating_sub(self.open);
+
+		tail.closes
+			.get(balance)
+			.copied()
+			.unwrap_or((tail.start, tail.dots))
+	}
+
+	/// Walk the stretch's dropped tail once, from the stretch's end to
+	/// the tail's first byte, recording per `)` the byte where a walk
+	/// stops and the dots it drops, so every later trim reads its answer
+	/// instead of walking the tail again.
+	fn walk_tail(&self) -> Tail {
+		let bytes = self.text.as_bytes();
+		let mut dots = 0;
+		let mut closes = Vec::new();
+		let mut at = self.stop;
+
+		while at > self.origin && is_trailing(bytes[at - 1]) {
+			at -= 1;
+
+			if bytes[at] == b')' {
+				closes.push((at + 1, dots));
+			} else {
+				dots += usize::from(bytes[at] == b'.');
+			}
+		}
+
+		Tail {
+			start: at,
+			dots,
+			closes,
+		}
+	}
+}
+
+/// Whether the character can trail a URL and be dropped: the ASCII
+/// punctuation a URL's end may repeat, `)` included, and a backslash,
+/// so an escaped `\_` at the end reads as the `_` it escapes. A
+/// stretch's dropped tail is a run of these alone.
+fn is_trailing(character: u8) -> bool {
+	matches!(
+		character,
+		b')' | b'?' | b'!' | b'.' | b',' | b':' | b'*' | b'_' | b'~' | b'\'' | b'"' | b'\\'
+	)
+}
+
+/// The bytes the URL scans examine, for the linearity test.
+#[cfg(test)]
+mod scan_count {
+	use std::cell::Cell;
+
+	thread_local! {
+		/// The bytes examined since the test last read the count.
+		static SCANNED: Cell<u64> = const { Cell::new(0) };
+	}
+
+	/// Count `bytes` a URL scan examined, for the linearity test.
+	pub(super) fn examined(bytes: usize) {
+		SCANNED.with(|scanned| scanned.set(scanned.get() + bytes as u64));
+	}
+
+	/// The bytes the URL scans examined since the last call.
+	pub(super) fn since_last_read() -> u64 {
+		SCANNED.with(Cell::take)
+	}
+}
+
+/// The count compiles away outside `cargo test`.
+#[cfg(not(test))]
+mod scan_count {
+	pub(super) fn examined(_bytes: usize) {}
 }
 
 /// Inline text as Markdown. Markdown cannot break a line inside emphasis
@@ -1105,4 +1305,367 @@ fn code_fence(code: &str) -> (String, String) {
 	};
 
 	(format!("{fence}{pad}"), format!("{pad}{fence}"))
+}
+
+#[cfg(test)]
+mod tests {
+	use std::sync::Arc;
+
+	use canvist_model::MarkSet;
+
+	use super::*;
+
+	/// The schema of a small editor, which carries the paragraphs the
+	/// writer's tests need.
+	fn schema() -> Arc<Schema> {
+		use canvist_core::Editor;
+
+		Editor::builder()
+			.extension(canvist_extension_document::Document)
+			.extension(canvist_extension_paragraph::Paragraph)
+			.schema()
+			.expect("the extensions fit together")
+	}
+
+	/// The bytes the URL scans examined, and the Markdown, writing `text`
+	/// as one paragraph's inline content.
+	fn scanned(schema: &Schema, text: &str) -> (u64, String) {
+		let markdown = inline(schema, &InlineText::plain(text, MarkSet::empty()));
+
+		(scan_count::since_last_read(), markdown)
+	}
+
+	/// The most scan work writing a paragraph may cause, per byte of
+	/// input.
+	const SCAN_BUDGET: u64 = 32;
+
+	/// The most the work may grow when the input quadruples. A quadratic
+	/// scan would grow it about sixteen times.
+	const GROWTH_BUDGET: u64 = 5;
+
+	/// The bytes of each case's paragraph.
+	const PARAGRAPH_BYTES: usize = 1_500;
+
+	/// The most scan work writing one of the balance paragraphs may
+	/// cause, per byte of input. Every start of such a paragraph shares
+	/// the stretch and its dropped tail, so the work is a couple of
+	/// passes over the text plus a little per start.
+	const TAIL_BUDGET: u64 = 8;
+
+	/// The URL starts of a balance paragraph.
+	const BALANCE_UNITS: usize = 100;
+
+	/// One stretch of `units` URL starts separated by `)_`, which gives
+	/// each start a parenthesis balance of its own, closed by a tail of
+	/// `dots` and `closes` characters every trim drops. `taken`, when
+	/// given, is the one start whose unit carries a dot the trim keeps,
+	/// so the writer takes that URL in the middle of the stretch.
+	fn balance_paragraph(
+		unit: &str,
+		units: usize,
+		dots: usize,
+		closes: usize,
+		taken: Option<usize>,
+	) -> String {
+		let mut text = String::from("((");
+
+		for index in 0..units {
+			if index > 0 {
+				text.push_str(")_");
+			}
+
+			if taken == Some(index) {
+				text.push_str("https://a.b_");
+			} else {
+				text.push_str(unit);
+			}
+		}
+
+		for _ in 0..dots {
+			text.push('.');
+		}
+
+		for _ in 0..closes {
+			text.push(')');
+		}
+
+		text
+	}
+
+	/// Regression: every scheme start scanned from itself to the next
+	/// whitespace for the URL's end, so a paragraph of URL starts with no
+	/// whitespace cost one scan of the rest at every start. The work now
+	/// stays within [`SCAN_BUDGET`] bytes of scan per byte of input, and
+	/// four times the input multiplies the work by at most
+	/// [`GROWTH_BUDGET`].
+	#[test]
+	fn url_starts_scan_linear_not_quadratic() {
+		let schema = schema();
+		let source = "(https://a_".repeat(PARAGRAPH_BYTES / "(https://a_".len());
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= SCAN_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let (quadrupled, _) = scanned(&schema, &source.repeat(4));
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			source.len() * 4,
+			source.len(),
+		);
+	}
+
+	/// Regression: every trailing character dropped recounted every
+	/// parenthesis in the whole URL, so a paragraph with one URL and many
+	/// unmatched `)` cost the URL's length for each of them. The work now
+	/// stays within [`SCAN_BUDGET`] bytes of scan per byte of input, and
+	/// four times the input multiplies the work by at most
+	/// [`GROWTH_BUDGET`].
+	#[test]
+	fn unmatched_parentheses_scan_linear_not_quadratic() {
+		let schema = schema();
+		let url = "https://canvist.dev/a_b";
+		let source = format!("{url}{}", ")".repeat(PARAGRAPH_BYTES - url.len()));
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= SCAN_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let (quadrupled, _) = scanned(&schema, &source.repeat(4));
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			source.len() * 4,
+			source.len(),
+		);
+	}
+
+	/// Regression: a start's trim walked the stretch's dropped tail again
+	/// whenever the start's parenthesis balance differed from the last
+	/// trim's, so a paragraph of URL starts with unmatched parentheses
+	/// and a shared tail of dropped characters cost one walk of the tail
+	/// per start. The trim now answers every start from the record one
+	/// walk of the tail made, and the work stays within [`TAIL_BUDGET`]
+	/// bytes of scan per byte of input, while four times the input
+	/// multiplies the work by at most [`GROWTH_BUDGET`].
+	#[test]
+	fn balance_starts_trim_linear_not_quadratic() {
+		let schema = schema();
+		let source = balance_paragraph(
+			"https://aaa_",
+			BALANCE_UNITS,
+			BALANCE_UNITS,
+			BALANCE_UNITS,
+			None,
+		);
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= TAIL_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let bigger = balance_paragraph(
+			"https://aaa_",
+			BALANCE_UNITS * 4,
+			BALANCE_UNITS * 4,
+			BALANCE_UNITS * 4,
+			None,
+		);
+		let (quadrupled, _) = scanned(&schema, &bigger);
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			bigger.len(),
+			source.len(),
+		);
+	}
+
+	/// Regression: the same stretch of URL starts with nothing but dropped
+	/// dots at its end cost one walk of those dots per start. The work
+	/// stays within [`TAIL_BUDGET`] bytes of scan per byte of input, and
+	/// four times the input multiplies the work by at most
+	/// [`GROWTH_BUDGET`].
+	#[test]
+	fn dropped_dots_trim_linear_not_quadratic() {
+		let schema = schema();
+		let source = balance_paragraph("https://aaa_", BALANCE_UNITS, 3 * BALANCE_UNITS, 0, None);
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= TAIL_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let bigger = balance_paragraph(
+			"https://aaa_",
+			BALANCE_UNITS * 4,
+			3 * BALANCE_UNITS * 4,
+			0,
+			None,
+		);
+		let (quadrupled, _) = scanned(&schema, &bigger);
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			bigger.len(),
+			source.len(),
+		);
+	}
+
+	/// Regression: the same stretch with nothing but unmatched `)` at its
+	/// end cost one walk of them per start, the starts carrying the dot
+	/// that keeps the trim running. The work stays within [`TAIL_BUDGET`]
+	/// bytes of scan per byte of input, and four times the input
+	/// multiplies the work by at most [`GROWTH_BUDGET`].
+	#[test]
+	fn dropped_closes_trim_linear_not_quadratic() {
+		let schema = schema();
+		let source = balance_paragraph("https://a.b_", BALANCE_UNITS, 0, 3 * BALANCE_UNITS, None);
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= TAIL_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let bigger = balance_paragraph(
+			"https://a.b_",
+			BALANCE_UNITS * 4,
+			0,
+			3 * BALANCE_UNITS * 4,
+			None,
+		);
+		let (quadrupled, _) = scanned(&schema, &bigger);
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			bigger.len(),
+			source.len(),
+		);
+	}
+
+	/// Regression: the same stretch with one URL taken in its middle, so
+	/// the writer carries a span across the starts after it, still cost
+	/// every later start its own walk of the tail. The work stays within
+	/// [`TAIL_BUDGET`] bytes of scan per byte of input, and four times the
+	/// input multiplies the work by at most [`GROWTH_BUDGET`].
+	#[test]
+	fn taken_url_trim_linear_not_quadratic() {
+		let schema = schema();
+		let source = balance_paragraph(
+			"https://aaa_",
+			BALANCE_UNITS,
+			BALANCE_UNITS,
+			BALANCE_UNITS,
+			Some(BALANCE_UNITS / 2),
+		);
+
+		let (single, _) = scanned(&schema, &source);
+
+		assert!(
+			single <= TAIL_BUDGET * source.len() as u64,
+			"{single} bytes examined to write {} bytes",
+			source.len(),
+		);
+
+		let bigger = balance_paragraph(
+			"https://aaa_",
+			BALANCE_UNITS * 4,
+			BALANCE_UNITS * 4,
+			BALANCE_UNITS * 4,
+			Some(BALANCE_UNITS * 2),
+		);
+		let (quadrupled, _) = scanned(&schema, &bigger);
+
+		assert!(
+			quadrupled <= GROWTH_BUDGET * single,
+			"{} bytes of input examined {quadrupled} bytes, against {single} for {}",
+			bigger.len(),
+			source.len(),
+		);
+	}
+
+	/// The scanner's queries never go backwards in one text. A query that
+	/// does anyway must be loud, never a wrong answer: the stretch walk's
+	/// slice bounds reject it in any build profile.
+	#[test]
+	#[allow(
+		clippy::should_panic_without_expect,
+		reason = "the bounds' message differs by profile, so the test pins only the panic"
+	)]
+	#[should_panic]
+	fn backwards_query_is_rejected_loudly() {
+		let text = "https://a.b/x and https://c.d/y end";
+		let mut scan = UrlScan::new(text);
+
+		// Forward: searches the second stretch.
+		let _ = scan.url_length_at(18);
+
+		// Backwards: a scheme start before the stretch already searched,
+		// with a qualifying character before it, so the query reaches the
+		// stretch walk instead of failing the scheme check.
+		let _ = scan.url_length_at(0);
+	}
+
+	/// Paragraphs keep the Markdown the writer always wrote for them: URLs
+	/// inside parentheses, URLs ending in punctuation, escaped characters,
+	/// and plain text.
+	#[test]
+	fn url_paragraphs_write_as_before() {
+		let schema = schema();
+		let cases = [
+			(
+				"a URL in parentheses",
+				"(see https://canvist.dev/a_b now)",
+				"(see https://canvist.dev/a_b now)",
+			),
+			(
+				"a URL ending in punctuation",
+				"go to https://canvist.dev. then https://a_b.c! next",
+				"go to https://canvist.dev. then https://a_b.c! next",
+			),
+			(
+				"a URL with matched parentheses",
+				"on (https://a.b_(c)_d) and (www.x_y.z)",
+				"on (https://a.b_(c)_d) and (www.x_y.z)",
+			),
+			(
+				"escaped characters",
+				"_a_ *b* [c] ~d~ and \\ a",
+				"\\_a\\_ \\*b\\* [c] \\~d\\~ and \\ a",
+			),
+			(
+				"plain text",
+				"plain words, a comma, and a period. nothing else",
+				"plain words, a comma, and a period. nothing else",
+			),
+		];
+
+		for (label, text, expected) in &cases {
+			let markdown = inline(&schema, &InlineText::plain(text, MarkSet::empty()));
+
+			assert_eq!(markdown, *expected, "{label} writes differently");
+		}
+	}
 }
