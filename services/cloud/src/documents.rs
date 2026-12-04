@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 
 use crate::app::App;
+use crate::auth::Scope;
 use crate::error::ApiError;
 use crate::metering::Admission;
 use crate::names::DocumentKey;
@@ -14,9 +15,11 @@ use crate::sync::validate::Rejected;
 const SERVER: &str = "server";
 
 /// `key`'s current state as one Yjs v1 update: live from its room when
-/// loaded, otherwise from the store.
+/// loaded, otherwise from the store. A room that has never held content
+/// does not count: an unwritten name reads as missing, as it would with
+/// no room loaded at all.
 pub async fn current_state(app: &App, key: &DocumentKey) -> Result<Vec<u8>, ApiError> {
-	if let Some(room) = app.rooms.get(key) {
+	if let Some(room) = app.rooms.get(key).filter(|room| !room.is_unwritten()) {
 		return Ok(room.encode_state());
 	}
 
@@ -48,7 +51,7 @@ pub async fn current_state(app: &App, key: &DocumentKey) -> Result<Vec<u8>, ApiE
 /// The write counts the document as active this month; a new document on
 /// a full free plan is refused.
 pub async fn apply(app: &App, key: &DocumentKey, update: &[u8]) -> Result<bool, ApiError> {
-	if app.admit(key).await? == Admission::Paused {
+	if app.admit(key, Scope::Write).await? == Admission::Paused {
 		return Err(ApiError::new(
 			StatusCode::TOO_MANY_REQUESTS,
 			"document_limit_reached",

@@ -155,12 +155,14 @@ impl Rooms {
 		self.lock().values().cloned().collect()
 	}
 
-	/// One pass of the flush loop at `now`.
+	/// One pass of the flush loop at `now`. A room that has never held
+	/// content and has no peers is unloaded right away rather than waiting
+	/// out the idle eviction, so opens of unwritten names cannot pile up
+	/// empty rooms.
 	pub async fn tick(&self, now: Instant) {
-		let (idle, active): (Vec<_>, Vec<_>) = self
-			.snapshot()
-			.into_iter()
-			.partition(|room| room.is_idle(now, self.config.idle_eviction));
+		let (idle, active): (Vec<_>, Vec<_>) = self.snapshot().into_iter().partition(|room| {
+			room.is_idle(now, self.config.idle_eviction) || room.is_evictable_unwritten()
+		});
 
 		stream::iter(idle)
 			.for_each_concurrent(

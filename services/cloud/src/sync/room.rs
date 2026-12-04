@@ -493,6 +493,27 @@ impl Room {
 			.is_some_and(|since| now.duration_since(since) >= ttl)
 	}
 
+	/// Whether the room has never held content: nothing is stored, nothing is
+	/// pending or held, and the document is empty.
+	pub fn is_unwritten(&self) -> bool {
+		let state = self.lock();
+		state.stored_rows == 0
+			&& state.pending.is_empty()
+			&& state.retained.is_empty()
+			&& state.size == 0
+	}
+
+	/// Whether no peer is connected and the room has never held content, so
+	/// unloading it loses nothing.
+	pub fn is_evictable_unwritten(&self) -> bool {
+		let state = self.lock();
+		self.peers.load(Ordering::SeqCst) == 0
+			&& state.stored_rows == 0
+			&& state.pending.is_empty()
+			&& state.retained.is_empty()
+			&& state.size == 0
+	}
+
 	/// Whether changes are waiting to be persisted.
 	pub fn is_dirty(&self) -> bool {
 		!self.is_closed() && !self.lock().pending.is_empty()

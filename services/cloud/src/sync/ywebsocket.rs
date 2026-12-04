@@ -33,6 +33,7 @@ use super::socket::codes;
 use crate::app::SharedApp;
 use crate::auth;
 use crate::auth::AuthError;
+use crate::auth::Scope;
 use crate::error::ApiError;
 use crate::metering::Admission;
 use crate::names::DocumentKey;
@@ -87,7 +88,7 @@ async fn run(app: SharedApp, socket: WebSocket, grant: Grant) {
 	let admitted = tokio::select! {
 		biased;
 		() = socket::expired(grant.expires_at) => Err(End::expired()),
-		result = wait_for_admission(&app, &grant.key, &mut sink, &mut stream, &mut shutdown) => result,
+		result = wait_for_admission(&app, &grant.key, grant.scope, &mut sink, &mut stream, &mut shutdown) => result,
 	};
 
 	let paused = match admitted {
@@ -129,6 +130,7 @@ const PAUSED: &str = "canvist: this project's free plan has reached its monthly 
 async fn wait_for_admission(
 	app: &SharedApp,
 	key: &DocumentKey,
+	scope: Scope,
 	sink: &mut Sink,
 	stream: &mut SplitStream<WebSocket>,
 	shutdown: &mut watch::Receiver<bool>,
@@ -136,7 +138,7 @@ async fn wait_for_admission(
 	let mut paused = false;
 
 	loop {
-		match app.admit(key).await {
+		match app.admit(key, scope).await {
 			Ok(Admission::Admitted) => return Ok(paused),
 			Ok(Admission::Paused) => {}
 			Err(error) => {

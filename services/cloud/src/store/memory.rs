@@ -366,6 +366,10 @@ impl MemoryStore {
 		}
 	}
 
+	pub(super) fn exists(&self, key: &DocumentKey) -> bool {
+		self.lock().documents.contains_key(key)
+	}
+
 	pub(super) fn append_batch(&self, rows: &[(&DocumentKey, &[u8])]) -> Appended {
 		let mut inner = self.lock();
 		let mut appended = Appended::new();

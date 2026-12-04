@@ -373,7 +373,7 @@ impl Connection {
 			return Ok(());
 		};
 
-		match self.app.admit(&paused.grant.key).await {
+		match self.app.admit(&paused.grant.key, paused.grant.scope).await {
 			Ok(Admission::Admitted) => {}
 			Ok(Admission::Paused) | Err(_) => {
 				self.paused.insert(
@@ -415,11 +415,8 @@ impl Connection {
 			return Err(AuthError::Expired.to_string());
 		}
 
-		if let Some(open) = self.documents.get_mut(address) {
-			open.session
-				.reauthorize(grant)
-				.map_err(|error| error.to_string())?;
-			return Ok(scope);
+		if self.documents.contains_key(address) {
+			return self.reauthorize_open(address, grant).await;
 		}
 
 		if let Some(paused) = self.paused.get_mut(address) {
@@ -435,16 +432,7 @@ impl Connection {
 			return Err("too many documents on one connection".to_owned());
 		}
 
-		let admission = self.app.admit(&grant.key).await.map_err(|error| {
-			tracing::error!(document = %grant.key, %error, "could not check usage");
-			"could not check usage".to_owned()
-		})?;
-
-		if grant.is_expired() {
-			return Err(AuthError::Expired.to_string());
-		}
-
-		if admission == Admission::Paused {
+		if self.admit_grant(&grant).await? == Admission::Paused {
 			let paused = Paused {
 				grant,
 				checked: Instant::now(),
@@ -454,6 +442,54 @@ impl Connection {
 		}
 
 		self.join(address, grant).await?;
+
+		Ok(scope)
+	}
+
+	/// Admit `grant` and verify it has not expired while checking usage.
+	async fn admit_grant(&self, grant: &Grant) -> Result<Admission, String> {
+		let admission = self
+			.app
+			.admit(&grant.key, grant.scope)
+			.await
+			.map_err(|error| {
+				tracing::error!(document = %grant.key, %error, "could not check usage");
+				"could not check usage".to_owned()
+			})?;
+
+		if grant.is_expired() {
+			return Err(AuthError::Expired.to_string());
+		}
+
+		Ok(admission)
+	}
+
+	/// Replace the grant on an already-open document, admitting it first when
+	/// upgrading from read-only to write scope.
+	async fn reauthorize_open(&mut self, address: &str, grant: Grant) -> Result<Scope, String> {
+		let scope = grant.scope;
+		let Some(open) = self.documents.get(address) else {
+			return Err(AuthError::Forbidden.to_string());
+		};
+
+		if open.session.grant().key != grant.key {
+			return Err(AuthError::Forbidden.to_string());
+		}
+
+		let upgrading = open.session.grant().scope == Scope::Read && scope == Scope::Write;
+
+		if upgrading && self.admit_grant(&grant).await? == Admission::Paused {
+			return Err(
+				"this project's free plan has reached its monthly active document limit".to_owned(),
+			);
+		}
+
+		let Some(open) = self.documents.get_mut(address) else {
+			return Err(AuthError::Forbidden.to_string());
+		};
+		open.session
+			.reauthorize(grant)
+			.map_err(|error| error.to_string())?;
 
 		Ok(scope)
 	}
