@@ -513,6 +513,171 @@ fn move_refuses_to_deepen_past_the_maximum_and_moves_within_it() -> Result<(), S
 	Ok(())
 }
 
+/// Move `node` to the end of `parent`'s child list through a single `Step::Move`.
+fn move_under(
+	scene: &mut Scene,
+	node: NodeId,
+	parent: NodeId,
+) -> Result<canvist_scene::SceneCommit, SceneError> {
+	let key = scene.key_at(parent, None, Some(node))?;
+	scene.apply_steps([Step::Move { node, parent, key }])
+}
+
+/// Build a branching subtree of height 3 under `parent`: a shallow child
+/// alongside a three-level chain so depth checks traverse both branches.
+/// Returns `(root, shallow_child, deep_leaf)`.
+fn branching_subtree(
+	scene: &mut Scene,
+	parent: NodeId,
+) -> Result<(NodeId, NodeId, NodeId), SceneError> {
+	let mut transaction = scene.transaction();
+	let root = transaction.insert(parent, None, "frame", Props::default())?;
+	let shallow = transaction.insert(root, None, "frame", Props::default())?;
+	let mid = transaction.insert(root, None, "frame", Props::default())?;
+	let lower = transaction.insert(mid, None, "frame", Props::default())?;
+	let deep_leaf = transaction.insert(lower, None, "frame", Props::default())?;
+	let _ = transaction.commit();
+
+	Ok((root, shallow, deep_leaf))
+}
+
+#[test]
+fn single_insert_enforces_the_maximum_depth() -> Result<(), SceneError> {
+	let mut scene = Scene::new(support::schema(), 1)?;
+	let deep = chain(&mut scene, MAX_SCENE_DEPTH - 1)?;
+	let second_deepest = deep[MAX_SCENE_DEPTH - 3];
+	let deepest = deep[MAX_SCENE_DEPTH - 2];
+
+	let mut transaction = scene.transaction();
+	let sibling = transaction.insert(second_deepest, None, "frame", Props::default())?;
+	let _ = transaction.commit();
+	assert!(scene.contains(sibling));
+	assert_eq!(scene.check(), Ok(()));
+
+	let before = scene.to_json();
+	let mut transaction = scene.transaction();
+	let result = transaction.insert(deepest, None, "frame", Props::default());
+	assert!(matches!(result, Err(SceneError::TooDeep(_))));
+	drop(transaction);
+	assert_eq!(scene.to_json(), before);
+
+	let frame = scene.schema().node_type("frame").expect("frame type");
+	let self_id = scene.allocate_id()?;
+	let key = FracKey::between(None, None)?;
+	let self_parent =
+		NodeRecord::new(self_id, frame, self_id, key).with_props(Props::for_kind(NodeKind::Frame));
+	assert_eq!(
+		scene.apply_steps([Step::InsertNodes {
+			nodes: vec![self_parent],
+		}]),
+		Err(SceneError::UnknownNode(self_id)),
+	);
+	Ok(())
+}
+
+#[test]
+fn moving_a_branching_subtree_updates_descendant_levels() -> Result<(), SceneError> {
+	let mut scene = Scene::new(support::schema(), 1)?;
+	let page = scene.pages()[0];
+	let deep = chain(&mut scene, MAX_SCENE_DEPTH - 4)?;
+	let (root, shallow, deep_leaf) = branching_subtree(&mut scene, page)?;
+
+	let too_deep_parent = deep[deep.len() - 1];
+	assert_eq!(
+		move_under(&mut scene, root, too_deep_parent),
+		Err(SceneError::TooDeep(root)),
+	);
+
+	let exact_parent = deep[deep.len() - 2];
+	let _ = move_under(&mut scene, root, exact_parent)?;
+	assert_eq!(scene.check(), Ok(()));
+
+	// Cached levels reflect the move: `deep_leaf` sits at the maximum while
+	// its shallower sibling still has room below it.
+	let mut transaction = scene.transaction();
+	assert!(matches!(
+		transaction.insert(deep_leaf, None, "frame", Props::default()),
+		Err(SceneError::TooDeep(_)),
+	));
+	let _ = transaction.insert(shallow, None, "frame", Props::default())?;
+	let _ = transaction.commit();
+	assert_eq!(scene.check(), Ok(()));
+	Ok(())
+}
+
+#[test]
+fn moving_a_subtree_laterally_shallower_and_undoing_keeps_levels_valid() -> Result<(), SceneError> {
+	let mut scene = Scene::new(support::schema(), 1)?;
+	let page = scene.pages()[0];
+	let deep = chain(&mut scene, MAX_SCENE_DEPTH - 4)?;
+	let (root, _, deep_leaf) = branching_subtree(&mut scene, page)?;
+
+	let exact_parent = deep[deep.len() - 2];
+	let mut transaction = scene.transaction();
+	let same_level_parent =
+		transaction.insert(deep[deep.len() - 3], None, "frame", Props::default())?;
+	let _ = transaction.commit();
+
+	let deepen_commit = move_under(&mut scene, root, exact_parent)?;
+	let lateral_commit = move_under(&mut scene, root, same_level_parent)?;
+	assert_eq!(scene.check(), Ok(()));
+
+	// Moving shallower lowers descendant levels so `deep_leaf` accepts a child,
+	// raising the subtree's height past what `exact_parent` allows.
+	let _ = move_under(&mut scene, root, page)?;
+	let mut transaction = scene.transaction();
+	let extra = transaction.insert(deep_leaf, None, "frame", Props::default())?;
+	let _ = transaction.commit();
+	assert_eq!(
+		move_under(&mut scene, root, exact_parent),
+		Err(SceneError::TooDeep(root)),
+	);
+
+	let mut transaction = scene.transaction();
+	transaction.remove(&[extra])?;
+	let _ = transaction.commit();
+	let _ = move_under(&mut scene, root, same_level_parent)?;
+	scene.apply_steps(lateral_commit.undo_steps())?;
+	scene.apply_steps(deepen_commit.undo_steps())?;
+	assert_eq!(scene.check(), Ok(()));
+	Ok(())
+}
+
+#[test]
+fn moving_leaves_and_parents_at_the_deepest_boundary() -> Result<(), SceneError> {
+	let mut scene = Scene::new(support::schema(), 1)?;
+	let page = scene.pages()[0];
+	let deep = chain(&mut scene, MAX_SCENE_DEPTH - 1)?;
+	let second_deepest = deep[MAX_SCENE_DEPTH - 3];
+	let deepest = deep[MAX_SCENE_DEPTH - 2];
+
+	let mut transaction = scene.transaction();
+	let leaf = transaction.insert(page, None, "frame", Props::default())?;
+	let pair_root = transaction.insert(page, None, "frame", Props::default())?;
+	let _pair_child = transaction.insert(pair_root, None, "frame", Props::default())?;
+	let _ = transaction.commit();
+
+	assert_eq!(
+		move_under(&mut scene, leaf, deepest),
+		Err(SceneError::TooDeep(leaf)),
+	);
+	assert_eq!(
+		move_under(&mut scene, pair_root, second_deepest),
+		Err(SceneError::TooDeep(pair_root)),
+	);
+	let _ = move_under(&mut scene, leaf, second_deepest)?;
+	assert_eq!(scene.check(), Ok(()));
+
+	assert!(scene.is_ancestor(NodeId::ROOT, leaf));
+	assert!(!scene.is_ancestor(NodeId::ROOT, NodeId::ROOT));
+	assert!(scene.is_ancestor(page, leaf));
+	assert!(scene.is_ancestor(deep[0], leaf));
+	assert!(!scene.is_ancestor(leaf, deep[0]));
+	assert!(!scene.is_ancestor(leaf, leaf));
+	assert!(!scene.is_ancestor(pair_root, leaf));
+	Ok(())
+}
+
 /// Scene JSON holding one polygon of `points` under a page.
 fn polygon_json(points: u32) -> serde_json::Value {
 	json!({
