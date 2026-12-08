@@ -16,7 +16,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 ---
 
 <Base title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, newest first.">
-	<div class="changelog">
+	<div class="deck changelog">
 		<section class="chip changelog__intro" data-chip="0" aria-labelledby="changelog-title">
 			<h1 id="changelog-title">What’s new</h1>
 			<p>
@@ -64,11 +64,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 </Base>
 
 <style>
-	.changelog {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	.changelog__empty {
 		border-radius: var(--r-chip);

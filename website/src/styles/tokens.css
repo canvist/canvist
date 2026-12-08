@@ -105,8 +105,12 @@
 	--ease-paint: cubic-bezier(0.65, 0, 0.35, 1);
 	/* The one easing for arrivals: fast, then a long wet settle. */
 	--ease-wet: cubic-bezier(0.16, 1, 0.3, 1);
+	/* Presses and state changes. */
 	--dur-1: 140ms;
 	--dur-2: 280ms;
+	/* Arrivals: a chip settling, a frame crossfading in. */
+	--dur-3: 600ms;
+	--dur-4: 900ms;
 }
 
 :root[data-theme="light"] {

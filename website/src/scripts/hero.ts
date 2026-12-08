@@ -35,7 +35,7 @@ const RIVE_DEADLINE_MS = 2200;
 const RIVE_MIN_PLAY_MS = 2600;
 const BLINK_LIMIT_MS = 5000;
 /** The canvas's fade out over the still lockup (Hero.astro). */
-const HANDOFF_MS = 240;
+const HANDOFF_MS = 280;
 
 type StageState = "waiting" | "rive" | "css" | "static";
 

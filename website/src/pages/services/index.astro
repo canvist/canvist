@@ -7,7 +7,7 @@ import Base from "../../layouts/Base.astro";
 	title="Services"
 	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable with the exact binary canvist deploys."
 >
-	<div class="services-page">
+	<div class="deck services-page">
 		<section class="chip intro" data-chip="0" aria-labelledby="services-title">
 			<h1 id="services-title" class="intro__title">The servers, run for you.</h1>
 			<p class="intro__body">
@@ -15,8 +15,8 @@ import Base from "../../layouts/Base.astro";
 			</p>
 			<dl class="legend" aria-label="What the status tags mean">
 				<div>
-					<dt><span class="status" data-status="building">Building</span></dt>
-					<dd>In early access while it’s built, not generally available yet</dd>
+					<dt><span class="status" data-status="building">Early access</span></dt>
+					<dd>Live now. Projects are set up by hand, and billing runs in Stripe’s test mode, so nothing is charged yet</dd>
 				</div>
 				<div>
 					<dt><span class="status" data-status="planned">Next</span></dt>
@@ -56,11 +56,7 @@ import Base from "../../layouts/Base.astro";
 </Base>
 
 <style>
-	.services-page {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	/* The page steps down the deck: Paper, the three services, then Paint. */
 	.intro {
@@ -90,9 +86,11 @@ import Base from "../../layouts/Base.astro";
 		color: var(--chip-muted);
 	}
 
+	/* The tag sits on the first line of its meaning, however many lines that takes. */
 	.legend div {
-		display: flex;
-		align-items: center;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: baseline;
 		gap: var(--s-2);
 	}
 

@@ -21,7 +21,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 <Base title="Playground" description={description} preloadMono>
 	<div class="pg" data-playground data-state="loading" data-catalog={JSON.stringify(catalog)} data-default-example={DEFAULT_EXAMPLE}>
-		<section class="pg-head chip" data-chip="1" aria-labelledby="pg-title">
+		<section class="pg-head chip split" data-chip="1" aria-labelledby="pg-title">
 			<div class="pg-head__text">
 				<h1 id="pg-title" class="pg-head__title">Playground</h1>
 				<p class="pg-head__lede">
@@ -43,8 +43,14 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		</section>
 
 		<div class="pg-work">
-			<!-- 49 switches come before the code in reading order; this skips them. -->
+			<!-- 49 switches come before the code in reading order; these skip them. -->
 			<a class="pg-skip" href="#pg-code-title">Skip to the code</a>
+			<a class="pg-skip" href="#pg-output-title">Skip to the output</a>
+			<!-- On one column the panels stack; this row jumps past them, in the same order. -->
+			<nav class="pg-jump" aria-label="Playground panels">
+				<a href="#pg-code-title">Code</a>
+				<a href="#pg-output-title">Output: the editor</a>
+			</nav>
 			<details class="pg-panel pg-extensions" open>
 				<summary class="pg-panel__head">
 					<span class="pg-panel__title">Extensions</span>
@@ -98,7 +104,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 				<div class="pg-code__bar">
 					<button class="pg-run" type="button" data-run>Run</button>
 					<span class="pg-code__hint" id="pg-code-hint">
-						<kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + <kbd>Enter</kbd> runs it, or just keep typing. <kbd>Esc</kbd> then
+						<kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + <kbd>Enter</kbd> runs it, or just keep typing. <kbd>Esc</kbd> then{" "}
 						<kbd>Tab</kbd> leaves the code.
 					</span>
 					<p class="pg-status" role="status" data-status>Loading the sandbox…</p>
@@ -107,7 +113,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 			<section class="pg-panel pg-output" aria-labelledby="pg-output-title">
 				<div class="pg-panel__head">
-					<h2 id="pg-output-title" class="pg-panel__title">Output</h2>
+					<h2 id="pg-output-title" class="pg-panel__title" tabindex="-1">Output</h2>
 					<p class="pg-ports" data-ports></p>
 				</div>
 				<div class="pg-peers" data-peers-section>
@@ -149,10 +155,8 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		padding: 0 var(--gutter) var(--s-8);
 	}
 
+	/* The shared 5:7 split, so the examples start on the same line as other pages' second columns. */
 	.pg-head {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-		gap: var(--s-6);
 		align-items: end;
 	}
 
@@ -206,6 +210,14 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		outline-offset: 2px;
 	}
 
+	/* High contrast drops borders' colours and shadows; the pick keeps an outline. */
+	@media (forced-colors: active) {
+		.pg-example:has(input:checked) {
+			outline: 3px solid Highlight;
+			outline-offset: -3px;
+		}
+	}
+
 	.pg-example input {
 		position: absolute;
 		opacity: 0;
@@ -219,6 +231,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	.pg-example__summary {
 		/* Package names like @canvist/headless/full mustn't widen a card. */
 		overflow-wrap: anywhere;
+		text-wrap: pretty;
 		color: var(--chip-muted);
 		font-size: var(--t-micro);
 		line-height: 1.4;
@@ -247,6 +260,16 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		color: var(--accent-text);
 		font-weight: 650;
 		text-decoration: none;
+	}
+
+	.pg-skip + .pg-skip {
+		left: auto;
+		right: var(--s-2);
+	}
+
+	/* Only when the panels stack: a row of two jumps, past the switch list to the code or the editor. */
+	.pg-jump {
+		display: none;
 	}
 
 	.pg-skip:not(:focus) {
@@ -370,6 +393,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 	.pg-extensions__group legend span {
 		display: block;
+		text-wrap: pretty;
 		color: var(--text-muted);
 		font-weight: 400;
 		font-size: var(--t-micro);
@@ -390,6 +414,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	.pg-extension label {
 		display: flex;
 		align-items: center;
+		min-height: 1.5rem;
 		gap: var(--s-2);
 		cursor: pointer;
 	}
@@ -526,6 +551,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	.pg-code__hint {
 		color: var(--text-muted);
 		font-size: var(--t-micro);
+		text-wrap: pretty;
 	}
 
 	.pg-code__hint {
@@ -689,9 +715,31 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 	/* One column: the list folds above the code (see the script after it). */
 	@media (max-width: 64rem) {
-		.pg-head,
 		.pg-work {
 			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.pg-jump {
+			display: flex;
+			flex-wrap: wrap;
+			gap: var(--s-2);
+		}
+
+		.pg-jump a {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+			padding: 0 var(--s-4);
+			border: 1px solid var(--line);
+			border-radius: 999px;
+			background: var(--raised);
+			font-size: var(--t-small);
+			font-weight: 600;
+			text-decoration: none;
+		}
+
+		.pg-jump a:hover {
+			border-color: var(--accent);
 		}
 
 		.pg-extensions {

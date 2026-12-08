@@ -11,17 +11,20 @@ import {
  * it, the way canvist maps selections through remote steps, so carets after
  * an insertion shift right and nobody's cursor jumps.
  *
- * Painted on a canvas, like the editor itself. The carets fly in once when
- * the room first comes into view, then type on a clock; the loop runs only
- * while the room is visible and repaints only when something changed. The
- * sentence plays `PASSES` times (once: under six seconds), fading out
- * between passes, then rests finished, so nothing on the page moves for
- * long (WCAG 2.2.2).
+ * Painted on a canvas, like the editor itself. When the room first comes
+ * into view the carets appear where they will type (a fade and a 4 px
+ * settle, never a flight across the page), then type on a clock; the loop
+ * runs only while the room is visible and repaints only when something
+ * changed. The sentence plays `PASSES` times (once: under six seconds),
+ * fading out between passes. Shortly after the edits merge, the name flags
+ * fade, the carets dim and the space held for the flags closes, so the room
+ * rests as a plain paragraph and nothing moves for long (WCAG 2.2.2).
  *
- * Name flags never cover text: they stay hidden while the carets fly in
- * and fade in once each caret has landed, the shared line has two flags'
- * height of clear space above it, and a flag that would collide with
- * another flips to the caret's left before it rises one level.
+ * Name flags never cover text: they fade in once each caret has landed, the
+ * shared line has two flags' height of clear space above it while they
+ * show, and a flag that would collide with another flips to the caret's
+ * left before it rises one level. Flag labels are Ink on the three light
+ * presence colours and white on Paint, all at least 4.5:1.
  */
 
 interface Actor {
@@ -33,8 +36,8 @@ interface Actor {
 	/** Typing starts this long after the carets have met. */
 	delayMs: number;
 	msPerChar: number;
-	/** Where the caret starts, as a fraction of the canvas. */
-	from: { x: number; y: number };
+	/** The flag label's colour on `color` (at least 4.5:1). */
+	label: string;
 }
 
 const BASE = "Meet at the canvas.";
@@ -48,7 +51,7 @@ const ACTORS: Actor[] = [
 		insert: "me ",
 		delayMs: 200,
 		msPerChar: 130,
-		from: { x: 0.12, y: 0.86 },
+		label: "#FFFFFF",
 	},
 	{
 		name: "Ada",
@@ -57,7 +60,7 @@ const ACTORS: Actor[] = [
 		insert: "big ",
 		delayMs: 500,
 		msPerChar: 150,
-		from: { x: 0.78, y: 0.16 },
+		label: "#17141F",
 	},
 	{
 		name: "Mei",
@@ -66,7 +69,7 @@ const ACTORS: Actor[] = [
 		insert: "blue ",
 		delayMs: 900,
 		msPerChar: 120,
-		from: { x: 0.9, y: 0.78 },
+		label: "#17141F",
 	},
 	{
 		name: "Kofi",
@@ -75,7 +78,7 @@ const ACTORS: Actor[] = [
 		insert: " tonight",
 		delayMs: 1400,
 		msPerChar: 110,
-		from: { x: 0.3, y: 0.08 },
+		label: "#17141F",
 	},
 ];
 
@@ -85,11 +88,18 @@ const FILLER_BEFORE = [
 ];
 const FILLER_AFTER = ["Nobody leaves until the drips are dry."];
 const HOLD_MS = 2600;
-const APPROACH_MS = 1100;
+/** The carets fade in and settle 4 px onto the line over this long. */
+const APPROACH_MS = 420;
 const PASSES = 1;
-const FADE_MS = 300;
+/** Matches `--dur-2`, the canvas's opacity transition (Together.astro). */
+const FADE_MS = 280;
 /** Flags fade in over this long once the carets have landed. */
 const FLAG_FADE_MS = 220;
+/** After the edits merge, the room waits this long, then comes to rest. */
+const REST_DELAY_MS = 1500;
+/** The rest: flags fade, carets dim to `RESTING_CARET`, the flag space closes. */
+const REST_MS = 520;
+const RESTING_CARET = 0.35;
 
 interface Caret {
 	actor: Actor;
@@ -180,6 +190,9 @@ export function mountTogether(root: HTMLElement): void {
 	let cachedPad = 18;
 	let cachedFlagWidths = new Map<string, number>();
 	let room = prefersReducedMotion() ? finishedRoom() : freshRoom();
+	/** 0 while the demo plays, easing to 1 as the room comes to rest. */
+	let rest = prefersReducedMotion() ? 1 : 0;
+	let mergedAt: number | undefined;
 	let approach = prefersReducedMotion() ? 1 : 0;
 	let approachStartedAt: number | undefined;
 	let painted = "";
@@ -244,8 +257,9 @@ export function mountTogether(root: HTMLElement): void {
 		const left = cachedPad;
 		const flagHeight = Math.max(14, size * 0.78);
 		// Clear space above the shared line for two levels of flags, so even a
-		// flag that rises above another sits between lines, never on text.
-		const flagRoom = 2 * flagHeight + 7;
+		// flag that rises above another sits between lines, never on text. It
+		// closes as the room comes to rest and the flags are gone.
+		const flagRoom = (2 * flagHeight + 7) * (1 - ease(rest));
 		const top = (height - LINES.length * lineHeight - flagRoom) / 2 + size;
 		const lineY = (index: number) =>
 			top + index * lineHeight + (index >= SHARED_INDEX ? flagRoom : 0);
@@ -272,13 +286,14 @@ export function mountTogether(root: HTMLElement): void {
 		ctx.fillStyle = ink;
 		ctx.fillText(room.text, left, baseline);
 
-		// Carets fly in from their starting spots to their place in the line.
+		// Carets appear in place: a fade and a 4 px settle onto the line.
 		const t = ease(Math.min(1, Math.max(0, approach)));
+		const caretAlpha = t * (1 - (1 - RESTING_CARET) * ease(rest));
 		const targetXs = room.carets.map((caret) =>
 			left + ctx.measureText(room.text.slice(0, caret.offset)).width
 		);
 		ctx.font = flagFont;
-		const flagAlpha = flagOpacity();
+		const flagAlpha = flagOpacity() * (1 - ease(rest));
 		// A flag that would overlap one already placed flips to the caret's
 		// left; only if that overlaps too does it rise above the other.
 		const placed: { left: number; right: number; level: number; y: number }[] =
@@ -289,15 +304,11 @@ export function mountTogether(root: HTMLElement): void {
 				from < other.right + 3 && to > other.left - 3
 			);
 		const order = room.carets
-			.map((caret, index) => {
-				const startX = caret.actor.from.x * width;
-				const startY = caret.actor.from.y * height;
-				return {
-					caret,
-					x: startX + ((targetXs[index] ?? left) - startX) * t,
-					y: startY + (baseline - startY) * t,
-				};
-			})
+			.map((caret, index) => ({
+				caret,
+				x: targetXs[index] ?? left,
+				y: baseline + (1 - t) * 4,
+			}))
 			.sort((a, b) => a.x - b.x);
 		for (const { caret, x, y } of order) {
 			const flagWidth = cachedFlagWidths.get(caret.actor.name) ??
@@ -330,6 +341,7 @@ export function mountTogether(root: HTMLElement): void {
 				flagLeft,
 				flipped,
 				flagAlpha,
+				caretAlpha,
 			);
 		}
 	}
@@ -343,11 +355,14 @@ export function mountTogether(root: HTMLElement): void {
 		flagX: number,
 		flipped: boolean,
 		flagAlpha: number,
+		caretAlpha: number,
 	): void {
 		const caretTop = baseline - size * 0.95 - lift;
 		const caretHeight = size * 1.25 + lift;
 		ctx.fillStyle = actor.color;
+		ctx.globalAlpha = caretAlpha;
 		ctx.fillRect(Math.round(x) - 1, caretTop, 2, caretHeight);
+		ctx.globalAlpha = 1;
 		if (flagAlpha <= 0) return;
 		ctx.globalAlpha = flagAlpha;
 		// Name flag (`ctx.font` is already set to `flagFont` by `draw`).
@@ -365,7 +380,7 @@ export function mountTogether(root: HTMLElement): void {
 			flipped ? [4, 4, 0, 4] : [4, 4, 4, 0],
 		);
 		ctx.fill();
-		ctx.fillStyle = "#FFFFFF";
+		ctx.fillStyle = actor.label;
 		ctx.fillText(label, flagX + 5, caretTop - flagHeight * 0.28);
 		ctx.globalAlpha = 1;
 	}
@@ -414,21 +429,24 @@ export function mountTogether(root: HTMLElement): void {
 					? "All four edits merged. Same text for everyone."
 					: "4 people in this document",
 			);
-			if (elapsed > FINISHED_AT + HOLD_MS && !fading) {
-				if (passes >= PASSES) {
-					resting = true;
-				} else {
-					// Fade out, start the sentence again, fade back in.
-					fading = true;
-					surface.style.opacity = "0";
-					window.setTimeout(() => {
-						room = freshRoom();
-						typingStartedAt = undefined;
-						passes += 1;
-						fading = false;
-						surface.style.opacity = "";
-					}, FADE_MS);
-				}
+			if (done && passes >= PASSES) {
+				mergedAt ??= now;
+				rest = Math.min(
+					1,
+					Math.max(0, (now - mergedAt - REST_DELAY_MS) / REST_MS),
+				);
+				if (rest >= 1) resting = true;
+			} else if (elapsed > FINISHED_AT + HOLD_MS && !fading) {
+				// Fade out, start the sentence again, fade back in.
+				fading = true;
+				surface.style.opacity = "0";
+				window.setTimeout(() => {
+					room = freshRoom();
+					typingStartedAt = undefined;
+					passes += 1;
+					fading = false;
+					surface.style.opacity = "";
+				}, FADE_MS);
 			}
 		} else {
 			writeLog(
@@ -436,7 +454,7 @@ export function mountTogether(root: HTMLElement): void {
 			);
 		}
 		// Repaint only when the text or the carets moved.
-		const state = `${approach}|${flagOpacity()}|${room.text}|${
+		const state = `${approach}|${flagOpacity()}|${rest}|${room.text}|${
 			room.carets.map((caret) => caret.offset).join(",")
 		}`;
 		if (state !== painted) {

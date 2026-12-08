@@ -20,7 +20,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		<div class="hero__copy">
 			<h1 id="hero-title" class="hero__title">The <span class="nowrap">rich-text</span> editor that paints every pixel itself.</h1>
 			<p class="hero__lede chip-muted">
-				One Rust core lays out and paints your text on a canvas, on the web, desktop, mobile and every <span class="nowrap">cross-platform</span> toolkit.
+				One Rust core lays out and paints your text on a canvas: on the web, desktop and mobile, and in Flutter, <span class="nowrap">React Native</span> and Lynx.
 			</p>
 			<div class="hero__actions">
 				<a class="btn" href="/docs/quick-start" data-astro-prefetch data-capture="hero: start building">Start building</a>
@@ -56,6 +56,8 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		grid-area: stage;
 		position: relative;
 		width: min(100%, 52rem, 90svh);
+		/* Whole pixels, so Rive's canvas and the still master land on the same grid. */
+		width: round(down, min(100%, 52rem, 90svh), 1px);
 		aspect-ratio: 240.1 / 64;
 	}
 
@@ -96,7 +98,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 	 * master (the two differ by a hair, so an instant swap would tick).
 	 */
 	.hero__stage[data-state="static"] .hero__rive {
-		transition: opacity 240ms var(--ease-wet);
+		transition: opacity var(--dur-2) var(--ease-wet);
 	}
 
 	/*
@@ -196,7 +198,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		line-height: 1.02;
 		letter-spacing: -0.03em;
 		font-weight: 760;
-		max-width: 15ch;
+		max-width: 13ch;
 	}
 
 	.hero__lede {
@@ -286,7 +288,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 	/* Short laptop screens: a tighter stack keeps the buttons in view. */
 	@media (max-height: 50rem) and (min-width: 56rem) {
 		.hero {
-			padding-top: max(calc(var(--rivet) + var(--s-6)), calc(var(--chip-pad) * 0.6));
+			padding-top: max(calc(var(--rivet-inset) + var(--rivet) + var(--s-3)), calc(var(--chip-pad) * 0.6));
 		}
 
 		.hero__grid {

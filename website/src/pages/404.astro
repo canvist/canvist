@@ -3,29 +3,30 @@ import Base from "../layouts/Base.astro";
 ---
 
 <Base title="Not found" description="This page doesn’t exist.">
-	<div class="lost">
+	<div class="deck lost">
 		<section class="lost__chip" aria-labelledby="lost-title">
 			<h1 id="lost-title" class="lost__title">This swatch is missing from the deck.</h1>
 			<p class="lost__lede">Nothing is painted here: the page you were after has moved, or never existed (error 404).</p>
 			<div class="lost__actions">
 				<a class="btn" href="/">Back to the start</a>
-				<a class="btn btn--ghost" href="/docs" data-astro-prefetch>Browse the docs</a>
+				<a class="btn btn--ghost" href="/docs#search" data-astro-prefetch>Search the docs</a>
+				<a class="lost__browse" href="/docs" data-astro-prefetch>Browse the docs</a>
 			</div>
 		</section>
 	</div>
 </Base>
 
 <style>
-	.lost {
-		padding: 0 var(--gutter) var(--section-gap);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	.lost__chip {
 		display: grid;
 		gap: var(--s-5);
-		padding: var(--chip-pad);
+		/* The dashed edge sits inside the chip, so the text keeps the deck's left edge. */
+		--lost-edge: 3px;
+		padding: calc(var(--chip-pad) - var(--lost-edge));
 		border-radius: var(--r-chip);
-		border: 3px dashed var(--line);
+		border: var(--lost-edge) dashed var(--line);
 		min-height: 60vh;
 		align-content: center;
 	}
@@ -47,6 +48,15 @@ import Base from "../layouts/Base.astro";
 	.lost__actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--s-3);
+		align-items: center;
+		gap: var(--s-3) var(--s-4);
+	}
+
+	.lost__browse {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		font-size: var(--t-small);
+		font-weight: 650;
 	}
 </style>

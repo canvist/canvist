@@ -18,11 +18,21 @@ const { service } = Astro.props;
 const docs = cloudDocsFor(service.id);
 const others = services.filter((entry) => entry.id !== service.id);
 const index = services.indexOf(service);
+/** Live services are set up by hand during early access, from an issue already titled (docs/src/cloud/readme.md). */
+const earlyAccess = service.status === "building"
+	? `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${service.name}`)}`
+	: undefined;
+const language = { ts: "TypeScript", bash: "Shell" }[service.example.lang];
+
+/** The GitHub mark (as in the site header): the button says where it goes. */
+const githubMark =
+	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
 ---
 
 <Base title={`canvist ${service.name}`} description={`canvist ${service.name}: ${service.summary}`} preloadMono>
-	<div class="service">
-		<section class="chip service__hero" data-chip={index + 1} aria-labelledby="service-title">
+	<div class="deck service">
+		<section class="chip service__hero split" data-chip={index + 1} aria-labelledby="service-title">
+			<div class="service__lead">
 			<div class="service__crumb-row">
 				<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
 				<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
@@ -34,21 +44,27 @@ const index = services.indexOf(service);
 			<p class="service__tagline">{service.tagline}</p>
 			<p class="service__summary">{service.summary}</p>
 			<div class="service__actions">
-				<a class="btn" href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
-				<a class="btn btn--ghost" href="/pricing" data-astro-prefetch>Preview pricing</a>
+				{
+					earlyAccess && (
+						<a class="btn" href={earlyAccess} aria-label={`Ask for early access to ${service.name} on GitHub`} data-capture={`service: ${service.id} early access`}>
+							Ask for early access
+							<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+								<path fill="currentColor" d={githubMark} />
+							</svg>
+						</a>
+					)
+				}
+				<a class:list={["btn", { "btn--ghost": earlyAccess }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
+				<a class="service__pricing" href="/pricing" data-astro-prefetch>Preview pricing</a>
 			</div>
 			{!docs.published && <p class="service__note">The canvist Cloud docs are being written alongside the service.</p>}
-		</section>
-
-		<section class="beat service__body" aria-label={`What ${service.name} does`}>
-			<div class="service__does">
-				<h2 class="service__h2">What it does</h2>
-				<ul>
-					{service.does.map((line) => <li>{line}</li>)}
-				</ul>
 			</div>
+
 			<figure class="service__example">
-				<figcaption>{service.example.label}</figcaption>
+				<figcaption>
+					<span>{service.example.label}</span>
+					<span class="service__lang">{language}</span>
+				</figcaption>
 				<Code
 					code={service.example.code}
 					lang={service.example.lang}
@@ -56,6 +72,13 @@ const index = services.indexOf(service);
 					defaultColor={false}
 				/>
 			</figure>
+		</section>
+
+		<section class="beat service__body split" aria-labelledby="does-title">
+			<h2 id="does-title" class="service__h2">What it does</h2>
+			<ul class="service__does">
+				{service.does.map((line) => <li>{line}</li>)}
+			</ul>
 		</section>
 
 		<section class="chip selfhost" data-chip="4" aria-labelledby="selfhost-title">
@@ -94,13 +117,14 @@ const index = services.indexOf(service);
 </Base>
 
 <style>
-	.service {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
+
+	/* The shared 5:7 split: the pitch on the left, the code it takes on the right. */
+	.service__hero {
+		align-items: end;
 	}
 
-	.service__hero {
+	.service__lead {
 		display: grid;
 		gap: var(--s-5);
 	}
@@ -148,7 +172,22 @@ const index = services.indexOf(service);
 	.service__actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--s-3);
+		align-items: center;
+		gap: var(--s-3) var(--s-4);
+	}
+
+	.service__actions svg {
+		width: 1rem;
+		height: 1rem;
+	}
+
+	.service__pricing {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		font-size: var(--t-small);
+		font-weight: 650;
+		color: var(--chip-fg);
 	}
 
 	.service__note {
@@ -157,18 +196,16 @@ const index = services.indexOf(service);
 	}
 
 	.service__body {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-		gap: var(--s-7) var(--s-8);
+		align-items: start;
+		row-gap: var(--s-5);
 	}
 
 	.service__h2 {
 		font-size: var(--t-2);
 		letter-spacing: -0.03em;
-		margin-bottom: var(--s-4);
 	}
 
-	.service__does ul {
+	.service__does {
 		display: grid;
 		gap: var(--s-3);
 		padding: 0;
@@ -181,6 +218,8 @@ const index = services.indexOf(service);
 		gap: var(--s-2);
 		font-size: var(--t-3);
 		line-height: 1.35;
+		/* Even lines at 24px, so none ends on a stub. */
+		text-wrap: balance;
 	}
 
 	.service__does li::before {
@@ -192,24 +231,39 @@ const index = services.indexOf(service);
 		background: var(--accent);
 	}
 
+	/*
+	 * Framed like a docs code block: one raised panel with a hairline edge, a
+	 * header bar (what it does on the left, the language on the right), then
+	 * the code on the docs' system: the brand theme, 0.875rem on 1.6.
+	 */
 	.service__example {
 		display: grid;
-		gap: var(--s-3);
-		align-content: start;
+		border: 1px solid var(--line);
+		border-radius: var(--r-2);
+		background: var(--raised);
+		color: var(--text);
+		overflow: hidden;
 	}
 
-	/* A caption, not code: sans, small and muted like the site's other captions. */
 	.service__example figcaption {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--s-3);
+		min-height: 2.25rem;
+		padding: var(--s-1) var(--s-5);
+		border-bottom: 1px solid var(--line);
 		font-size: var(--t-micro);
 		font-weight: 500;
 		color: var(--text-muted);
 	}
 
-	/* The docs' code system: the brand theme, 0.875rem on 1.6, a hairline edge. */
+	.service__lang {
+		flex: none;
+	}
+
 	.service__example :global(.astro-code) {
 		padding: var(--s-4) var(--s-5);
-		border: 1px solid var(--line);
-		border-radius: var(--r-2);
 		/* The docs' scroll shadows: a soft edge on the side with more code. */
 		--code-bg: var(--raised);
 		--code-shade: color-mix(in oklab, var(--text) 18%, transparent);
@@ -298,6 +352,7 @@ const index = services.indexOf(service);
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--s-4);
+		text-wrap: pretty;
 	}
 
 	.service__other-arrow {
@@ -318,7 +373,6 @@ const index = services.indexOf(service);
 	}
 
 	@media (max-width: 56rem) {
-		.service__body,
 		.service__others {
 			grid-template-columns: minmax(0, 1fr);
 		}

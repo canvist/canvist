@@ -48,8 +48,13 @@ import { services } from "../../data/services.ts";
 		gap: var(--s-5);
 	}
 
+	/*
+	 * This title is a whole sentence, not a beat word, so it stops at the
+	 * 72 px step: the promise reads as a statement, not a shout.
+	 */
 	.free__copy .section-title {
 		max-width: 18ch;
+		font-size: min(var(--t-1), 4.5rem);
 	}
 
 	/* Three services as a ruled list, not cards. */

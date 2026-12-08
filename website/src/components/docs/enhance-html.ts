@@ -1,7 +1,8 @@
 /**
  * Build-time touches to the rendered markdown, so the article needs no
  * script for them: heading anchors, scrollable table regions, and a frame
- * around each code block for the copy button to sit in, and search weights.
+ * around each code block for the copy button to sit in, search weights, and
+ * short inline code that never breaks.
  *
  * The input is the HTML the markdown pipeline emits, whose shapes are fixed:
  * headings carry one `id`, and tables and `<pre>` blocks never nest.
@@ -116,10 +117,40 @@ function nameBrandTitle(html: string): string {
 	);
 }
 
+/** Inline code this short (an identifier, a key, a flag) never splits across lines. */
+export const SHORT_CODE = 24;
+
+/** The characters a reader sees in a run of escaped HTML. */
+function visibleLength(inner: string): number {
+	return inner.replace(/<[^>]*>/g, "").replace(
+		/&(?:#\d+|#x[\da-f]+|\w+);/gi,
+		"x",
+	).length;
+}
+
+/**
+ * Short inline code gets a class that keeps it on one line, so `[ ]` or
+ * `Mod-Alt-6` never breaks in the middle on a phone; longer code keeps
+ * wrapping anywhere, so it can't push the page sideways. Code blocks are left
+ * alone.
+ */
+function keepShortCodeWhole(html: string): string {
+	return html.split(/(<pre[\s\S]*?<\/pre>)/).map((part) =>
+		part.startsWith("<pre")
+			? part
+			: part.replace(/<code>([\s\S]*?)<\/code>/g, (match, inner: string) =>
+				visibleLength(inner) <= SHORT_CODE
+					? `<code class="docs-nw">${inner}</code>`
+					: match)
+	).join("");
+}
+
 export function enhanceDocsHtml(html: string): string {
 	return frameCode(
 		wrapTables(
-			weightTitle(nameBrandTitle(html)).replace(HEADING, anchorHeading),
+			keepShortCodeWhole(
+				weightTitle(nameBrandTitle(html)).replace(HEADING, anchorHeading),
+			),
 		),
 	);
 }

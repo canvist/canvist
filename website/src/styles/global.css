@@ -223,15 +223,16 @@ pre {
 	border-radius: var(--r-chip);
 	padding: var(--chip-pad);
 	/* Room under the rivet, so it never touches the first line on a narrow chip. */
-	padding-top: max(var(--chip-pad), calc(var(--chip-pad) * 0.42 + var(--rivet) + var(--s-3)));
+	--rivet-inset: max(var(--s-3), calc(var(--chip-pad) * 0.42));
+	padding-top: max(var(--chip-pad), calc(var(--rivet-inset) + var(--rivet) + var(--s-3)));
 }
 
 /* The rivet hole every swatch on a fan deck is punched with. */
 .chip::before {
 	content: "";
 	position: absolute;
-	top: calc(var(--chip-pad) * 0.42);
-	left: calc(var(--chip-pad) * 0.42);
+	top: var(--rivet-inset);
+	left: var(--rivet-inset);
 	width: var(--rivet);
 	height: var(--rivet);
 	border-radius: 50%;
@@ -284,6 +285,27 @@ pre {
 	margin-inline: auto;
 }
 
+/*
+ * The shared two-column split: 5:7, or 7:5 reversed, with one gap, so a
+ * second column starts on the same line on every page. Stacks below 64 rem.
+ */
+.split {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+	gap: var(--s-7) var(--s-8);
+}
+
+.split--rev {
+	grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+@media (max-width: 64rem) {
+	.split,
+	.split--rev {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 /* An open beat: no chip, just the page, so chips stay the exception. */
 .beat {
 	padding: var(--s-9) var(--chip-pad);
@@ -331,8 +353,8 @@ pre {
 
 .chip.is-settling {
 	transition:
-		opacity 600ms var(--ease-wet),
-		transform 900ms var(--ease-wet);
+		opacity var(--dur-3) var(--ease-wet),
+		transform var(--dur-4) var(--ease-wet);
 }
 
 /* Status tags: what exists today versus what is being built. */

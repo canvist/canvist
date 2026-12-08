@@ -91,6 +91,12 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 		transition: background-color var(--dur-1) var(--ease-out);
 	}
 
+	/* In em, so the mark grows with the text (it is the whole link on a phone). */
+	.site-header__gh svg {
+		width: 1.2em;
+		height: 1.2em;
+	}
+
 	.site-header__nav a:hover {
 		background: color-mix(in oklab, var(--text) 7%, transparent);
 	}

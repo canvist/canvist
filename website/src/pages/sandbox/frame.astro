@@ -42,19 +42,19 @@ import webWasm from "@canvist/web/wasm/canvist_web_bg.wasm?url";
 			}
 
 			/*
-			 * A canvist editor sits on a sheet of its own page colour, inset from
-			 * a hairline, so its text never meets the frame's edge. The sheet is
-			 * the colour the editor paints (canvist's starter theme), so it meets
-			 * the opaque canvas without a seam. It is drawn outside the element,
-			 * in its margin: the editor reads padding as scrolled content.
+			 * A canvist editor sits on a sheet of its own page colour, inset so
+			 * its text never meets the frame's edge. The sheet is the colour the
+			 * editor paints (canvist's starter theme), so it meets the opaque
+			 * canvas without a seam. It has no border of its own: the page that
+			 * embeds the frame already draws one, and a second reads as a box in
+			 * a box. It is drawn outside the element, in its margin: the editor
+			 * reads padding as scrolled content.
 			 */
 			.cv-editor {
 				--sheet-inset: 0.75rem;
-				margin: calc(var(--sheet-inset) + 1px);
+				margin: var(--sheet-inset);
 				border-radius: 1px;
-				box-shadow:
-					0 0 0 var(--sheet-inset) light-dark(#ffffff, #1a1817),
-					0 0 0 calc(var(--sheet-inset) + 1px) var(--line);
+				box-shadow: 0 0 0 var(--sheet-inset) light-dark(#ffffff, #1a1817);
 			}
 
 			/* The samples' toolbars: plain buttons, so the editor stays the focus. */

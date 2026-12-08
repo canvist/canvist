@@ -19,7 +19,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 ---
 
 <section class="beat pixel" id="every-pixel" aria-labelledby="pixel-title">
-	<div class="chip-inner pixel__grid">
+	<div class="chip-inner split pixel__grid">
 		<div class="pixel__copy beat-copy">
 			<h2 id="pixel-title" class="section-title">Type into the real engine.</h2>
 			<p class="lede beat-muted">
@@ -69,9 +69,6 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 
 <style>
 	.pixel__grid {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-		gap: var(--s-7) var(--s-8);
 		align-items: center;
 	}
 
@@ -223,12 +220,6 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		min-width: 8ch;
 		font-size: var(--t-small);
 		font-weight: 600;
-	}
-
-	@media (max-width: 64rem) {
-		.pixel__grid {
-			grid-template-columns: minmax(0, 1fr);
-		}
 	}
 
 	/* The narrowest phones wrap the document onto two more lines. */

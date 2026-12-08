@@ -30,9 +30,14 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		width: clamp(4rem, 11vw, 8.5rem);
 	}
 
+	/*
+	 * The mark's 64-unit box has about 10 units of air each side of the "c";
+	 * pull it back so the glyph, not its box, meets the content edge.
+	 */
 	.cta__mark :global(svg) {
 		width: 100%;
 		height: auto;
+		margin-inline-start: -15.5%;
 	}
 
 	.cta__copy {

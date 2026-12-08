@@ -11,9 +11,11 @@ interface Props {
 	description: string;
 	/** Extra font files this page paints above the fold. */
 	preloadMono?: boolean;
+	/** Where "Skip to content" lands; docs pages skip their sidebar too. */
+	skipTarget?: string;
 }
 
-const { title, description, preloadMono = false } = Astro.props;
+const { title, description, preloadMono = false, skipTarget = "#main" } = Astro.props;
 const canonical = new URL(routePath(Astro.url.pathname), Astro.site);
 const ogImage = new URL("/og-image.png", Astro.site);
 const fullTitle = title === "canvist" ? "canvist: the editor that owns every pixel" : `${title} · canvist`;
@@ -59,7 +61,7 @@ const fullTitle = title === "canvist" ? "canvist: the editor that owns every pix
 		<slot name="head" />
 	</head>
 	<body>
-		<a class="skip-link" href="#main">Skip to content</a>
+		<a class="skip-link" href={skipTarget}>Skip to content</a>
 		<SiteHeader />
 		<main id="main">
 			<slot />

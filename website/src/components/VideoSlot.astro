@@ -2,8 +2,9 @@
 /**
  * The launch film. `video/` renders it from real canvist output and writes
  * its poster to `assets/brand/video-poster.png`. The MP4 isn't hosted yet,
- * so the slot shows the poster as a still, with nothing that looks playable,
- * and points to the playground for the real thing. To ship the film, put
+ * so the slot shows the poster as a still, cropped to its editor panel so
+ * the type is readable at this size, with nothing that looks playable. The
+ * whole still is one link to the playground, the real thing. To ship the film, put
  * the MP4 in `public/media/` and pass its path as `src`; the 16:9 box stays
  * the same, so nothing shifts. The poster is often the largest thing in the
  * first viewport (the LCP element), so it loads eagerly, at high priority.
@@ -31,7 +32,7 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 			<div class="film__frame">
 				<Image
 					src={poster}
-					alt="A frame from the launch film: Markdown typed into canvist snaps into headings, lists, a quote, a task and a code block."
+					alt="canvist painting Markdown shortcuts: typed Markdown snaps into a heading, a list, a quote, a task and a code block."
 					widths={[480, 720, 960]}
 					sizes="(max-width: 64rem) calc(100vw - 4rem), 30rem"
 					format="webp"
@@ -51,8 +52,8 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 				</>
 			) : (
 				<>
-					<span>From the launch film</span>
-					<a href="/playground" data-astro-prefetch data-capture="hero: try it live">
+					<span>Markdown shortcuts, painted by canvist</span>
+					<a class="film__link" href="/playground" data-astro-prefetch data-capture="hero: try it live">
 						Try it live
 						<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12">
 							<path d="M2 6h7.5M6.5 2.5 10 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
@@ -66,6 +67,7 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 
 <style>
 	.film {
+		position: relative;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-2);
@@ -73,6 +75,17 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 		border-radius: calc(var(--r-2) + var(--s-2));
 		/* Opaque, so the hero's fanned swatches stay hidden behind it until they open. */
 		background: color-mix(in oklab, var(--chip-fg, var(--text)) 6%, var(--chip-bg, var(--page)));
+		transition: transform var(--dur-1) var(--ease-out);
+	}
+
+	/* The whole still is the link, so it lifts like a button. */
+	.film:has(.film__link:hover) {
+		transform: translateY(-2px);
+	}
+
+	.film:has(.film__link:focus-visible) {
+		outline: 3px solid var(--focus);
+		outline-offset: 3px;
 	}
 
 	video,
@@ -88,10 +101,17 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 		position: relative;
 	}
 
+	/*
+	 * The poster is a 1920 × 1080 slide: shortcuts on the left, the editor on
+	 * the right. At 30 rem the editor's type would be 7 px, so the still is
+	 * cropped to the editor panel (scaled about a point near its top right).
+	 */
 	.film__frame :global(img) {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		scale: 1.48;
+		transform-origin: 92% 18%;
 	}
 
 	/* A caption, not a measurement: sans, small and muted, never mono. */
@@ -115,6 +135,7 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35em;
+		min-block-size: 1.5rem;
 		color: var(--chip-fg, var(--text));
 		font-weight: 600;
 		text-decoration: none;
@@ -132,5 +153,17 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 
 	figcaption a:hover {
 		text-decoration: underline;
+	}
+
+	/* Stretched over the whole figure; the figure draws the focus ring. */
+	.film__link::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: calc(var(--r-2) + var(--s-2));
+	}
+
+	.film__link:focus-visible {
+		outline: none;
 	}
 </style>

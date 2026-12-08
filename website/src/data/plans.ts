@@ -31,8 +31,8 @@ export const plans: Plan[] = [
 		includedMads: 1_000,
 		pitch: "Side projects and prototypes.",
 		features: [
-			"1,000 monthly active documents",
-			"Hard cap: hosted features pause, the editor never goes read-only",
+			"Hard cap: past 1,000, new documents wait for next month or an upgrade",
+			"Documents already active keep syncing; the editor never goes read-only",
 		],
 	},
 	{
@@ -44,7 +44,6 @@ export const plans: Plan[] = [
 		overagePer1000: 2,
 		pitch: "A product with real users.",
 		features: [
-			"10,000 monthly active documents",
 			"$2 per 1,000 MADs over",
 			"Warnings, never automatic upgrades",
 			"Free for OSI-licensed projects",
@@ -59,7 +58,6 @@ export const plans: Plan[] = [
 		overagePer1000: 1.5,
 		pitch: "Collaboration at the centre of your app.",
 		features: [
-			"150,000 monthly active documents",
 			"$1.50 per 1,000 MADs over",
 			"Warnings, never automatic upgrades",
 		],
@@ -70,7 +68,7 @@ export const plans: Plan[] = [
 		monthly: 2_000,
 		pitch: "Custom limits, contracts and support.",
 		features: [
-			"From $2,000 a month, billed annually",
+			"From $2,000 a\u00a0month, billed annually",
 			"Custom MADs and negotiated overage",
 		],
 	},

@@ -85,6 +85,36 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
+		match: /^(accessib|a11y|screen ?reader|aria\b)/i,
+		hit: {
+			title: "Text input on the web",
+			section: "Screen readers",
+			url: "/docs/guides/web-input#screen-readers",
+			excerpt:
+				"A hidden copy of the document beside the canvas, a named textbox, and an axe audit on every change.",
+		},
+	},
+	{
+		match: /^(tiptap|remirror|prosemirror)/i,
+		hit: {
+			title: "Parity with TipTap and Remirror",
+			section: undefined,
+			url: "/docs/extensions/parity",
+			excerpt:
+				"Which TipTap and Remirror extensions canvist has, and what each one is called here.",
+		},
+	},
+	{
+		match: /^(yjs|y-?websocket|hocuspocus|yrs)/i,
+		hit: {
+			title: "Collaboration",
+			section: undefined,
+			url: "/docs/guides/collaboration",
+			excerpt:
+				"canvist documents use their own CRDT and the canvist-sync protocol: put editors in a room, run a sync server, or use canvist Cloud.",
+		},
+	},
+	{
 		match: /^(undo|redo)/i,
 		hit: {
 			title: "Extensions",
@@ -307,6 +337,14 @@ export function mountDocsSearch(): void {
 	}
 
 	for (const trigger of triggers) trigger.addEventListener("click", open);
+	// `/docs#search` or `/docs?search` (the 404 page links there) opens search on arrival.
+	if (
+		location.hash === "#search" ||
+		new URLSearchParams(location.search).has("search")
+	) {
+		history.replaceState(null, "", location.pathname);
+		open();
+	}
 	required(dialog, "[data-docs-search-close]", HTMLButtonElement)
 		.addEventListener("click", () => dialog.close());
 	dialog.addEventListener("close", () => {

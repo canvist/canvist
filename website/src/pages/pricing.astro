@@ -9,11 +9,12 @@ const count = new Intl.NumberFormat("en-US");
 /**
  * Every plan ends with one honest next step: nothing is for sale until early
  * access ends, and early-access projects are set up by hand from an issue
- * (docs/src/cloud/readme.md), so the paid plans open one already titled.
+ * (docs/src/cloud/readme.md), so every self-serve plan opens one already
+ * titled. Builder, the plan most people want, has the only filled button.
  */
 const earlyAccess = (name: string) => `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${name}`)}`;
 const nextStep = {
-	hobby: { href: "/docs/cloud", label: "Read the Cloud docs", ghost: true, github: false, name: "Read the Cloud docs to start on Hobby" },
+	hobby: { href: earlyAccess("Hobby"), label: "Early access", ghost: true, github: true, name: "Ask for early access to Hobby on GitHub" },
 	builder: { href: earlyAccess("Builder"), label: "Early access", ghost: false, github: true, name: "Ask for early access to Builder on GitHub" },
 	scale: { href: earlyAccess("Scale"), label: "Early access", ghost: true, github: true, name: "Ask for early access to Scale on GitHub" },
 	enterprise: { href: "mailto:support@canvist.dev", label: "Talk to us", ghost: true, github: false, name: "Talk to us about Enterprise" },
@@ -37,7 +38,7 @@ const faqs = [
 	},
 	{
 		q: "What happens when I go over?",
-		a: "Hobby has a hard cap: hosted features pause until the next month, and the editor never goes read-only. Paid plans warn you and bill the overage. Nobody is moved to a bigger plan automatically.",
+		a: "Hobby has a hard cap. Past 1,000 documents in a month, sessions on new documents wait: people keep editing locally, and their work syncs once you upgrade or the month turns. Documents already active keep syncing, and the editor never goes read-only. Paid plans warn you and bill the overage per started 1,000. Nobody is moved to a bigger plan automatically.",
 	},
 	{
 		q: "Do I need a plan to use the editor?",
@@ -55,8 +56,8 @@ const faqs = [
 ---
 
 <Base title="Pricing" description="canvist is free forever. canvist Cloud charges for hosted Sync, Convert and History per monthly active document. Preview pricing: Hobby $0, Builder $29, Scale $349, Enterprise." preloadMono>
-	<div class="pricing">
-		<section class="chip promise" data-chip="4" aria-labelledby="promise-title">
+	<div class="deck pricing">
+		<section class="chip promise split split--rev" data-chip="4" aria-labelledby="promise-title">
 			<h1 id="promise-title" class="promise__title">The editor is free. Forever.</h1>
 			<p class="promise__body">
 				Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No licence keys, no watermarks, no per-seat fees. You only pay if canvist runs the servers for you.
@@ -75,7 +76,7 @@ const faqs = [
 			</header>
 			<p class="preview-flag" role="note">
 				<span class="status" data-status="building">Preview</span>
-				<span>Billed per monthly active document (MAD). During early access billing runs in Stripe’s test mode, so nothing is charged yet.</span>
+				<span>Billed per monthly active document (MAD). During early access, billing runs in Stripe’s test mode, so nothing is charged yet.</span>
 			</p>
 
 			<ol class="plans">
@@ -103,29 +104,36 @@ const faqs = [
 							<ul class="plan__features">
 								{plan.features.map((feature) => <li>{feature}</li>)}
 							</ul>
-							<a
-								class:list={["btn", "plan__cta", { "btn--ghost": nextStep[plan.id].ghost }]}
-								href={nextStep[plan.id].href}
-								aria-label={nextStep[plan.id].name}
-								data-capture={`pricing: ${plan.id}`}
-							>
-								{nextStep[plan.id].label}
-								{nextStep[plan.id].github && (
-									<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-										<path fill="currentColor" d={githubMark} />
-									</svg>
+							<div class="plan__next">
+								<a
+									class:list={["btn", "plan__cta", { "btn--ghost": nextStep[plan.id].ghost }]}
+									href={nextStep[plan.id].href}
+									aria-label={nextStep[plan.id].name}
+									data-capture={`pricing: ${plan.id}`}
+								>
+									{nextStep[plan.id].label}
+									{nextStep[plan.id].github && (
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+											<path fill="currentColor" d={githubMark} />
+										</svg>
+									)}
+								</a>
+								{plan.id === "hobby" && (
+									<a class="plan__docs" href="/docs/cloud" data-astro-prefetch>
+										Or read the Cloud docs
+									</a>
 								)}
-							</a>
+							</div>
 						</li>
 					))
 				}
 			</ol>
 			<p class="plans-footnote">
-				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: the paid plans open a GitHub issue to ask for it.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it.
 			</p>
 		</section>
 
-		<section class="chip calc" data-chip="3" aria-labelledby="calc-title" data-calculator>
+		<section class="chip calc split" data-chip="3" aria-labelledby="calc-title" data-calculator>
 			<div class="calc__intro">
 				<h2 id="calc-title" class="calc__title">What would you pay?</h2>
 				<p>Drag to the number of documents people open or change in a month. A document edited by a hundred people still counts once.</p>
@@ -140,11 +148,12 @@ const faqs = [
 					<label><input type="checkbox" data-opt-osi /> <span><span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> project</span></label>
 					<label><input type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
 				</div>
-				<output class="calc__result" for="mads mads-range" aria-live="polite" data-calc-result>
+				<output class="calc__result" for="mads mads-range" data-calc-result>
 					<span class="calc__plan" data-calc-plan>Scale</span>
 					<span class="calc__total" data-calc-total>$349</span>
 					<span class="calc__detail" data-calc-detail>per month</span>
 				</output>
+				<p class="visually-hidden" aria-live="polite" data-calc-announce></p>
 				<a class="btn calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
 					<span data-calc-cta-label>{nextStep.scale.label} to Scale</span>
 					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
@@ -168,7 +177,7 @@ const faqs = [
 			</div>
 		</section>
 
-		<section class="chip faq" data-chip="0" aria-labelledby="faq-title">
+		<section class="beat faq split" aria-labelledby="faq-title">
 			<h2 id="faq-title" class="faq__title">Questions</h2>
 			<dl>
 				{
@@ -191,11 +200,7 @@ const faqs = [
 </script>
 
 <style>
-	.pricing {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	/* ---------- The promise, before anything costs money ---------- */
 
@@ -204,10 +209,9 @@ const faqs = [
 	 * the promise and its reason sit side by side, with a shorter chip.
 	 */
 	.promise {
-		display: grid;
-		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
 		align-items: end;
-		gap: var(--s-4) var(--s-7);
+		/* The shared 7:5 split sets the columns; stacked, the two sit closer. */
+		row-gap: var(--s-4);
 		padding-block-end: var(--s-6);
 	}
 
@@ -396,11 +400,29 @@ const faqs = [
 	.plan__features li {
 		padding-left: 1.1em;
 		text-indent: -1.1em;
+		/* Even lines, so a bullet never ends on one word. */
+		text-wrap: balance;
+	}
+
+	/* The next step: buttons share one line across the cards; Hobby adds a link under its own. */
+	.plan__next {
+		display: grid;
+		align-content: start;
+		gap: var(--s-2);
 	}
 
 	.plan__cta {
 		justify-content: center;
-		align-self: end;
+	}
+
+	.plan__docs {
+		justify-self: center;
+		display: inline-flex;
+		align-items: center;
+		min-height: 1.5rem;
+		color: var(--text-muted);
+		font-size: var(--t-small);
+		font-weight: 600;
 	}
 
 	.plan__cta svg,
@@ -428,10 +450,9 @@ const faqs = [
 	/* ---------- Calculator ---------- */
 
 	/* Chip 3 steps the ramp in both themes, so dark mode never flashes a pale slab. */
+	/* The shared 5:7 split, so the second column lines up with the landing page. */
 	.calc {
-		display: grid;
-		grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
-		gap: var(--s-7) var(--s-8);
+		align-items: start;
 	}
 
 	/* The title sizes to its column, so it breaks in two lines, not three. */
@@ -549,6 +570,7 @@ const faqs = [
 
 	.calc__result {
 		display: grid;
+		font-variant-numeric: tabular-nums;
 		gap: var(--s-1);
 		padding: var(--s-5);
 		border-radius: var(--r-2);
@@ -639,10 +661,12 @@ const faqs = [
 
 	/* ---------- FAQ ---------- */
 
+	/*
+	 * An open beat on the page, not a fifth chip: it breaks the slab stack and
+	 * the ramp never steps backwards. Same 5:7 split as the calculator.
+	 */
 	.faq {
-		display: grid;
-		grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-		gap: var(--s-6) var(--s-8);
+		align-items: start;
 	}
 
 	/* A section label, smaller than the page's h1. */
@@ -679,14 +703,6 @@ const faqs = [
 	@media (max-width: 72rem) {
 		.plans {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-	}
-
-	@media (max-width: 56rem) {
-		.promise,
-		.calc,
-		.faq {
-			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 

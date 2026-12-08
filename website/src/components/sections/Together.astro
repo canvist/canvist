@@ -2,7 +2,7 @@
 ---
 
 <section class="beat together" id="together" aria-labelledby="together-title">
-	<div class="chip-inner together__grid">
+	<div class="chip-inner split split--rev together__grid">
 		<figure class="room" data-together>
 			<canvas
 				class="room__canvas"
@@ -11,7 +11,10 @@
 				aria-label="Four carets, Ada, Kofi, Mei and you, type into the same sentence at once. Each insertion shifts the carets after it, and the sentence ends up as: Meet me at the big blue canvas tonight."
 			></canvas>
 			<figcaption class="room__caption">
-				<span class="room__log" data-together-log>4 people in this document</span>
+				<span class="room__log">
+					<span data-together-log>4 people in this document</span>
+					<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
+				</span>
 				<span>Simulated here. Run the <span class="nowrap">canvist-sync</span> server yourself today, or join canvist Sync’s early access.</span>
 			</figcaption>
 		</figure>
@@ -33,11 +36,9 @@
 </script>
 
 <style>
+	/* Copy hangs from the top, like the other beats, not centred on the room. */
 	.together__grid {
-		display: grid;
-		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-		gap: var(--s-7) var(--s-8);
-		align-items: center;
+		align-items: start;
 	}
 
 	.together__copy {
@@ -59,12 +60,14 @@
 		box-shadow:
 			0 0 0 1px var(--line),
 			0 24px 48px -32px color-mix(in oklab, var(--ink) 45%, transparent);
-		transition: opacity 300ms var(--ease-wet);
+		transition: opacity var(--dur-2) var(--ease-wet);
 	}
 
 	/*
-	 * Two fixed rows: the log changes as the demo plays, so it never wraps,
-	 * and the caption's height never changes (no layout shift).
+	 * Two rows. The log changes as the demo plays, so it is sized by a hidden
+	 * copy of its longest message in the same grid cell: messages wrap instead
+	 * of being cut off (the last one is all reduced motion shows), and the
+	 * caption never changes height (no layout shift).
 	 */
 	.room__caption {
 		display: grid;
@@ -76,16 +79,18 @@
 	}
 
 	.room__log {
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
+		display: grid;
+	}
+
+	.room__log > * {
+		grid-area: 1 / 1;
+	}
+
+	.room__sizer {
+		visibility: hidden;
 	}
 
 	@media (max-width: 64rem) {
-		.together__grid {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
 		.together__copy {
 			order: -1;
 		}

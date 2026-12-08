@@ -101,6 +101,13 @@ html:has(.docs) {
 	display: none;
 }
 
+/* Bar icons grow with the text beside them. */
+.docs-icon {
+	width: 1.15em;
+	height: 1.15em;
+	flex: none;
+}
+
 .docs-crumbs ol {
 	display: flex;
 	align-items: center;
@@ -311,6 +318,16 @@ html:not(.docs-js) .docs-search-open {
 	line-height: 1.7;
 }
 
+/* The skip link lands here; the article itself needs no ring unless reached by keyboard. */
+.docs-article:focus:not(:focus-visible) {
+	outline: none;
+}
+
+/* Short inline code (an identifier, a key, a flag) stays on one line; long code still wraps. */
+.docs-article code.docs-nw {
+	white-space: nowrap;
+}
+
 /*
  * Code, tables and live samples are wider than prose, so they scroll less;
  * they grow out of both edges by the same amount, so the column stays one
@@ -319,6 +336,11 @@ html:not(.docs-js) .docs-search-open {
 @container docs-main (min-width: 41rem) {
 	.docs-article > :is(.docs-code, .docs-table) {
 		margin-inline: calc(var(--docs-bleed) * -1);
+	}
+
+	/* Bled code starts its text (and its header label) on the prose edge. */
+	.docs-article > .docs-code {
+		--docs-code-pad: calc(var(--docs-bleed) - 1px);
 	}
 }
 
@@ -367,8 +389,12 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-anchor {
-	margin-left: 0.3em;
+	display: inline-block;
+	min-width: 1.5rem;
+	min-height: 1.5rem;
+	margin-left: 0.15em;
 	padding-inline: 0.15em;
+	text-align: center;
 	color: var(--text-muted);
 	font-weight: 500;
 	text-decoration: none;
@@ -480,6 +506,7 @@ html:not(.docs-js) .docs-search-open {
  * Run) over the code, split by a hairline, with even padding around the code.
  */
 .docs-code {
+	--docs-code-pad: var(--s-5);
 	position: relative;
 	border: 1px solid var(--line);
 	border-radius: var(--r-2);
@@ -492,7 +519,7 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-2);
 	/* Tall enough for the buttons before they arrive, so adding them moves nothing. */
 	min-height: calc(var(--docs-action) + var(--s-1) * 2);
-	padding: var(--s-1) var(--s-1) var(--s-1) var(--s-5);
+	padding: var(--s-1) var(--s-2) var(--s-1) var(--docs-code-pad);
 	border-bottom: 1px solid var(--line);
 }
 
@@ -504,7 +531,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-article .astro-code {
-	padding: var(--s-4) var(--s-5);
+	padding: var(--s-4) var(--docs-code-pad);
 	border-radius: 0 0 calc(var(--r-2) - 1px) calc(var(--r-2) - 1px);
 	/*
 	 * Scroll shadows: a soft edge appears on the side that has more code, and
@@ -776,6 +803,7 @@ html:not(.docs-js) .docs-search-open {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s-2);
+	min-height: 1.5rem;
 	justify-self: start;
 	font-size: var(--t-small);
 	color: var(--text-muted);
@@ -1233,18 +1261,14 @@ html:not(.docs-js) .docs-search-open {
 	}
 
 	.docs-article .astro-code {
-		padding-inline: var(--s-4);
 		border-radius: 0;
 	}
 
 	.docs-code {
+		--docs-code-pad: var(--s-4);
 		margin-inline: calc(var(--gutter) * -1);
 		border-inline: 0;
 		border-radius: 0;
-	}
-
-	.docs-code__head {
-		padding-left: var(--s-4);
 	}
 
 	.docs-table {

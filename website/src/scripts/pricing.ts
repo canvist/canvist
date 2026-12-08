@@ -59,6 +59,7 @@ export function mountPricing(scope: ParentNode): void {
 	const cta = scope.querySelector<HTMLAnchorElement>("[data-calc-cta]");
 	const ctaLabel = scope.querySelector<HTMLElement>("[data-calc-cta-label]");
 	const ctaGithub = scope.querySelector<SVGElement>("[data-calc-cta-github]");
+	const announcer = scope.querySelector<HTMLElement>("[data-calc-announce]");
 	const billingButtons = [
 		...scope.querySelectorAll<HTMLButtonElement>("[data-billing-option]"),
 	];
@@ -70,6 +71,22 @@ export function mountPricing(scope: ParentNode): void {
 
 	let billing: Billing = "monthly";
 	let mads = parseMads(number.value) ?? 0;
+
+	/**
+	 * The result updates on every slider step, but screen readers hear it only
+	 * once the value settles, so dragging never queues a stream of prices.
+	 */
+	let announceTimer: ReturnType<typeof setTimeout> | undefined;
+	function announce(): void {
+		clearTimeout(announceTimer);
+		announceTimer = setTimeout(() => {
+			if (!announcer || !planOut || !totalOut || !detailOut) return;
+			announcer.textContent = [planOut, totalOut, detailOut]
+				.map((element) => element.textContent?.trim())
+				.filter(Boolean)
+				.join(", ");
+		}, 400);
+	}
 
 	/** The slider is logarithmic, so it announces documents, not its position. */
 	function describeRange(): void {
@@ -93,8 +110,9 @@ export function mountPricing(scope: ParentNode): void {
 		ctaGithub?.toggleAttribute("hidden", !onGithub);
 	}
 
-	function render(): void {
+	function render(speak = true): void {
 		if (!planOut || !totalOut || !detailOut || !osi || !small) return;
+		if (speak) announce();
 		const discounts = { openSource: osi.checked, smallTeam: small.checked };
 		const result = estimate(mads, billing, discounts);
 		syncCta(
@@ -217,8 +235,8 @@ export function mountPricing(scope: ParentNode): void {
 	number.addEventListener("change", () => {
 		number.value = count.format(mads);
 	});
-	osi.addEventListener("change", render);
-	small.addEventListener("change", render);
+	osi.addEventListener("change", () => render());
+	small.addEventListener("change", () => render());
 	for (const button of billingButtons) {
 		button.addEventListener(
 			"click",
@@ -236,5 +254,6 @@ export function mountPricing(scope: ParentNode): void {
 				?.focus();
 		});
 	}
-	render();
+	// The first render fills in the page; it isn't news.
+	render(false);
 }
