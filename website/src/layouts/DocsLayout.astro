@@ -97,7 +97,7 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 	 * covers the top of the scroller (the drawer's sticky header), so the top
 	 * edge always falls in a gap between rows, never through one.
 	 */
-	function openAt(scroller: HTMLElement, here: HTMLElement, inset: number): void {
+	function openAt(scroller: HTMLElement, here: HTMLElement, inset: number, lead = 12): void {
 		const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
 		const at = (node: Element) => node.getBoundingClientRect().top - origin;
 		const view = scroller.clientHeight - inset;
@@ -109,7 +109,7 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 		const title = here.closest(".docs-nav__group")?.querySelector(".docs-nav__title");
 		let snap: number;
 		if (title && at(here) - at(title) < view * 0.66) {
-			snap = at(title) - inset - 12;
+			snap = at(title) - inset - lead;
 		} else {
 			const target = hereTop - view / 3;
 			snap = 0;
@@ -123,7 +123,11 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 
 	const side = document.querySelector<HTMLElement>(".docs-sidebar");
 	const here = side?.querySelector<HTMLElement>('[aria-current="page"]');
-	if (side && here && side.scrollHeight > side.clientHeight) openAt(side, here, 0);
+	// The sidebar's label lands where it rests unscrolled (its padding-top), so
+	// it stays level with the TOC's "On this page" on every page.
+	if (side && here && side.scrollHeight > side.clientHeight) {
+		openAt(side, here, 0, parseFloat(getComputedStyle(side).paddingTop) || 12);
+	}
 
 	// The small-screen drawer: a modal dialog, so focus and Escape come for free.
 	const menu = document.querySelector<HTMLButtonElement>("[data-docs-menu]");

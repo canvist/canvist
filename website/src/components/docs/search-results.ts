@@ -168,13 +168,35 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
-		match: /^(pdf|docx?|word\b|convert)/i,
+		// "word" alone or "word files", not "word count" (Character count).
+		match: /^(pdf|docx\b|word( ?doc(ument)?s?| files?)?$|conver)/i,
 		hit: {
 			title: "canvist Cloud Convert",
 			section: undefined,
 			url: "/docs/cloud/convert",
 			excerpt:
 				"Convert between JSON, HTML, Markdown, and plain text with one HTTP call. PDF and Word files aren't supported.",
+		},
+	},
+	{
+		match:
+			/^(images?|pictures?|photos?|videos?|youtube|audio|media|attachments?)$/i,
+		hit: {
+			title: "Extensions",
+			section: "Media",
+			url: "/docs/extensions#media",
+			excerpt:
+				"Images, YouTube and Twitch videos, audio, and file attachments: atomic blocks whose attributes say what to show.",
+		},
+	},
+	{
+		match: /^(spell|spelling)/i,
+		hit: {
+			title: "Parity with TipTap and Remirror",
+			section: "Spellcheck",
+			url: "/docs/extensions/parity#spellcheck",
+			excerpt:
+				"No spelling underlines yet: a canvas holds no text for the browser to check. Autocorrect, suggestions, and dictation still work.",
 		},
 	},
 	{
@@ -189,16 +211,58 @@ const BEST_BETS: readonly {
 	},
 ];
 
-/** The results, led by the best bet for `term` when there is one. */
+/** The best bet for `term`, if it has one. */
+export function bestBetFor(term: string): SearchHit | undefined {
+	return BEST_BETS.find((candidate) => candidate.match.test(term))?.hit;
+}
+
+/**
+ * The results, led by the best bet for `term` when there is one, and cut to
+ * `limit` rows.
+ */
 export function withBestBet(
 	term: string,
 	hits: readonly SearchHit[],
+	limit = MAX_HITS,
 ): SearchHit[] {
-	const bet = BEST_BETS.find((candidate) => candidate.match.test(term))?.hit;
-	if (bet === undefined) return [...hits];
+	const bet = bestBetFor(term);
+	if (bet === undefined) return hits.slice(0, limit);
 	const page = bet.url.split("#")[0];
 	const rest = hits.filter((hit) => hit.url.split("#")[0] !== page);
-	return [bet, ...rest].slice(0, MAX_HITS);
+	return [bet, ...rest].slice(0, limit);
+}
+
+function words(text: string): string[] {
+	return text
+		.replace(/<[^>]*>/g, " ")
+		.toLowerCase()
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter((word) => word !== "");
+}
+
+/**
+ * Whether any hit really contains a word of `term`. Pagefind matches loosely
+ * (stems, prefixes, typos), so a nonsense search like "zzqx" can still
+ * "match" a stray "z". A hit counts when one of its words starts with most
+ * of a search word (all but its last two letters, at least three), or is a
+ * stem of three or more letters that a search word starts with.
+ */
+export function hasWordMatch(
+	term: string,
+	hits: readonly SearchHit[],
+): boolean {
+	const wanted = words(term);
+	if (wanted.length === 0) return false;
+	return hits.some((hit) => {
+		const found = words(`${hit.title} ${hit.section ?? ""} ${hit.excerpt}`);
+		return wanted.some((want) => {
+			const head = want.slice(0, Math.max(3, want.length - 2));
+			return found.some((word) =>
+				word.startsWith(head) ||
+				(word.length >= 3 && want.startsWith(word))
+			);
+		});
+	});
 }
 
 /**

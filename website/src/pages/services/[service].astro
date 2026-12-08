@@ -1,6 +1,7 @@
 ---
 import type { GetStaticPaths } from "astro";
 import { Code } from "astro:components";
+import { plans } from "../../data/plans.ts";
 import { type Service, services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
 import { GITHUB_URL } from "../../lib/brand.ts";
@@ -23,6 +24,21 @@ const earlyAccess = service.status === "building"
 	? `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${service.name}`)}`
 	: undefined;
 const language = { ts: "TypeScript", bash: "Shell" }[service.example.lang];
+
+/** One line of price under the actions, from the plan data, so it never drifts from /pricing. */
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 3 });
+const count = new Intl.NumberFormat("en-US");
+const plan = (id: string) => plans.find((entry) => entry.id === id);
+const [hobby, builder, scale] = [plan("hobby"), plan("builder"), plan("scale")];
+const priceLine: Record<string, string | undefined> = {
+	sync: hobby?.includedMads && builder?.monthly
+		? `Free up to ${count.format(hobby.includedMads)} monthly active documents, then Builder at ${usd.format(builder.monthly)} a month.`
+		: undefined,
+	convert: builder?.conversionEach && scale?.conversionEach
+		? `${usd.format(builder.conversionEach)} a conversion on Builder, ${usd.format(scale.conversionEach)} on Scale.`
+		: undefined,
+};
+const price = service.status === "next" ? undefined : priceLine[service.id];
 
 /** The GitHub mark (as in the site header): the button says where it goes. */
 const githubMark =
@@ -57,15 +73,16 @@ const githubMark =
 						)
 					}
 					<a class:list={["btn", { "btn--ghost": earlyAccess }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
-					<a class="service__pricing" href="/pricing" data-astro-prefetch>Preview pricing</a>
+					{!price && <a class="service__pricing" href="/pricing" data-astro-prefetch>Preview pricing</a>}
 				</div>
+				{price && <p class="service__price">{price} <a href="/pricing" data-astro-prefetch>See preview pricing</a></p>}
 				{!docs.published && <p class="service__note">{service.name}’s own docs come when it ships; the Cloud overview says where it stands.</p>}
 			</div>
 
 			<figure class="service__example">
 				<figcaption>
-					<span>{service.example.label}</span>
 					<span class="service__lang">{language}</span>
+					<span class="service__caption">{service.example.label}</span>
 				</figcaption>
 				<Code
 					code={service.example.code}
@@ -221,9 +238,16 @@ const githubMark =
 		color: var(--chip-fg);
 	}
 
-	.service__note {
+	.service__note,
+	.service__price {
 		font-size: var(--t-small);
 		color: var(--chip-muted);
+	}
+
+	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */
+	.service__price a {
+		color: var(--chip-fg);
+		font-weight: 600;
 	}
 
 	.service__body {
@@ -278,11 +302,11 @@ const githubMark =
 		overflow: hidden;
 	}
 
+	/* As in the docs: the language leads the bar, then what the sample does. */
 	.service__example figcaption {
 		display: flex;
-		justify-content: space-between;
 		align-items: center;
-		gap: var(--s-3);
+		gap: var(--s-2);
 		min-height: 2.25rem;
 		padding: var(--s-1) var(--s-5);
 		border-bottom: 1px solid var(--line);
@@ -293,6 +317,17 @@ const githubMark =
 
 	.service__lang {
 		flex: none;
+		font-weight: 550;
+	}
+
+	.service__caption {
+		min-width: 0;
+		font-weight: 400;
+	}
+
+	.service__caption::before {
+		content: "·" / "";
+		margin-inline-end: var(--s-2);
 	}
 
 	.service__example :global(.astro-code) {

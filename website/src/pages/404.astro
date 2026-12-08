@@ -30,7 +30,7 @@ const routes: [string, string][] = [
 			<div class="lost__actions">
 				<a class="btn" href="/" data-lost-home>Back to the start</a>
 				<a class="btn btn--ghost" href="/docs#search" data-astro-prefetch data-lost-search>Search the docs</a>
-				<a class="lost__browse" href="/docs" data-astro-prefetch>Browse the docs</a>
+				<a class="lost__browse" href="/docs/quick-start" data-astro-prefetch>Pick your platform</a>
 			</div>
 		</section>
 	</div>
@@ -78,7 +78,7 @@ const routes: [string, string][] = [
 		font-weight: 650;
 	}
 
-	/* On a phone the buttons fill the width and each text link takes a line. */
+	/* On a phone the buttons fill the width and each text link takes a centred line. */
 	@media (max-width: 30rem) {
 		.lost__actions {
 			flex-direction: column;
@@ -91,8 +91,11 @@ const routes: [string, string][] = [
 			text-align: center;
 		}
 
-		.lost__browse {
-			align-self: start;
+		/* Text links take the full row and centre under the buttons, as on the service pages. */
+		.lost__actions .lost__browse,
+		.lost__actions :global(.lost__browse) {
+			align-self: stretch;
+			justify-content: center;
 		}
 	}
 </style>

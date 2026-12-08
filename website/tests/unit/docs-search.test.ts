@@ -1,6 +1,8 @@
 import { assertEquals } from "@std/assert";
 import { searchOnArrival } from "../../src/components/docs/search-arrival.ts";
 import {
+	hasWordMatch,
+	MAX_HITS,
 	statusFor,
 	withBestBet,
 } from "../../src/components/docs/search-results.ts";
@@ -41,8 +43,29 @@ Deno.test("best bets send common words to the page that answers them", () => {
 	) {
 		assertEquals(page(term), "/docs/quick-start/server-typescript", term);
 	}
-	for (const term of ["pdf", "docx", "Word", "convert"]) {
+	for (
+		const term of [
+			"pdf",
+			"docx",
+			"Word",
+			"word files",
+			"Word documents",
+			"convert",
+			"conversion",
+		]
+	) {
 		assertEquals(page(term), "/docs/cloud/convert", term);
+	}
+	// "word count" is about counting, not Word files; "documents" isn't .doc.
+	assertEquals(page("word count"), undefined);
+	assertEquals(page("documents"), undefined);
+	for (
+		const term of ["image", "images", "video", "YouTube", "media", "audio"]
+	) {
+		assertEquals(page(term), "/docs/extensions#media", term);
+	}
+	for (const term of ["spell", "spellcheck", "spelling"]) {
+		assertEquals(page(term), "/docs/extensions/parity#spellcheck", term);
 	}
 	for (const term of ["rtl", "bidi", "right-to-left", "right to left"]) {
 		assertEquals(page(term), "/docs/extensions/parity#editing-behaviour", term);
@@ -57,4 +80,45 @@ Deno.test("best bets send common words to the page that answers them", () => {
 		),
 		true,
 	);
+});
+
+Deno.test("the list is cut to eight unless every match is asked for", () => {
+	const hits = Array.from({ length: 20 }, (_, index) => ({
+		title: `Page ${index}`,
+		section: undefined,
+		url: `/docs/page-${index}`,
+		excerpt: "collaboration",
+	}));
+	assertEquals(withBestBet("zebra", hits).length, MAX_HITS);
+	assertEquals(withBestBet("zebra", hits, Infinity).length, 20);
+	assertEquals(withBestBet("collab", hits, Infinity).length, 21);
+});
+
+Deno.test("a search only reports pages that hold one of its words", () => {
+	const hit = (excerpt: string, title = "Extensions") => ({
+		title,
+		section: undefined,
+		url: "/docs/extensions",
+		excerpt,
+	});
+	// A stray "z" from Mod-Shift-z is not a match for "zzqx".
+	assertEquals(
+		hasWordMatch("zzqx", [hit("Redo: <mark>Mod-Shift-z</mark>.")]),
+		false,
+	);
+	assertEquals(
+		hasWordMatch("collab", [hit("Real-time <mark>collaboration</mark>")]),
+		true,
+	);
+	// Stems count: "running" finds a page that says "run".
+	assertEquals(
+		hasWordMatch("running", [hit("<mark>Run</mark> the server")]),
+		true,
+	);
+	// A plural or other ending still counts.
+	assertEquals(
+		hasWordMatch("extensions", [hit("", "Extension catalogue")]),
+		true,
+	);
+	assertEquals(hasWordMatch("", [hit("anything")]), false);
 });

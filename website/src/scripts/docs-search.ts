@@ -6,6 +6,7 @@
 
 import { searchOnArrival } from "../components/docs/search-arrival.ts";
 import {
+	hasWordMatch,
 	MAX_HITS,
 	type SearchHit,
 	statusFor,
@@ -139,6 +140,7 @@ export function mountDocsSearch(): void {
 	const input = required(dialog, "input", HTMLInputElement);
 	const list = required(dialog, "[role=listbox]", HTMLElement);
 	const status = required(dialog, "[data-docs-search-status]", HTMLElement);
+	const more = required(dialog, "[data-docs-search-more]", HTMLButtonElement);
 	const triggers = document.querySelectorAll<HTMLButtonElement>(
 		"[data-docs-search-open]",
 	);
@@ -147,6 +149,8 @@ export function mountDocsSearch(): void {
 	let hits: HTMLAnchorElement[] = [];
 	let active = -1;
 	let latest = "";
+	// The search whose every match is listed, after "Show all".
+	let expanded = "";
 
 	const isMac = /Mac|iPhone|iPad/.test(
 		navigator.platform || navigator.userAgent,
@@ -171,8 +175,14 @@ export function mountDocsSearch(): void {
 		hit.scrollIntoView({ block: "nearest" });
 	}
 
-	function show(message: string, results: readonly SearchHit[] = []): void {
+	function show(
+		message: string,
+		results: readonly SearchHit[] = [],
+		hidden = 0,
+	): void {
 		status.textContent = message;
+		more.hidden = hidden === 0;
+		more.textContent = `Show all ${results.length + hidden}`;
 		list.replaceChildren(...results.map(renderHit));
 		hits = [...list.querySelectorAll<HTMLAnchorElement>("[role=option]")];
 		input.setAttribute("aria-expanded", String(hits.length > 0));
@@ -190,6 +200,9 @@ export function mountDocsSearch(): void {
 		link.tabIndex = -1;
 		const heading = document.createElement("span");
 		heading.className = "docs-search__hit-title";
+		// The option's name is its title and section; the excerpt describes it.
+		heading.id = `${link.id}-title`;
+		link.setAttribute("aria-labelledby", heading.id);
 		heading.textContent = hit.title;
 		if (hit.section !== undefined) {
 			const section = document.createElement("span");
@@ -199,6 +212,8 @@ export function mountDocsSearch(): void {
 		}
 		const excerpt = document.createElement("span");
 		excerpt.className = "docs-search__hit-excerpt";
+		excerpt.id = `${link.id}-excerpt`;
+		link.setAttribute("aria-describedby", excerpt.id);
 		// Pagefind escapes the page text and adds only `<mark>` around matches.
 		excerpt.innerHTML = hit.excerpt;
 		link.append(heading, excerpt);
@@ -227,19 +242,37 @@ export function mountDocsSearch(): void {
 		}
 		const response = await api.debouncedSearch(term, {}, 120);
 		if (response === null || term !== latest) return;
+		const limit = expanded === term ? Infinity : MAX_HITS;
 		const data = await Promise.all(
-			response.results.slice(0, MAX_HITS).map((result) => result.data()),
+			response.results.slice(0, limit).map((result) => result.data()),
 		);
 		if (term !== latest) return;
-		const found = withBestBet(term, data.map(toHit));
+		// Loose matches with none of the search's words don't count as results.
+		const pages = data.map(toHit);
+		const real = hasWordMatch(term, pages);
+		const found = withBestBet(term, real ? pages : [], limit);
 		if (found.length === 0) {
 			show(
 				`Nothing matches “${term}”. Try a shorter word or a different spelling.`,
 			);
 			return;
 		}
-		show(statusFor(term, response.results.length, found.length), found);
+		const matches = real ? response.results.length : 0;
+		show(
+			statusFor(term, matches, found.length),
+			found,
+			Math.max(0, matches - found.length),
+		);
 	}
+
+	more.addEventListener("click", async () => {
+		const first = hits.length;
+		expanded = latest;
+		await search(latest);
+		// Back to the field, on the first row that was hidden.
+		input.focus();
+		setActive(first);
+	});
 
 	function open(): void {
 		if (dialog instanceof HTMLDialogElement && !dialog.open) dialog.showModal();

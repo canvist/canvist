@@ -94,3 +94,32 @@ Deno.test("open source waives the whole Builder invoice and never stacks with sm
 	assertEquals(quote(scale, 25_000, "monthly", both)?.waived, false);
 	assertEquals(quote(scale, 25_000, "monthly", both)?.total, 349 / 2);
 });
+
+Deno.test("conversion prices and the open-source waiver match billing.md", async () => {
+	const markdown = await Deno.readTextFile(BILLING);
+	const line =
+		markdown.split("\n").find((entry) =>
+			entry.startsWith("Conversions cost")
+		) ?? "";
+	const [builderEach, scaleEach] = money(line);
+	assertEquals(
+		plans.find((plan) => plan.id === "builder")?.conversionEach,
+		builderEach,
+	);
+	assertEquals(
+		plans.find((plan) => plan.id === "scale")?.conversionEach,
+		scaleEach,
+	);
+	// The calculator waives Builder's overage for open source, so the docs say so too.
+	assertEquals(/Builder free, overage included/.test(line), true);
+	for (const plan of plans) {
+		if (plan.conversionEach === undefined) continue;
+		assertEquals(
+			plan.features.some((feature) =>
+				feature.includes(`$${plan.conversionEach} each`)
+			),
+			true,
+			`${plan.name} lists its conversion price`,
+		);
+	}
+});

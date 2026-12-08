@@ -89,6 +89,9 @@ Deno.test("footnote markers link to their notes, and say 'note' to screen reader
 		html,
 		'p95<sup id="ref-4"><a class="docs-note-ref" href="#note-4"><span class="visually-hidden"> note </span>4</a></sup>',
 	);
+	// The marker stays on its word's line.
+	assertStringIncludes(html, '<span class="docs-nobr">p95<sup id="ref-4">');
+	assertStringIncludes(html, '<span class="docs-nobr">px<sup id="ref-1">');
 	// A referenced note links back to its marker; one never referenced has nowhere to go.
 	assertStringIncludes(
 		html,

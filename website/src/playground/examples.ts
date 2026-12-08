@@ -38,7 +38,7 @@ export const EXAMPLES: readonly PlaygroundExample[] = [
 		id: "editor",
 		title: "Editor",
 		summary:
-			"The browser editor, with a toolbar button for each format the extensions you switch on can toggle.",
+			"The browser editor. Each extension you switch on adds its toolbar button.",
 		client: editorClient,
 		html: editorHtml,
 		peers: 1,

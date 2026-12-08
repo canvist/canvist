@@ -188,8 +188,11 @@ pre {
 		transform: scale(0.97);
 	}
 
-	/* Links have no pill to press, so they dim (opacity only) under the finger. */
-	:where(a):active {
+	/*
+	 * Links have no pill to press, so they dim (opacity only) under the finger.
+	 * A link styled as a button presses like a button and keeps its fill.
+	 */
+	:where(a:not(.btn)):active {
 		opacity: 0.6;
 	}
 }

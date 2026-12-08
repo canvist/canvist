@@ -228,9 +228,48 @@ const githubMark =
 		--btn-fg: var(--paint);
 	}
 
+	/*
+	 * Phones: the landing order (name and arrow on one row, then the status,
+	 * then the tagline), and the actions fill the width with the text link
+	 * centred under them, as on each service page.
+	 */
 	@media (max-width: 30rem) {
-		.list__body {
-			flex-wrap: wrap;
+		.list a {
+			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-areas: "name arrow" "status status" "tagline tagline";
+			align-items: center;
+		}
+
+		.list__body,
+		.list__end {
+			display: contents;
+		}
+
+		.list__name {
+			grid-area: name;
+		}
+
+		.list__arrow {
+			grid-area: arrow;
+		}
+
+		.list .status {
+			grid-area: status;
+			justify-self: start;
+		}
+
+		.list__tagline {
+			grid-area: tagline;
+		}
+
+		.next__actions {
+			display: grid;
+			justify-items: stretch;
+		}
+
+		.next__actions .btn,
+		.next__link {
+			justify-content: center;
 		}
 	}
 </style>

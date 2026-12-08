@@ -60,7 +60,7 @@ await connection.whenSynced();`,
 	{
 		id: "convert",
 		name: "Convert",
-		tagline: "Every document format, one HTTP call away.",
+		tagline: "JSON, Markdown, HTML and text, one HTTP call away.",
 		summary:
 			"A REST API that converts between ProseMirror and TipTap JSON, Markdown, HTML and plain text, with the schema the editor uses. DOCX and PDF come later.",
 		status: "building",

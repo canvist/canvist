@@ -143,7 +143,8 @@ const doc = {
 		cursor: pointer;
 		transition:
 			background-color var(--dur-2) var(--ease-wet),
-			color var(--dur-2) var(--ease-wet);
+			color var(--dur-2) var(--ease-wet),
+			transform var(--dur-1) var(--ease-out);
 	}
 
 	/* Every pill carries a mark: filled when it runs today, a ring in preview. */
@@ -203,7 +204,10 @@ const doc = {
 		font-size: var(--t-small);
 		font-weight: 600;
 		cursor: pointer;
-		transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+		transition:
+			color var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
 	}
 
 	:global(.motion-ok) .tour-toggle {

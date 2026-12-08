@@ -18,6 +18,8 @@ export interface Plan {
 	includedMads?: number;
 	/** USD per 1,000 MADs over the included amount; `undefined` is a hard cap. */
 	overagePer1000?: number;
+	/** USD per Convert call; `undefined` where the plan has no per-call price. */
+	conversionEach?: number;
 	pitch: string;
 	features: string[];
 }
@@ -42,12 +44,13 @@ export const plans: Plan[] = [
 		annual: 24,
 		includedMads: 10_000,
 		overagePer1000: 2,
+		conversionEach: 0.01,
 		pitch: "A product with real users.",
 		features: [
 			"$2 per 1,000 MADs over",
 			"Conversions at $0.01 each",
 			"Warnings, never automatic upgrades",
-			"Free for OSI-licensed projects",
+			"Free for OSI-licensed projects, overage included",
 		],
 	},
 	{
@@ -57,6 +60,7 @@ export const plans: Plan[] = [
 		annual: 299,
 		includedMads: 150_000,
 		overagePer1000: 1.5,
+		conversionEach: 0.005,
 		pitch: "Collaboration at the centre of your app.",
 		features: [
 			"$1.50 per 1,000 MADs over",

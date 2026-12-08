@@ -383,8 +383,32 @@ function footnote(
 	return `<sup>${number}</sup>`;
 }
 
+/**
+ * A footnote marker is an inline block, and a line may break before one, so
+ * "p95" could end a line with its "7" alone on the next. The marker and the
+ * word it hangs on are kept on one line.
+ */
+const MARKER_ON_WORD =
+	/([^\s<>]+)(<sup(?: id="ref-\d+")?><a class="docs-note-ref"[^>]*>[\s\S]*?<\/a><\/sup>)/g;
+
 /** The typesetting for one run of prose. */
 function typesetText(
+	text: string,
+	inNote: boolean,
+	notes: Set<string>,
+	placed: Set<string>,
+	referenced: Set<string>,
+): string {
+	return keepMarkersOnWords(
+		typesetRun(text, inNote, notes, placed, referenced),
+	);
+}
+
+function keepMarkersOnWords(html: string): string {
+	return html.replace(MARKER_ON_WORD, '<span class="docs-nobr">$1$2</span>');
+}
+
+function typesetRun(
 	text: string,
 	inNote: boolean,
 	notes: Set<string>,

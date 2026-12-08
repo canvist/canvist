@@ -24,6 +24,9 @@ const nextStep = {
 const githubMark =
 	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
 
+/** Keeps hyphenated compounds ("OSI-licensed") whole: a break at the hyphen reads as two words. */
+const nowrapCompounds = (text: string) => text.replace(/(\S+-\S+)/g, '<span class="nowrap">$1</span>');
+
 /** The most annual billing saves on any plan, from the plan data, rounded down. */
 const annualSaving = Math.floor(
 	Math.max(
@@ -50,7 +53,7 @@ const faqs = [
 	},
 	{
 		q: "Can I run it all myself?",
-		a: 'Yes. canvist publishes the exact binary it runs, with <a href="/docs/cloud/self-hosting">a self-hosting guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, not a trial.',
+		a: 'Yes. canvist publishes the exact binary it runs, with <a href="/docs/cloud/self-hosting">a <span class="nowrap">self-hosting</span> guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, not a trial.',
 	},
 	{
 		q: "Why are these prices marked preview?",
@@ -118,7 +121,7 @@ const faqs = [
 								{plan.includedMads === undefined ? "Custom MADs" : `${count.format(plan.includedMads)} MADs included`}
 							</p>
 							<ul class="plan__features">
-								{plan.features.map((feature) => <li>{feature}</li>)}
+								{plan.features.map((feature) => <li set:html={nowrapCompounds(feature)} />)}
 							</ul>
 							<div class="plan__next">
 								<a
@@ -140,7 +143,7 @@ const faqs = [
 				}
 			</ol>
 			<p class="plans-footnote">
-				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it. <a href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it. <a href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
 			</p>
 		</section>
 
@@ -171,6 +174,8 @@ const faqs = [
 						<path fill="currentColor" d={githubMark} />
 					</svg>
 				</a>
+			</div>
+			<div class="calc__compare">
 				<ol class="calc__bars" aria-label="Every plan at this usage" data-calc-bars>
 					{
 						plans.map((plan) => (
@@ -235,6 +240,8 @@ const faqs = [
 		font-size: clamp(1.125rem, 1.45vw, 1.375rem);
 		line-height: 1.4;
 		max-width: 48ch;
+		/* Balanced, so the first paragraph never ends on "for you." alone. */
+		text-wrap: balance;
 	}
 
 	/* ---------- Plans ---------- */
@@ -329,9 +336,13 @@ const faqs = [
 		row-gap: var(--s-3);
 		padding: var(--s-6) var(--s-5) var(--s-5);
 		border-radius: var(--r-2);
-		background: var(--raised);
-		/* An edge in both themes: in dark, the raised card is close to chip 1. */
-		box-shadow: inset 0 0 0 1px var(--line);
+		/*
+		 * Lifted off chip 1 in both themes: white on lilac in light; in dark the
+		 * raised step is only 1.1:1 on chip 1, so the card goes one step lighter
+		 * and its edge one step stronger (the StarterKit rule colour).
+		 */
+		background: light-dark(var(--raised), #272238);
+		box-shadow: inset 0 0 0 1px light-dark(var(--line), #3a3450);
 	}
 
 	.plan::before {
@@ -457,6 +468,12 @@ const faqs = [
 		max-width: 52ch;
 	}
 
+	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */
+	.plans-footnote a {
+		color: var(--chip-fg, var(--text));
+		font-weight: 600;
+	}
+
 	/* ---------- Calculator ---------- */
 
 	/* Chip 3 steps the ramp in both themes, so dark mode never flashes a pale slab. */
@@ -465,21 +482,42 @@ const faqs = [
 		align-items: start;
 	}
 
-	/*
-	 * The question stays in view while the panel beside it scrolls past, so
-	 * the left column never runs out into empty lilac.
-	 */
 	.calc__intro {
 		display: grid;
 		align-content: start;
-		align-self: start;
 		gap: var(--s-4);
 	}
 
+	/* Every plan at this usage, then the billing note: the comparison. */
+	.calc__compare {
+		display: grid;
+		gap: var(--s-4);
+	}
+
+	/*
+	 * Side by side, the left column reads as explanation then comparison, the
+	 * right as input, result and next step, so both columns end near one line
+	 * instead of the question floating over empty lilac. Stacked, the
+	 * comparison follows the result it explains.
+	 */
 	@media (min-width: 64.0625rem) {
+		.calc {
+			grid-template-areas: "intro panel" "compare panel";
+			grid-template-rows: auto 1fr;
+			row-gap: var(--s-6);
+		}
+
 		.calc__intro {
-			position: sticky;
-			top: var(--s-6);
+			grid-area: intro;
+		}
+
+		.calc__panel {
+			grid-area: panel;
+		}
+
+		.calc__compare {
+			grid-area: compare;
+			align-self: end;
 		}
 	}
 
@@ -583,6 +621,20 @@ const faqs = [
 		/* The result's Paint fill becomes Canvas, so give it an edge. */
 		.calc__result {
 			border: 1px solid CanvasText;
+		}
+
+		/* Forced backgrounds would erase the bars: draw the track, fill in text colour, the pick in Highlight. */
+		.calc__bar-track {
+			border: 1px solid CanvasText;
+		}
+
+		.calc__bar-fill {
+			forced-color-adjust: none;
+			background: CanvasText;
+		}
+
+		.calc__bars li[data-best] .calc__bar-fill {
+			background: Highlight;
 		}
 	}
 
@@ -720,8 +772,8 @@ const faqs = [
 		display: block;
 		height: 100%;
 		border-radius: inherit;
-		/* Plans that aren't the pick stay quiet, so the pick reads first. */
-		background: color-mix(in oklab, currentColor 14%, transparent);
+		/* Plans that aren't the pick stay quieter than it, but a full bar still reads against its track. */
+		background: color-mix(in oklab, currentColor 35%, transparent);
 		transform: scaleX(var(--fill, 0));
 		transform-origin: left center;
 		transition: transform var(--dur-2) var(--ease-out);
@@ -745,8 +797,8 @@ const faqs = [
 	}
 
 	.calc__note a {
-		color: inherit;
-		font-weight: 650;
+		color: var(--chip-fg, var(--text));
+		font-weight: 600;
 	}
 
 	/* ---------- FAQ ---------- */
@@ -794,7 +846,8 @@ const faqs = [
 		text-wrap: pretty;
 	}
 
-	.faq dd a {
+	/* Global: the answers are set as HTML, so scoped styles never reached their links. */
+	.faq dd :global(a) {
 		color: var(--text);
 		font-weight: 600;
 	}

@@ -192,6 +192,7 @@ export function mountPlayground(root: HTMLElement): void {
 		return previewLoading;
 	}
 
+	let firstRun = true;
 	let example: PlaygroundExample = EXAMPLES[0]!;
 	let files: OpenFile[] = [];
 	let loadToken = 0;
@@ -311,10 +312,12 @@ export function mountPlayground(root: HTMLElement): void {
 		);
 		if (radio) radio.checked = true;
 		syncExtensions();
-		// Start the sandbox first so the browser frame and canvist WASM begin
-		// fetching immediately, then mount only the visible tab's CodeMirror
-		// on the next task so it doesn't delay the frame or stack onto load TBT.
-		const running = run();
+		// Mount only the visible tab's CodeMirror on the next task. The page's
+		// first run waits for an idle moment after first paint, so the editor,
+		// the frame and canvist's WASM don't start up in one long task on a slow
+		// phone; every later run starts at once.
+		const running = firstRun ? whenIdle().then(run) : run();
+		firstRun = false;
 		const active = file(initial);
 		if (active) {
 			setTimeout(() => void mountEditor(active, token), 0);
@@ -870,4 +873,15 @@ function emptyResult(): Omit<RunResult, "ok"> {
 
 function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Resolves at the browser's next idle moment, or after a second at most. */
+function whenIdle(): Promise<void> {
+	return new Promise((resolve) => {
+		if ("requestIdleCallback" in window) {
+			requestIdleCallback(() => resolve(), { timeout: 1000 });
+		} else {
+			setTimeout(resolve, 200);
+		}
+	});
 }

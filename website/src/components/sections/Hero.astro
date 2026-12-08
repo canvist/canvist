@@ -8,12 +8,22 @@ import VideoSlot from "../VideoSlot.astro";
  * Outermost first, so the deck darkens as it opens away from the film.
  */
 const swatches = [7, 4, 3, 2, 1] as const;
+
+/**
+ * The CSS fallback paints the stroke by sliding a chip-coloured cover off the
+ * ink (transform only). It sits between the ink and the caret, over the ink's
+ * bounding box (x 5.92, width 214.2 in the 240.1 × 64 view box).
+ */
+const heroLockup = lockup.replace(
+	/<path(?=[^>]*class="logo-caret")/,
+	'<rect class="logo-cover" x="5.92" y="0" width="214.2" height="64"/><path',
+);
 ---
 
 <section class="chip hero" data-chip="0" data-paint="waiting" id="top" aria-labelledby="hero-title">
 	<div class="chip-inner hero__grid">
 		<div class="hero__stage" data-hero-stage data-state="waiting">
-			<div class="hero__lockup" data-hero-lockup set:html={lockup} />
+			<div class="hero__lockup" data-hero-lockup set:html={heroLockup} />
 			<canvas class="hero__rive" data-hero-rive aria-hidden="true" width="960" height="256"></canvas>
 		</div>
 
@@ -107,7 +117,15 @@ const swatches = [7, 4, 3, 2, 1] as const;
 	 * paint (see Base.astro), so the full lockup never flashes. If no script
 	 * takes over, the CSS stroke below starts on its own.
 	 */
-	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(path:not(.logo-caret)) {
+	/* The cover only exists while a CSS paint can run; the still lockup never shows it. */
+	.hero__lockup :global(.logo-cover) {
+		display: none;
+		fill: var(--chip-bg);
+		transform-box: fill-box;
+	}
+
+	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(.logo-cover) {
+		display: inline;
 		animation: paint-reveal-late 1.4s var(--ease-paint) 2.8s both;
 	}
 
@@ -119,8 +137,16 @@ const swatches = [7, 4, 3, 2, 1] as const;
 	}
 
 	/* Rive missed its deadline or failed: paint the stroke in CSS now. */
-	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(path:not(.logo-caret)) {
+	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-cover) {
+		display: inline;
 		animation: paint-reveal 1.4s var(--ease-paint) both;
+	}
+
+	/* Forced colours repaint the chip but not the cover's fill: show the ink whole. */
+	@media (forced-colors: active) {
+		:global(.motion-ok) .hero__stage[data-state] .hero__lockup :global(.logo-cover) {
+			display: none;
+		}
 	}
 
 	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-caret) {
@@ -148,11 +174,12 @@ const swatches = [7, 4, 3, 2, 1] as const;
 
 	@keyframes paint-reveal {
 		from {
-			clip-path: inset(0 100% 0 0);
+			transform: translateX(0);
 		}
 
 		to {
-			clip-path: inset(0 0 0 0);
+			transform: translateX(100%);
+			visibility: hidden;
 		}
 	}
 
@@ -169,11 +196,12 @@ const swatches = [7, 4, 3, 2, 1] as const;
 	/* Same strokes under new names: switching names restarts the animation. */
 	@keyframes paint-reveal-late {
 		from {
-			clip-path: inset(0 100% 0 0);
+			transform: translateX(0);
 		}
 
 		to {
-			clip-path: inset(0 0 0 0);
+			transform: translateX(100%);
+			visibility: hidden;
 		}
 	}
 

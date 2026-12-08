@@ -5,40 +5,6 @@
 	],
 	"sections": [
 		{
-			"title": "Changed",
-			"collapsed": false,
-			"entries": [
-				{
-					"summary": "A calmer, smoother canvist website",
-					"details_markdown": "##### User impact\n\nThe canvist home page is shorter and easier to read, scrolls smoothly on every device, and no longer cuts off content on smaller screens.",
-					"change_type": "user_change",
-					"bump": "minor",
-					"stream": "user",
-					"style": "expanded",
-					"provenance": {
-						"source_path": ".changeset/website-redesign-user.md",
-						"changeset_path": ".changeset/website-redesign-user.md",
-						"change_owner": {
-							"label": "@ifiokjr",
-							"url": "https://github.com/ifiokjr"
-						},
-						"review_request": {
-							"label": "PR #126",
-							"url": "https://github.com/canvist/canvist/pull/126"
-						},
-						"introduced_commit": {
-							"label": "cdbf281",
-							"url": "https://github.com/canvist/canvist/commit/cdbf2813e7ee4235f07a6ba4ba2b42e442671eda"
-						},
-						"last_updated_commit": {
-							"label": "9b4d9b6",
-							"url": "https://github.com/canvist/canvist/commit/9b4d9b666b7c44f9d9b9fa426fbcc37ba9a216ec"
-						}
-					}
-				}
-			]
-		},
-		{
 			"title": "New",
 			"collapsed": false,
 			"entries": [
@@ -92,7 +58,7 @@
 				},
 				{
 					"summary": "The canvist website is live",
-					"details_markdown": "##### User impact\n\nYou can now see what canvist is and try the editor in your browser. The [pricing page](/pricing) estimates your monthly bill from the number of documents you edit each month. The documentation has built-in search. Every animation respects your reduced-motion setting.",
+					"details_markdown": "##### User impact\n\nYou can now see what canvist is and try the editor in your browser. The [pricing page](/pricing) estimates your monthly bill from the number of documents you edit each month. The documentation has built-in search. The pages scroll smoothly and fit small screens, and every animation respects your reduced-motion setting.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",
