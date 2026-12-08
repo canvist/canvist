@@ -160,12 +160,15 @@ pre {
 		background-color var(--dur-2) var(--ease-out);
 }
 
-.btn:hover {
-	transform: translateY(-2px);
-}
+/* The lift is for a pointer that hovers; on touch a tap would leave it stuck up. */
+@media (hover: hover) and (pointer: fine) {
+	.btn:hover {
+		transform: translateY(-2px);
+	}
 
-.btn:active {
-	transform: translateY(0);
+	.btn:active {
+		transform: translateY(0);
+	}
 }
 
 .btn--ghost {

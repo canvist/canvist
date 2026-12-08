@@ -10,15 +10,18 @@ export interface CloudDocsLink {
 }
 
 /**
- * The docs page for a hosted service. canvist Cloud's docs are being written
- * alongside the service; until `docs/src/cloud/` exists the link goes to the
- * platform overview and the page says the docs are coming.
+ * The docs page for a hosted service. A service with its own page links to
+ * it; one without (History, which is next) links to the Cloud overview, and
+ * `published: false` tells the page to say the docs are still coming.
  */
 export function cloudDocsFor(service: ServiceId): CloudDocsLink {
-	for (const candidate of [`cloud/${service}.md`, "cloud/readme.md"]) {
-		if (existsSync(repoPath("docs/src", candidate))) {
-			return { href: docsRoute(candidate), published: true };
-		}
+	const page = `cloud/${service}.md`;
+	if (existsSync(repoPath("docs/src", page))) {
+		return { href: docsRoute(page), published: true };
 	}
-	return { href: "/docs/quick-start", published: false };
+	// No page of its own yet: the overview says where the service stands.
+	const overview = "cloud/readme.md";
+	return existsSync(repoPath("docs/src", overview))
+		? { href: docsRoute(overview), published: false }
+		: { href: "/docs/quick-start", published: false };
 }

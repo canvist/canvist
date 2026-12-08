@@ -26,6 +26,68 @@ function anchorHeading(
 	return `<h${level} id="${id}">${inner}${anchor}</h${level}>`;
 }
 
+/**
+ * A cell reads as a measurement when it starts with a number, after an
+ * optional comparison: "0.29 µs", "< 100 µs", "≥ 99% / ≥ 85%", "1,000 of
+ * 1,000". Markup and footnote markers don't count.
+ */
+const MEASUREMENT = /^[<>≤≥~≈±+−-]?\s*\d/;
+
+/** The text a reader sees in a cell. */
+function cellText(cell: string): string {
+	return cell.replace(/<[^>]*>/g, "")
+		.replace(/&(?:lt|#x3c|#60);/gi, "<")
+		.replace(/&(?:gt|#x3e|#62);/gi, ">")
+		.replace(/&(?:nbsp|#160|#xa0);/gi, " ")
+		.trim();
+}
+
+/**
+ * Columns of measurements line up on their units: a column whose body cells
+ * are (nearly) all numbers is right-aligned, header included. Markdown's own
+ * alignment, if a table sets one, is left alone.
+ */
+function alignNumbers(table: string): string {
+	const rows = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((row) =>
+		row[1] ?? ""
+	);
+	const body = rows.slice(1).map((row) =>
+		[...row.matchAll(/<td(?:\s[^>]*)?>([\s\S]*?)<\/td>/g)].map((cell) =>
+			cellText(cell[1] ?? "")
+		)
+	);
+	const columns = Math.max(0, ...body.map((cells) => cells.length));
+	const numeric = new Set<number>();
+	for (let column = 1; column < columns; column++) {
+		const cells = body.map((cells) => cells[column] ?? "").filter((text) =>
+			text !== "" && text !== "—" && text !== "–" && text !== "-"
+		);
+		const numbers = cells.filter((text) => MEASUREMENT.test(text)).length;
+		if (cells.length > 0 && numbers / cells.length >= 0.8) numeric.add(column);
+	}
+	if (numeric.size === 0) return table;
+	return table.replace(/<tr>([\s\S]*?)<\/tr>/g, (_row, inner: string) => {
+		let column = -1;
+		const cells = inner.replace(
+			/<(t[hd])(\s[^>]*)?>([\s\S]*?)<\/\1>/g,
+			(cell, name: string, attributes: string | undefined, content: string) => {
+				column += 1;
+				if (
+					!numeric.has(column) || /\b(?:align|style)=/.test(attributes ?? "")
+				) return cell;
+				// A figure stays on one line ("< 50 ms / < 50 ms"); a note in
+				// the same column ("no crash, …") still wraps.
+				const figure = name === "td" && MEASUREMENT.test(cellText(content));
+				const classes = figure ? "docs-num docs-fig" : "docs-num";
+				return `<${name} class="${classes}"${
+					attributes ?? ""
+				}>${content}</${name}>`;
+			},
+		);
+		return `<tr>${cells}</tr>`;
+	});
+}
+
 /** Wide tables scroll inside their own focusable region, never the page. */
 function wrapTables(html: string): string {
 	// Each region is named for the section it sits in, so a list of regions
@@ -45,7 +107,9 @@ function wrapTables(html: string): string {
 			const count = (seen.get(base) ?? 0) + 1;
 			seen.set(base, count);
 			const label = count === 1 ? base : `${base} (${count})`;
-			return `<div class="docs-table" role="region" aria-label="${label}" tabindex="0">${table}</div>`;
+			return `<div class="docs-table" role="region" aria-label="${label}" tabindex="0">${
+				alignNumbers(table)
+			}</div>`;
 		},
 	);
 }
@@ -145,11 +209,87 @@ function keepShortCodeWhole(html: string): string {
 	).join("");
 }
 
+/**
+ * Symbols neither face has. Each is drawn by CSS (a mask of the shape, in
+ * the text colour) over the real character, which stays in the page for
+ * copying, search, and screen readers; a fallback font never shows.
+ */
+export const GLYPHS: Readonly<Record<string, string>> = {
+	"→": "rarr",
+	"←": "larr",
+	"↔": "harr",
+	"↑": "uarr",
+	"↓": "darr",
+	"≤": "le",
+	"≥": "ge",
+	"−": "minus",
+	"▸": "tri",
+	"›": "rsaquo",
+};
+const GLYPH = new RegExp(`[${Object.keys(GLYPHS).join("")}]`, "g");
+
+/** Superscript digits; only ¹ ² ³ are in the fonts, so all become `<sup>`. */
+const SUPERSCRIPTS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const SUPERSCRIPT = / ?[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g;
+
+/** Draws the symbols the fonts lack (see GLYPHS). */
+function drawGlyphs(text: string): string {
+	return text.replace(
+		GLYPH,
+		(glyph) =>
+			`<span class="docs-glyph docs-glyph--${GLYPHS[glyph]}">${glyph}</span>`,
+	);
+}
+
+/** The typesetting for one run of prose. */
+function typesetText(text: string): string {
+	return drawGlyphs(
+		text
+			// A comparison never ends a line apart from its number.
+			.replace(/(&lt;|&gt;|&#x3[ce];|&#6[02];|[<>≤≥]) /gi, "$1\u00a0")
+			// A footnote number hangs on its word: "blocks¹", not "blocks ¹".
+			.replace(
+				SUPERSCRIPT,
+				(digits) =>
+					`<sup>${
+						[...digits.trim()].map((digit) =>
+							String(SUPERSCRIPTS.indexOf(digit))
+						).join("")
+					}</sup>`,
+			),
+	);
+}
+
+/**
+ * Footnote numbers, arrows, and comparisons in prose and tables, set in the
+ * site's own faces. Inline code only has its missing symbols drawn (the
+ * characters stay, so a copy is exact); code blocks are left exactly as
+ * they are.
+ */
+export function typeset(html: string): string {
+	let block = 0;
+	let code = 0;
+	return html.split(/(<[^>]*>)/).map((part) => {
+		if (part.startsWith("<")) {
+			if (/^<(?:pre|script|style)[\s>]/.test(part)) block += 1;
+			else if (/^<\/(?:pre|script|style)>/.test(part)) block -= 1;
+			else if (/^<code[\s>]/.test(part)) code += 1;
+			else if (part === "</code>") code -= 1;
+			return part;
+		}
+		if (block > 0 || part === "") return part;
+		return code > 0 ? drawGlyphs(part) : typesetText(part);
+	}).join("");
+}
+
 export function enhanceDocsHtml(html: string): string {
 	return frameCode(
 		wrapTables(
 			keepShortCodeWhole(
-				weightTitle(nameBrandTitle(html)).replace(HEADING, anchorHeading),
+				typeset(weightTitle(nameBrandTitle(html))).replace(
+					HEADING,
+					anchorHeading,
+				),
 			),
 		),
 	);

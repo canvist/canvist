@@ -15,7 +15,9 @@
 					<span data-together-log>4 people in this document</span>
 					<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
 				</span>
-				<span>Simulated here. Run the <span class="nowrap">canvist-sync</span> server yourself today, or join canvist Sync’s early access.</span>
+				<span>
+					Simulated here. Run the <a href="/docs/guides/collaboration" data-astro-prefetch><span class="nowrap">canvist-sync</span> server</a> yourself today, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access</a>.
+				</span>
 			</figcaption>
 		</figure>
 
@@ -76,6 +78,15 @@
 		font-weight: 500;
 		letter-spacing: 0.012em;
 		color: var(--text-muted);
+	}
+
+	.room__caption a {
+		color: var(--text);
+		text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+	}
+
+	.room__caption a:hover {
+		text-decoration-color: currentColor;
 	}
 
 	.room__log {

@@ -125,7 +125,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 				</div>
 				<div class="pg-server-doc" data-server-doc-section hidden>
 					<div class="pg-subhead">
-						<h3>The server's document</h3>
+						<h3>The server’s document</h3>
 					</div>
 					<div data-server-doc></div>
 				</div>
@@ -193,11 +193,16 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		border-radius: var(--r-2);
 		background: color-mix(in oklab, var(--raised) 70%, transparent);
 		cursor: pointer;
+		/* Title and summary sit at the top, so cards in a row share their lines. */
+		align-content: start;
 		transition: transform var(--dur-1) var(--ease-wet), border-color var(--dur-1) var(--ease-out);
 	}
 
-	.pg-example:hover {
-		transform: translateY(-2px);
+	/* Only a real pointer lifts a card; on touch the lift would stick after a tap. */
+	@media (hover: hover) and (pointer: fine) {
+		.pg-example:hover {
+			transform: translateY(-2px);
+		}
 	}
 
 	.pg-example:has(input:checked) {
@@ -544,8 +549,10 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		border-left: 0.55em solid currentColor;
 	}
 
-	.pg-run:hover {
-		transform: translateY(-1px);
+	@media (hover: hover) and (pointer: fine) {
+		.pg-run:hover {
+			transform: translateY(-1px);
+		}
 	}
 
 	.pg-code__hint {
@@ -556,6 +563,17 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 	.pg-code__hint {
 		line-height: 1.9;
+	}
+
+	/*
+	 * Keyboard shortcuts mean nothing on a touch screen. The hint stays in
+	 * the editor's description (aria-describedby reads hidden text), so a
+	 * keyboard paired to a tablet still hears how to leave the code.
+	 */
+	@media (hover: none) and (pointer: coarse) {
+		.pg-code__hint {
+			display: none;
+		}
 	}
 
 	.pg-code__hint kbd {
@@ -753,9 +771,38 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		}
 	}
 
-	@media (max-width: 30rem) {
+	/*
+	 * Phones: the four examples become a compact 2 × 2 of titles, so the code
+	 * starts in the first screen. Each summary stays in its label for screen
+	 * readers.
+	 */
+	@media (max-width: 40rem) {
+		.pg-head {
+			gap: var(--s-5);
+		}
+
 		.pg-examples {
-			grid-template-columns: minmax(0, 1fr);
+			grid-auto-rows: 1fr;
+		}
+
+		.pg-example {
+			align-content: center;
+			min-height: 2.75rem;
+			padding: var(--s-2) var(--s-3);
+		}
+
+		.pg-example__title {
+			font-size: var(--t-small);
+			line-height: 1.25;
+		}
+
+		.pg-example__summary {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
 		}
 	}
 </style>

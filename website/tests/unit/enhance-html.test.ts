@@ -27,3 +27,51 @@ Deno.test("code blocks are left alone", () => {
 	const html = enhanceDocsHtml(pre);
 	assertEquals(html.includes("docs-nw"), false);
 });
+
+Deno.test("footnote digits become <sup> with the face's own digits", () => {
+	const html = enhanceDocsHtml(
+		"<p>1,000 key events on the web ⁴ and 326.8 KB ³.</p>",
+	);
+	assertStringIncludes(html, "web<sup>4</sup> and");
+	assertStringIncludes(html, "KB<sup>3</sup>.");
+});
+
+Deno.test("arrows and comparisons are drawn, and never end a line", () => {
+	const html = enhanceDocsHtml(
+		"<p>≥ 99% / ≤ 2 frames, &lt; 100 µs, &#x3C; 5 µs, a → b</p>",
+	);
+	assertStringIncludes(
+		html,
+		'<span class="docs-glyph docs-glyph--ge">≥</span> 99%',
+	);
+	assertStringIncludes(html, "&lt; 100 µs");
+	assertStringIncludes(html, "&#x3C; 5 µs");
+	assertStringIncludes(
+		html,
+		'a <span class="docs-glyph docs-glyph--rarr">→</span> b',
+	);
+});
+
+Deno.test("code blocks keep their symbols; inline code only has them drawn", () => {
+	const html = enhanceDocsHtml(
+		'<p><code>a -> b → c</code></p><pre class="astro-code" data-language="ts"><code>x ≥ 1 ⁴</code></pre>',
+	);
+	assertStringIncludes(
+		html,
+		`a -> b <span class="docs-glyph docs-glyph--rarr">→</span> c</code>`,
+	);
+	assertStringIncludes(html, "x ≥ 1 ⁴</code></pre>");
+});
+
+Deno.test("a column of measurements is right-aligned, header included", () => {
+	const html = enhanceDocsHtml(
+		"<table><thead><tr><th>Metric</th><th>Budget</th><th>Note</th></tr></thead><tbody>" +
+			"<tr><td>Keystroke</td><td>&#x3C; 2 µs</td><td>fast</td></tr>" +
+			"<tr><td>Paint</td><td>≥ 99% / ≥ 85%</td><td>cached</td></tr>" +
+			"</tbody></table>",
+	);
+	assertStringIncludes(html, '<th class="docs-num">Budget</th>');
+	assertStringIncludes(html, "<th>Note</th>");
+	assertStringIncludes(html, "<td>Keystroke</td>");
+	assertEquals((html.match(/<td class="docs-num docs-fig">/g) ?? []).length, 2);
+});

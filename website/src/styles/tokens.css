@@ -44,6 +44,8 @@
 	--text: light-dark(var(--ink), var(--paper));
 	--text-muted: light-dark(#4d4762, #b9b3d3);
 	--line: light-dark(#dedaf2, #2e2940);
+	/* A boundary that has to be seen (an unselected control's edge): at least 3:1 on the page and on chips 0 to 3. */
+	--line-strong: light-dark(#7a7396, #7d76a0);
 	--accent: light-dark(var(--paint), var(--paint-on-dark));
 	--accent-text: light-dark(var(--paper), var(--ink));
 	--focus: light-dark(var(--paint), var(--paint-on-dark));

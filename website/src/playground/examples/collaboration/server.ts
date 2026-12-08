@@ -2,7 +2,7 @@ import { type CollabDoc, createEngine, type StarterKit } from "@canvist/collab";
 
 // The sync server from the collaboration guide, with presence added: who is
 // in each room and where their cursor is. It runs in this tab; the editors
-// on the right connect to it.
+// in Output connect to it.
 const engine = await createEngine();
 const rooms = new Map<
 	string,

@@ -1,4 +1,9 @@
-import { type Billing, estimate, plans } from "../data/plans.ts";
+import {
+	type Billing,
+	estimate,
+	plans,
+	SMALL_TEAM_DISCOUNT,
+} from "../data/plans.ts";
 
 /** The slider is logarithmic: position 0 is zero, 1000 is one million MADs. */
 const SLIDER_MAX = 1000;
@@ -131,18 +136,36 @@ export function mountPricing(scope: ParentNode): void {
 			// Nothing to pay has no billing period: it is simply free.
 			const free = best.total === 0;
 			totalOut.textContent = free ? "Free" : money(best.total);
-			const parts = free ? [] : [
-				`per month, ${
-					billing === "annual" ? "billed annually" : "billed monthly"
-				}`,
-			];
+			// An annual plan bills its base fee yearly and its overage every
+			// month (docs/src/cloud/billing.md), so say which part is which.
+			const factor = discounts.smallTeam ? 1 - SMALL_TEAM_DISCOUNT : 1;
+			const parts: string[] = [];
+			if (free) {
+				// Nothing to add: the total already says "Free".
+			} else if (billing === "annual" && best.overage > 0) {
+				const base = best.base * factor;
+				const overage = money(best.overage * factor);
+				parts.push(
+					base > 0
+						? `per month: ${
+							money(base)
+						} billed yearly + ${overage} overage billed monthly`
+						: `per month: ${overage} overage, billed monthly`,
+				);
+			} else {
+				parts.push(
+					`per month, ${
+						billing === "annual" ? "billed yearly" : "billed monthly"
+					}`,
+				);
+				if (best.overage > 0) {
+					parts.push(`includes ${money(best.overage * factor)} of overage`);
+				}
+			}
 			if (free && best.plan.id === "hobby") {
 				parts.push(
 					`up to ${count.format(best.plan.includedMads ?? 0)} MADs, no card`,
 				);
-			}
-			if (best.overage > 0) {
-				parts.push(`includes ${money(best.overage)} of overage`);
 			}
 			if (discounts.smallTeam && !free) {
 				parts.push("50% off for the first year");

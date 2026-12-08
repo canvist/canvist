@@ -11,6 +11,8 @@ const doc = {
 		{ text: "Paint", done: false },
 	],
 	quote: "Same file, same pixels.",
+	/* Only a tall phone screen has room for it (see `.doc__more`). */
+	more: "Started on the train, finished at a desk.",
 };
 ---
 
@@ -34,8 +36,7 @@ const doc = {
 							data-host={platform.id}
 							data-live={platform.status === "live" ? "" : undefined}
 						>
-							{platform.name}
-							<span class="visually-hidden">{platform.status === "live" ? ", runs today" : ", in preview"}</span>
+							{platform.name}<span class="visually-hidden">{platform.status === "live" ? ", runs today" : ", in preview"}</span>
 						</button>
 					))
 				}
@@ -87,6 +88,7 @@ const doc = {
 									{doc.items.map((item) => <li data-done={item.done ? "" : undefined}>{item.text}</li>)}
 								</ul>
 								<p class="doc__quote">{doc.quote}</p>
+								<p class="doc__more">{doc.more}</p>
 								<div class="doc__bar">
 									<b>B</b>
 									<span>H</span>
@@ -133,7 +135,7 @@ const doc = {
 		gap: var(--s-2);
 		min-height: 2.75rem;
 		padding: 0 var(--s-4);
-		border: 1px solid color-mix(in oklab, var(--chip-fg) 28%, transparent);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
 		background: transparent;
 		font-size: var(--t-small);
@@ -194,7 +196,7 @@ const doc = {
 		gap: var(--s-2);
 		min-height: 2.75rem;
 		padding: 0 var(--s-4);
-		border: 1px solid color-mix(in oklab, var(--chip-fg) 28%, transparent);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
 		background: transparent;
 		color: var(--chip-muted);
@@ -376,8 +378,24 @@ const doc = {
 		color: var(--text-muted);
 	}
 
-	.doc__bar {
+	.doc__bar,
+	.doc__more {
 		display: none;
+	}
+
+	/*
+	 * A phone screen big enough to read (desktop widths) would otherwise show
+	 * a third of a screen of nothing between the note and its bar: set the
+	 * note larger and let it run one line longer, as a real note would.
+	 */
+	@container (min-height: 22rem) {
+		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc {
+			font-size: clamp(0.5rem, min(8cqi, 4.6cqb), 1.5rem);
+		}
+
+		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__more {
+			display: block;
+		}
 	}
 
 	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__bar {

@@ -17,8 +17,10 @@ import {
  * runs only while the room is visible and repaints only when something
  * changed. The sentence plays `PASSES` times (once: under six seconds),
  * fading out between passes. Shortly after the edits merge, the name flags
- * fade, the carets dim and the space held for the flags closes, so the room
- * rests as a plain paragraph and nothing moves for long (WCAG 2.2.2).
+ * and carets fade out and the space held for the flags closes, so the room
+ * rests as a plain paragraph and nothing moves for long (WCAG 2.2.2). The
+ * layout hangs from the top: the title and the lines above the shared line
+ * never move, and only the lines below it close up.
  *
  * Name flags never cover text: they fade in once each caret has landed, the
  * shared line has two flags' height of clear space above it while they
@@ -97,9 +99,9 @@ const FADE_MS = 280;
 const FLAG_FADE_MS = 220;
 /** After the edits merge, the room waits this long, then comes to rest. */
 const REST_DELAY_MS = 1500;
-/** The rest: flags fade, carets dim to `RESTING_CARET`, the flag space closes. */
+/** The rest: flags and carets fade out, the flag space closes. */
 const REST_MS = 520;
-const RESTING_CARET = 0.35;
+const RESTING_CARET = 0;
 
 interface Caret {
 	actor: Actor;
@@ -259,8 +261,11 @@ export function mountTogether(root: HTMLElement): void {
 		// Clear space above the shared line for two levels of flags, so even a
 		// flag that rises above another sits between lines, never on text. It
 		// closes as the room comes to rest and the flags are gone.
-		const flagRoom = (2 * flagHeight + 7) * (1 - ease(rest));
-		const top = (height - LINES.length * lineHeight - flagRoom) / 2 + size;
+		const fullFlagRoom = 2 * flagHeight + 7;
+		const flagRoom = fullFlagRoom * (1 - ease(rest));
+		// Centred for the open room and then fixed, so closing the flag space
+		// moves only the lines below it, never the title.
+		const top = (height - LINES.length * lineHeight - fullFlagRoom) / 2 + size;
 		const lineY = (index: number) =>
 			top + index * lineHeight + (index >= SHARED_INDEX ? flagRoom : 0);
 

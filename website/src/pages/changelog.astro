@@ -33,7 +33,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 			) : (
 				<ol class="releases">
 					{releases.map((release) => (
-						<li class="chip release" data-chip="2" id={`v${release.data.version}`}>
+						<li class="chip release split" data-chip="2" id={`v${release.data.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
 									<a href={`#v${release.data.version}`}>{release.data.version}</a>
@@ -110,11 +110,12 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		list-style: none;
 	}
 
-	/* A release: its version on the left like a swatch label, its changes on the right. */
+	/*
+	 * A release on the shared 5:7 split: its version on the left like a swatch
+	 * label, its changes starting on the same line as every page's second column.
+	 */
 	.release {
-		display: grid;
-		grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-		gap: var(--s-5) var(--s-8);
+		row-gap: var(--s-5);
 	}
 
 	.release__head {
@@ -146,7 +147,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 
 	.release__body {
 		display: grid;
-		gap: var(--s-6);
+		gap: var(--s-7);
 		min-width: 0;
 	}
 
@@ -162,9 +163,10 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		color: var(--chip-fg);
 	}
 
+	/* More than a body line between entries, so each reads as its own block. */
 	.entries {
 		display: grid;
-		gap: var(--s-4);
+		gap: var(--s-6);
 		padding: 0;
 		margin: 0;
 		list-style: none;
@@ -172,7 +174,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 
 	.entry {
 		display: grid;
-		gap: var(--s-1);
+		gap: var(--s-2);
 		max-width: 54ch;
 	}
 
@@ -196,9 +198,4 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		font-weight: 600;
 	}
 
-	@media (max-width: 48rem) {
-		.release {
-			grid-template-columns: minmax(0, 1fr);
-		}
-	}
 </style>

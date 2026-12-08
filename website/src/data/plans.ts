@@ -45,6 +45,7 @@ export const plans: Plan[] = [
 		pitch: "A product with real users.",
 		features: [
 			"$2 per 1,000 MADs over",
+			"Conversions at $0.01 each",
 			"Warnings, never automatic upgrades",
 			"Free for OSI-licensed projects",
 		],
@@ -59,6 +60,7 @@ export const plans: Plan[] = [
 		pitch: "Collaboration at the centre of your app.",
 		features: [
 			"$1.50 per 1,000 MADs over",
+			"Conversions at $0.005 each",
 			"Warnings, never automatic upgrades",
 		],
 	},
@@ -68,7 +70,7 @@ export const plans: Plan[] = [
 		monthly: 2_000,
 		pitch: "Custom limits, contracts and support.",
 		features: [
-			"From $2,000 a\u00a0month, billed annually",
+			"Billed annually, under a contract",
 			"Custom MADs and negotiated overage",
 		],
 	},

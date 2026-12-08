@@ -41,6 +41,10 @@ const faqs = [
 		a: "Hobby has a hard cap. Past 1,000 documents in a month, sessions on new documents wait: people keep editing locally, and their work syncs once you upgrade or the month turns. Documents already active keep syncing, and the editor never goes read-only. Paid plans warn you and bill the overage per started 1,000. Nobody is moved to a bigger plan automatically.",
 	},
 	{
+		q: "How are conversions billed?",
+		a: 'Each call to Convert costs $0.01 on Builder and $0.005 on Scale, on the same monthly invoice as your documents. <a href="/docs/cloud/billing">How billing works</a>.',
+	},
+	{
 		q: "Do I need a plan to use the editor?",
 		a: "No. The editor, its server and every binding are free and in the public domain. Plans only pay for canvist running Sync, Convert and History for you.",
 	},
@@ -148,13 +152,13 @@ const faqs = [
 					<label><input type="checkbox" data-opt-osi /> <span><span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> project</span></label>
 					<label><input type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
 				</div>
-				<output class="calc__result" for="mads mads-range" data-calc-result>
+				<output class="calc__result" for="mads mads-range" aria-live="off" data-calc-result>
 					<span class="calc__plan" data-calc-plan>Scale</span>
 					<span class="calc__total" data-calc-total>$349</span>
 					<span class="calc__detail" data-calc-detail>per month</span>
 				</output>
 				<p class="visually-hidden" aria-live="polite" data-calc-announce></p>
-				<a class="btn calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
+				<a class="btn btn--ghost calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
 					<span data-calc-cta-label>{nextStep.scale.label} to Scale</span>
 					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
 						<path fill="currentColor" d={githubMark} />
@@ -215,12 +219,12 @@ const faqs = [
 		padding-block-end: var(--s-6);
 	}
 
+	/* One page-title step for every interior page (`--t-1`). */
 	.promise__title {
-		font-size: clamp(2.75rem, 4.8vw, 4.75rem);
+		font-size: var(--t-1);
 		line-height: 0.92;
-		max-width: 11ch;
-		font-weight: 800;
-		letter-spacing: -0.042em;
+		font-weight: 780;
+		letter-spacing: -0.035em;
 	}
 
 	.promise__body {
@@ -455,12 +459,22 @@ const faqs = [
 		align-items: start;
 	}
 
-	/* The title sizes to its column, so it breaks in two lines, not three. */
+	/*
+	 * The question stays in view while the panel beside it scrolls past, so
+	 * the left column never runs out into empty lilac.
+	 */
 	.calc__intro {
 		display: grid;
 		align-content: start;
+		align-self: start;
 		gap: var(--s-4);
-		container-type: inline-size;
+	}
+
+	@media (min-width: 64.0625rem) {
+		.calc__intro {
+			position: sticky;
+			top: var(--s-6);
+		}
 	}
 
 	.calc__intro p {
@@ -468,12 +482,12 @@ const faqs = [
 		color: var(--chip-muted);
 	}
 
+	/* The same step as every other h2 on the page, below the h1. */
 	.calc__title {
-		/* Below the page's h1 at every width, like every other heading here. */
-		font-size: clamp(2.375rem, min(13cqi, 6.2vw), 3rem);
-		max-width: 9ch;
-		line-height: 0.95;
-		letter-spacing: -0.04em;
+		font-size: var(--t-2);
+		max-width: 10ch;
+		line-height: 1;
+		letter-spacing: -0.03em;
 	}
 
 	.calc__panel {
@@ -503,7 +517,7 @@ const faqs = [
 		min-height: 2.75rem;
 		padding: 0 var(--s-3);
 		border: 2px solid currentColor;
-		border-radius: var(--r-1);
+		border-radius: var(--r-2);
 		background: transparent;
 		font-family: var(--font-mono);
 		font-variant-numeric: tabular-nums;
@@ -595,7 +609,10 @@ const faqs = [
 		font-size: var(--t-small);
 	}
 
-	/* The next step for the plan the calculator picked; pricing.ts keeps it in step. */
+	/*
+	 * The next step for the plan the calculator picked; pricing.ts keeps it in
+	 * step. Outlined, so it never stacks a second Paint shape under the result.
+	 */
 	.calc__cta {
 		justify-self: start;
 	}

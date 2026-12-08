@@ -62,7 +62,7 @@ await connection.whenSynced();`,
 		name: "Convert",
 		tagline: "Every document format, one HTTP call away.",
 		summary:
-			"A REST API that converts between canvist JSON, Markdown, HTML and plain text. DOCX and PDF come later.",
+			"A REST API that converts between ProseMirror and TipTap JSON, Markdown, HTML and plain text, with the schema the editor uses. DOCX and PDF come later.",
 		status: "building",
 		statusText: "Early access",
 		does: [
@@ -71,13 +71,12 @@ await connection.whenSynced();`,
 		],
 		selfHost: "Run the exact conversion binary canvist runs, next to your app.",
 		example: {
-			label: "Markdown to canvist JSON (provisional API)",
+			label: "Markdown to canvist JSON",
 			lang: "bash",
-			code: `curl https://convert.canvist.example/v1/convert \\
-  -H "Authorization: Bearer $CANVIST_KEY" \\
-  -H "Content-Type: text/markdown" \\
-  -H "Accept: application/vnd.canvist+json" \\
-  --data-binary @launch-plan.md`,
+			code: `curl -X POST https://CONVERT_HOST/v1/convert \\
+  -H "Authorization: Bearer $CANVIST_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "from": "markdown", "to": "json", "input": "Hello **world**" }'`,
 		},
 	},
 	{
@@ -85,13 +84,12 @@ await connection.whenSynced();`,
 		name: "History",
 		tagline: "Every version of every document, kept.",
 		summary:
-			"Snapshots, named versions, diffs and restore for documents on Sync. Scrub back through a document’s life and bring any moment back.",
+			"Snapshots, named versions and restore for documents on Sync. Scrub back through a document’s life and bring any moment back.",
 		status: "next",
 		statusText: "Next",
 		does: [
 			"Takes snapshots of each document",
 			"Names the versions you want to keep",
-			"Diffs any two versions",
 			"Restores any version",
 		],
 		selfHost:

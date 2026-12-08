@@ -201,10 +201,11 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		max-width: 13ch;
 	}
 
+	/* 37ch keeps the lede to three lines on laptops (with a margin for font rounding), so the buttons stay in the first screen. */
 	.hero__lede {
 		font-size: var(--t-3);
 		line-height: 1.42;
-		max-width: 34ch;
+		max-width: 37ch;
 	}
 
 	/* Two buttons of one width, side by side, or stacked full width on phones. */

@@ -32,32 +32,34 @@ const githubMark =
 <Base title={`canvist ${service.name}`} description={`canvist ${service.name}: ${service.summary}`} preloadMono>
 	<div class="deck service">
 		<section class="chip service__hero split" data-chip={index + 1} aria-labelledby="service-title">
+			<header class="service__head">
+				<div class="service__crumb-row">
+					<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
+					<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
+						<span class="visually-hidden">Status:</span>
+						{service.statusText}
+					</span>
+				</div>
+				<h1 id="service-title" class="service__title">{service.name}</h1>
+			</header>
 			<div class="service__lead">
-			<div class="service__crumb-row">
-				<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
-				<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
-					<span class="visually-hidden">Status:</span>
-					{service.statusText}
-				</span>
-			</div>
-			<h1 id="service-title" class="service__title">{service.name}</h1>
-			<p class="service__tagline">{service.tagline}</p>
-			<p class="service__summary">{service.summary}</p>
-			<div class="service__actions">
-				{
-					earlyAccess && (
-						<a class="btn" href={earlyAccess} aria-label={`Ask for early access to ${service.name} on GitHub`} data-capture={`service: ${service.id} early access`}>
-							Ask for early access
-							<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-								<path fill="currentColor" d={githubMark} />
-							</svg>
-						</a>
-					)
-				}
-				<a class:list={["btn", { "btn--ghost": earlyAccess }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
-				<a class="service__pricing" href="/pricing" data-astro-prefetch>Preview pricing</a>
-			</div>
-			{!docs.published && <p class="service__note">The canvist Cloud docs are being written alongside the service.</p>}
+				<p class="service__tagline">{service.tagline}</p>
+				<p class="service__summary">{service.summary}</p>
+				<div class="service__actions">
+					{
+						earlyAccess && (
+							<a class="btn" href={earlyAccess} aria-label={`Ask for early access to ${service.name} on GitHub`} data-capture={`service: ${service.id} early access`}>
+								Ask for early access
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+									<path fill="currentColor" d={githubMark} />
+								</svg>
+							</a>
+						)
+					}
+					<a class:list={["btn", { "btn--ghost": earlyAccess }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
+					<a class="service__pricing" href="/pricing" data-astro-prefetch>Preview pricing</a>
+				</div>
+				{!docs.published && <p class="service__note">{service.name}’s own docs come when it ships; the Cloud overview says where it stands.</p>}
 			</div>
 
 			<figure class="service__example">
@@ -81,6 +83,7 @@ const githubMark =
 			</ul>
 		</section>
 
+		{service.status !== "next" && (
 		<section class="chip selfhost" data-chip="4" aria-labelledby="selfhost-title">
 			<h2 id="selfhost-title" class="selfhost__title">Self-host the exact binary we run.</h2>
 			<p class="selfhost__body">
@@ -91,6 +94,7 @@ const githubMark =
 				<a href={GITHUB_URL}>Source on GitHub</a>
 			</p>
 		</section>
+		)}
 
 		<nav class="service__others" aria-label="Other services">
 			{
@@ -120,13 +124,29 @@ const githubMark =
 	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	/* The shared 5:7 split: the pitch on the left, the code it takes on the right. */
+	/*
+	 * The breadcrumb and the name span the chip; below them the pitch and the
+	 * code it takes start on one row, so the primary button sits in the first
+	 * screen on a laptop and the right column has no empty quadrant.
+	 */
 	.service__hero {
-		align-items: end;
+		align-items: start;
+	}
+
+	.service__head {
+		grid-column: 1 / -1;
+		display: grid;
+		gap: var(--s-4);
 	}
 
 	.service__lead {
 		display: grid;
-		gap: var(--s-5);
+		align-content: start;
+		gap: var(--s-4);
+	}
+
+	.service__actions {
+		margin-top: var(--s-2);
 	}
 
 	.service__crumb-row {
@@ -146,26 +166,28 @@ const githubMark =
 		color: var(--chip-fg);
 	}
 
+	/* One page-title step for every interior page (`--t-1`). */
 	.service__title {
-		font-size: var(--t-mega);
-		line-height: 0.85;
-		font-weight: 800;
-		letter-spacing: -0.042em;
+		font-size: var(--t-1);
+		line-height: 0.95;
+		font-weight: 780;
+		letter-spacing: -0.035em;
 	}
 
 	.service__tagline {
-		font-size: var(--t-2);
-		line-height: 1.1;
+		font-size: var(--t-3);
+		line-height: 1.3;
 		font-weight: 680;
-		letter-spacing: -0.02em;
-		max-width: 22ch;
+		letter-spacing: -0.01em;
+		max-width: 30ch;
 	}
 
-	/* About 50 characters a line, so the last line never ends on one word. */
+	/* Body size under the tagline, so the pitch reads as headline then detail. */
 	.service__summary {
-		font-size: var(--t-3);
-		line-height: 1.4;
-		max-width: 30em;
+		font-size: var(--t-body);
+		line-height: var(--lh-body);
+		max-width: 38em;
+		color: var(--chip-muted);
 		text-wrap: pretty;
 	}
 
@@ -222,11 +244,13 @@ const githubMark =
 		text-wrap: balance;
 	}
 
+	/* The marker runs the full height of its item, however many lines it takes. */
 	.service__does li::before {
 		content: "";
 		width: 3px;
-		height: 1.15em;
-		margin-top: 0.15em;
+		height: auto;
+		align-self: stretch;
+		margin-block: 0.2em;
 		border-radius: 2px;
 		background: var(--accent);
 	}
@@ -335,10 +359,6 @@ const githubMark =
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	.service__others a:hover {
-		transform: translateY(-4px);
-	}
-
 	.service__other-head {
 		display: flex;
 		flex-wrap: wrap;
@@ -362,8 +382,15 @@ const githubMark =
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	.service__others a:hover .service__other-arrow {
-		transform: translateX(0.25rem);
+	/* Hover lifts only where a pointer hovers, so a tap never leaves a card raised. */
+	@media (hover: hover) and (pointer: fine) {
+		.service__others a:hover {
+			transform: translateY(-4px);
+		}
+
+		.service__others a:hover .service__other-arrow {
+			transform: translateX(0.25rem);
+		}
 	}
 
 	.service__other-name {

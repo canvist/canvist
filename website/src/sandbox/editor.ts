@@ -142,6 +142,12 @@ const theme = EditorView.theme({
 	"&.cm-focused .cm-activeLine": {
 		backgroundColor: "color-mix(in oklab, var(--accent) 6%, transparent)",
 	},
+	// A wrapped line hangs: its continuation sits 2ch in, so it never reads
+	// as a new statement.
+	".cm-lineWrapping > .cm-line": {
+		paddingLeft: "calc(6px + 2ch)",
+		textIndent: "-2ch",
+	},
 	".cm-line.cm-error-line": {
 		backgroundColor: "color-mix(in oklab, var(--error) 14%, transparent)",
 	},

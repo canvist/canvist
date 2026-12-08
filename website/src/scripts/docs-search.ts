@@ -115,6 +115,46 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
+		match: /^(plugins?|extensions?)$/i,
+		hit: {
+			title: "Extensions",
+			section: undefined,
+			url: "/docs/concepts/extensions",
+			excerpt:
+				"Every feature is an extension: how they shape your editor, so you register exactly the features your app needs.",
+		},
+	},
+	{
+		match: /^(mobile|ios|iphone|ipad|android)/i,
+		hit: {
+			title: "Pick your platform",
+			section: undefined,
+			url: "/docs/quick-start",
+			excerpt:
+				"iOS, Android, Flutter, React Native and the rest: see what works on each today, and open its quick start.",
+		},
+	},
+	{
+		match: /^(ime|input method|composition|preedit)/i,
+		hit: {
+			title: "Text input on the web",
+			section: "Composition, the clipboard, and drops",
+			url: "/docs/guides/web-input#composition-the-clipboard-and-drops",
+			excerpt:
+				"Japanese, Chinese and Korean input methods compose in place, and key bindings wait until the composition ends.",
+		},
+	},
+	{
+		match: /^(dictat|speech|voice)/i,
+		hit: {
+			title: "Dictation",
+			section: undefined,
+			url: "/docs/guides/dictation",
+			excerpt:
+				"Let people talk into the editor: run the dictation relay, give your app tokens, and dictate from iOS and Android.",
+		},
+	},
+	{
 		match: /^(undo|redo)/i,
 		hit: {
 			title: "Extensions",
@@ -350,6 +390,14 @@ export function mountDocsSearch(): void {
 	dialog.addEventListener("close", () => {
 		for (const trigger of triggers) {
 			trigger.setAttribute("aria-expanded", "false");
+		}
+		// Opened on arrival (from `/docs#search`), the dialog had no opener to
+		// hand focus back to; give it to the search button the reader can see.
+		if (
+			document.activeElement === document.body ||
+			document.activeElement === null
+		) {
+			[...triggers].find((trigger) => trigger.checkVisibility())?.focus();
 		}
 	});
 	// A click on the dialog itself (not its panel) is a click on the backdrop.

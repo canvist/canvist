@@ -71,8 +71,11 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 		margin-left: auto;
 	}
 
+	/* Wraps rather than running off the screen when text is set very large. */
 	.site-header__nav ul {
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: var(--s-1);
 		padding: 0;
 		list-style: none;
@@ -127,6 +130,10 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 			order: 3;
 			width: 100%;
 			margin-inline-start: calc(-1 * var(--nav-pad));
+		}
+
+		.site-header__nav ul {
+			justify-content: flex-start;
 		}
 
 		.site-header__nav a {

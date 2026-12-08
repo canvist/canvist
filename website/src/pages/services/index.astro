@@ -1,6 +1,12 @@
 ---
 import { services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
+import { GITHUB_URL } from "../../lib/brand.ts";
+
+/** Early-access projects are set up by hand, from an issue (docs/src/cloud/readme.md). */
+const earlyAccess = `${GITHUB_URL}/issues/new?title=${encodeURIComponent("Early access: canvist Cloud")}`;
+const githubMark =
+	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
 ---
 
 <Base
@@ -28,17 +34,19 @@ import Base from "../../layouts/Base.astro";
 			{
 				services.map((service, index) => (
 					<li>
-						<a class="chip" data-chip={index + 1} href={`/services/${service.id}`} data-astro-prefetch>
-							<span class="list__name">{service.name}</span>
-							<span class="list__tagline">{service.tagline}</span>
-							<span class="list__end">
-								<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
-									<span class="visually-hidden">Status:</span>
-									{service.statusText}
+						<a class="chip split" data-chip={index + 1} href={`/services/${service.id}`} data-astro-prefetch>
+							<h2 class="list__name">{service.name}</h2>
+							<span class="list__body">
+								<span class="list__tagline">{service.tagline}</span>
+								<span class="list__end">
+									<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
+										<span class="visually-hidden">Status:</span>
+										{service.statusText}
+									</span>
+									<svg class="list__arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+										<path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+									</svg>
 								</span>
-								<svg class="list__arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-									<path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-								</svg>
 							</span>
 						</a>
 					</li>
@@ -46,10 +54,16 @@ import Base from "../../layouts/Base.astro";
 			}
 		</ol>
 		<section class="chip next" data-chip="4" aria-labelledby="next-title">
-			<h2 id="next-title" class="next__title">Price it, or run it yourself.</h2>
+			<h2 id="next-title" class="next__title">Try it, price it, or run it yourself.</h2>
 			<div class="next__actions">
-				<a class="btn next__primary" href="/pricing" data-astro-prefetch>See preview pricing</a>
-				<a class="btn btn--ghost" href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
+				<a class="btn next__primary" href={earlyAccess} aria-label="Ask for early access on GitHub" data-capture="services: early access">
+					Ask for early access
+					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+						<path fill="currentColor" d={githubMark} />
+					</svg>
+				</a>
+				<a class="btn btn--ghost" href="/pricing" data-astro-prefetch>See preview pricing</a>
+				<a class="next__link" href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
 			</div>
 		</section>
 	</div>
@@ -64,12 +78,13 @@ import Base from "../../layouts/Base.astro";
 		gap: var(--s-5);
 	}
 
+	/* One page-title step for every interior page (`--t-1`). */
 	.intro__title {
-		font-size: var(--t-mega);
-		line-height: 0.86;
-		font-weight: 800;
-		letter-spacing: -0.042em;
-		max-width: 11ch;
+		font-size: var(--t-1);
+		line-height: 0.95;
+		font-weight: 780;
+		letter-spacing: -0.035em;
+		max-width: 13ch;
 	}
 
 	.intro__body {
@@ -109,26 +124,29 @@ import Base from "../../layouts/Base.astro";
 		list-style: none;
 	}
 
-	/* A fixed status column, so every tagline starts on the same line. */
+	/*
+	 * On the shared 5:7 split, so every tagline starts on the same line as the
+	 * second column of every other page; the status and an arrow end the row.
+	 */
 	.list a {
-		display: grid;
-		grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) 9.5rem;
-		gap: var(--s-4) var(--s-6);
 		align-items: center;
 		padding: var(--s-6) var(--chip-pad);
+		row-gap: var(--s-3);
 		text-decoration: none;
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	.list a:hover {
-		transform: translateX(0.5rem);
-	}
-
-	/* The status and an arrow share a fixed column, so every tagline lines up. */
-	.list__end {
+	.list__body {
 		display: flex;
 		align-items: center;
-		justify-content: flex-end;
+		justify-content: space-between;
+		gap: var(--s-4) var(--s-6);
+	}
+
+	.list__end {
+		display: flex;
+		flex: none;
+		align-items: center;
 		gap: var(--s-4);
 	}
 
@@ -139,40 +157,60 @@ import Base from "../../layouts/Base.astro";
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	.list a:hover .list__arrow {
-		transform: translateX(0.25rem);
+	/* Hover moves only where a pointer hovers, so a tap never leaves a row shifted. */
+	@media (hover: hover) and (pointer: fine) {
+		.list a:hover {
+			transform: translateX(0.5rem);
+		}
+
+		.list a:hover .list__arrow {
+			transform: translateX(0.25rem);
+		}
 	}
 
 	.list__name {
 		font-size: var(--t-1);
+		line-height: 1;
 		font-weight: 800;
 		letter-spacing: -0.04em;
-		line-height: 1;
 	}
 
 	.list__tagline {
 		font-size: var(--t-3);
 		line-height: 1.3;
+		text-wrap: balance;
 	}
 
+	/* Buttons under the title, as on the landing page's last chip. */
 	.next {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		align-items: center;
-		gap: var(--s-5) var(--s-6);
+		display: grid;
+		gap: var(--s-5);
 	}
 
 	.next__title {
 		font-size: var(--t-2);
 		letter-spacing: -0.03em;
-		max-width: 18ch;
+		max-width: 24ch;
 	}
 
 	.next__actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--s-3);
+		align-items: center;
+		gap: var(--s-3) var(--s-4);
+	}
+
+	.next__actions svg {
+		width: 1rem;
+		height: 1rem;
+	}
+
+	.next__link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		font-size: var(--t-small);
+		font-weight: 650;
 	}
 
 	/* On Paint, the primary button is Paper, as on the landing page's last chip. */
@@ -181,14 +219,9 @@ import Base from "../../layouts/Base.astro";
 		--btn-fg: var(--paint);
 	}
 
-	@media (max-width: 56rem) {
-		.list a {
-			grid-template-columns: minmax(0, 1fr) auto;
-		}
-
-		.list__tagline {
-			grid-column: 1 / -1;
-			order: 3;
+	@media (max-width: 30rem) {
+		.list__body {
+			flex-wrap: wrap;
 		}
 	}
 </style>
