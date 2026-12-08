@@ -23,14 +23,14 @@ const current = (href: string) => path === href ? "page" : path.startsWith(`${hr
 			{
 				links.map((link) => (
 					<li>
-						<a href={link.href} aria-current={current(link.href)} data-astro-prefetch>
+						<a class="pill-link" href={link.href} aria-current={current(link.href)} data-astro-prefetch>
 							{link.label}
 						</a>
 					</li>
 				))
 			}
 			<li>
-				<a href={GITHUB_URL} class="site-header__gh">
+				<a href={GITHUB_URL} class="site-header__gh pill-link">
 					<svg viewBox="0 0 16 16" aria-hidden="true" width="18" height="18">
 						<path
 							fill="currentColor"
@@ -96,7 +96,9 @@ const current = (href: string) => path === href ? "page" : path.startsWith(`${hr
 		font-weight: var(--w-label);
 		font-size: var(--t-small);
 		text-decoration: none;
-		transition: background-color var(--dur-1) var(--ease-out);
+		transition:
+			background-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
 	}
 
 	/* In em, so the mark grows with the text (it is the whole link on a phone). */

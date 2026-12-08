@@ -81,7 +81,7 @@ model.view.editor.load(DocFormat.JSON, json)
 
 ## 5. Collaborate
 
-Editors are native CRDT peers. Share one document, join it from another editor, and send each editor's updates to the other over whatever transport you use:
+Editors are native CRDT peers (Yjs peers in 0.2.2; see [Which release has native sync](../guides/collaboration.md#which-release-has-native-sync)). Share one document, join it from another editor, and send each editor's updates to the other over whatever transport you use:
 
 ```kotlin
 alice.editor.share(1uL)

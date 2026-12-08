@@ -5,13 +5,13 @@
  */
 ---
 
-<button class="docs-search-open" type="button" aria-haspopup="dialog" aria-controls="docs-search" data-docs-search-open>
+<button class="docs-search-open" type="button" aria-haspopup="dialog" aria-controls="docs-search" aria-keyshortcuts="Control+K Meta+K" data-docs-search-open>
 	<svg class="docs-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
 		<circle cx="8.5" cy="8.5" r="5.75" fill="none" stroke="currentColor" stroke-width="1.75"></circle>
 		<path d="m13 13 4.25 4.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
 	</svg>
 	<span class="docs-search-open__label">Search<span class="docs-search-open__more"> docs</span></span>
-	<kbd class="docs-search-open__kbd" data-docs-kbd>Ctrl K</kbd>
+	<kbd class="docs-search-open__kbd" aria-hidden="true" data-docs-kbd>Ctrl K</kbd>
 </button>
 
 <dialog id="docs-search" class="docs-search" aria-labelledby="docs-search-label">
@@ -67,7 +67,7 @@
 </style>
 
 <script>
-	import { mountDocsSearch } from "../../scripts/docs-search.ts";
+	import { mountDocsSearchOpener } from "../../scripts/docs-search-open.ts";
 
-	mountDocsSearch();
+	mountDocsSearchOpener();
 </script>

@@ -114,7 +114,7 @@ CanvistController open(Engine engine, String? saved, void Function(String) save)
 
 ## 4. Collaborate
 
-A controller's document is a native CRDT peer. Share it, send what it produces to your provider, and apply what arrives through the controller so the editor repaints:
+A controller's document is a native CRDT peer (a Yjs peer in 0.2.2 on pub.dev; see [Which release has native sync](../guides/collaboration.md#which-release-has-native-sync)). Share it, send what it produces to your provider, and apply what arrives through the controller so the editor repaints:
 
 ```dart no_run
 import 'dart:typed_data';

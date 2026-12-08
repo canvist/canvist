@@ -190,6 +190,7 @@
 
 	/* Motion */
 	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	/* The CSS paint fallback's stroke only: matched to the Rive stroke's curve. */
 	--ease-paint: cubic-bezier(0.65, 0, 0.35, 1);
 	/* The one easing for arrivals: fast, then a long wet settle. */
 	--ease-wet: cubic-bezier(0.16, 1, 0.3, 1);
@@ -199,6 +200,12 @@
 	/* Arrivals: a chip settling, a frame crossfading in. */
 	--dur-3: 600ms;
 	--dur-4: 900ms;
+	/* The authored moment (hero only): the stroke, the caret's blink, the fan. */
+	--dur-paint: 1.4s;
+	--dur-blink: 1s;
+	--dur-fan: 1.2s;
+	/* How long the caret waits for Rive before the CSS stroke starts by itself. */
+	--paint-wait: 2.8s;
 }
 
 :root[data-theme="light"] {

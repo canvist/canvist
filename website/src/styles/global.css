@@ -187,11 +187,15 @@ pre {
 }
 
 @media (hover: none) {
-	:where(.btn, button, [role="tab"], summary, a.chip, .card-link, .docs-pager__link) {
+	:where(.btn, button, [role="tab"], summary, a.chip, .card-link, .docs-pager__link, .pill-link) {
 		transition: transform var(--dur-1) var(--ease-out);
 	}
 
-	:where(.btn, button, [role="tab"], summary):active {
+	/*
+	 * A link drawn as a pill (the header nav, current section included)
+	 * presses like a button.
+	 */
+	:where(.btn, button, [role="tab"], summary, .pill-link):active {
 		transform: scale(0.97);
 	}
 
@@ -206,13 +210,24 @@ pre {
 
 	/*
 	 * Plain links have no pill to press, so they dim (opacity only) under the
-	 * finger and ease back on release.
+	 * finger and ease back on release. Components give links their own
+	 * transition lists (colour, underline), which would drop opacity and make
+	 * the dim snap, so on touch this one list wins (`!important`). It names
+	 * every property a link here eases; reduced motion still zeroes it.
 	 */
-	:where(a:not(.btn, .chip, .card-link, .docs-pager__link)) {
-		transition: opacity var(--dur-1) var(--ease-out);
+	:where(a:not(.btn, .chip, .card-link, .docs-pager__link, .pill-link, .status)) {
+		transition:
+			opacity var(--dur-1) var(--ease-out),
+			color var(--dur-1) var(--ease-out),
+			background-color var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			text-decoration-color var(--dur-1) var(--ease-out),
+			box-shadow var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out),
+			translate var(--dur-1) var(--ease-out) !important;
 	}
 
-	:where(a:not(.btn, .chip, .card-link, .docs-pager__link)):active {
+	:where(a:not(.btn, .chip, .card-link, .docs-pager__link, .pill-link, .status)):active {
 		opacity: 0.6;
 	}
 }

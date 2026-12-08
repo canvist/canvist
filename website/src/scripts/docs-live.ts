@@ -72,7 +72,9 @@ function markupBefore(frame: HTMLElement): string | undefined {
 		node !== null;
 		node = node.previousElementSibling
 	) {
-		if (/^H[1-4]$/.test(node.tagName)) return undefined;
+		if (/^H[1-4]$/.test(node.tagName) || node.matches(".docs-h")) {
+			return undefined;
+		}
 		const html = node.matches(".docs-code")
 			? node.querySelector<HTMLElement>('pre[data-language="html"]')
 			: null;

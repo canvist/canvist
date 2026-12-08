@@ -78,18 +78,28 @@ const githubMark =
 				{!docs.published && <p class="service__note">{service.name}’s own docs come when it ships; the Cloud overview says where it stands.</p>}
 			</div>
 
-			<figure class="service__example">
-				<figcaption>
-					<span class="service__lang" aria-hidden="true">{language}</span>
-					<span class="service__caption">{service.example.label}</span>
-				</figcaption>
-				<Code
-					code={service.example.code}
-					lang={service.example.lang}
-					themes={{ light: canvistLight, dark: canvistDark }}
-					defaultColor={false}
-				/>
-			</figure>
+			<div class="service__sample">
+				<figure class="service__example">
+					<figcaption>
+						<span class="service__lang" aria-hidden="true">{language}</span>
+						<span class="service__caption">{service.example.label}</span>
+					</figcaption>
+					{/* Outside the caption, so the figure's name stays the sample's label; shown once the clipboard is reachable. */}
+					<span class="service__tools">
+						<button type="button" class="service__copy" data-service-copy hidden>
+							<span data-word>Copy</span><span class="visually-hidden"> {language} code</span>
+						</button>
+						<span class="visually-hidden" role="status" data-copy-status></span>
+					</span>
+					<Code
+						code={service.example.code}
+						lang={service.example.lang}
+						themes={{ light: canvistLight, dark: canvistDark }}
+						defaultColor={false}
+					/>
+				</figure>
+				{service.example.note && <p class="service__sample-note">{service.example.note}</p>}
+			</div>
 		</section>
 
 		<section class="beat service__body split" aria-labelledby="does-title">
@@ -100,15 +110,17 @@ const githubMark =
 		</section>
 
 		{service.status !== "next" && (
-		<section class="chip selfhost" data-chip="4" aria-labelledby="selfhost-title">
+		<section class="chip selfhost split" data-chip="4" aria-labelledby="selfhost-title">
 			<h2 id="selfhost-title" class="selfhost__title">Self-host the server we run.</h2>
-			<p class="selfhost__body">
-				{service.selfHost} canvist charges for operating the service, never for the code: the server is public domain like the editor.
-			</p>
-			<p class="selfhost__links">
-				<a href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
-				<a href={`${GITHUB_URL}/tree/main/services/cloud`}>Source on GitHub</a>
-			</p>
+			<div class="selfhost__text">
+				<p class="selfhost__body">
+					{service.selfHost} canvist charges for operating the service, never for the code: the server is public domain like the editor.
+				</p>
+				<p class="selfhost__links">
+					<a href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
+					<a href={`${GITHUB_URL}/tree/main/services/cloud`}>Source on GitHub</a>
+				</p>
+			</div>
 		</section>
 		)}
 
@@ -135,6 +147,33 @@ const githubMark =
 		</nav>
 	</div>
 </Base>
+
+<script is:inline>
+	// The sample's Copy pill, as in the docs: "Copy" is shown, the language is read with it.
+	for (const button of document.querySelectorAll("[data-service-copy]")) {
+		if (!navigator.clipboard) continue;
+		const word = button.querySelector("[data-word]");
+		const status = button.parentElement.querySelector("[data-copy-status]");
+		const pre = button.closest("figure").querySelector("pre");
+		let reset;
+		button.hidden = false;
+		button.addEventListener("click", async () => {
+			let copied = true;
+			try {
+				await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
+			} catch {
+				copied = false;
+			}
+			word.textContent = copied ? "Copied" : "Copy failed";
+			status.textContent = copied ? "Code copied to clipboard" : "Could not copy the code";
+			clearTimeout(reset);
+			reset = setTimeout(() => {
+				word.textContent = "Copy";
+				status.textContent = "";
+			}, 1600);
+		});
+	}
+</script>
 
 <style>
 	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
@@ -306,8 +345,24 @@ const githubMark =
 	 * header bar (what it does on the left, the language on the right), then
 	 * the code on the docs' system: the brand theme, 0.875rem on 1.6.
 	 */
+	.service__sample {
+		display: grid;
+		align-content: start;
+		gap: var(--s-3);
+	}
+
+	.service__sample-note {
+		font-size: var(--t-small);
+		line-height: 1.5;
+		color: var(--chip-muted);
+		max-width: 52ch;
+		text-wrap: pretty;
+	}
+
+	/* The caption and the Copy pill share the bar; the code spans below. */
 	.service__example {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
 		border: 1px solid var(--line);
 		border-radius: var(--r-2);
 		background: var(--raised);
@@ -317,11 +372,12 @@ const githubMark =
 
 	/* As in the docs: the language leads the bar, then what the sample does. */
 	.service__example figcaption {
+		grid-row: 1;
 		display: flex;
 		align-items: center;
 		gap: var(--s-2);
-		min-height: 2.25rem;
-		padding: var(--s-1) var(--s-5);
+		min-height: 2.75rem;
+		padding: 6px var(--s-5);
 		border-bottom: 1px solid var(--line);
 		font-size: var(--t-micro);
 		font-weight: var(--w-label);
@@ -343,7 +399,45 @@ const githubMark =
 		margin-inline-end: var(--s-2);
 	}
 
+	/* The pill's label ends as far from the edge as the language starts. */
+	.service__tools {
+		grid-row: 1;
+		grid-column: 2;
+		display: flex;
+		align-items: center;
+		padding: 6px calc(var(--s-5) - var(--s-3)) 6px 0;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.service__copy {
+		min-height: 2rem;
+		min-width: 4.5rem;
+		padding: 0 var(--s-3);
+		border: 1px solid var(--line-strong);
+		border-radius: 999px;
+		background: var(--raised);
+		color: var(--text-muted);
+		font: inherit;
+		font-size: var(--t-micro);
+		font-weight: var(--w-label);
+		cursor: pointer;
+		transition: color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.service__copy:hover {
+			color: var(--accent);
+		}
+	}
+
+	@media (pointer: coarse) {
+		.service__copy {
+			min-height: 2.75rem;
+		}
+	}
+
 	.service__example :global(.astro-code) {
+		grid-column: 1 / -1;
 		padding: var(--s-4) var(--s-5);
 		/* The docs' scroll shadows: a soft edge on the side with more code. */
 		--code-bg: var(--raised);
@@ -375,8 +469,18 @@ const githubMark =
 		font-size: inherit;
 	}
 
-	/* Paint in both themes, so the page never flips to a pale slab in dark mode. */
+	/*
+	 * Paint in both themes, so the page never flips to a pale slab in dark
+	 * mode. On the shared 5:7 split like FreeForever and the landing CTA: the
+	 * title on the left, its reason and links on the 656 line, both ending on
+	 * one baseline. Stacked, they sit closer.
+	 */
 	.selfhost {
+		align-items: end;
+		row-gap: var(--s-4);
+	}
+
+	.selfhost__text {
 		display: grid;
 		gap: var(--s-4);
 	}
@@ -385,7 +489,8 @@ const githubMark =
 	.selfhost__title {
 		font-size: var(--t-2);
 		letter-spacing: -0.03em;
-		max-width: 20ch;
+		max-width: 12ch;
+		text-wrap: balance;
 	}
 
 	/* About 50 characters a line, like the other display-size ledes. */

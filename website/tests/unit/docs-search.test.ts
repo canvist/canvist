@@ -6,6 +6,7 @@ import {
 	hasWordMatch,
 	MAX_HITS,
 	noMatchStatus,
+	relevantHits,
 	statusFor,
 	withBestBet,
 } from "../../src/components/docs/search-results.ts";
@@ -243,4 +244,55 @@ Deno.test("a search with no match offers the platform picker", () => {
 		"Nothing in the docs mentions “zzqx”. Start from Pick your platform, or try another word.",
 	);
 	assertEquals(FALLBACK_HIT.url, "/docs/quick-start");
+});
+
+Deno.test("a loose match that shares only a prefix with a search word is not a result", () => {
+	const hit = (title: string, excerpt: string) => ({
+		title,
+		section: undefined,
+		url: `/docs/${title.toLowerCase().replace(/\W+/g, "-")}`,
+		excerpt,
+	});
+	const cloud = hit(
+		"canvist Cloud",
+		"<mark>Get</mark> started with an API key",
+	);
+	const maths = hit("Extension catalogue", "A <mark>price</mark> of x²");
+	const access = hit("canvist Cloud", "API <mark>access</mark> for your team");
+	const web = hit("Web API", "Read it with <mark>getHTML</mark>()");
+	assertEquals(relevantHits("getHTML", [cloud, web]), [web]);
+	assertEquals(relevantHits("pricing", [maths]), []);
+	assertEquals(relevantHits("accessibility", [access]), []);
+	// Forms of one word still count.
+	const collab = hit("Collaboration", "Two people <mark>collaborate</mark>");
+	assertEquals(relevantHits("collaborating", [collab]), [collab]);
+	assertEquals(relevantHits("saves", [hit("Save", "")]).length, 1);
+});
+
+Deno.test("colab, roadmap and getting started have a best bet", () => {
+	const url = (term: string) => bestBetFor(term)?.url;
+	assertEquals(url("colab"), "/docs/guides/collaboration");
+	assertEquals(url("collab"), "/docs/guides/collaboration");
+	assertEquals(
+		url("roadmap"),
+		"/docs/extensions/parity#how-to-read-the-status",
+	);
+	assertEquals(
+		url("what's next"),
+		"/docs/extensions/parity#how-to-read-the-status",
+	);
+	assertEquals(url("getting started"), "/docs/quick-start");
+	assertEquals(url("get started"), "/docs/quick-start");
+});
+
+Deno.test("a short search word needs four letters in common", () => {
+	const hit = (excerpt: string) => ({
+		title: "Extension catalogue",
+		section: undefined,
+		url: "/docs/extensions",
+		excerpt,
+	});
+	assertEquals(relevantHits("colab", [hit("A <mark>column</mark>")]), []);
+	assertEquals(relevantHits("run", [hit("<mark>Run</mark> it")]).length, 1);
+	assertEquals(relevantHits("undo", [hit("<mark>Undo</mark> it")]).length, 1);
 });

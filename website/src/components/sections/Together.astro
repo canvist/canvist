@@ -3,6 +3,13 @@
 
 <section class="beat together" id="together" aria-labelledby="together-title">
 	<div class="chip-inner split split--rev split--late together__grid">
+		<div class="together__copy beat-copy">
+			<h2 id="together-title" class="section-title">Write together.</h2>
+			<p class="lede beat-muted">
+				Every editor is a peer in canvist’s own CRDT, so edits merge in any order. Everyone’s caret stays exactly where they left it, even while others type in front of it.
+			</p>
+		</div>
+
 		<figure class="room" data-together>
 			<canvas
 				class="room__canvas"
@@ -16,17 +23,10 @@
 					<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
 				</span>
 				<span>
-					Simulated here. Run the <a href="/docs/guides/collaboration" data-astro-prefetch><span class="nowrap">canvist-sync</span> server</a> yourself today, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access</a>.
+					Simulated here; native sync ships in the <a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>next release</a>. Run <a href="/docs/guides/collaboration#run-a-sync-server" data-astro-prefetch>a sync server</a> yourself, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access</a>.
 				</span>
 			</figcaption>
 		</figure>
-
-		<div class="together__copy beat-copy">
-			<h2 id="together-title" class="section-title">Write together.</h2>
-			<p class="lede beat-muted">
-				Every editor is a peer in canvist’s own CRDT, so edits merge in any order. Everyone’s caret stays exactly where they left it, even while others type in front of it.
-			</p>
-		</div>
 	</div>
 </section>
 
@@ -41,6 +41,23 @@
 	/* Copy hangs from the top, like the other beats, not centred on the room. */
 	.together__grid {
 		align-items: start;
+	}
+
+	/*
+	 * The copy comes first in the source, so a screen reader hears the title
+	 * before the room, as a phone shows it; side by side the room takes the
+	 * wide left column.
+	 */
+	@media (min-width: 56.0625rem) {
+		.together__copy {
+			grid-column: 2;
+			grid-row: 1;
+		}
+
+		.room {
+			grid-column: 1;
+			grid-row: 1;
+		}
 	}
 
 	.together__copy {
@@ -97,10 +114,6 @@
 	}
 
 	@media (max-width: 56rem) {
-		.together__copy {
-			order: -1;
-		}
-
 		/*
 		 * Stacked, the room keeps its wide shape and stops at 40rem, so four
 		 * lines of text never sit in a tall, mostly empty box.

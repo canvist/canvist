@@ -253,20 +253,53 @@ export function entrySummary(body: readonly string[]): string {
 		.replace(/(^|\W)_([^_]+)_(?=\W|$)/g, "$1$2")
 		.trim();
 	const sentences = masked.split(/(?<=[.!?:])\s+(?=[A-Z\u0000])/);
-	let sentence =
-		sentences.slice(0, 3).find((text) => /\b(now|no longer)\b/.test(text)) ??
-			sentences[0] ?? "";
-	if (sentence.length > 170 && sentence.includes(": ")) {
-		sentence = sentence.slice(0, sentence.indexOf(": "));
+	const shorten = (text: string, limit = 170) =>
+		(text.length > limit && text.includes(": ")
+			? text.slice(0, text.indexOf(": "))
+			: text).replace(/[:;,]$/, "").replace(/([^.!?])$/, "$1.");
+	const lead = sentences[0] ?? "";
+	const now = sentences.slice(0, 3).find((text) =>
+		/\b(now|no longer)\b/.test(text)
+	);
+	let sentence = shorten(now ?? lead);
+	// "Each now has its own package" needs the sentence that says what "each" is.
+	if (now !== undefined && now !== lead && DANGLING.test(now)) {
+		sentence = `${shorten(lead, 0)} ${sentence}`;
 	}
-	sentence = sentence.replace(/[:;,]$/, "").replace(/([^.!?])$/, "$1.");
 	const text = sentence.replace(
 		/\u0000(\d+)\u0000/g,
 		(_, index) => codes[Number(index)] ?? "",
 	);
 	const more = isList ? items - 1 : 0;
-	return more > 0 ? `${text} ${more} more in the notes.` : text;
+	// "12 more" stays on one line.
+	return more > 0 ? `${text} ${more}\u00a0more in the notes.` : text;
 }
+
+/** A sentence that leans on the one before it for its subject. */
+const DANGLING =
+	/^(Each|It|Its|They|Their|This|These|That|Those|Both|Either)\b/;
+
+/**
+ * Headlines in `changelog.md` are written as commits ("Fix bugs found…");
+ * the page says what is now true. Keyed by the headline as written, so an
+ * entry that is renamed upstream simply shows its own words again.
+ */
+export const EDITOR_HEADLINES: Readonly<Record<string, string>> = {
+	"Write the table spans the grid was built with to HTML":
+		"Table HTML keeps the spans browsers allow",
+	"Fix bugs found reviewing every extension":
+		"Fixes from a review of every extension",
+	"Escape only what would read as Markdown syntax":
+		"Markdown export escapes only what reads as syntax",
+	"Lay out long words without rescanning them for every grapheme":
+		"Long words lay out without rescanning every grapheme",
+};
+
+/** Summaries whose first sentence is too internal to stand alone, keyed the same way. */
+export const EDITOR_SUMMARIES: Readonly<Record<string, string>> = {
+	"Lay out long words without rescanning them for every grapheme":
+		"A word with no break, such as a pasted URL, now wraps without rescanning the whole word at every cut, so a 40,000-character word no longer takes most of a second to lay out.",
+};
 
 /**
  * GitHub's heading anchor: lower case, punctuation (backticks, `@`, `/`,
@@ -323,11 +356,15 @@ export function latestEditorRelease(
 		if (text !== undefined) githubSlug(text, seen);
 	}
 	const sections: EditorRelease["sections"] = [];
+	// Each entry's headline as `changelog.md` writes it, for the override maps.
+	const written = new Map<EditorEntry, string>();
+	const summaryOf = (entry: EditorEntry, notes: readonly string[]) =>
+		EDITOR_SUMMARIES[written.get(entry) ?? ""] ?? entrySummary(notes);
 	// The notes under the current headline, for its summary.
 	let body: string[] | undefined;
 	const finish = () => {
 		const entry = sections.at(-1)?.entries.at(-1);
-		if (entry && body) entry.summary = entrySummary(body);
+		if (entry && body) entry.summary = summaryOf(entry, body);
 		body = undefined;
 	};
 	for (const line of lines.slice(start)) {
@@ -365,11 +402,12 @@ export function latestEditorRelease(
 		if (line.startsWith("#### ") && sections.length > 0) {
 			finish();
 			sections.at(-1)?.entries.push({
-				title: codeCrateNames(text),
+				title: codeCrateNames(EDITOR_HEADLINES[text] ?? text),
 				url: `${file}#${anchor}`,
 				summary: "",
 				migration: null,
 			});
+			written.set(sections.at(-1)?.entries.at(-1) as EditorEntry, text);
 			body = [];
 			continue;
 		}
@@ -377,7 +415,7 @@ export function latestEditorRelease(
 			const entry = sections.at(-1)?.entries.at(-1);
 			if (entry) {
 				entry.migration = `${file}#${anchor}`;
-				if (body) entry.summary = entrySummary(body);
+				if (body) entry.summary = summaryOf(entry, body);
 				entry.summary =
 					`${entry.summary} Existing code needs an edit to upgrade.`.trim();
 				body = undefined;

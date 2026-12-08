@@ -1,6 +1,6 @@
 # canvist Cloud Sync
 
-In this guide you connect clients to canvist Cloud Sync, so people can edit documents together without you running a sync server. Sync speaks the binary `canvist-sync` v1 protocol over single-document (`/v1/sync`) and multiplexed multi-document (`/v1/hocuspocus`) WebSockets.
+In this guide you connect clients to canvist Cloud Sync, so people can edit documents together without you running a sync server. Sync speaks the binary `canvist-sync` v1 protocol over single-document (`/v1/sync`) and multiplexed multi-document (`/v1/hocuspocus`) WebSockets. Clients need `canvist-sync` v1, which ships in the next release: the 0.2.2 packages on the registries speak y-websocket and can't join Sync yet, so build them from `main` for now ([details](../guides/collaboration.md#which-release-has-native-sync)).
 
 ## 1. Mint a client token on your server
 

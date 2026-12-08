@@ -150,6 +150,7 @@ html:has(.docs) {
 
 .docs-menu__section::before {
 	content: "·";
+	content: "·" / "";
 	margin-inline-end: var(--s-2);
 }
 
@@ -173,6 +174,7 @@ html:has(.docs) {
 
 .docs-crumbs li + li::before {
 	content: "/";
+	content: "/" / "";
 	margin-right: var(--s-2);
 	color: color-mix(in oklab, var(--text-muted) 60%, transparent);
 }
@@ -347,9 +349,11 @@ html:not(.docs-js) .docs-search-open {
 	line-height: 1.35;
 	color: var(--text-muted);
 	text-decoration: none;
+	/* Opacity too, so the touch press dim (global.css) eases in and out. */
 	transition:
 		background-color var(--dur-1) var(--ease-out),
-		color var(--dur-1) var(--ease-out);
+		color var(--dur-1) var(--ease-out),
+		opacity var(--dur-1) var(--ease-out);
 }
 
 .docs-nav a:hover {
@@ -403,14 +407,45 @@ html:not(.docs-js) .docs-search-open {
  */
 @container docs-main (min-width: 41rem) {
 	.docs-article > :is(.docs-code, .docs-table, p:has(> :is(img, picture):only-child), figure) {
-		margin-inline: calc(var(--docs-bleed) * -1);
+		margin-inline: calc(var(--docs-bleed-now) * -1);
 	}
 
 	/* Bled code starts its text (and its header label) on the prose edge. */
 	.docs-article > .docs-code {
-		--docs-code-pad: calc(var(--docs-bleed) - 1px);
+		--docs-code-pad: calc(var(--docs-bleed-now) - 1px);
 	}
 }
+
+.docs-article {
+	--docs-bleed-now: var(--docs-bleed);
+}
+
+/*
+ * Beside the sidebar (from 960 px), and most of all with the rail showing
+ * (about 1100 to 1290 px), the column can be narrower than the full bleed
+ * needs, so frames grow only as far as the space beside the prose plus half
+ * the gap to the next column: code text still starts on the prose edge, and
+ * nothing crowds the sidebar or the rail.
+ */
+@media (min-width: 60rem) {
+	@container docs-main (min-width: 30rem) {
+		.docs-article {
+			--docs-bleed-now: min(
+				var(--docs-bleed),
+				max(0px, (100cqi - var(--docs-measure)) / 2) + clamp(1.5rem, 3.5vw, 4rem) / 2
+			);
+		}
+
+		.docs-article > :is(.docs-code, .docs-table, p:has(> :is(img, picture):only-child), figure) {
+			margin-inline: calc(var(--docs-bleed-now) * -1);
+		}
+
+		.docs-article > .docs-code {
+			--docs-code-pad: calc(var(--docs-bleed-now) - 1px);
+		}
+	}
+}
+
 
 .docs-article > * + * {
 	margin-top: var(--s-4);
@@ -426,33 +461,57 @@ html:not(.docs-js) .docs-search-open {
 
 .docs-article h2,
 .docs-article h3,
-.docs-article h4 {
+.docs-article h4,
+.docs-article .docs-h {
 	position: relative;
 	overflow-wrap: anywhere;
 }
 
-.docs-article h2 {
+/*
+ * A section heading and its `#` link sit in one wrapper (the link is beside
+ * the heading, not inside it, so the heading's name is its title once). The
+ * wrapper takes the heading's type and spacing, and the heading flows inline
+ * in it, so the `#` still follows the last word.
+ */
+.docs-article .docs-h {
+	line-height: min(var(--lh-snug) * 1em, 0.92em + 0.3rem);
+	text-wrap: balance;
+}
+
+.docs-article .docs-h > :is(h2, h3, h4) {
+	display: inline;
+	margin: 0;
+	font: inherit;
+	letter-spacing: inherit;
+}
+
+/* The `#` follows the heading on its line, so the after-heading gap skips it. */
+.docs-article .docs-h > .docs-anchor {
+	margin-top: 0;
+}
+
+.docs-article :is(h2, .docs-h--2) {
 	margin-top: var(--s-8);
 	font-size: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
 	letter-spacing: -0.028em;
 	font-weight: var(--w-heading);
 }
 
-.docs-article h3 {
+.docs-article :is(h3, .docs-h--3) {
 	margin-top: var(--s-6);
 	font-size: 1.25rem;
 	letter-spacing: -0.018em;
 	font-weight: var(--w-heading);
 }
 
-.docs-article h4 {
+.docs-article :is(h4, .docs-h--4) {
 	margin-top: var(--s-5);
 	font-size: 1.0625rem;
 	letter-spacing: -0.01em;
 	font-weight: var(--w-strong);
 }
 
-.docs-article :is(h2, h3, h4) + * {
+.docs-article :is(h2, h3, h4, .docs-h) + * {
 	margin-top: var(--s-3);
 }
 
@@ -474,7 +533,7 @@ html:not(.docs-js) .docs-search-open {
 	content: "#";
 }
 
-:is(h2, h3, h4):hover > .docs-anchor,
+:is(h2, h3, h4, .docs-h):hover > .docs-anchor,
 .docs-anchor:focus-visible {
 	opacity: 1;
 }
@@ -486,6 +545,11 @@ html:not(.docs-js) .docs-search-open {
 @media (hover: none) {
 	.docs-anchor {
 		opacity: 0.75;
+	}
+
+	/* The current page's filled pill presses like a pill: it never dims. */
+	.docs-nav a[aria-current="page"]:active {
+		opacity: 1;
 	}
 }
 
@@ -505,7 +569,9 @@ html:not(.docs-js) .docs-search-open {
 	/* The site's one underline weight: 0.08em, never heavier than 1.5 px. */
 	text-decoration-thickness: min(0.08em, 1.5px);
 	text-underline-offset: 0.2em;
-	transition: text-decoration-color var(--dur-1) var(--ease-out);
+	transition:
+		text-decoration-color var(--dur-1) var(--ease-out),
+		opacity var(--dur-1) var(--ease-out);
 }
 
 .docs-article a:not(.docs-anchor):hover {
@@ -1291,7 +1357,8 @@ html:not(.docs-js) .docs-search-open {
 	text-decoration: none;
 	transition:
 		color var(--dur-1) var(--ease-out),
-		border-color var(--dur-1) var(--ease-out);
+		border-color var(--dur-1) var(--ease-out),
+		opacity var(--dur-1) var(--ease-out);
 }
 
 .docs-toc__list [data-depth="3"] a {

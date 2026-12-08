@@ -42,8 +42,8 @@ const doc = {
 				}
 			</div>
 			<p class="everywhere__note chip-muted">
-				<span class="legend"><span class="dot dot--live" aria-hidden="true"></span> runs today</span>
-				<span class="legend"><span class="dot dot--preview" aria-hidden="true"></span> in preview</span>
+				<span class="legend" aria-hidden="true"><span class="dot dot--live"></span> runs today</span>
+				<span class="legend" aria-hidden="true"><span class="dot dot--preview"></span> in preview</span>
 				<a href="/docs/quick-start#whats-available-today" data-astro-prefetch>See what’s available on each platform</a>
 			</p>
 			<!--
@@ -113,8 +113,9 @@ const doc = {
 </script>
 
 <style>
+	/* The stage hangs from the title's top, like the other beats' sheets. */
 	.everywhere__grid {
-		align-items: center;
+		align-items: start;
 	}
 
 	.everywhere__copy {
@@ -127,6 +128,16 @@ const doc = {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--s-2);
+	}
+
+	/*
+	 * Stacked, the seven pills would run six to a row and strand the last one;
+	 * capped, they break four and three, like the two-column layout.
+	 */
+	@media (max-width: 56rem) {
+		.hosts {
+			max-inline-size: 30rem;
+		}
 	}
 
 	.hosts button {
@@ -266,11 +277,16 @@ const doc = {
 		}
 	}
 
+	/*
+	 * Each frame hangs from the stage's top edge, so the device's top lines up
+	 * with the section title like the other beats' sheets; the stage keeps its
+	 * full height reserved, so the tour's frame swaps never move the page.
+	 */
 	.device {
 		--ratio: 16 / 10;
 		position: absolute;
 		inset: 0;
-		margin: auto;
+		margin: 0 auto auto;
 		display: grid;
 		grid-template-rows: 1.75rem minmax(0, 1fr);
 		width: 100%;
@@ -451,6 +467,11 @@ const doc = {
 		line-height: 1;
 	}
 
+	/* `<b>` would resolve to `bolder` (900, clamped); the toolbar's B is a heading-weight mark. */
+	.doc__bar b {
+		font-weight: var(--w-heading);
+	}
+
 	.doc__bar > * {
 		display: grid;
 		place-items: center;
@@ -489,6 +510,7 @@ const doc = {
 
 	.doc :global(strong) {
 		color: var(--accent);
+		font-weight: var(--w-strong);
 	}
 
 	.doc ul {

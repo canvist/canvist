@@ -110,8 +110,12 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		gap: var(--s-5);
 	}
 
+	/*
+	 * The page's last word: on phones it keeps a step above the section titles
+	 * (which sit on the --t-1 floor there), so the close still reads as one.
+	 */
 	.cta__title {
-		font-size: var(--t-1);
+		font-size: max(var(--t-1), min(11vw, 2.75rem));
 		line-height: 0.95;
 		font-weight: var(--w-display);
 		letter-spacing: -0.04em;

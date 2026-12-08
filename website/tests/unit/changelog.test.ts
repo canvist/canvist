@@ -167,7 +167,7 @@ Deno.test("latestEditorRelease reads the newest release's headlines", () => {
 					url:
 						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#canvistheadless-splits-into-packages",
 					summary:
-						"Each part now has its own package. Existing code needs an edit to upgrade.",
+						"It held everything. Each part now has its own package. Existing code needs an edit to upgrade.",
 					migration:
 						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#migrating",
 				}],
@@ -179,7 +179,7 @@ Deno.test("latestEditorRelease reads the newest release's headlines", () => {
 					url:
 						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#destroying-an-editor-stops-its-work",
 					summary:
-						"A destroyed editor no longer calls into WebAssembly. 1 more in the notes.",
+						"A destroyed editor no longer calls into WebAssembly. 1\u00a0more in the notes.",
 					migration: null,
 				}],
 			},
@@ -229,6 +229,34 @@ Deno.test("entrySummary keeps code spans whole and ends a long sentence at its c
 		"Each crate is now its own package under `crates`.",
 	);
 	assertEquals(entrySummary(["| table |", "<details>"]), "");
+});
+
+Deno.test("entrySummary gives a leaning sentence its subject, and keeps a count with its noun", () => {
+	assertEquals(
+		entrySummary([
+			"`pkg` carried every feature: a, b and c in one install. Each now has its own package.",
+		]),
+		"`pkg` carried every feature. Each now has its own package.",
+	);
+	assertEquals(
+		entrySummary(["- Links now resolve.", "- Two.", "- Three."]),
+		"Links now resolve. 2\u00a0more in the notes.",
+	);
+});
+
+Deno.test("latestEditorRelease rewrites commit-style headlines but keeps their anchors", () => {
+	const markdown = [
+		"## [0.3.0](https://example.test/v0.3.0) (2026-12-01)",
+		"### Fixed",
+		"#### Fix bugs found reviewing every extension",
+		"Links now resolve.",
+	].join("\n");
+	const entry = latestEditorRelease(markdown)?.sections[0]?.entries[0];
+	assertEquals(entry?.title, "Fixes from a review of every extension");
+	assertEquals(
+		entry?.url.endsWith("#fix-bugs-found-reviewing-every-extension"),
+		true,
+	);
 });
 
 Deno.test("latestEditorRelease files a collapsed Performance group as its own section", () => {

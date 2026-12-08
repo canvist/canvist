@@ -37,7 +37,7 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
-		match: /^(collab|real[ -]?time|multiplayer|crdt|co-?edit)/i,
+		match: /^(coll?ab|real[ -]?time|multiplayer|crdt|co-?edit)/i,
 		hit: {
 			title: "Collaboration",
 			section: undefined,
@@ -178,6 +178,16 @@ const BEST_BETS: readonly {
 			url: "/docs/quick-start/web",
 			excerpt:
 				"An Electron or Tauri window is a web page, so @canvist/web is its editor. For a native Rust window, see Quick start: Desktop.",
+		},
+	},
+	{
+		match: /^(road ?map|planned|what'?s next|coming soon|upcoming)/i,
+		hit: {
+			title: "Parity with TipTap and Remirror",
+			section: "How to read the status",
+			url: "/docs/extensions/parity#how-to-read-the-status",
+			excerpt:
+				"What ships today, what is planned and what won't ship, feature by feature, with notes on how planned features will work.",
 		},
 	},
 	{
@@ -386,29 +396,59 @@ function words(text: string): string[] {
 		.filter((word) => word !== "");
 }
 
+/** Endings that make a longer search word a form of a shorter page word. */
+const INFLECTION = /^(s|es|e?d|[a-z]?ing|e?rs?|ions?|ly)$/;
+
 /**
- * Whether any hit really contains a word of `term`. Pagefind matches loosely
- * (stems, prefixes, typos), so a nonsense search like "zzqx" can still
- * "match" a stray "z". A hit counts when one of its words starts with most
- * of a search word (all but its last two letters, at least three), or is a
- * stem of three or more letters that a search word starts with.
+ * Whether search word `want` and page word `word` are forms of one word.
+ * Pagefind matches loosely (stems, prefixes, typos), so a nonsense search
+ * like "zzqx" can still "match" a stray "z", and "getHTML" matches "get".
+ * They count when the page word starts with most of the search word (all but
+ * its last two letters, at least four, so "colab" doesn't find "column"), when the search word is the page
+ * word plus an inflection ("running" for "run", "extensions" for
+ * "extension"), or when both share a stem of five letters or more that each
+ * passes by at most three ("collaborating" and "collaborate").
  */
+function sameWord(want: string, word: string): boolean {
+	const head = Math.max(Math.min(4, want.length), want.length - 2);
+	if (word.startsWith(want.slice(0, head))) {
+		return true;
+	}
+	if (
+		word.length >= 3 && want.startsWith(word) &&
+		INFLECTION.test(want.slice(word.length))
+	) {
+		return true;
+	}
+	let shared = 0;
+	while (shared < want.length && want[shared] === word[shared]) shared++;
+	return shared >= 5 && shared >= want.length - 3 &&
+		shared >= word.length - 3;
+}
+
+/**
+ * The hits that really contain a word of `term`, in their order. The rest are
+ * Pagefind's loose matches, which read as noise ("pricing" finding a formula
+ * on the maths page, "accessibility" finding "access" on the Cloud page).
+ */
+export function relevantHits(
+	term: string,
+	hits: readonly SearchHit[],
+): SearchHit[] {
+	const wanted = words(term).filter((want) => want.length >= 2);
+	if (wanted.length === 0) return [];
+	return hits.filter((hit) => {
+		const found = words(`${hit.title} ${hit.section ?? ""} ${hit.excerpt}`);
+		return wanted.some((want) => found.some((word) => sameWord(want, word)));
+	});
+}
+
+/** Whether any hit really contains a word of `term`. */
 export function hasWordMatch(
 	term: string,
 	hits: readonly SearchHit[],
 ): boolean {
-	const wanted = words(term);
-	if (wanted.length === 0) return false;
-	return hits.some((hit) => {
-		const found = words(`${hit.title} ${hit.section ?? ""} ${hit.excerpt}`);
-		return wanted.some((want) => {
-			const head = want.slice(0, Math.max(3, want.length - 2));
-			return found.some((word) =>
-				word.startsWith(head) ||
-				(word.length >= 3 && want.startsWith(word))
-			);
-		});
-	});
+	return relevantHits(term, hits).length > 0;
 }
 
 /**

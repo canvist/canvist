@@ -4,6 +4,15 @@ In this guide you make documents collaborative: put live editors in a room, shar
 
 canvist documents use canvist's native CRDT engine (`canvist_crdt`) and binary `canvist-sync` v1 wire protocol underneath: FugueMax text sequences, Peritext rich-text marks, Notion-style `SplitMarker` lossless block splits, Kleppmann `MovableTree` atomic moves, and `O(changed_peers)` binary presence. Every Rust, Web, TypeScript, Dart, Flutter, Swift, and Kotlin peer speaks the same format.
 
+## Which release has native sync
+
+The native engine and `canvist-sync` v1 are on `main` and ship in the next release. Every 0.2.2 package on npm, crates.io, pub.dev, Maven Central and Swift Package Manager still syncs through Yjs (`yrs`) and y-websocket's protocol. With 0.2.2:
+
+- Peers share, join and exchange updates with the same calls as on this page, but the updates are Yjs updates, so 0.2.2 peers can't merge with peers built from `main`. JavaScript Yjs (`Y.Doc`) peers can join a 0.2.2 room.
+- `connect` from `@canvist/web/collab` joins y-websocket servers, such as y-websocket's own server or one built on 0.2.2's `receiveSync`.
+- `fromState` is still called `fromYjs` (`from_yjs` in Rust), and `joinMessage` and `joinSync` don't exist yet.
+- [canvist Cloud Sync](../cloud/sync.md) speaks `canvist-sync` v1 only, so a 0.2.2 client can't join it. To use it now, build the packages from `main` as [Contributing](../reference/contributing.md#set-up) shows.
+
 ## Put editors in a room
 
 `@canvist/web/collab` connects a browser editor to any `canvist-sync` v1 server: the server below or [canvist Cloud Sync](../cloud/sync.md). The editor is the CRDT peer itself, so there is no external document object to keep in step:

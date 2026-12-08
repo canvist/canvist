@@ -2,6 +2,7 @@ import { assertEquals, assertStringIncludes } from "@std/assert";
 import { copyTarget } from "../../src/components/docs/code-name.ts";
 import {
 	breakAtSeparators,
+	diagramText,
 	enhanceDocsHtml,
 	keepCompoundsInText,
 	LONG_KEY,
@@ -241,4 +242,47 @@ Deno.test("a code block's Copy button names what it copies", () => {
 	assertEquals(copyTarget("TypeScript"), "TypeScript code");
 	assertEquals(copyTarget("Diagram"), "diagram");
 	assertEquals(copyTarget(" "), "code");
+});
+
+Deno.test("a heading's # link sits beside it, so its name is the title once", () => {
+	const html = enhanceDocsHtml(
+		'<h2 id="one-core">One <code>core</code></h2><p>Text.</p>',
+	);
+	assertStringIncludes(
+		html,
+		'<div class="docs-h docs-h--2"><h2 id="one-core">One <code class="docs-nw">core</code></h2><a class="docs-anchor" href="#one-core" aria-label="Link to section: One core"></a></div>',
+	);
+	assertEquals(
+		/<h2[^>]*>[^]*?<a class="docs-anchor"[^]*?<\/h2>/.test(html),
+		false,
+	);
+});
+
+Deno.test("a box diagram is an image named by its bands, and keeps its text", () => {
+	const pre =
+		'<pre class="astro-code" tabindex="0" data-language="text"><code>' +
+		[
+			"┌──────────┐",
+			"│ Your app: toolbar │",
+			"├──────────┤",
+			"│ Host     │",
+			"│ input, IME │",
+			"├──────────┤",
+			"│ core (Rust) │",
+			"│ model · layout │",
+			"└──────────┘",
+		].map((line) => `<span class="line"><span>${line}</span></span>`).join(
+			"\n",
+		) +
+		"</code></pre>";
+	assertEquals(
+		diagramText(pre),
+		"Diagram, top to bottom. Your app: toolbar. Host: input, IME. core (Rust): model, layout.",
+	);
+	const html = enhanceDocsHtml(pre);
+	assertStringIncludes(
+		html,
+		'<pre role="img" aria-label="Diagram, top to bottom. Your app: toolbar. Host: input, IME. core (Rust): model, layout." class="astro-code"',
+	);
+	assertStringIncludes(html, "│ Host     │");
 });

@@ -15,11 +15,11 @@ const githubMark =
 	preloadMono
 >
 	<div class="deck services-page">
-		<section class="chip intro split" data-chip="0" aria-labelledby="services-title">
+		<section class="chip intro split split--rev" data-chip="0" aria-labelledby="services-title">
 			<h1 id="services-title" class="page-title intro__title">The servers, run for you.</h1>
 			<div class="intro__text">
 			<p class="intro__body">
-				The editor is free and runs anywhere. When it needs a server (to&nbsp;sync, to convert, to remember), canvist Cloud can run it for you, or you can build the same server from the same source and run it yourself.
+				The editor is free and runs anywhere. When it needs a server (to&nbsp;sync, to convert, to remember), canvist Cloud can run it for you, or you can build that server from its public source and run it yourself.
 			</p>
 			<dl class="legend" aria-label="What the status tags mean">
 				<div>
@@ -76,9 +76,9 @@ const githubMark =
 
 	/* The page steps down the deck: Paper, the three services, then Paint. */
 	/*
-	 * On the shared 5:7 split, like the pricing promise: the title on the
-	 * left, its reason and the status legend on the second-column line the
-	 * service rows below share. Stacked, the two sit closer.
+	 * On the shared 7:5 split, like the pricing promise: the title takes the
+	 * wide column so it sets in two lines, its reason and the status legend
+	 * sit beside it on the narrow one. Stacked, the two sit closer.
 	 */
 	.intro {
 		align-items: end;
@@ -95,10 +95,12 @@ const githubMark =
 		max-width: 13ch;
 	}
 
+	/* The pricing promise's size, so the two page heads read as one family. */
 	.intro__body {
-		font-size: var(--t-3);
+		font-size: clamp(1.125rem, 1.45vw, 1.375rem);
 		line-height: 1.4;
 		max-width: 48ch;
+		text-wrap: pretty;
 	}
 
 	.legend {

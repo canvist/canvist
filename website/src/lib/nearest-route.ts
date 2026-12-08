@@ -84,13 +84,55 @@ export function isShorthand(typed: string, name: string): boolean {
 /**
  * Addresses people type for a page whose own address says something else.
  * `/docs/api` means the editor's API docs, not the Cloud REST API, though
- * `/docs/cloud/api` ends in the same name.
+ * `/docs/cloud/api` ends in the same name. A value with a `#` points at a
+ * section and carries its own title, since the route list only names pages.
  */
-export const ALIASES: Readonly<Record<string, string>> = {
+const QUICK_START = "/docs/quick-start";
+const UPGRADING: readonly [string, string] = [
+	"/docs/quick-start#upgrading-from-021",
+	"Upgrading from 0.2.1",
+];
+export const ALIASES: Readonly<
+	Record<string, string | readonly [string, string]>
+> = {
 	"/docs/api": "/docs/reference",
 	"/docs/apis": "/docs/reference",
 	"/docs/api-reference": "/docs/reference",
 	"/docs/reference/api": "/docs/reference",
+	// Getting going: the platform picker.
+	"/docs/getting-started": QUICK_START,
+	"/docs/get-started": QUICK_START,
+	"/docs/install": QUICK_START,
+	"/docs/installation": QUICK_START,
+	"/getting-started": QUICK_START,
+	"/get-started": QUICK_START,
+	"/install": QUICK_START,
+	"/download": QUICK_START,
+	"/downloads": QUICK_START,
+	// Release notes live outside the docs.
+	"/docs/changelog": "/changelog",
+	"/changes": "/changelog",
+	"/releases": "/changelog",
+	"/release-notes": "/changelog",
+	// Upgrading lands on the steps, not the page top.
+	"/docs/upgrade": UPGRADING,
+	"/docs/upgrading": UPGRADING,
+	"/docs/migration": UPGRADING,
+	"/docs/migrating": UPGRADING,
+	"/upgrade": UPGRADING,
+	"/migration": UPGRADING,
+	// Self-hosting is a Cloud guide.
+	"/docs/self-host": "/docs/cloud/self-hosting",
+	"/docs/self-hosting": "/docs/cloud/self-hosting",
+	"/self-host": "/docs/cloud/self-hosting",
+	"/self-hosting": "/docs/cloud/self-hosting",
+	// "colab" is too far from "collaboration" for edit distance.
+	"/docs/guides/colab": "/docs/guides/collaboration",
+	"/docs/colab": "/docs/guides/collaboration",
+	"/docs/collab": "/docs/guides/collaboration",
+	"/docs/collaboration": "/docs/guides/collaboration",
+	// What's live and what's next is on the services page.
+	"/roadmap": "/services",
 };
 
 /**
@@ -101,14 +143,20 @@ export const ALIASES: Readonly<Record<string, string>> = {
 export function nearestRoute<T extends readonly [string, string]>(
 	missed: string,
 	routes: readonly T[],
-): T | undefined {
+): T | readonly [string, string] | undefined {
 	const path = normalise(missed);
 	if (path === "/") return undefined;
 	const alias = ALIASES[path];
-	const aliased = alias === undefined
-		? undefined
-		: routes.find((route) => route[0].toLowerCase() === alias);
-	if (aliased) return aliased;
+	if (alias !== undefined) {
+		const [target, title] = typeof alias === "string"
+			? [alias, undefined]
+			: alias;
+		const page = target.split("#")[0] ?? target;
+		const aliased = routes.find((route) => route[0].toLowerCase() === page);
+		if (aliased) {
+			return title === undefined ? aliased : [target, title];
+		}
+	}
 	const inDocs = path === "/docs" || path.startsWith("/docs/");
 	const name = lastSegment(path);
 	const folder = parentOf(path);

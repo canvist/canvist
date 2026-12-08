@@ -1,15 +1,17 @@
 /**
- * The docs search modal. Pagefind's index only exists after `deno task build`
- * (it runs over `dist`), so the module is imported on first open and the dev
- * server explains why there are no results instead of failing silently.
+ * The docs search results: querying, ranking and listing. `docs-search-open.ts`
+ * opens and closes the dialog and imports this module on first intent, so
+ * pages that never search don't load it. Pagefind's index only exists after
+ * `deno task build` (it runs over `dist`), so it is imported on first open and
+ * the dev server explains why there are no results instead of failing
+ * silently.
  */
 
-import { searchOnArrival } from "../components/docs/search-arrival.ts";
 import {
 	FALLBACK_HIT,
-	hasWordMatch,
 	MAX_HITS,
 	noMatchStatus,
+	relevantHits,
 	type SearchHit,
 	statusFor,
 	withBestBet,
@@ -129,23 +131,19 @@ function required<T extends Element>(
 	return element;
 }
 
-function isEditable(target: EventTarget | null): boolean {
-	return target instanceof HTMLElement &&
-		(target.isContentEditable || target instanceof HTMLInputElement ||
-			target instanceof HTMLTextAreaElement ||
-			target instanceof HTMLSelectElement);
+/** What the opener calls once this module has loaded. */
+export interface DocsSearch {
+	/** The dialog just opened: start fetching the index. */
+	opened(): void;
+	/** Run `term`, as typed into the field. */
+	run(term: string): void;
 }
 
-export function mountDocsSearch(): void {
-	const dialog = document.querySelector("#docs-search");
-	if (!(dialog instanceof HTMLDialogElement)) return;
+export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 	const input = required(dialog, "input", HTMLInputElement);
 	const list = required(dialog, "[role=listbox]", HTMLElement);
 	const status = required(dialog, "[data-docs-search-status]", HTMLElement);
 	const more = required(dialog, "[data-docs-search-more]", HTMLButtonElement);
-	const triggers = document.querySelectorAll<HTMLButtonElement>(
-		"[data-docs-search-open]",
-	);
 	const idleMessage = status.textContent?.trim() ?? "";
 
 	let hits: HTMLAnchorElement[] = [];
@@ -153,16 +151,6 @@ export function mountDocsSearch(): void {
 	let latest = "";
 	// The search whose every match is listed, after "Show all".
 	let expanded = "";
-
-	const isMac = /Mac|iPhone|iPad/.test(
-		navigator.platform || navigator.userAgent,
-	);
-	if (isMac) {
-		for (const kbd of document.querySelectorAll("[data-docs-kbd]")) {
-			// "Cmd", not "⌘": the mono subset has no ⌘, and a fallback glyph sits low.
-			kbd.textContent = "Cmd K";
-		}
-	}
 
 	function setActive(index: number): void {
 		hits[active]?.setAttribute("aria-selected", "false");
@@ -245,19 +233,22 @@ export function mountDocsSearch(): void {
 		const response = await api.debouncedSearch(term, {}, 120);
 		if (response === null || term !== latest) return;
 		const limit = expanded === term ? Infinity : MAX_HITS;
+		// Read twice the rows shown, so loose matches dropped below still leave a
+		// full list.
 		const data = await Promise.all(
-			response.results.slice(0, limit).map((result) => result.data()),
+			response.results.slice(0, limit * 2).map((result) => result.data()),
 		);
 		if (term !== latest) return;
 		// Loose matches with none of the search's words don't count as results.
-		const pages = data.map(toHit);
-		const real = hasWordMatch(term, pages);
-		const found = withBestBet(term, real ? pages : [], limit);
+		const pages = relevantHits(term, data.map(toHit));
+		const found = withBestBet(term, pages, limit);
 		if (found.length === 0) {
 			show(noMatchStatus(term), [FALLBACK_HIT]);
 			return;
 		}
-		const matches = real ? response.results.length : 0;
+		// Pages past the ones read are counted as Pagefind counts them.
+		const unread = Math.max(0, response.results.length - data.length);
+		const matches = pages.length === 0 ? 0 : pages.length + unread;
 		show(
 			statusFor(term, matches, found.length),
 			found,
@@ -272,48 +263,6 @@ export function mountDocsSearch(): void {
 		// Back to the field, on the first row that was hidden.
 		input.focus();
 		setActive(first);
-	});
-
-	function open(): void {
-		if (dialog instanceof HTMLDialogElement && !dialog.open) dialog.showModal();
-		input.select();
-		// Start fetching the index while the reader types; `search` reports failures.
-		loadPagefind().catch(() => undefined);
-		for (const trigger of triggers) {
-			trigger.setAttribute("aria-expanded", "true");
-		}
-	}
-
-	for (const trigger of triggers) trigger.addEventListener("click", open);
-	// `/docs#search` or `/docs?search` (the 404 page links there) opens search
-	// on arrival; `#search=<query>` or `?search=<query>` also runs that query.
-	const arrival = searchOnArrival(location.hash, location.search);
-	if (arrival !== undefined) {
-		history.replaceState(null, "", location.pathname);
-		open();
-		if (arrival !== "") {
-			input.value = arrival;
-			void search(arrival);
-		}
-	}
-	required(dialog, "[data-docs-search-close]", HTMLButtonElement)
-		.addEventListener("click", () => dialog.close());
-	dialog.addEventListener("close", () => {
-		for (const trigger of triggers) {
-			trigger.setAttribute("aria-expanded", "false");
-		}
-		// Opened on arrival (from `/docs#search`), the dialog had no opener to
-		// hand focus back to; give it to the search button the reader can see.
-		if (
-			document.activeElement === document.body ||
-			document.activeElement === null
-		) {
-			[...triggers].find((trigger) => trigger.checkVisibility())?.focus();
-		}
-	});
-	// A click on the dialog itself (not its panel) is a click on the backdrop.
-	dialog.addEventListener("click", (event) => {
-		if (event.target === dialog) dialog.close();
 	});
 
 	input.addEventListener("input", () => {
@@ -332,13 +281,17 @@ export function mountDocsSearch(): void {
 		}
 	});
 
-	document.addEventListener("keydown", (event) => {
-		const shortcut = event.key.toLowerCase() === "k" &&
-			(event.metaKey || event.ctrlKey);
-		const slash = event.key === "/" && !isEditable(event.target);
-		if (!shortcut && !slash) return;
-		event.preventDefault();
-		if (dialog.open && shortcut) dialog.close();
-		else open();
-	});
+	// Whatever was typed while this module loaded.
+	if (input.value.trim() !== "") void search(input.value.trim());
+
+	return {
+		opened() {
+			// Start fetching the index while the reader types; `search` reports failures.
+			loadPagefind().catch(() => undefined);
+		},
+		run(term) {
+			input.value = term;
+			void search(term);
+		},
+	};
 }

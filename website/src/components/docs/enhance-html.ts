@@ -12,7 +12,11 @@ const HEADING = /<h([2-4]) id="([^"]+)">([\s\S]*?)<\/h\1>/g;
 
 /**
  * The anchor has no text node (CSS draws the `#`), so search indexes and
- * section titles read the heading alone.
+ * section titles read the heading alone. It sits beside the heading, not in
+ * it, so a heading's accessible name is its title said once ("Link to"
+ * inside the heading made every rotor entry read the title twice). The
+ * wrapper carries the heading's type, and the heading flows inline in it,
+ * so the `#` still follows the last word.
  */
 function anchorHeading(
 	_match: string,
@@ -22,8 +26,8 @@ function anchorHeading(
 ): string {
 	const name = inner.replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").trim();
 	const anchor =
-		`<a class="docs-anchor" href="#${id}" aria-label="Link to: ${name}"></a>`;
-	return `<h${level} id="${id}">${inner}${anchor}</h${level}>`;
+		`<a class="docs-anchor" href="#${id}" aria-label="Link to section: ${name}"></a>`;
+	return `<div class="docs-h docs-h--${level}"><h${level} id="${id}">${inner}</h${level}>${anchor}</div>`;
 }
 
 /**
@@ -145,6 +149,52 @@ function wrapTables(html: string): string {
 /** Box-drawing characters: a block that draws a diagram needs tight lines. */
 export const BOX_DRAWING = /[\u2500-\u257F]/;
 
+/** The text a `<pre>` shows, one string per line. */
+function preLines(pre: string): string[] {
+	return pre
+		.replace(/<\/span>\s*<span class="line">/g, "\n")
+		.replace(/<[^>]*>/g, "")
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&quot;/g, '"')
+		.replace(/&#x27;|&#39;/g, "'")
+		.replace(/&amp;/g, "&")
+		.split("\n");
+}
+
+/**
+ * A box diagram is a picture made of characters, so a screen reader would
+ * spell out ┌───│. Its `<pre>` becomes an image named by what it draws: each
+ * band between rules, top to bottom, as "first line: the rest". The `<pre>`
+ * keeps its text, so Copy still copies the drawing.
+ */
+export function diagramText(pre: string): string {
+	const bands: string[][] = [[]];
+	for (const line of preLines(pre)) {
+		const trimmed = line.trim();
+		if (/^[┌├└╞╘╒]/.test(trimmed)) {
+			if ((bands.at(-1) ?? []).length > 0) bands.push([]);
+			continue;
+		}
+		const text = trimmed.replace(/^[│║]|[│║]$/g, "").trim();
+		if (text !== "") bands.at(-1)?.push(text.replace(/\s+·\s+/g, ", "));
+	}
+	const items = bands.filter((band) => band.length > 0).map((
+		[title, ...rest],
+	) => rest.length > 0 ? `${title}: ${rest.join(", ")}` : `${title}`);
+	return items.length > 0
+		? `Diagram, top to bottom. ${
+			items.map((item) => item.replace(/[.:]$/, "")).join(". ")
+		}.`
+		: "Diagram";
+}
+
+function describeDiagram(pre: string): string {
+	const label = diagramText(pre).replace(/&/g, "&amp;").replace(/"/g, "&quot;")
+		.replace(/</g, "&lt;");
+	return pre.replace(/^<pre\b/, `<pre role="img" aria-label="${label}"`);
+}
+
 /** The name a code block's header shows for its language. */
 const LANGUAGES: Record<string, string> = {
 	bash: "Shell",
@@ -174,8 +224,9 @@ const LANGUAGES: Record<string, string> = {
 function frameCode(html: string): string {
 	return html.replace(
 		/<pre class="astro-code[\s\S]*?<\/pre>/g,
-		(pre) => {
-			const diagram = BOX_DRAWING.test(pre);
+		(source) => {
+			const diagram = BOX_DRAWING.test(source);
+			const pre = diagram ? describeDiagram(source) : source;
 			const language = /data-language="([^"]*)"/.exec(pre)?.[1] ?? "";
 			const name = diagram ? "Diagram" : (LANGUAGES[language] ?? "");
 			const head =

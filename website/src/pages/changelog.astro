@@ -289,7 +289,7 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 		color: var(--chip-muted);
 	}
 
-	/* Editor entries carry one small sentence, so they sit a step tighter than website entries. */
+	/* Editor entries carry one sentence, so they sit a step tighter than website entries. */
 	.entries--headlines {
 		gap: var(--s-5);
 	}
@@ -304,27 +304,26 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 		justify-items: start;
 	}
 
+	/* Balanced, so a 24px title never leaves two words on its last line. */
 	.entries--headlines .entry__summary {
-		text-wrap: pretty;
+		text-wrap: balance;
 	}
 
 	.entries--headlines .entry__summary a {
 		color: inherit;
 		text-decoration-line: underline;
-		text-decoration-thickness: 1px;
+		text-decoration-thickness: min(0.08em, 1.5px);
 		text-underline-offset: 0.18em;
 		text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
-		transition: text-decoration-color var(--dur-1) var(--ease-out);
+		/* Opacity too, so the touch dim (global.css) eases instead of snapping. */
+		transition:
+			text-decoration-color var(--dur-1) var(--ease-out),
+			opacity var(--dur-1) var(--ease-out);
 	}
 
 	.entries--headlines .entry__summary a:hover,
 	.entries--headlines .entry__summary a:focus-visible {
 		text-decoration-color: currentColor;
-	}
-
-	.entries--headlines .entry__details {
-		font-size: var(--t-small);
-		line-height: 1.5;
 	}
 
 	.entry__details :global(code) {
@@ -344,9 +343,10 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 		}
 	}
 
+	/* Mono at strong sits with the 750 sans around it; label weight read as a lighter word. */
 	.entry__summary :global(code) {
 		font-size: 0.84em;
-		font-weight: var(--w-label);
+		font-weight: var(--w-strong);
 	}
 
 	.release__lede {

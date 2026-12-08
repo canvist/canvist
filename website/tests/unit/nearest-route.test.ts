@@ -80,3 +80,32 @@ Deno.test("nearestRoute sends /docs/api to the editor's API docs, not the Cloud 
 	// Without the editor's page, the near miss still stands.
 	assertEquals(nearestRoute("/docs/api", [docs[0]])?.[0], "/docs/cloud/api");
 });
+
+Deno.test("nearestRoute answers common addresses through the alias table", () => {
+	const site = [
+		["/services", "Services"],
+		["/changelog", "the changelog"],
+		["/docs/quick-start", "Pick your platform"],
+		["/docs/cloud/self-hosting", "Self-hosting"],
+		["/docs/guides/collaboration", "Collaboration"],
+	] as const;
+	for (const path of ["/docs/getting-started", "/install", "/download"]) {
+		assertEquals(nearestRoute(path, site)?.[0], "/docs/quick-start");
+	}
+	assertEquals(nearestRoute("/docs/changelog", site)?.[0], "/changelog");
+	assertEquals(
+		nearestRoute("/docs/self-host", site)?.[0],
+		"/docs/cloud/self-hosting",
+	);
+	assertEquals(nearestRoute("/docs/guides/colab", site)?.[1], "Collaboration");
+	assertEquals(nearestRoute("/roadmap", site)?.[0], "/services");
+	// A section target keeps its anchor and names the section.
+	for (const path of ["/docs/upgrade", "/docs/migration/"]) {
+		assertEquals(nearestRoute(path, site), [
+			"/docs/quick-start#upgrading-from-021",
+			"Upgrading from 0.2.1",
+		]);
+	}
+	// Without the page it points into, an alias offers nothing it can't keep.
+	assertEquals(nearestRoute("/docs/upgrade", [site[0]]), undefined);
+});

@@ -64,7 +64,7 @@ const sections: Section[] = groups.flatMap((group): Section[] => {
 				<details class="docs-nav__group docs-nav__fold" open={section.links.some((link) => link.route === currentRoute)}>
 					<summary class="docs-nav__title" id={groupId(index)}>
 						{section.title}
-						<span class="docs-nav__count">{section.links.length}</span>
+						<span class="docs-nav__count">{section.links.length}<span class="visually-hidden"> pages</span></span>
 					</summary>
 					{list}
 				</details>

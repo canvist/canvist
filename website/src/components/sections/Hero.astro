@@ -130,20 +130,20 @@ const heroLockup = lockup.replace(
 
 	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(.logo-cover) {
 		display: inline;
-		animation: paint-reveal-late 1.4s var(--ease-paint) 2.8s both;
+		animation: paint-reveal-late var(--dur-paint) var(--ease-paint) var(--paint-wait) both;
 	}
 
 	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(.logo-caret) {
 		transform-box: view-box;
 		animation:
-			paint-sweep-late 1.4s var(--ease-paint) 2.8s both,
-			caret-blink 1s steps(1, end) 4;
+			paint-sweep-late var(--dur-paint) var(--ease-paint) var(--paint-wait) both,
+			caret-blink var(--dur-blink) steps(1, end) 4;
 	}
 
 	/* Rive missed its deadline or failed: paint the stroke in CSS now. */
 	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-cover) {
 		display: inline;
-		animation: paint-reveal 1.4s var(--ease-paint) both;
+		animation: paint-reveal var(--dur-paint) var(--ease-paint) both;
 	}
 
 	/* Forced colours repaint the chip but not the cover's fill: show the ink whole. */
@@ -156,8 +156,8 @@ const heroLockup = lockup.replace(
 	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-caret) {
 		transform-box: view-box;
 		animation:
-			paint-sweep 1.4s var(--ease-paint) both,
-			caret-blink 1s steps(1, end) 1.6s 3;
+			paint-sweep var(--dur-paint) var(--ease-paint) both,
+			caret-blink var(--dur-blink) steps(1, end) 1.6s 3;
 	}
 
 	/*
@@ -294,15 +294,15 @@ const heroLockup = lockup.replace(
 
 	/* Closed while the caret waits; without a script it opens after the CSS stroke. */
 	:global(.motion-ok) .hero[data-paint="waiting"] .fan span {
-		animation: fan-open-late 1.2s var(--ease-wet) calc(4.4s + (4 - var(--i)) * 70ms) backwards;
+		animation: fan-open-late var(--dur-fan) var(--ease-wet) calc(4.4s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	:global(.motion-ok) .hero[data-paint="rive"] .fan span {
-		animation: fan-open 1.2s var(--ease-wet) calc(1.45s + (4 - var(--i)) * 70ms) backwards;
+		animation: fan-open var(--dur-fan) var(--ease-wet) calc(1.45s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	:global(.motion-ok) .hero[data-paint="css"] .fan span {
-		animation: fan-open 1.2s var(--ease-wet) calc(1.3s + (4 - var(--i)) * 70ms) backwards;
+		animation: fan-open var(--dur-fan) var(--ease-wet) calc(1.3s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	@keyframes fan-open {

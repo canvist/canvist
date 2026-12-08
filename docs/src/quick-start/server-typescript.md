@@ -4,7 +4,7 @@ In this guide you add canvist to a Node, Deno, Bun, or Workers project, then loa
 
 `@canvist/headless` is canvist's engine compiled to WebAssembly, with no DOM. Use it in API routes, build scripts, CLIs, tests, and background jobs.
 
-It leaves out what most servers don't need, so its module stays small. Three packages sit beside it, each with its own module: [`@canvist/collab`](../guides/collaboration.md) has the same API plus native CRDT collaboration, [`@canvist/ssr`](./ssr.md) renders documents to HTML and SVG, and [`@canvist/scene`](./canvas.md) loads and exports canvas scenes. All of them build on `@canvist/core`, which holds the types and extension descriptors and no WebAssembly.
+It leaves out what most servers don't need, so its module stays small. Three packages sit beside it, each with its own module: [`@canvist/collab`](../guides/collaboration.md) has the same API plus CRDT collaboration ([Yjs in 0.2.2, native in the next release](../guides/collaboration.md#which-release-has-native-sync)), [`@canvist/ssr`](./ssr.md) renders documents to HTML and SVG, and [`@canvist/scene`](./canvas.md) loads and exports canvas scenes. All of them build on `@canvist/core`, which holds the types and extension descriptors and no WebAssembly.
 
 **Status: available.** `@canvist/headless` is on npm.
 

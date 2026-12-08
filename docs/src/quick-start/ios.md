@@ -93,7 +93,7 @@ try model.view.editor.load(format: .json, content: json)
 
 ## 5. Collaborate
 
-Editors are native CRDT peers. Share one document, join it from another editor, and send each editor's updates to the other over whatever transport you use:
+Editors are native CRDT peers (Yjs peers in 0.2.2; see [Which release has native sync](../guides/collaboration.md#which-release-has-native-sync)). Share one document, join it from another editor, and send each editor's updates to the other over whatever transport you use:
 
 ```swift
 try alice.editor.share(clientId: 1)
