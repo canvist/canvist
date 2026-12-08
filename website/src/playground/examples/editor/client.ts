@@ -51,7 +51,9 @@ const editor = await createEditor(element, {
 });
 
 // A button for every toggle the registered extensions bring, so the
-// toolbar grows and shrinks with the list above.
+// toolbar grows and shrinks with the list above. A toggle with a matching
+// `is…` query (toggleBold and isBold) takes no arguments and can show
+// whether it is on; the others, like toggleHeading, need a value.
 const queries = new Set(
 	editor.extensions.flatMap((extension) =>
 		extension.queries.map((query) => query.name)
@@ -60,7 +62,8 @@ const queries = new Set(
 const toggles = editor.extensions
 	.flatMap((extension) => extension.commands)
 	.filter((command) =>
-		command.name.startsWith("toggle") && command.args.length === 0
+		command.name.startsWith("toggle") &&
+		queries.has(`is${command.name.slice("toggle".length)}`)
 	)
 	.map((command) => {
 		const label = command.name.slice("toggle".length);

@@ -44,7 +44,7 @@
 			"entries": [
 				{
 					"summary": "canvist runs in React Native and Lynx apps",
-					"details_markdown": "##### User impact\n\nApps built with React Native or Lynx can now add canvist's editor. It is the same native editor as on iOS and Android, so typing, autocorrect, dictation, selection, and screen readers work as people expect, not like a web page squeezed into an app. Both are previews for now: they install from GitHub rather than npm.",
+					"details_markdown": "##### User impact\n\nApps built with React Native or Lynx can now add canvist’s editor. It is the same native editor as on iOS and Android, so typing, autocorrect, dictation, selection, and screen readers work as people expect, not like a web page squeezed into an app. Both are previews for now: they install from GitHub rather than npm.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",
@@ -67,7 +67,7 @@
 					}
 				},
 				{
-					"summary": "See what's new on the changelog page",
+					"summary": "See what’s new on the changelog page",
 					"details_markdown": "##### User impact\n\nThe website has a changelog listing new features, fixes and pricing changes on the website and canvist Cloud, newest first. You can find it in the footer.",
 					"change_type": "user_feature",
 					"bump": "minor",
@@ -95,8 +95,8 @@
 					}
 				},
 				{
-					"summary": "Type in the docs' previews and see who's editing",
-					"details_markdown": "##### User impact\n\nWhen you run a sample in the docs, the document it makes opens in a real editor you can type in, whichever extensions it uses. In the playground, the Every extension document is editable too, and in the Collaboration example each person's cursor shows in the other editors with their name, so you can watch someone type.",
+					"summary": "Type in the docs’ previews and see who’s editing",
+					"details_markdown": "##### User impact\n\nWhen you run a sample in the docs, the document it makes opens in a real editor you can type in, whichever extensions it uses. In the playground, the Every extension document is editable too, and in the Collaboration example each person’s cursor shows in the other editors with their name, so you can watch someone type.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",
@@ -148,7 +148,7 @@
 				},
 				{
 					"summary": "Try canvist in your browser",
-					"details_markdown": "##### User impact\n\nCode samples in the docs have a Run button: edit them and see what they print and the document they make. The new playground lets you switch any of canvist's extensions on and off, and runs a collaboration server and several live editors in the same browser tab, with nothing to install.",
+					"details_markdown": "##### User impact\n\nCode samples in the docs have a Run button: edit them and see what they print and the document they make. The new playground lets you switch any of canvist’s extensions on and off, and runs a collaboration server and several live editors in the same browser tab, with nothing to install.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",

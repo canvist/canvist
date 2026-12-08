@@ -15,7 +15,7 @@ const doc = {
 
 <section class="chip everywhere" data-chip="2" id="everywhere" aria-labelledby="everywhere-title" data-settle>
 	<div class="chip-inner everywhere__grid" data-everywhere>
-		<div class="everywhere__copy">
+		<div class="everywhere__copy beat-copy">
 			<h2 id="everywhere-title" class="section-title">One core. Every platform.</h2>
 			<p class="lede chip-muted">
 				Each host only gives canvist a surface to paint on and a way to read keys, so the same document looks the same everywhere.
@@ -34,16 +34,19 @@ const doc = {
 							data-live={platform.status === "live" ? "" : undefined}
 						>
 							{platform.name}
+							<span class="visually-hidden">{platform.status === "live" ? ", runs today" : ", in preview"}</span>
 						</button>
 					))
 				}
 			</div>
 			<p class="everywhere__note chip-muted">
-				<span class="dot dot--live" aria-hidden="true"></span> runs today. <a href="/docs/quick-start#whats-available-today" data-astro-prefetch>See what's available on each platform</a>.
+				<span class="legend"><span class="dot dot--live" aria-hidden="true"></span> runs today</span>
+				<span class="legend"><span class="dot dot--preview" aria-hidden="true"></span> in preview</span>
+				<a href="/docs/quick-start#whats-available-today" data-astro-prefetch>See what’s available on each platform</a>
 			</p>
 		</div>
 
-		<div class="stage" aria-live="polite">
+		<div class="stage">
 			{
 				platforms.map((platform, index) => (
 					<div
@@ -121,14 +124,22 @@ const doc = {
 			color var(--dur-2) var(--ease-wet);
 	}
 
-	.hosts button[data-live]::before,
-	.dot--live {
+	/* Every pill carries a mark: filled when it runs today, a ring in preview. */
+	.hosts button::before,
+	.dot {
 		content: "";
+		flex: none;
 		display: inline-block;
 		width: 0.5rem;
 		height: 0.5rem;
 		border-radius: 50%;
+		box-shadow: inset 0 0 0 1.5px currentColor;
+	}
+
+	.hosts button[data-live]::before,
+	.dot--live {
 		background: var(--accent);
+		box-shadow: none;
 	}
 
 	.hosts button[aria-selected="true"] {
@@ -142,7 +153,18 @@ const doc = {
 	}
 
 	.everywhere__note {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--s-1) var(--s-4);
 		font-size: var(--t-small);
+	}
+
+	.legend {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+		white-space: nowrap;
 	}
 
 	/* ---------- The stage: every device is stacked here and crossfades ---------- */
@@ -257,9 +279,15 @@ const doc = {
 		display: grid;
 		align-content: start;
 		gap: 0.6em;
-		padding: 8cqmin;
-		font-size: clamp(0.5rem, min(4.6cqi, 7cqb), 1.0625rem);
+		padding: 7cqmin;
+		/* Large enough that the document fills its frame, small enough to fit it. */
+		font-size: clamp(0.5rem, min(5.2cqi, 7.2cqb), 1.5rem);
 		line-height: 1.45;
+	}
+
+	/* Phones are narrow and tall: set the note at a phone's reading size. */
+	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc {
+		font-size: clamp(0.5rem, min(6.6cqi, 7.2cqb), 1.5rem);
 	}
 
 	.doc h3 {

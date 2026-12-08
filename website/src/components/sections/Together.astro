@@ -16,10 +16,10 @@
 			</figcaption>
 		</figure>
 
-		<div class="together__copy">
+		<div class="together__copy beat-copy">
 			<h2 id="together-title" class="section-title">Write together.</h2>
 			<p class="lede beat-muted">
-				canvist speaks Yjs, so any Yjs peer can join. Everyone's caret stays exactly where they left it, even while others type in front of it.
+				canvist speaks Yjs, so any Yjs peer can join. Everyone’s caret stays exactly where they left it, even while others type in front of it.
 			</p>
 		</div>
 	</div>
@@ -53,12 +53,13 @@
 
 	.room__canvas {
 		width: 100%;
-		aspect-ratio: 16 / 9;
+		aspect-ratio: 2 / 1;
 		border-radius: var(--r-2);
 		background: var(--raised);
 		box-shadow:
-			0 1px 0 color-mix(in oklab, var(--ink) 8%, transparent),
+			0 0 0 1px var(--line),
 			0 24px 48px -32px color-mix(in oklab, var(--ink) 45%, transparent);
+		transition: opacity 300ms var(--ease-wet);
 	}
 
 	.room__caption {
@@ -81,7 +82,7 @@
 		}
 
 		.room__canvas {
-			aspect-ratio: 4 / 3;
+			aspect-ratio: 3 / 2;
 		}
 	}
 </style>

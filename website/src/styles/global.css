@@ -57,7 +57,9 @@ h4 {
 }
 
 p,
-li {
+li,
+dd,
+figcaption {
 	text-wrap: pretty;
 }
 
@@ -187,11 +189,15 @@ pre {
 	--chip-caret: var(--accent);
 	/* Secondary text on a chip: the most a muted tone can fade and still pass AA. */
 	--chip-muted: color-mix(in oklab, var(--chip-fg) 86%, var(--chip-bg));
+	/* The focus ring takes the chip's caret colour, so it clears 3:1 on every chip. */
+	--focus: var(--chip-caret);
 	position: relative;
 	background: var(--chip-bg);
 	color: var(--chip-fg);
 	border-radius: var(--r-chip);
 	padding: var(--chip-pad);
+	/* Room under the rivet, so it never touches the first line on a narrow chip. */
+	padding-top: max(var(--chip-pad), calc(var(--chip-pad) * 0.42 + var(--rivet) + var(--s-3)));
 }
 
 /* The rivet hole every swatch on a fan deck is punched with. */
@@ -225,6 +231,18 @@ pre {
 	--chip-caret: var(--paper);
 }
 
+.chip[data-chip="5"] {
+	--chip-bg: var(--chip-5);
+	--chip-fg: light-dark(var(--paper), var(--ink));
+	--chip-caret: light-dark(var(--paper), var(--ink));
+}
+
+.chip[data-chip="6"] {
+	--chip-bg: var(--chip-6);
+	--chip-fg: light-dark(var(--paper), var(--ink));
+	--chip-caret: light-dark(var(--paint-on-dark), var(--paint));
+}
+
 .chip[data-chip="7"] {
 	--chip-bg: var(--chip-7);
 	--chip-fg: light-dark(var(--paper), var(--ink));
@@ -255,6 +273,18 @@ pre {
 	letter-spacing: -0.035em;
 	font-weight: 780;
 	max-width: 15ch;
+}
+
+/*
+ * In a two-column beat the title sizes to its own column, so it breaks in
+ * two lines instead of leaving one word alone on the middle line.
+ */
+.beat-copy {
+	container-type: inline-size;
+}
+
+.beat-copy > .section-title {
+	font-size: clamp(2.375rem, min(12.5cqi, 6.2vw), 5.75rem);
 }
 
 .lede {
@@ -304,6 +334,47 @@ pre {
 .status[data-status="planned"]::before {
 	background: transparent;
 	box-shadow: inset 0 0 0 1.5px currentColor;
+}
+
+/*
+ * Forced colours (Windows High Contrast) drop backgrounds, so every state
+ * the site shows with a fill (the current page, a selected tab or radio, a
+ * status dot) is given back with system colours.
+ */
+@media (forced-colors: active) {
+	[aria-current="page"],
+	[aria-current="true"],
+	[aria-selected="true"],
+	[aria-checked="true"],
+	[aria-pressed="true"] {
+		forced-color-adjust: none;
+		background: Highlight !important;
+		color: HighlightText !important;
+		border-color: Highlight !important;
+	}
+
+	/* Dots take the text colour; rings keep their inset shadow. */
+	.status::before,
+	.dot,
+	[data-live]::before,
+	[role="tab"]::before {
+		forced-color-adjust: none;
+	}
+
+	.status::before,
+	.dot--live,
+	[data-live]::before {
+		background: currentColor !important;
+	}
+
+	.status[data-status="planned"]::before {
+		background: transparent !important;
+		box-shadow: inset 0 0 0 1.5px currentColor;
+	}
+
+	.chip {
+		border: 1px solid CanvasText;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

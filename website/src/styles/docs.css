@@ -5,11 +5,30 @@
  * headings at display optical size, Geist Mono for code.
  */
 
+/*
+ * Box drawing for the ASCII diagrams, as part of Geist Mono. The
+ * `unicode-range` means only a page that draws a box downloads it (and that
+ * page preloads it, so `optional` still gets it on first paint).
+ */
+@font-face {
+	font-family: "Geist Mono";
+	font-style: normal;
+	font-display: optional;
+	font-weight: 400 700;
+	src: url("../fonts/geist-mono-box.woff2") format("woff2-variations");
+	unicode-range: U+2500-257F, U+25B2, U+25B6, U+25B8, U+25BA, U+25BC, U+25C0, U+25C2, U+25C4;
+}
+
 .docs {
 	--docs-bar: 3.5rem;
 	--docs-side: 15.5rem;
 	--docs-rail: 13.5rem;
+	/* The column: wide enough for code and tables. */
 	--docs-measure: 41rem;
+	/* Prose inside it: 66 to 72 characters a line in Bricolage at 17 px. */
+	--docs-prose: 37rem;
+	/* A code block's corner buttons; a coarse pointer gets a full 44 px. */
+	--docs-action: 2rem;
 	--docs-max: 92rem;
 	--docs-tint: color-mix(in oklab, var(--accent) 9%, transparent);
 	--docs-hover: color-mix(in oklab, var(--text) 6%, transparent);
@@ -120,10 +139,11 @@ html:has(.docs) {
 	 * the layout.
 	 */
 	box-sizing: border-box;
-	width: 4.5em;
+	width: 5.25em;
 	height: 1.75em;
 	line-height: 1;
 	text-align: center;
+	white-space: nowrap;
 }
 
 kbd {
@@ -191,15 +211,62 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-6);
 }
 
+/* Group labels are plain sentence-case words, like the headings they lead to. */
 .docs-nav__title {
 	padding-inline: var(--s-3);
 	margin-bottom: var(--s-2);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
-	font-weight: 500;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
+	font-size: var(--t-small);
+	font-weight: 650;
+	line-height: 1.35;
+	color: var(--text);
+}
+
+/* Long reference groups fold away until they hold the page you're on. */
+.docs-nav__fold > summary {
+	display: flex;
+	align-items: center;
+	min-height: 2rem;
+	margin-bottom: 0;
+	border-radius: var(--r-1);
+	cursor: pointer;
+	list-style: none;
+}
+
+.docs-nav__fold > summary::-webkit-details-marker {
+	display: none;
+}
+
+.docs-nav__fold > summary:hover {
+	background: var(--docs-hover);
+}
+
+.docs-nav__fold > summary::after {
+	content: "";
+	width: 0.4rem;
+	height: 0.4rem;
+	margin-left: auto;
+	margin-right: var(--s-1);
+	border-right: 1.5px solid var(--text-muted);
+	border-bottom: 1.5px solid var(--text-muted);
+	rotate: -45deg;
+	transition: rotate var(--dur-1) var(--ease-out);
+}
+
+.docs-nav__fold[open] > summary {
+	margin-bottom: var(--s-2);
+}
+
+.docs-nav__fold[open] > summary::after {
+	rotate: 45deg;
+}
+
+.docs-nav__count {
+	margin-left: var(--s-2);
 	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: var(--t-micro);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
 }
 
 .docs-nav ul {
@@ -235,18 +302,17 @@ html:not(.docs-js) .docs-search-open {
 
 /* ---------- Article ---------- */
 
-.docs-kicker {
-	margin-bottom: var(--s-3);
-	font-family: var(--font-mono);
-	font-size: var(--t-micro);
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
-	color: var(--accent);
-}
-
 .docs-article {
 	overflow-wrap: break-word;
 	line-height: 1.7;
+}
+
+/*
+ * Prose keeps a reading measure; code, tables and live samples may use the
+ * full column, so they scroll less.
+ */
+.docs-article > :is(p, ul, ol, blockquote, dl, h2, h3, h4, details) {
+	max-width: var(--docs-prose);
 }
 
 .docs-article > * + * {
@@ -318,7 +384,7 @@ html:not(.docs-js) .docs-search-open {
 
 @media (hover: none) {
 	.docs-anchor {
-		opacity: 0.45;
+		opacity: 0.75;
 	}
 }
 
@@ -428,6 +494,29 @@ html:not(.docs-js) .docs-search-open {
 	font-size: inherit;
 }
 
+/*
+ * Box-drawing diagrams: the strokes of one row meet the next only when the
+ * lines are as tall as the glyphs. The build marks a block that draws boxes.
+ */
+.docs-article .docs-code--diagram .astro-code {
+	line-height: 1.2;
+}
+
+/*
+ * Once a block has corner buttons, its code starts below them, so neither
+ * Run nor Copy ever sits on a line of code.
+ */
+.docs-code:has(.docs-code__actions) .astro-code {
+	padding-top: calc(var(--docs-action) + var(--s-2) * 2);
+}
+
+@media (hover: hover) {
+	/* Copy alone appears only on hover, so it may overlap; Run is always there. */
+	.docs-code:has(.docs-code__actions):not(:has(.docs-run)) .astro-code {
+		padding-top: var(--s-4);
+	}
+}
+
 .docs-code__actions {
 	position: absolute;
 	z-index: 1;
@@ -438,7 +527,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-copy {
-	min-height: 2rem;
+	min-height: var(--docs-action);
 	padding: 0 var(--s-3);
 	border: 1px solid var(--line);
 	border-radius: 999px;
@@ -474,7 +563,7 @@ html:not(.docs-js) .docs-search-open {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s-1);
-	min-height: 2rem;
+	min-height: var(--docs-action);
 	padding: 0 var(--s-3);
 	border: 1px solid var(--accent);
 	border-radius: 999px;
@@ -713,11 +802,10 @@ html:not(.docs-js) .docs-search-open {
 .docs-toc__title,
 .docs-toc-inline summary {
 	margin-bottom: var(--s-3);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--text-muted);
+	font-size: var(--t-small);
+	font-weight: 650;
+	line-height: 1.35;
+	color: var(--text);
 }
 
 .docs-toc__list {
@@ -1125,4 +1213,19 @@ html:not(.docs-js) .docs-search-open {
 
 :root[data-theme="dark"] .docs-article .brand-dark {
 	display: block;
+}
+
+/* A finger needs 44 px: the corner buttons, nav and contents links grow on touch screens. */
+@media (pointer: coarse) {
+	.docs {
+		--docs-action: 2.75rem;
+	}
+
+	.docs-nav a,
+	.docs-nav__fold > summary,
+	.docs-toc__list a {
+		display: flex;
+		align-items: center;
+		min-height: 2.75rem;
+	}
 }

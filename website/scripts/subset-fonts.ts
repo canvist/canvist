@@ -18,12 +18,24 @@ const ASCII = Array.from(
 /** Typography the copy uses beyond ASCII. */
 const EXTRA = "–—‘’“”…·•µ×éè";
 const CHARACTERS = ASCII + EXTRA;
+/** Code and diagrams point with arrows; Bricolage has none, so only the mono gets them. */
+const ARROWS = "←↑→↓";
+/**
+ * Box drawing (U+2500–257F) and the small triangles, for the docs' ASCII
+ * diagrams. They live in their own file: `docs.css` declares it with a
+ * `unicode-range`, so only a page that draws a box downloads it.
+ */
+const BOX = Array.from(
+	{ length: 0x80 },
+	(_, index) => String.fromCharCode(0x2500 + index),
+).join("") + "▲▶▸►▼◀◂◄";
 
 const FONTS = [
 	{
 		from:
 			"node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2",
 		to: "src/fonts/bricolage-grotesque-subset.woff2",
+		characters: CHARACTERS,
 		// The lightest weight the site sets is 400 (`grep -r font-weight src`),
 		// and pinning `opsz` to display optical size drops half the glyph deltas.
 		axes: { wght: { min: 400, max: 800 }, opsz: 36 },
@@ -32,7 +44,15 @@ const FONTS = [
 		from:
 			"node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2",
 		to: "src/fonts/geist-mono-subset.woff2",
+		characters: CHARACTERS + ARROWS,
 		// Code and measurements use 400 to 650.
+		axes: { wght: { min: 400, max: 700 } },
+	},
+	{
+		from:
+			"node_modules/@fontsource-variable/geist-mono/files/geist-mono-symbols2-wght-normal.woff2",
+		to: "src/fonts/geist-mono-box.woff2",
+		characters: BOX,
 		axes: { wght: { min: 400, max: 700 } },
 	},
 ];
@@ -42,7 +62,7 @@ const root = new URL("..", import.meta.url);
 for (const font of FONTS) {
 	// subset-font sniffs the format with Buffer methods, so hand it a Buffer.
 	const source = Buffer.from(await Deno.readFile(new URL(font.from, root)));
-	const subset = await subsetFont(source, CHARACTERS, {
+	const subset = await subsetFont(source, font.characters, {
 		targetFormat: "woff2",
 		variationAxes: font.axes,
 	});

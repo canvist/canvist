@@ -196,9 +196,19 @@ export function mountPixelDemo(root: HTMLElement): void {
 	start.addEventListener("click", takeOver);
 	// Before the editor has loaded, the document is HTML: pressing it loads
 	// the editor. After, the editor handles the press itself.
-	paper.addEventListener("pointerdown", () => {
-		if (editor) handOver();
-		else takeOver();
+	paper.addEventListener("pointerdown", (event) => {
+		if (!editor) {
+			takeOver();
+			return;
+		}
+		handOver();
+		// The canvas is as tall as the document; a press on the empty sheet
+		// under it still means "let me type", so the caret goes to the end.
+		if (!(event.target instanceof HTMLCanvasElement)) {
+			event.preventDefault();
+			editor.caretToEnd();
+			editor.focus();
+		}
 	});
 
 	// Start the editor when the section is on screen and scrolling has

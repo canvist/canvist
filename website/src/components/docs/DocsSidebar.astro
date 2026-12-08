@@ -1,5 +1,5 @@
 ---
-import type { DocsGroup } from "../../lib/docs-nav.ts";
+import type { DocsGroup, DocsLink } from "../../lib/docs-nav.ts";
 
 interface Props {
 	groups: readonly DocsGroup[];
@@ -10,17 +10,48 @@ interface Props {
 
 const { groups, currentRoute, idPrefix } = Astro.props;
 const groupId = (index: number) => `${idPrefix}-docs-group-${index}`;
+
+interface Section {
+	title: string;
+	links: { route: string; label: string }[];
+	/** Long reference lists fold away until they hold the current page. */
+	fold: boolean;
+}
+
+/** Reference groups long enough to fold. */
+const FOLDED = new Set(["Rust crates", "Packages"]);
+const SERVER = /^quick-start\/(server-|ssr\.md$)/;
+const PLATFORM = /^quick-start\/(?!readme\.md$)/;
+
+const links = (list: readonly DocsLink[], trim?: RegExp) =>
+	list.map((link) => ({ route: link.route, label: trim ? link.label.replace(trim, "") : link.label }));
+
+/*
+ * The book's "Get started" part lists every platform and server under one
+ * heading. The sidebar splits it, so a reader scans for their platform in a
+ * short list: the introduction, then platforms, then servers.
+ */
+const sections: Section[] = groups.flatMap((group): Section[] => {
+	if (group.title !== "Get started") {
+		return [{ title: group.title, links: links(group.links), fold: FOLDED.has(group.title) }];
+	}
+	const servers = group.links.filter((link) => SERVER.test(link.path));
+	const platforms = group.links.filter((link) => PLATFORM.test(link.path) && !SERVER.test(link.path));
+	const start = group.links.filter((link) => !PLATFORM.test(link.path));
+	return [
+		{ title: group.title, links: links(start), fold: false },
+		{ title: "Platforms", links: links(platforms), fold: false },
+		{ title: "Servers", links: links(servers, /^Server:\s+/), fold: false },
+	].filter((section) => section.links.length > 0);
+});
 ---
 
 <nav class="docs-nav" aria-label="Docs">
 	{
-		groups.map((group, index) => (
-			<div class="docs-nav__group">
-				<p class="docs-nav__title" id={groupId(index)}>
-					{group.title}
-				</p>
+		sections.map((section, index) => {
+			const list = (
 				<ul aria-labelledby={groupId(index)}>
-					{group.links.map((link) => (
+					{section.links.map((link) => (
 						<li>
 							<a href={link.route} aria-current={link.route === currentRoute ? "page" : undefined} data-astro-prefetch>
 								{link.label}
@@ -28,7 +59,23 @@ const groupId = (index: number) => `${idPrefix}-docs-group-${index}`;
 						</li>
 					))}
 				</ul>
-			</div>
-		))
+			);
+			return section.fold ? (
+				<details class="docs-nav__group docs-nav__fold" open={section.links.some((link) => link.route === currentRoute)}>
+					<summary class="docs-nav__title" id={groupId(index)}>
+						{section.title}
+						<span class="docs-nav__count">{section.links.length}</span>
+					</summary>
+					{list}
+				</details>
+			) : (
+				<div class="docs-nav__group">
+					<p class="docs-nav__title" id={groupId(index)}>
+						{section.title}
+					</p>
+					{list}
+				</div>
+			);
+		})
 	}
 </nav>

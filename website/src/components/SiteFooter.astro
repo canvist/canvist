@@ -36,7 +36,7 @@ const columns = [
 		{
 			columns.map((column) => (
 				<nav aria-label={column.title}>
-					<h2 class="code-label">{column.title}</h2>
+					<h2>{column.title}</h2>
 					<ul>
 						{column.links.map((link) => (
 							<li>
@@ -82,10 +82,11 @@ const columns = [
 	}
 
 	h2 {
-		margin-bottom: var(--s-3);
+		margin-bottom: var(--s-2);
 		color: var(--text);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font-size: var(--t-small);
+		font-weight: 650;
+		letter-spacing: 0;
 	}
 
 	ul {

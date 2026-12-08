@@ -19,9 +19,9 @@ const index = services.indexOf(service);
 ---
 
 <Base title={`canvist ${service.name}`} description={`canvist ${service.name}: ${service.summary}`} preloadMono>
-	<div class="service" style={`--sw: var(--chip-${index + 1});`}>
-		<section class="service__hero" aria-labelledby="service-title">
-			<p class="service__crumb code-label"><a href="/services">Services</a> / {service.name}</p>
+	<div class="service">
+		<section class="chip service__hero" data-chip={index + 1} aria-labelledby="service-title">
+			<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
 			<div class="service__title-row">
 				<h1 id="service-title" class="service__title">{service.name}</h1>
 				<span class="status" data-status={service.status === "next" ? "planned" : "building"}>{service.statusText}</span>
@@ -32,10 +32,10 @@ const index = services.indexOf(service);
 				<a class="btn" href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
 				<a class="btn btn--ghost" href="/pricing" data-astro-prefetch>Preview pricing</a>
 			</div>
-			{!docs.published && <p class="service__note code-label">The canvist Cloud docs are being written alongside the service.</p>}
+			{!docs.published && <p class="service__note">The canvist Cloud docs are being written alongside the service.</p>}
 		</section>
 
-		<section class="service__body" aria-label={`What ${service.name} does`}>
+		<section class="chip service__body" data-chip="0" aria-label={`What ${service.name} does`}>
 			<div class="service__does">
 				<h2 class="service__h2">What it does</h2>
 				<ul>
@@ -48,8 +48,7 @@ const index = services.indexOf(service);
 			</figure>
 		</section>
 
-		<section class="selfhost" aria-labelledby="selfhost-title">
-			<p class="code-label selfhost__kicker">Same binary, your servers</p>
+		<section class="chip selfhost" data-chip="7" aria-labelledby="selfhost-title">
 			<h2 id="selfhost-title" class="selfhost__title">Self-host the exact binary we run.</h2>
 			<p class="selfhost__body">
 				{service.selfHost} canvist charges for operating the service, never for the code: the server is public domain like the editor, and the binary canvist deploys is the one it publishes.
@@ -60,9 +59,11 @@ const index = services.indexOf(service);
 		<nav class="service__others" aria-label="Other services">
 			{
 				others.map((other) => (
-					<a href={`/services/${other.id}`} data-astro-prefetch>
-						<span class="code-label">canvist</span>
-						<span class="service__other-name">{other.name}</span>
+					<a href={`/services/${other.id}`} style={`--sw: var(--chip-${services.indexOf(other) + 1});`} data-astro-prefetch>
+						<span class="service__other-head">
+							<span class="service__other-name">{other.name}</span>
+							<span class="status" data-status={other.status === "next" ? "planned" : "building"}>{other.statusText}</span>
+						</span>
 						<span>{other.tagline}</span>
 					</a>
 				))
@@ -78,20 +79,19 @@ const index = services.indexOf(service);
 		padding: 0 var(--gutter) var(--section-gap);
 	}
 
-	.service > * {
-		border-radius: var(--r-chip);
-		padding: var(--chip-pad);
-	}
-
 	.service__hero {
 		display: grid;
 		gap: var(--s-5);
-		background: var(--sw);
-		color: var(--chip-ink);
+	}
+
+	.service__crumb {
+		font-size: var(--t-small);
+		font-weight: 600;
+		color: var(--chip-muted);
 	}
 
 	.service__crumb a {
-		color: inherit;
+		color: var(--chip-fg);
 	}
 
 	.service__title-row {
@@ -105,7 +105,7 @@ const index = services.indexOf(service);
 		font-size: var(--t-mega);
 		line-height: 0.85;
 		font-weight: 800;
-		letter-spacing: -0.05em;
+		letter-spacing: -0.042em;
 	}
 
 	.service__tagline {
@@ -129,14 +129,14 @@ const index = services.indexOf(service);
 	}
 
 	.service__note {
-		color: color-mix(in oklab, var(--chip-ink) 75%, var(--sw));
+		font-size: var(--t-small);
+		color: var(--chip-muted);
 	}
 
 	.service__body {
 		display: grid;
 		grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
 		gap: var(--s-7) var(--s-8);
-		background: var(--chip-0);
 	}
 
 	.service__h2 {
@@ -190,15 +190,10 @@ const index = services.indexOf(service);
 	}
 
 	.selfhost {
+		/* Inverted chip: the ring takes the caret colour so it stays visible. */
+		--focus: light-dark(var(--paint-on-dark), var(--paint));
 		display: grid;
 		gap: var(--s-4);
-		background: var(--chip-7);
-		color: light-dark(var(--paper), var(--ink));
-	}
-
-	.selfhost__kicker {
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
 	}
 
 	.selfhost__title {
@@ -219,25 +214,34 @@ const index = services.indexOf(service);
 		width: fit-content;
 	}
 
-	.service > .service__others {
+	.service__others {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: var(--s-3);
-		padding: 0;
+		gap: var(--section-gap);
 	}
 
+	/* The other services, each on its own swatch from the deck. */
 	.service__others a {
 		display: grid;
 		gap: var(--s-2);
-		padding: var(--s-6) var(--s-5);
-		border-radius: var(--r-2);
-		background: var(--chip-1);
+		padding: var(--s-6) var(--chip-pad);
+		border-radius: var(--r-chip);
+		background: var(--sw);
+		color: var(--chip-ink);
 		text-decoration: none;
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
 	.service__others a:hover {
 		transform: translateY(-4px);
+	}
+
+	.service__other-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-2) var(--s-4);
 	}
 
 	.service__other-name {

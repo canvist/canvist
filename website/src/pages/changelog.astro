@@ -1,6 +1,7 @@
 ---
 import { getCollection } from "astro:content";
 import Base from "../layouts/Base.astro";
+import { GITHUB_URL } from "../lib/brand.ts";
 import { compareVersionsDescending } from "../lib/changelog.ts";
 
 /**
@@ -14,11 +15,13 @@ const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long
 const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z`));
 ---
 
-<Base title="Changelog" description="What's new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, newest first.">
+<Base title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, newest first.">
 	<div class="changelog">
-		<section class="changelog__intro" aria-labelledby="changelog-title">
-			<h1 id="changelog-title">What's new</h1>
-			<p>Changes you'll notice on the canvist website and in canvist Cloud, newest first. For changes to the editor and its packages, see each package's release notes on GitHub.</p>
+		<section class="chip changelog__intro" data-chip="1" aria-labelledby="changelog-title">
+			<h1 id="changelog-title">What’s new</h1>
+			<p>
+				Changes you’ll notice on the canvist website and in canvist Cloud, newest first. For changes to the editor and its packages, see each package’s <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
+			</p>
 		</section>
 
 		{
@@ -30,7 +33,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 			) : (
 				<ol class="releases">
 					{releases.map((release) => (
-						<li class="release" id={`v${release.data.version}`}>
+						<li class="chip release" data-chip="0" id={`v${release.data.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
 									<a href={`#v${release.data.version}`}>{release.data.version}</a>
@@ -67,9 +70,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		padding: 0 var(--gutter) var(--section-gap);
 	}
 
-	.changelog__intro,
-	.changelog__empty,
-	.release {
+	.changelog__empty {
 		border-radius: var(--r-chip);
 		padding: var(--chip-pad);
 	}
@@ -77,8 +78,6 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	.changelog__intro {
 		display: grid;
 		gap: var(--s-4);
-		background: var(--chip-1);
-		color: var(--chip-ink);
 	}
 
 	.changelog__intro h1 {
@@ -91,7 +90,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		max-width: 52ch;
 		font-size: var(--t-3);
 		line-height: 1.42;
-		color: color-mix(in oklab, var(--chip-ink) 86%, var(--chip-1));
+		color: var(--chip-muted);
 	}
 
 	.changelog__empty {
@@ -120,7 +119,6 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		display: grid;
 		grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
 		gap: var(--s-5) var(--s-8);
-		background: var(--chip-0);
 	}
 
 	.release__head {
@@ -178,7 +176,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	.entry {
 		display: grid;
 		gap: var(--s-1);
-		max-width: 68ch;
+		max-width: 54ch;
 	}
 
 	.entry__summary {

@@ -127,7 +127,7 @@ interface OpenFile {
 	readonly panel: HTMLElement;
 	code: string;
 	editor?: CodeEditor;
-	markedLine?: number;
+	markedLine?: number | undefined;
 }
 
 interface Peer {

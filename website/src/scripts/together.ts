@@ -13,7 +13,9 @@ import {
  *
  * Painted on a canvas, like the editor itself. The carets fly in once when
  * the room first comes into view, then type on a clock; the loop runs only
- * while the room is visible and repaints only when something changed.
+ * while the room is visible and repaints only when something changed. The
+ * sentence plays `PASSES` times, fading out between passes, then rests
+ * finished, so nothing on the page moves for ever (WCAG 2.2.2).
  */
 
 interface Actor {
@@ -78,6 +80,8 @@ const FILLER_BEFORE = [
 const FILLER_AFTER = ["Nobody leaves until the drips are dry."];
 const HOLD_MS = 2600;
 const APPROACH_MS = 1100;
+const PASSES = 2;
+const FADE_MS = 300;
 
 interface Caret {
 	actor: Actor;
@@ -150,6 +154,7 @@ export function mountTogether(root: HTMLElement): void {
 		throw new Error("Together section markup is incomplete");
 	}
 	const ctx = context;
+	const surface = canvas;
 
 	const LINES = [...FILLER_BEFORE, "", ...FILLER_AFTER];
 	const SHARED_INDEX = FILLER_BEFORE.length;
@@ -174,6 +179,9 @@ export function mountTogether(root: HTMLElement): void {
 	let visible = false;
 	let frame = 0;
 	let lastLog = "";
+	let passes = 1;
+	let fading = false;
+	let resting = false;
 
 	function refreshColors(): void {
 		const scope = canvas?.parentElement ?? canvas;
@@ -254,12 +262,33 @@ export function mountTogether(root: HTMLElement): void {
 			left + ctx.measureText(room.text.slice(0, caret.offset)).width
 		);
 		ctx.font = flagFont;
-		for (const [index, caret] of room.carets.entries()) {
-			const startX = caret.actor.from.x * width;
-			const startY = caret.actor.from.y * height;
-			const x = startX + ((targetXs[index] ?? left) - startX) * t;
-			const y = startY + (baseline - startY) * t;
-			drawCaret(caret.actor, x, y, size);
+		// Flags that would overlap one already placed rise above it instead.
+		const flagHeight = Math.max(14, size * 0.78);
+		const placed: { left: number; right: number; level: number; y: number }[] = [];
+		const order = room.carets
+			.map((caret, index) => {
+				const startX = caret.actor.from.x * width;
+				const startY = caret.actor.from.y * height;
+				return {
+					caret,
+					x: startX + ((targetXs[index] ?? left) - startX) * t,
+					y: startY + (baseline - startY) * t,
+				};
+			})
+			.sort((a, b) => a.x - b.x);
+		for (const { caret, x, y } of order) {
+			const flagWidth = cachedFlagWidths.get(caret.actor.name) ??
+				(ctx.measureText(caret.actor.name).width + 10);
+			const flagLeft = Math.min(Math.round(x) - 1, width - flagWidth - 2);
+			let level = 0;
+			while (
+				placed.some((other) =>
+					other.level === level && Math.abs(other.y - y) < flagHeight * 2 &&
+					flagLeft < other.right + 3 && flagLeft + flagWidth > other.left - 3
+				)
+			) level += 1;
+			placed.push({ left: flagLeft, right: flagLeft + flagWidth, level, y });
+			drawCaret(caret.actor, x, y, size, level * (flagHeight + 3));
 		}
 	}
 
@@ -268,9 +297,10 @@ export function mountTogether(root: HTMLElement): void {
 		x: number,
 		baseline: number,
 		size: number,
+		lift = 0,
 	): void {
-		const caretTop = baseline - size * 0.95;
-		const caretHeight = size * 1.25;
+		const caretTop = baseline - size * 0.95 - lift;
+		const caretHeight = size * 1.25 + lift;
 		ctx.fillStyle = actor.color;
 		ctx.fillRect(Math.round(x) - 1, caretTop, 2, caretHeight);
 		// Name flag (`ctx.font` is already set to `flagFont` by `draw`).
@@ -326,9 +356,21 @@ export function mountTogether(root: HTMLElement): void {
 					? "All four edits merged. Same text for everyone."
 					: "4 people in this document",
 			);
-			if (elapsed > FINISHED_AT + HOLD_MS) {
-				room = freshRoom();
-				typingStartedAt = undefined;
+			if (elapsed > FINISHED_AT + HOLD_MS && !fading) {
+				if (passes >= PASSES) {
+					resting = true;
+				} else {
+					// Fade out, start the sentence again, fade back in.
+					fading = true;
+					surface.style.opacity = "0";
+					window.setTimeout(() => {
+						room = freshRoom();
+						typingStartedAt = undefined;
+						passes += 1;
+						fading = false;
+						surface.style.opacity = "";
+					}, FADE_MS);
+				}
 			}
 		} else {
 			writeLog(
@@ -343,11 +385,11 @@ export function mountTogether(root: HTMLElement): void {
 			painted = state;
 			draw();
 		}
-		if (visible) frame = requestAnimationFrame(tick);
+		if (visible && !resting) frame = requestAnimationFrame(tick);
 	}
 
 	function schedule(): void {
-		if (frame === 0) frame = requestAnimationFrame(tick);
+		if (frame === 0 && !resting) frame = requestAnimationFrame(tick);
 	}
 
 	refreshColors();

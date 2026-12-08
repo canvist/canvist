@@ -19,8 +19,9 @@ function anchorHeading(
 	id: string,
 	inner: string,
 ): string {
+	const name = inner.replace(/<[^>]*>/g, "").replace(/"/g, "&quot;").trim();
 	const anchor =
-		`<a class="docs-anchor" href="#${id}" aria-label="Link to this section"></a>`;
+		`<a class="docs-anchor" href="#${id}" aria-label="Link to: ${name}"></a>`;
 	return `<h${level} id="${id}">${inner}${anchor}</h${level}>`;
 }
 
@@ -33,13 +34,36 @@ function wrapTables(html: string): string {
 	);
 }
 
+/** Box-drawing characters: a block that draws a diagram needs tight lines. */
+export const BOX_DRAWING = /[\u2500-\u257F]/;
+
 function frameCode(html: string): string {
 	return html.replace(
 		/<pre class="astro-code[\s\S]*?<\/pre>/g,
-		(pre) => `<div class="docs-code">${pre}</div>`,
+		(pre) =>
+			BOX_DRAWING.test(pre)
+				? `<div class="docs-code docs-code--diagram">${pre}</div>`
+				: `<div class="docs-code">${pre}</div>`,
+	);
+}
+
+/**
+ * The book's readme opens with the lockup as its only heading. Both theme
+ * variants say "canvist", so the page's h1 would read as the name alone; the
+ * images become decoration and the heading says what the page is.
+ */
+function nameBrandTitle(html: string): string {
+	return html.replace(
+		/<h1 class="brand-title">([\s\S]*?)<\/h1>/,
+		(_match, inner: string) =>
+			`<h1 class="brand-title">${
+				inner.replace(/alt="canvist"/g, 'alt=""')
+			}<span class="visually-hidden">canvist documentation</span></h1>`,
 	);
 }
 
 export function enhanceDocsHtml(html: string): string {
-	return frameCode(wrapTables(html.replace(HEADING, anchorHeading)));
+	return frameCode(
+		wrapTables(nameBrandTitle(html).replace(HEADING, anchorHeading)),
+	);
 }

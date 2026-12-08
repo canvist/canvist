@@ -1,9 +1,18 @@
 ---
 import { plans, SMALL_TEAM_MAX_PEOPLE } from "../data/plans.ts";
 import Base from "../layouts/Base.astro";
+import { GITHUB_URL } from "../lib/brand.ts";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
+
+/** Every plan ends with one honest next step: nothing is for sale until early access ends. */
+const nextStep = {
+	hobby: { href: "/docs/cloud", label: "Read the Cloud docs", ghost: true },
+	builder: { href: `${GITHUB_URL}/issues`, label: "Ask for early access", ghost: false },
+	scale: { href: `${GITHUB_URL}/issues`, label: "Ask for early access", ghost: false },
+	enterprise: { href: "mailto:support@canvist.dev", label: "Talk to us", ghost: true },
+} as const;
 
 const faqs = [
 	{
@@ -31,29 +40,27 @@ const faqs = [
 
 <Base title="Pricing" description="canvist is free forever. canvist Cloud charges for hosted Sync, Convert and History per monthly active document. Preview pricing: Hobby $0, Builder $29, Scale $349, Enterprise." preloadMono>
 	<div class="pricing">
-		<section class="promise" aria-labelledby="promise-title">
-			<p class="promise__kicker code-label">Before any prices</p>
+		<section class="chip promise" data-chip="4" aria-labelledby="promise-title">
 			<h1 id="promise-title" class="promise__title">The editor is free. Forever.</h1>
 			<p class="promise__body">
 				Every line of canvist (the editor, its server, every binding) is released into the public domain under the Unlicense. No licence keys, no watermarks, no per-seat editor fees. You only pay if you want canvist to run the servers for you.
 			</p>
 		</section>
 
-		<section class="plans-section" aria-labelledby="plans-title">
+		<section class="chip plans-section" data-chip="1" aria-labelledby="plans-title">
 			<header class="plans-head">
-				<div>
+				<div class="plans-head__copy">
 					<h2 id="plans-title" class="plans-title">canvist Cloud plans</h2>
 					<p class="plans-sub">Billed per monthly active document (MAD). Add-ons work on any paid plan.</p>
+					<div class="billing" role="radiogroup" aria-label="Billing period" data-billing>
+						<button type="button" role="radio" aria-checked="true" data-billing-option="monthly">Monthly</button>
+						<button type="button" role="radio" aria-checked="false" tabindex="-1" data-billing-option="annual">Annual</button>
+					</div>
 				</div>
 				<p class="preview-flag" role="note">
-					<strong>Preview pricing.</strong> Not final; published after real cost benchmarks.
+					<strong>Early access, preview prices.</strong> Billing runs in Stripe’s test mode, so nothing is charged yet. Prices become final after real cost benchmarks.
 				</p>
 			</header>
-
-			<div class="billing" role="radiogroup" aria-label="Billing period" data-billing>
-				<button type="button" role="radio" aria-checked="true" data-billing-option="monthly">Monthly</button>
-				<button type="button" role="radio" aria-checked="false" tabindex="-1" data-billing-option="annual">Annual</button>
-			</div>
 
 			<ol class="plans">
 				{
@@ -63,9 +70,10 @@ const faqs = [
 							<p class="plan__pitch">{plan.pitch}</p>
 							<p class="plan__price">
 								{plan.id === "enterprise" ? (
-									<span class="plan__amount">
-										<span class="plan__from">from</span> {usd.format(plan.monthly ?? 0)}
-									</span>
+									<>
+										<span class="plan__from">From</span>
+										<span class="plan__amount">{usd.format(plan.monthly ?? 0)}</span>
+									</>
 								) : (
 									<span class="plan__amount" data-price-monthly={plan.monthly} data-price-annual={plan.annual}>
 										{usd.format(plan.monthly ?? 0)}
@@ -79,6 +87,14 @@ const faqs = [
 							<ul class="plan__features">
 								{plan.features.map((feature) => <li>{feature}</li>)}
 							</ul>
+							<a
+								class:list={["btn", "plan__cta", { "btn--ghost": nextStep[plan.id].ghost }]}
+								href={nextStep[plan.id].href}
+								aria-label={`${nextStep[plan.id].label}: ${plan.name}`}
+								data-capture={`pricing: ${plan.id}`}
+							>
+								{nextStep[plan.id].label}
+							</a>
 						</li>
 					))
 				}
@@ -88,7 +104,7 @@ const faqs = [
 			</p>
 		</section>
 
-		<section class="calc" aria-labelledby="calc-title" data-calculator>
+		<section class="chip calc" data-chip="7" aria-labelledby="calc-title" data-calculator>
 			<div class="calc__intro">
 				<h2 id="calc-title" class="calc__title">What would you pay?</h2>
 				<p>Drag to the number of documents people open or change in a month. A document edited by a hundred people still counts once.</p>
@@ -119,11 +135,13 @@ const faqs = [
 						))
 					}
 				</ol>
-				<p class="calc__note code-label">Preview prices. Overage is billed per started 1,000 MADs.</p>
+				<p class="calc__note">
+					Preview prices. Overage is billed per started 1,000 MADs. <a href="/docs/cloud/billing" data-astro-prefetch>How billing works</a>
+				</p>
 			</div>
 		</section>
 
-		<section class="faq" aria-labelledby="faq-title">
+		<section class="chip faq" data-chip="0" aria-labelledby="faq-title">
 			<h2 id="faq-title" class="faq__title">Questions</h2>
 			<dl>
 				{
@@ -152,44 +170,30 @@ const faqs = [
 		padding: 0 var(--gutter) var(--section-gap);
 	}
 
-	.pricing > section {
-		border-radius: var(--r-chip);
-		padding: var(--chip-pad);
-	}
-
 	/* ---------- The promise, before anything costs money ---------- */
 
+	/* Sized so the plans start inside the first viewport on a laptop. */
 	.promise {
-		background: var(--chip-4);
-		color: var(--paper);
 		display: grid;
-		gap: var(--s-5);
-	}
-
-	.promise__kicker {
-		color: color-mix(in oklab, var(--paper) 80%, var(--paint));
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		gap: var(--s-4);
 	}
 
 	.promise__title {
-		font-size: var(--t-mega);
-		line-height: 0.88;
+		font-size: clamp(2.75rem, 5.4vw, 5rem);
+		line-height: 0.95;
 		font-weight: 800;
-		letter-spacing: -0.05em;
-		max-width: 12ch;
+		letter-spacing: -0.042em;
 	}
 
 	.promise__body {
 		font-size: var(--t-3);
 		line-height: 1.4;
-		max-width: 46ch;
+		max-width: 60ch;
 	}
 
 	/* ---------- Plans ---------- */
 
 	.plans-section {
-		background: var(--chip-1);
 		display: grid;
 		gap: var(--s-6);
 	}
@@ -199,7 +203,16 @@ const faqs = [
 		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: end;
-		gap: var(--s-4);
+		gap: var(--s-4) var(--s-6);
+	}
+
+	.plans-head__copy {
+		display: grid;
+		gap: var(--s-2);
+	}
+
+	.plans-head__copy .billing {
+		margin-top: var(--s-3);
 	}
 
 	.plans-title {
@@ -212,7 +225,7 @@ const faqs = [
 	}
 
 	.preview-flag {
-		max-width: 26rem;
+		max-width: 30rem;
 		padding: var(--s-3) var(--s-4);
 		border: 2px dashed var(--accent);
 		border-radius: var(--r-2);
@@ -246,6 +259,10 @@ const faqs = [
 		color: var(--page);
 	}
 
+	/*
+	 * Each card spans six shared rows (name, pitch, price, MADs, features,
+	 * next step), so prices, rules and buttons line up across the row.
+	 */
 	.plans {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -257,8 +274,9 @@ const faqs = [
 	.plan {
 		position: relative;
 		display: grid;
-		grid-template-rows: auto auto auto auto 1fr;
-		gap: var(--s-3);
+		grid-row: span 6;
+		grid-template-rows: subgrid;
+		row-gap: var(--s-3);
 		padding: var(--s-6) var(--s-5) var(--s-5);
 		border-radius: var(--r-2);
 		background: var(--raised);
@@ -287,32 +305,35 @@ const faqs = [
 	.plan__pitch {
 		color: var(--text-muted);
 		font-size: var(--t-small);
-		min-height: 2.6em;
 	}
 
+	/* The amount and "/ month" never part; Enterprise's "From" sits above them. */
 	.plan__price {
-		display: flex;
+		display: grid;
+		grid-template-columns: auto 1fr;
 		align-items: baseline;
-		flex-wrap: wrap;
-		gap: var(--s-1) var(--s-2);
+		align-self: end;
+		column-gap: var(--s-2);
 	}
 
 	.plan__amount {
-		font-size: var(--t-2);
+		font-size: clamp(1.75rem, 2.6vw, 2.5rem);
 		font-weight: 800;
+		line-height: 1.05;
 		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
 	}
 
 	.plan__from {
+		grid-column: 1 / -1;
+		color: var(--text-muted);
 		font-size: var(--t-small);
-		font-weight: 500;
-		letter-spacing: 0;
 	}
 
 	.plan__per {
 		color: var(--text-muted);
 		font-size: var(--t-small);
+		white-space: nowrap;
 	}
 
 	.plan__mads {
@@ -335,6 +356,11 @@ const faqs = [
 		text-indent: -1.1em;
 	}
 
+	.plan__cta {
+		justify-content: center;
+		align-self: end;
+	}
+
 	.plan__features li::before {
 		content: "";
 		display: inline-block;
@@ -348,14 +374,14 @@ const faqs = [
 	.plans-footnote {
 		color: var(--text-muted);
 		font-size: var(--t-small);
-		max-width: 70ch;
+		max-width: 52ch;
 	}
 
 	/* ---------- Calculator ---------- */
 
 	.calc {
-		background: var(--chip-7);
-		color: light-dark(var(--paper), var(--ink));
+		/* Inverted chip: the ring takes the caret colour so it stays visible. */
+		--focus: light-dark(var(--paint-on-dark), var(--paint));
 		display: grid;
 		grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
 		gap: var(--s-7) var(--s-8);
@@ -384,10 +410,8 @@ const faqs = [
 	}
 
 	.calc__label {
-		font-family: var(--font-mono);
-		font-size: var(--t-micro);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font-size: var(--t-small);
+		font-weight: 650;
 	}
 
 	.calc__inputs {
@@ -444,10 +468,8 @@ const faqs = [
 	}
 
 	.calc__plan {
-		font-family: var(--font-mono);
-		font-size: var(--t-micro);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font-size: var(--t-small);
+		font-weight: 700;
 	}
 
 	.calc__total {
@@ -488,7 +510,8 @@ const faqs = [
 		display: block;
 		height: 100%;
 		border-radius: inherit;
-		background: currentColor;
+		/* Plans that aren't the pick stay quiet, so the pick reads first. */
+		background: color-mix(in oklab, currentColor 45%, transparent);
 		transform: scaleX(var(--fill, 0));
 		transform-origin: left center;
 		transition: transform var(--dur-2) var(--ease-out);
@@ -507,13 +530,18 @@ const faqs = [
 	}
 
 	.calc__note {
-		color: color-mix(in oklab, currentColor 76%, var(--chip-7));
+		font-size: var(--t-small);
+		color: color-mix(in oklab, currentColor 86%, var(--chip-7));
+	}
+
+	.calc__note a {
+		color: inherit;
+		font-weight: 650;
 	}
 
 	/* ---------- FAQ ---------- */
 
 	.faq {
-		background: var(--chip-0);
 		display: grid;
 		grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
 		gap: var(--s-6) var(--s-8);
@@ -532,13 +560,16 @@ const faqs = [
 	.faq dt {
 		font-size: var(--t-3);
 		font-weight: 700;
+		line-height: 1.25;
+		text-wrap: balance;
 		margin-bottom: var(--s-2);
 	}
 
 	.faq dd {
 		margin: 0;
 		color: var(--text-muted);
-		max-width: 62ch;
+		max-width: 52ch;
+		text-wrap: pretty;
 	}
 
 	@media (max-width: 72rem) {

@@ -2,7 +2,7 @@
 import { services } from "../../data/services.ts";
 ---
 
-<section class="chip free" data-chip="7" id="free" aria-labelledby="free-title" data-settle>
+<section class="chip free" data-chip="6" id="free" aria-labelledby="free-title" data-settle>
 	<div class="chip-inner free__inner">
 		<div class="free__copy">
 			<h2 id="free-title" class="section-title">Free forever. Pay only to run the servers.</h2>
@@ -16,7 +16,10 @@ import { services } from "../../data/services.ts";
 				services.map((service) => (
 					<li>
 						<a href={`/services/${service.id}`} data-astro-prefetch>
-							<span class="services__name">{service.name}</span>
+							<span class="services__head">
+								<span class="services__name">{service.name}</span>
+								<span class="status" data-status={service.status === "next" ? "planned" : "building"}>{service.statusText}</span>
+							</span>
 							<span class="services__line chip-muted">{service.tagline}</span>
 						</a>
 					</li>
@@ -72,11 +75,23 @@ import { services } from "../../data/services.ts";
 		padding-left: var(--s-5);
 	}
 
+	.services__head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-2) var(--s-3);
+	}
+
 	.services__name {
 		font-size: var(--t-2);
 		font-weight: 780;
 		letter-spacing: -0.03em;
 		line-height: 1;
+	}
+
+	.services .status {
+		color: var(--chip-muted);
 	}
 
 	.services a:hover .services__name {

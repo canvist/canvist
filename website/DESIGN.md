@@ -6,12 +6,13 @@ Recorded from the built site (October 2026). [PRODUCT.md](./PRODUCT.md) holds th
 
 The site is a fan deck of canvist's own colour, laid out calmly. The landing page has six beats, each with one idea, one visual and one or two sentences: the hero, the live editor, one document on every platform, carets writing together, free forever plus the services, and the call to action. Beats alternate between swatch chips (a rounded colour field punched with a rivet in its top-left corner) and open sections on the white page, so the chips stay special.
 
-The hero shows the rest of the deck fanned behind the film poster as plain colour. Detail lives elsewhere: benchmarks in the architecture doc, the platform matrix in the roadmap, API samples in the docs, and service detail on the service pages.
+The hero shows the rest of the deck fanned behind the film poster as plain colour: five film-sized swatches, Ink outermost, that pivot near the poster's lower-left corner and open in stepped edges once the wordmark has painted. The poster is a still, captioned as one, with a link to the playground; nothing in it pretends to play. Detail lives elsewhere: benchmarks in the architecture doc, the platform matrix in the roadmap, API samples in the docs, and service detail on the service pages.
 
 ## Colour
 
 - **Brand:** Ink `#17141F`, Paint `#3B2CF5`, Paper `#F5F3FF`, Paint on dark `#8A80FF` (from `assets/brand/readme.md`).
-- **The ramp:** `--chip-0` to `--chip-7` step from Paper through Paint tints to Ink in light mode, and lift from Ink to pale violet in dark mode. `--chip-4` is Paint in both themes. Each section takes the next chip, so the page darkens (or lightens) as it goes, like paint drying.
+- **The ramp:** `--chip-0` to `--chip-7` step from Paper through Paint tints to Ink in light mode, and lift from Ink to pale violet in dark mode. `--chip-4` is Paint in both themes. Each section takes the next chip, so the page darkens (or lightens) as it goes, like paint drying. The landing page steps 0, 2, 6, then 4 for the call to action.
+- **Focus:** on a chip the focus ring takes the chip's caret colour (`--focus: var(--chip-caret)`), so it clears 3:1 on every chip in both themes. Forced colours get the current page, selected tabs and radios, and status dots back with system colours (`global.css`).
 - **Text on chips:** `--chip-fg`, and `--chip-muted` (86% of the foreground mixed into the chip) for secondary text. That is the most a muted tone can fade and still pass WCAG AA on every chip; don't go lower.
 - **The caret:** only Paint, Paint on dark, or one mono colour (Paper on a Paint chip), per the brand rules.
 - **Semantic exceptions:** `--error` for type errors and over-budget values. The four presence colours in the Together demo (`#3B2CF5`, `#E5484D`, `#0E9384`, `#C07A00`) are the only other hues.
@@ -33,7 +34,8 @@ The hero shows the rest of the deck fanned behind the film poster as plain colou
 
 ## Components
 
-- **Chip** (`.chip[data-chip=N]`): a content-sized colour field with a rivet. No label strips, no clipping, no viewport heights.
+- **Chip** (`.chip[data-chip=N]`): a content-sized colour field with a rivet. No label strips, no clipping, no viewport heights. Its top padding always leaves room under the rivet, so the rivet never touches the first line on a phone.
+- **Split beats** (`.beat-copy`): in a two-column beat the title sizes to its column (container query), so it breaks in two lines.
 - **Beat** (`.beat`): an open section on the page, between chips.
 - **Buttons** (`.btn`, `.btn--ghost`): pills that lift 2 px on hover.
 - **Status tags** (`.status[data-status=live|building|planned]`): a filled dot means it exists or is being built, a hollow ring means planned. Every claim about a platform or service carries one.
@@ -42,12 +44,13 @@ The hero shows the rest of the deck fanned behind the film poster as plain colou
 
 ## Motion
 
-- **One authored moment:** the caret painting the wordmark. The hero mark is a Rive file generated from the brand master (`deno task rive`). If Rive misses its 2.2 s deadline, a CSS stroke paints the wordmark instead. The caret blinks in hard steps (about 1 s, no fade).
+- **One authored moment:** the caret painting the wordmark. The hero mark is a Rive file generated from the brand master (`deno task rive`). If Rive misses its 2.2 s deadline, a CSS stroke paints the wordmark instead. The caret blinks in hard steps (about 1 s, no fade) a few times, then rests solid.
 - **One easing:** `--ease-wet`, `cubic-bezier(0.16, 1, 0.3, 1)`: a fast start and a long, wet settle.
 - **Only `transform` and `opacity` animate.** There are no scroll-linked scripts, no pinned sections and no GSAP.
   - Chips below the fold settle once as they scroll in. They start 2.5 rem low and transparent, and a CSS transition brings them home.
   - The platform frames crossfade.
-  - The fan opens once on load.
+  - The fan opens once on load, after the wordmark has painted.
+  - The platform tour pauses while a pointer or keyboard focus is in the section, and stops for good once a platform is picked. The Together room plays its sentence twice, fading between passes, then rests on the merged text.
 - **Loops run only on screen:** the caret demos run only while visible. The live editor starts only when its section is on screen and scrolling has paused, so its start-up never lands on a scrolling frame.
 - **Reduced motion:** nothing animates, Rive is never requested, and the editor loads only when the visitor asks for it. Every section's resting state is its final state, so nothing is missing without motion.
 

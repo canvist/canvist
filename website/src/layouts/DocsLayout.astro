@@ -1,6 +1,7 @@
 ---
 import type { MarkdownHeading } from "astro";
 import "../styles/docs.css";
+import geistBox from "../fonts/geist-mono-box.woff2?url";
 import DocsPager from "../components/docs/DocsPager.astro";
 import DocsSearch from "../components/docs/DocsSearch.astro";
 import DocsSidebar from "../components/docs/DocsSidebar.astro";
@@ -17,9 +18,11 @@ interface Props {
 	prev: DocsLink | undefined;
 	next: DocsLink | undefined;
 	editUrl: string;
+	/** The page draws a box diagram, so its box-drawing glyphs load with the page. */
+	preloadBox?: boolean;
 }
 
-const { title, description, nav, current, headings, prev, next, editUrl } = Astro.props;
+const { title, description, nav, current, headings, prev, next, editUrl, preloadBox = false } = Astro.props;
 ---
 
 <Base title={title} description={description} preloadMono>
@@ -28,6 +31,7 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 			// Lets the CSS hide controls that need script, and show the sidebar inline without it.
 			document.documentElement.classList.add("docs-js");
 		</script>
+		{preloadBox && <link rel="preload" href={geistBox} as="font" type="font/woff2" crossorigin />}
 	</Fragment>
 
 	<div class="docs">
@@ -55,7 +59,6 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 			</div>
 
 			<div class="docs-main">
-				<p class="docs-kicker">{current.group}</p>
 				<DocsToc headings={headings} variant="inline" />
 				<article class="docs-article" data-pagefind-body>
 					<slot />
@@ -84,6 +87,15 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 
 <script>
 	import { actionsOf, enhanceLiveSamples } from "../scripts/docs-live.ts";
+
+	// The desktop sidebar scrolls on its own; open it at the page being read,
+	// a third of the way down, without moving the window.
+	const side = document.querySelector<HTMLElement>(".docs-sidebar");
+	const here = side?.querySelector<HTMLElement>('[aria-current="page"]');
+	if (side && here && side.scrollHeight > side.clientHeight) {
+		const offset = here.getBoundingClientRect().top - side.getBoundingClientRect().top;
+		if (offset > side.clientHeight * 0.75) side.scrollTop = offset - side.clientHeight / 3;
+	}
 
 	// The small-screen drawer: a modal dialog, so focus and Escape come for free.
 	const menu = document.querySelector<HTMLButtonElement>("[data-docs-menu]");

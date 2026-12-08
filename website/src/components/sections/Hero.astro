@@ -3,8 +3,11 @@ import poster from "../../../../assets/brand/video-poster.png";
 import { lockup } from "../../lib/brand.ts";
 import VideoSlot from "../VideoSlot.astro";
 
-/** The swatches fanned behind the film: the rest of the deck, as colour only. */
-const swatches = [1, 2, 3, 4, 7] as const;
+/**
+ * The swatches fanned behind the film: the rest of the deck, as colour only.
+ * Outermost first, so the deck darkens as it opens away from the film.
+ */
+const swatches = [7, 4, 3, 2, 1] as const;
 ---
 
 <section class="chip hero" data-chip="0" id="top" aria-labelledby="hero-title">
@@ -45,10 +48,14 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		align-items: end;
 	}
 
+	/*
+	 * The wordmark is as wide as the screen is tall allows, so the headline
+	 * and both buttons land in the first viewport on a 1280 × 720 laptop.
+	 */
 	.hero__stage {
 		grid-area: stage;
 		position: relative;
-		width: min(100%, 52rem);
+		width: min(100%, 52rem, 90svh);
 		aspect-ratio: 240.1 / 64;
 	}
 
@@ -58,6 +65,12 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		inset: 0;
 		width: 100%;
 		height: 100%;
+	}
+
+	/* The "c" has side bearing; pull it back so it lines up with the headline. */
+	.hero__lockup :global(svg),
+	.hero__rive {
+		translate: -2.2% 0;
 	}
 
 	.hero__lockup :global(svg) {
@@ -92,7 +105,7 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		transform-box: view-box;
 		animation:
 			paint-sweep-late 1.4s var(--ease-paint) 2.8s both,
-			caret-blink 1.06s steps(1, end) infinite;
+			caret-blink 1.06s steps(1, end) 9;
 	}
 
 	/* Rive missed its deadline or failed: paint the stroke in CSS now. */
@@ -104,9 +117,10 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		transform-box: view-box;
 		animation:
 			paint-sweep 1.4s var(--ease-paint) both,
-			caret-blink 1.06s steps(1, end) 1.6s infinite;
+			caret-blink 1.06s steps(1, end) 1.6s 6;
 	}
 
+	/* The caret blinks a few times after the paint, then rests solid. */
 	@keyframes caret-blink {
 		0%,
 		50% {
@@ -167,7 +181,7 @@ const swatches = [1, 2, 3, 4, 7] as const;
 	}
 
 	.hero__title {
-		font-size: clamp(2.125rem, 4.2vw, 3.75rem);
+		font-size: clamp(2.375rem, 4.2vw, 3.75rem);
 		line-height: 1.02;
 		letter-spacing: -0.03em;
 		font-weight: 760;
@@ -194,29 +208,29 @@ const swatches = [1, 2, 3, 4, 7] as const;
 
 	/*
 	 * The rest of the deck, fanned behind the film: colour only, no labels.
-	 * It opens once on load; under reduced motion it is simply open.
+	 * Each swatch is the film's size and pivots near its lower-left corner, so the deck opens up and to the right in stepped edges. It
+	 * opens once, after the wordmark has painted; under reduced motion it is
+	 * simply open.
 	 */
 	.fan {
+		--fan-step: 2.2deg;
 		position: absolute;
 		z-index: -1;
-		left: -1.5rem;
-		bottom: 22%;
-		width: 58%;
-		height: 2.25rem;
+		inset: 0;
 	}
 
-	/* Pivoting on their right ends, under the film, the swatches open up and to the left. */
 	.fan span {
 		position: absolute;
-		inset: 0;
-		border-radius: 0.75rem;
+		/* A hair inside the film, so the closed deck leaves no edge around it. */
+		inset: 1px;
+		border-radius: calc(var(--r-2) + var(--s-2));
 		background: var(--fan-bg);
-		transform-origin: calc(100% - 1.25rem) 50%;
-		transform: rotate(calc(var(--i) * 7deg + 4deg));
+		transform-origin: 1.5rem calc(100% - 1.5rem);
+		transform: rotate(calc((var(--i) - 5) * var(--fan-step)));
 	}
 
 	:global(.motion-ok) .fan span {
-		animation: fan-open 1.1s var(--ease-wet) calc(0.9s + var(--i) * 60ms) both;
+		animation: fan-open 1.2s var(--ease-wet) calc(1.6s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	@keyframes fan-open {
@@ -225,7 +239,22 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		}
 	}
 
-	@media (max-width: 64rem) {
+	/* Short laptop screens: a tighter stack keeps the buttons in view. */
+	@media (max-height: 50rem) and (min-width: 56rem) {
+		.hero {
+			padding-top: max(calc(var(--rivet) + var(--s-6)), calc(var(--chip-pad) * 0.6));
+		}
+
+		.hero__grid {
+			row-gap: var(--s-6);
+		}
+
+		.hero__copy {
+			gap: var(--s-4);
+		}
+	}
+
+	@media (max-width: 56rem) {
 		.hero__grid {
 			grid-template-columns: minmax(0, 1fr);
 			grid-template-areas:
@@ -235,6 +264,11 @@ const swatches = [1, 2, 3, 4, 7] as const;
 			gap: var(--s-6);
 		}
 
+		.hero__film {
+			width: min(100%, 36rem);
+		}
+
+		/* Stacked, the film sits right under the buttons: no room for the deck. */
 		.fan {
 			display: none;
 		}

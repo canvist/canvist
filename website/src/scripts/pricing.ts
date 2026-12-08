@@ -55,7 +55,7 @@ export function mountPricing(scope: ParentNode): void {
 
 		if (result.contract || !result.best) {
 			planOut.textContent = "Enterprise";
-			totalOut.textContent = "Let's talk";
+			totalOut.textContent = "Let’s talk";
 			detailOut.textContent = `At ${
 				count.format(mads)
 			} MADs a contract with custom limits costs less than self-serve overage.`;

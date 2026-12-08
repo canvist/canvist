@@ -2,7 +2,8 @@
 /**
  * The launch film. `video/` renders it from real canvist output and writes
  * its poster to `assets/brand/video-poster.png`. The MP4 isn't hosted yet,
- * so the slot shows the poster, marked as coming soon. To ship the film, put
+ * so the slot shows the poster as a still, with nothing that looks playable,
+ * and points to the playground for the real thing. To ship the film, put
  * the MP4 in `public/media/` and pass its path as `src`; the 16:9 box stays
  * the same, so nothing shifts. The poster is often the largest thing in the
  * first viewport (the LCP element), so it loads eagerly, at high priority.
@@ -38,18 +39,23 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 					fetchpriority="high"
 					decoding="async"
 				/>
-				<span class="film__badge" aria-hidden="true">
-					<svg viewBox="0 0 64 64" class="film__play">
-						<circle cx="32" cy="32" r="30" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="4 5"></circle>
-						<path d="M26 21v22l18-11Z" fill="currentColor"></path>
-					</svg>
-				</span>
 			</div>
 		)
 	}
 	<figcaption class="code-label">
-		<span>Launch film</span>
-		<span>{src ? "Rendered from real canvist output" : "Coming soon"}</span>
+		{
+			src ? (
+				<>
+					<span>Launch film</span>
+					<span>Rendered from real canvist output</span>
+				</>
+			) : (
+				<>
+					<span>From the launch film</span>
+					<a href="/playground" data-astro-prefetch data-capture="hero: try it live">Try it live →</a>
+				</>
+			)
+		}
 	</figcaption>
 </figure>
 
@@ -59,7 +65,8 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 		gap: var(--s-2);
 		padding: var(--s-2);
 		border-radius: calc(var(--r-2) + var(--s-2));
-		background: color-mix(in oklab, var(--chip-fg, var(--text)) 6%, transparent);
+		/* Opaque, so the hero's fanned swatches stay hidden behind it until they open. */
+		background: color-mix(in oklab, var(--chip-fg, var(--text)) 6%, var(--chip-bg, var(--page)));
 	}
 
 	video,
@@ -81,30 +88,24 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 		object-fit: cover;
 	}
 
-	/* A quiet play mark: the film exists, it just isn't hosted yet. */
-	.film__badge {
-		position: absolute;
-		right: var(--s-3);
-		bottom: var(--s-3);
-		display: grid;
-		place-items: center;
-		width: 3rem;
-		height: 3rem;
-		border-radius: 50%;
-		background: color-mix(in oklab, var(--ink) 70%, transparent);
-		color: var(--paper);
-	}
-
-	.film__play {
-		width: 2rem;
-		height: 2rem;
-	}
-
 	figcaption {
 		display: flex;
 		justify-content: space-between;
 		gap: var(--s-3);
 		padding: 0 var(--s-1);
 		color: var(--chip-muted, var(--text-muted));
+	}
+
+	figcaption > :global(*) {
+		white-space: nowrap;
+	}
+
+	figcaption a {
+		color: var(--chip-fg, var(--text));
+		text-decoration: none;
+	}
+
+	figcaption a:hover {
+		text-decoration: underline;
 	}
 </style>

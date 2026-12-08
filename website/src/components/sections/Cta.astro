@@ -16,6 +16,11 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 </section>
 
 <style>
+	/* The last chip sits a little apart: the deck ends on a separate swatch. */
+	.cta {
+		margin-top: clamp(var(--s-2), 2vw, var(--s-6));
+	}
+
 	.cta__inner {
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr);

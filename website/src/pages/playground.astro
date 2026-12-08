@@ -46,7 +46,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		<div class="pg-work">
 			<details class="pg-panel pg-extensions" open>
 				<summary class="pg-panel__head">
-					<h2 class="pg-panel__title">Extensions</h2>
+					<span class="pg-panel__title">Extensions</span>
 					<span class="pg-extensions__count" data-extensions-count></span>
 				</summary>
 				<p class="pg-extensions__note" data-extensions-note role="status"></p>
@@ -227,18 +227,22 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		background: var(--raised);
 	}
 
+	/* One height for every panel head, so the three rules line up. */
 	.pg-panel__head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--s-2) var(--s-4);
-		padding: var(--s-3) var(--s-4);
+		min-height: 3.25rem;
+		padding: var(--s-2) var(--s-4);
 		border-bottom: 1px solid var(--line);
 	}
 
 	.pg-panel__title {
 		margin: 0;
 		font-size: var(--t-body);
+		font-weight: 750;
+		line-height: var(--lh-snug);
 		letter-spacing: -0.01em;
 	}
 
@@ -289,7 +293,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		margin: 0;
 		padding: var(--s-3) var(--s-4) 0;
 		color: var(--text-muted);
-		font-size: var(--t-micro);
+		font-size: var(--t-small);
 		line-height: 1.45;
 	}
 
@@ -359,14 +363,29 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		font-size: var(--t-micro);
 	}
 
+	/* Every command stays readable: the list wraps rather than trailing off. */
 	.pg-extension__commands {
 		padding-left: calc(13px + var(--s-2));
-		overflow: hidden;
 		color: var(--text-muted);
 		font-family: var(--font-mono);
-		font-size: 0.6875rem;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		font-size: var(--t-micro);
+		line-height: 1.45;
+		overflow-wrap: anywhere;
+	}
+
+	/*
+	 * The list scrolls inside its sticky panel; a fade at the foot says there
+	 * is more, instead of a row cut in half.
+	 */
+	.pg-extensions[open]::after {
+		content: "";
+		position: sticky;
+		bottom: 0;
+		display: block;
+		height: 2.5rem;
+		margin-top: -2.5rem;
+		background: linear-gradient(to bottom, transparent, var(--raised));
+		pointer-events: none;
 	}
 
 	/* ---------- Code ---------- */
@@ -442,7 +461,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 	.pg-code__hint kbd {
 		font-family: var(--font-mono);
-		font-size: 0.6875rem;
+		font-size: 0.75rem;
 	}
 
 	.pg-status {
@@ -491,7 +510,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		background: transparent;
 		color: var(--text-muted);
 		font-family: var(--font-mono);
-		font-size: 0.6875rem;
+		font-size: var(--t-micro);
 		cursor: pointer;
 	}
 
@@ -529,7 +548,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		justify-content: space-between;
 		padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
 		font-family: var(--font-mono);
-		font-size: 0.6875rem;
+		font-size: var(--t-micro);
 		font-weight: 600;
 	}
 
@@ -545,8 +564,10 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	}
 
 	.pg-peers__grid :global(.pg-peer__head button) {
+		min-height: 1.75rem;
 		padding: 0 var(--s-2);
 		border: 0;
+		border-radius: var(--r-1);
 		background: none;
 		color: var(--text-muted);
 		font: inherit;

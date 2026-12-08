@@ -8,8 +8,7 @@ import Base from "../../layouts/Base.astro";
 	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable with the exact binary canvist deploys."
 >
 	<div class="services-page">
-		<section class="intro" aria-labelledby="services-title">
-			<p class="code-label">canvist Cloud</p>
+		<section class="chip intro" data-chip="7" aria-labelledby="services-title">
 			<h1 id="services-title" class="intro__title">The servers, run for you.</h1>
 			<p class="intro__body">
 				The editor is free and runs anywhere. When it needs a server (to sync, to convert, to remember), canvist Cloud can run it for you, or you can run the exact same binary yourself.
@@ -18,9 +17,8 @@ import Base from "../../layouts/Base.astro";
 		<ol class="list">
 			{
 				services.map((service, index) => (
-					<li style={`--sw: var(--chip-${index + 1});`}>
-						<a href={`/services/${service.id}`} data-astro-prefetch>
-							<span class="list__no code-label">0{index + 1}</span>
+					<li>
+						<a class="chip" data-chip={index + 1} href={`/services/${service.id}`} data-astro-prefetch>
 							<span class="list__name">{service.name}</span>
 							<span class="list__tagline">{service.tagline}</span>
 							<span class="status" data-status={service.status === "next" ? "planned" : "building"}>{service.statusText}</span>
@@ -29,6 +27,13 @@ import Base from "../../layouts/Base.astro";
 				))
 			}
 		</ol>
+		<section class="chip next" data-chip="0" aria-labelledby="next-title">
+			<h2 id="next-title" class="next__title">Price it, or run it yourself.</h2>
+			<div class="next__actions">
+				<a class="btn" href="/pricing" data-astro-prefetch>See preview pricing</a>
+				<a class="btn btn--ghost" href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
+			</div>
+		</section>
 	</div>
 </Base>
 
@@ -40,19 +45,17 @@ import Base from "../../layouts/Base.astro";
 	}
 
 	.intro {
+		/* Inverted chip: the ring takes the caret colour so it stays visible. */
+		--focus: light-dark(var(--paint-on-dark), var(--paint));
 		display: grid;
 		gap: var(--s-5);
-		padding: var(--chip-pad);
-		border-radius: var(--r-chip);
-		background: var(--chip-7);
-		color: light-dark(var(--paper), var(--ink));
 	}
 
 	.intro__title {
 		font-size: var(--t-mega);
 		line-height: 0.86;
 		font-weight: 800;
-		letter-spacing: -0.05em;
+		letter-spacing: -0.042em;
 		max-width: 11ch;
 	}
 
@@ -69,15 +72,13 @@ import Base from "../../layouts/Base.astro";
 		list-style: none;
 	}
 
+	/* A fixed status column, so every tagline starts on the same line. */
 	.list a {
 		display: grid;
-		grid-template-columns: 4rem minmax(0, 3fr) minmax(0, 5fr) auto;
+		grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) 7rem;
 		gap: var(--s-4) var(--s-6);
 		align-items: center;
 		padding: var(--s-6) var(--chip-pad);
-		border-radius: var(--r-chip);
-		background: var(--sw);
-		color: var(--chip-ink);
 		text-decoration: none;
 		transition: transform var(--dur-2) var(--ease-out);
 	}
@@ -98,13 +99,33 @@ import Base from "../../layouts/Base.astro";
 		line-height: 1.3;
 	}
 
+	.list .status {
+		justify-self: end;
+	}
+
+	.next {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: var(--s-5) var(--s-6);
+	}
+
+	.next__title {
+		font-size: var(--t-2);
+		letter-spacing: -0.03em;
+		max-width: 18ch;
+	}
+
+	.next__actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s-3);
+	}
+
 	@media (max-width: 56rem) {
 		.list a {
 			grid-template-columns: minmax(0, 1fr) auto;
-		}
-
-		.list__no {
-			display: none;
 		}
 
 		.list__tagline {
