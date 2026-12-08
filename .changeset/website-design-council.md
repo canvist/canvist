@@ -1,5 +1,5 @@
 ---
-website: user_change
+app: user_change
 ---
 
 # Polish the website's design, accessibility and copy
