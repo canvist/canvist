@@ -6,9 +6,10 @@ const AUTO_ADVANCE_MS = 2800;
 /**
  * "Everywhere": the platform pills are an ARIA tab list over a stack of
  * device frames. Selecting a host crossfades its frame in (opacity and
- * transform only, in CSS). With motion allowed, hosts advance on a timer
- * while the stage is on screen and nobody is pointing at or focused in the
- * section, until the visitor picks one.
+ * transform only, in CSS). With motion allowed, the hosts advance on a timer
+ * once round, back to the first, while the stage is on screen and nobody is
+ * pointing at or focused in the section. A visible button pauses or replays
+ * the tour (WCAG 2.2.2), and picking a host ends it.
  */
 export function mountEverywhere(
 	root: HTMLElement,
@@ -23,6 +24,8 @@ export function mountEverywhere(
 	let current = 0;
 	let userChose = false;
 	let timer: number | undefined;
+	const toggle = root.querySelector<HTMLButtonElement>("[data-tour-toggle]");
+	const toggleLabel = toggle?.querySelector<HTMLElement>("[data-tour-label]");
 
 	function select(index: number, focus = false): void {
 		const tab = tabs[index];
@@ -39,7 +42,14 @@ export function mountEverywhere(
 	function choose(index: number, focus = false): void {
 		userChose = true;
 		clearInterval(timer);
+		showRunning(false);
 		select(index, focus);
+	}
+
+	function showRunning(running: boolean): void {
+		if (!toggle || !toggleLabel) return;
+		toggle.toggleAttribute("data-running", running);
+		toggleLabel.textContent = running ? "Pause the tour" : "Play the tour";
 	}
 
 	for (const [index, tab] of tabs.entries()) {
@@ -63,38 +73,54 @@ export function mountEverywhere(
 	if (prefersReducedMotion()) return;
 
 	// The tour pauses while a pointer or keyboard focus is on the section, so
-	// nothing moves under someone reading it, and stops once they pick a host.
+	// nothing moves under someone reading it. It goes round once and rests on
+	// the first host; the button pauses it or plays it again.
 	let onScreen = false;
 	let held = false;
+	let stopped = false;
+	let steps = 0;
 
 	function run(): void {
 		clearInterval(timer);
-		if (!onScreen || held || userChose) return;
-		timer = window.setInterval(
-			() => select((current + 1) % platforms.length),
-			AUTO_ADVANCE_MS,
-		);
+		showRunning(!stopped && !userChose);
+		if (!onScreen || held || stopped || userChose) return;
+		timer = window.setInterval(() => {
+			steps += 1;
+			select((current + 1) % platforms.length);
+			if (steps >= platforms.length) {
+				stopped = true;
+				run();
+			}
+		}, AUTO_ADVANCE_MS);
 	}
 
-	root.addEventListener("pointerenter", () => {
-		held = true;
-		run();
-	});
-	root.addEventListener("pointerleave", () => {
-		held = root.contains(document.activeElement);
-		run();
-	});
-	root.addEventListener("focusin", () => {
-		held = true;
-		run();
-	});
-	root.addEventListener("focusout", (event) => {
-		held = root.contains(event.relatedTarget as Node | null) ||
-			root.matches(":hover");
-		run();
-	});
+	if (toggle) {
+		toggle.hidden = false;
+		toggle.addEventListener("click", () => {
+			if (stopped || userChose) {
+				// Play: from the next host, once round again.
+				stopped = false;
+				userChose = false;
+				steps = 0;
+			} else {
+				stopped = true;
+			}
+			run();
+		});
+	}
 
-	const stage = root.querySelector(".stage") ?? root;
+	// Held while a pointer is over the frames, or focus is on the host tabs.
+	const stage = root.querySelector<HTMLElement>(".stage") ?? root;
+	const list = root.querySelector<HTMLElement>("[role=tablist]") ?? root;
+	const update = () => {
+		held = stage.matches(":hover") || list.contains(document.activeElement);
+		run();
+	};
+	stage.addEventListener("pointerenter", update);
+	stage.addEventListener("pointerleave", update);
+	list.addEventListener("focusin", update);
+	list.addEventListener("focusout", () => requestAnimationFrame(update));
+
 	trackVisibility(stage, (visible) => {
 		onScreen = visible;
 		run();

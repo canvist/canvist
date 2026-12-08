@@ -30,7 +30,10 @@ interface PagefindResponse {
 }
 
 interface Pagefind {
-	options(options: { excerptLength?: number }): Promise<void>;
+	options(options: {
+		excerptLength?: number;
+		ranking?: { pageLength?: number };
+	}): Promise<void>;
 	init(): Promise<void>;
 	/** Resolves `null` when a newer call superseded this one. */
 	debouncedSearch(
@@ -65,7 +68,9 @@ async function importPagefind(): Promise<Pagefind> {
 	if (!isPagefind(module)) {
 		throw new Error(`${PAGEFIND_PATH} is not the Pagefind API`);
 	}
-	await module.options({ excerptLength: 22 });
+	// A long concept page shouldn't lose to a short one for mentioning a term
+	// less densely, so page length counts for less than Pagefind's 0.75.
+	await module.options({ excerptLength: 22, ranking: { pageLength: 0.3 } });
 	await module.init();
 	return module;
 }

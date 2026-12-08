@@ -81,6 +81,11 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 					))
 				}
 			</details>
+			<script is:inline>
+				// Before first paint: on a narrow screen the list starts folded, so
+				// the code and what it makes come first. Nothing moves afterwards.
+				if (!matchMedia("(min-width: 56rem)").matches) document.currentScript.previousElementSibling.open = false;
+			</script>
 
 			<section class="pg-panel pg-code" aria-labelledby="pg-code-title">
 				<div class="pg-panel__head">

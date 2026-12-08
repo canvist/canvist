@@ -17,7 +17,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 
 <Base title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, newest first.">
 	<div class="changelog">
-		<section class="chip changelog__intro" data-chip="1" aria-labelledby="changelog-title">
+		<section class="chip changelog__intro" data-chip="0" aria-labelledby="changelog-title">
 			<h1 id="changelog-title">What’s new</h1>
 			<p>
 				Changes you’ll notice on the canvist website and in canvist Cloud, newest first. For changes to the editor and its packages, see each package’s <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
@@ -33,7 +33,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 			) : (
 				<ol class="releases">
 					{releases.map((release) => (
-						<li class="chip release" data-chip="0" id={`v${release.data.version}`}>
+						<li class="chip release" data-chip="2" id={`v${release.data.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
 									<a href={`#v${release.data.version}`}>{release.data.version}</a>
@@ -47,7 +47,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 										<ul class="entries">
 											{section.entries.map((entry) => (
 												<li class="entry">
-													<p class="entry__summary">{entry.summary}</p>
+													<h4 class="entry__summary">{entry.summary}</h4>
 													<div class="entry__details" set:html={entry.html} />
 												</li>
 											))}
@@ -143,9 +143,9 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	}
 
 	.release__date {
-		font-family: var(--font-mono);
-		font-size: var(--t-micro);
-		color: var(--text-muted);
+		font-size: var(--t-small);
+		font-weight: 560;
+		color: var(--chip-muted);
 	}
 
 	.release__body {
@@ -162,7 +162,8 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	.release__section-title {
 		font-size: var(--t-small);
 		font-weight: 700;
-		color: var(--accent);
+		letter-spacing: 0.01em;
+		color: var(--chip-fg);
 	}
 
 	.entries {
@@ -183,10 +184,11 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		font-size: var(--t-3);
 		font-weight: 680;
 		line-height: 1.3;
+		letter-spacing: -0.01em;
 	}
 
 	.entry__details {
-		color: var(--text-muted);
+		color: var(--chip-muted);
 	}
 
 	.entry__details :global(p + p) {
@@ -194,7 +196,8 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	}
 
 	.entry__details :global(a) {
-		color: var(--accent);
+		color: var(--chip-fg);
+		font-weight: 600;
 	}
 
 	@media (max-width: 48rem) {

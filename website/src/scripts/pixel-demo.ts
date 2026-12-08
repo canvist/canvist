@@ -21,6 +21,12 @@ import {
  */
 
 const HISTORY = 48;
+/**
+ * How long the ghost's caret blinks after it has typed its sentence. Then it
+ * goes still until the visitor clicks in, so nothing blinks past five
+ * seconds (WCAG 2.2.2).
+ */
+const GHOST_CARET_MS = 3000;
 
 type Source = "auto" | "you";
 
@@ -74,6 +80,8 @@ export function mountPixelDemo(root: HTMLElement): void {
 	let editor: LiveEditor | undefined;
 	let loading: Promise<LiveEditor> | undefined;
 	let ghostTimer: number | undefined;
+	let caretTimer: number | undefined;
+	let ghostDone = false;
 	let onScreen = false;
 
 	function format(ms: number): string {
@@ -94,8 +102,8 @@ export function mountPixelDemo(root: HTMLElement): void {
 		samples.length = 0;
 		if (out.source) {
 			out.source.textContent = next === "you"
-				? "Your keystroke to paint"
-				: "Keystroke to paint";
+				? "Your keystroke to painted frame"
+				: "Keystroke to painted frame";
 		}
 	}
 
@@ -107,15 +115,32 @@ export function mountPixelDemo(root: HTMLElement): void {
 	function handOver(): void {
 		setSource("you");
 		stopGhost();
+		clearTimeout(caretTimer);
 	}
 
-	/** The ghost's caret blinks while the section is on screen, until the visitor takes over. */
+	/**
+	 * The ghost's caret blinks while the section is on screen and the ghost
+	 * is typing, and for a moment after. Then it rests until the visitor
+	 * takes over (focus shows it again).
+	 */
 	function showGhostCaret(): void {
-		if (source === "auto") editor?.showCaret(onScreen);
+		if (source !== "auto") return;
+		clearTimeout(caretTimer);
+		const blinking = onScreen && !ghostDone;
+		editor?.showCaret(blinking);
+		if (blinking && ghostTimer === undefined && editor) {
+			caretTimer = window.setTimeout(() => {
+				ghostDone = true;
+				if (source === "auto") editor?.showCaret(false);
+			}, GHOST_CARET_MS);
+		}
 	}
 
 	function ghostType(index = 0): void {
-		if (!editor || source === "you" || index >= PIXEL_GHOST_TEXT.length) {
+		if (!editor || source === "you") return;
+		if (index >= PIXEL_GHOST_TEXT.length) {
+			ghostTimer = undefined;
+			showGhostCaret();
 			return;
 		}
 		const char = PIXEL_GHOST_TEXT[index] ?? "";

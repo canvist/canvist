@@ -18,8 +18,6 @@ const ASCII = Array.from(
 /** Typography the copy uses beyond ASCII. */
 const EXTRA = "–—‘’“”…·•µ×éè";
 const CHARACTERS = ASCII + EXTRA;
-/** Code and diagrams point with arrows; Bricolage has none, so only the mono gets them. */
-const ARROWS = "←↑→↓";
 /**
  * Box drawing (U+2500–257F) and the small triangles, for the docs' ASCII
  * diagrams. They live in their own file: `docs.css` declares it with a
@@ -44,7 +42,7 @@ const FONTS = [
 		from:
 			"node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2",
 		to: "src/fonts/geist-mono-subset.woff2",
-		characters: CHARACTERS + ARROWS,
+		characters: CHARACTERS,
 		// Code and measurements use 400 to 650.
 		axes: { wght: { min: 400, max: 700 } },
 	},

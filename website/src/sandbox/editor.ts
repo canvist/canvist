@@ -87,6 +87,7 @@ const highlight = HighlightStyle.define([
 	{
 		tag: [tags.comment, tags.lineComment, tags.blockComment],
 		color: "var(--code-comment)",
+		fontStyle: "italic",
 	},
 	{
 		tag: [
@@ -115,15 +116,17 @@ const theme = EditorView.theme({
 	"&": {
 		color: "var(--text)",
 		backgroundColor: "var(--raised)",
-		fontSize: "0.8125rem",
+		// One code size across the site, as the docs' blocks.
+		fontSize: "0.875rem",
 	},
 	".cm-scroller": {
 		fontFamily: "var(--font-mono)",
-		lineHeight: "1.7",
+		lineHeight: "1.6",
 	},
 	".cm-content": { padding: "var(--s-3) 0", caretColor: "var(--accent)" },
+	// Opaque: the gutter stays put while long lines scroll under it.
 	".cm-gutters": {
-		backgroundColor: "transparent",
+		backgroundColor: "var(--raised)",
 		color: "var(--text-muted)",
 		border: "none",
 		paddingLeft: "var(--s-2)",

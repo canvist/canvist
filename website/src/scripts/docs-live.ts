@@ -41,7 +41,8 @@ export function enhanceLiveSamples(): void {
 				run.textContent = "Retry";
 			}
 		});
-		actionsOf(frame).prepend(run);
+		// After Copy: Run is always shown, so it keeps the corner and Copy appears beside it.
+		actionsOf(frame).append(run);
 	}
 }
 

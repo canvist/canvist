@@ -27,8 +27,10 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 			</p>
 			<p class="pixel__proof">
 				<a href="/docs/guides/performance#performance-budgets" data-astro-prefetch>
-					<span class="pixel__number">{keystroke.today.text.replace(" ", " ")}</span>
-					<span>for the core to apply a keystroke in a 100,000-block document</span>
+					<span class="pixel__number">{keystroke.today.text.replace(" ", " ")}</span>
+					<span>
+						for the core to apply a keystroke in a <span class="nowrap">100,000-block</span> document. Painting it takes one frame, timed under the editor.
+					</span>
 				</a>
 			</p>
 		</div>
@@ -37,23 +39,30 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 			<style is:inline set:html={pixel.css} />
 			<div class="sheet__paper" style={`--pixel-page: light-dark(${pixel.page.light}, ${pixel.page.dark})`}>
 				<div class="sheet__editor" id="pixel-editor" data-pixel-editor set:html={pixel.html} />
+			</div>
+			<!--
+				One row under the sheet: the button that loads the editor, then, in the
+				same place, the timings. Both share one grid cell, so the swap never
+				moves anything.
+			-->
+			<div class="sheet__foot">
 				<div class="sheet__load">
 					<button class="btn" type="button" data-pixel-start>
 						<span data-pixel-start-label>Load the editor</span>
 					</button>
 					<p class="code-label" data-pixel-status>About {wasmKb} KB of WebAssembly</p>
 				</div>
+				<p class="readout" data-pixel-readout>
+					<span class="readout__pair">
+						<span class="readout__label" data-pixel-source>Keystroke to painted frame</span>
+						<span class="readout__value" data-pixel-last>–</span>
+					</span>
+					<span class="readout__pair">
+						<span class="readout__label">median</span>
+						<span class="readout__value" data-pixel-p50>–</span>
+					</span>
+				</p>
 			</div>
-			<p class="readout" data-pixel-readout>
-				<span class="readout__pair">
-					<span class="readout__label" data-pixel-source>Keystroke to paint</span>
-					<span class="readout__value" data-pixel-last>–</span>
-				</span>
-				<span class="readout__pair">
-					<span class="readout__label">median</span>
-					<span class="readout__value" data-pixel-p50>–</span>
-				</span>
-			</p>
 		</div>
 	</div>
 </section>
@@ -95,6 +104,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 
 	.sheet {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-3);
 	}
 
@@ -103,9 +113,13 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	 * (`--pixel-page`, from its stylesheet), so the opaque canvas meets the
 	 * padding without a seam.
 	 */
+	/*
+	 * Tall enough for the document and the line the editor types itself, at
+	 * every width: the document wraps more as the sheet narrows.
+	 */
 	.sheet__paper {
 		position: relative;
-		height: clamp(13rem, 24vw, 19rem);
+		height: clamp(17rem, 27rem - 14vw, 24rem);
 		padding: clamp(var(--s-4), 2.4vw, var(--s-5));
 		border-radius: var(--r-2);
 		background: var(--pixel-page);
@@ -132,19 +146,27 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		overscroll-behavior: contain;
 	}
 
-	/* Sits over the empty end of the document until the editor has loaded. */
-	.sheet__load {
-		position: absolute;
-		right: clamp(var(--s-4), 2.4vw, var(--s-5));
-		bottom: clamp(var(--s-4), 2.4vw, var(--s-5));
+	.sheet__foot {
 		display: grid;
-		justify-items: end;
-		gap: var(--s-2);
+		align-items: center;
+		min-height: 3rem;
+	}
+
+	.sheet__foot > * {
+		grid-area: 1 / 1;
+	}
+
+	/* Until the editor has loaded: the button, and what loading it costs. */
+	.sheet__load {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-2) var(--s-4);
 		color: var(--text-muted);
 	}
 
 	.sheet[data-state="ready"] .sheet__load {
-		display: none;
+		visibility: hidden;
 	}
 
 	.sheet[data-state="loading"] [data-pixel-start] {
@@ -162,15 +184,17 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		font-variant-numeric: tabular-nums;
 	}
 
-	/* Numbers only once there is something to measure; the space is kept. */
+	/* Numbers only once there is something to measure. */
 	.sheet:not([data-state="ready"]) .readout {
 		visibility: hidden;
 	}
 
+	/* A label stays with its number; only on the narrowest phones do they part. */
 	.readout__pair {
 		display: inline-flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--s-2);
+		gap: 0 var(--s-2);
 		white-space: nowrap;
 	}
 

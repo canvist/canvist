@@ -12,11 +12,20 @@ export type Scheme = "light" | "dark";
 /** What the page shows before the editor loads, and what the editor starts from. */
 export const PIXEL_CONTENT = {
 	format: "markdown",
-	input:
+	input: [
+		"# Paint, not markup",
+		"",
 		"Every glyph here is laid out and painted by **canvist**, not the browser.",
+		"",
+		"- *Italic*, **bold** and `code` share one canvas",
+		"- Lists, links and headings too",
+	].join("\n"),
 } as const;
 
-/** Typed in after {@link PIXEL_CONTENT} once the editor is live, a key at a time. */
+/**
+ * Typed in at the end of the document's first paragraph once the editor is
+ * live, a key at a time.
+ */
 export const PIXEL_GHOST_TEXT = " Click in and type.";
 
 /**

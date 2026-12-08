@@ -10,7 +10,7 @@ import VideoSlot from "../VideoSlot.astro";
 const swatches = [7, 4, 3, 2, 1] as const;
 ---
 
-<section class="chip hero" data-chip="0" id="top" aria-labelledby="hero-title">
+<section class="chip hero" data-chip="0" data-paint="waiting" id="top" aria-labelledby="hero-title">
 	<div class="chip-inner hero__grid">
 		<div class="hero__stage" data-hero-stage data-state="waiting">
 			<div class="hero__lockup" data-hero-lockup set:html={lockup} />
@@ -20,7 +20,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		<div class="hero__copy">
 			<h1 id="hero-title" class="hero__title">The rich-text editor that paints every pixel itself.</h1>
 			<p class="hero__lede chip-muted">
-				One Rust core lays out and paints your text on a canvas, on the web, desktop, mobile and every cross-platform toolkit.
+				One Rust core lays out and paints your text on a canvas, on the web, desktop, mobile and every <span class="nowrap">cross-platform</span> toolkit.
 			</p>
 			<div class="hero__actions">
 				<a class="btn" href="/docs/quick-start" data-astro-prefetch data-capture="hero: start building">Start building</a>
@@ -105,7 +105,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		transform-box: view-box;
 		animation:
 			paint-sweep-late 1.4s var(--ease-paint) 2.8s both,
-			caret-blink 1.06s steps(1, end) 9;
+			caret-blink 1.06s steps(1, end) 4;
 	}
 
 	/* Rive missed its deadline or failed: paint the stroke in CSS now. */
@@ -117,10 +117,13 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		transform-box: view-box;
 		animation:
 			paint-sweep 1.4s var(--ease-paint) both,
-			caret-blink 1.06s steps(1, end) 1.6s 6;
+			caret-blink 1.06s steps(1, end) 1.6s 3;
 	}
 
-	/* The caret blinks a few times after the paint, then rests solid. */
+	/*
+	 * The caret blinks a few times after the paint, then rests solid: every
+	 * blink on the page is over within five seconds (WCAG 2.2.2).
+	 */
 	@keyframes caret-blink {
 		0%,
 		50% {
@@ -208,12 +211,15 @@ const swatches = [7, 4, 3, 2, 1] as const;
 
 	/*
 	 * The rest of the deck, fanned behind the film: colour only, no labels.
-	 * Each swatch is the film's size and pivots near its lower-left corner, so the deck opens up and to the right in stepped edges. It
-	 * opens once, after the wordmark has painted; under reduced motion it is
-	 * simply open.
+	 * Each swatch is the film's size and turns on the centre of the film's
+	 * lower-left corner, so its rounded corner never shows past the film's and
+	 * the deck opens upward in stepped edges. It opens once the
+	 * wordmark has painted (`data-paint` mirrors the stage), and under reduced
+	 * motion it is simply open.
 	 */
 	.fan {
 		--fan-step: 2.2deg;
+		--fan-r: calc(var(--r-2) + var(--s-2));
 		position: absolute;
 		z-index: -1;
 		inset: 0;
@@ -223,17 +229,33 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		position: absolute;
 		/* A hair inside the film, so the closed deck leaves no edge around it. */
 		inset: 1px;
-		border-radius: calc(var(--r-2) + var(--s-2));
+		border-radius: calc(var(--fan-r) - 1px);
 		background: var(--fan-bg);
-		transform-origin: 1.5rem calc(100% - 1.5rem);
+		transform-origin: calc(var(--fan-r) - 1px) calc(100% - var(--fan-r) + 1px);
 		transform: rotate(calc((var(--i) - 5) * var(--fan-step)));
 	}
 
-	:global(.motion-ok) .fan span {
-		animation: fan-open 1.2s var(--ease-wet) calc(1.6s + (4 - var(--i)) * 70ms) backwards;
+	/* Closed while the caret waits; without a script it opens after the CSS stroke. */
+	:global(.motion-ok) .hero[data-paint="waiting"] .fan span {
+		animation: fan-open-late 1.2s var(--ease-wet) calc(4.4s + (4 - var(--i)) * 70ms) backwards;
+	}
+
+	:global(.motion-ok) .hero[data-paint="rive"] .fan span {
+		animation: fan-open 1.2s var(--ease-wet) calc(1s + (4 - var(--i)) * 70ms) backwards;
+	}
+
+	:global(.motion-ok) .hero[data-paint="css"] .fan span {
+		animation: fan-open 1.2s var(--ease-wet) calc(1.3s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	@keyframes fan-open {
+		from {
+			transform: rotate(0deg);
+		}
+	}
+
+	/* The same opening under another name, so a state change restarts it. */
+	@keyframes fan-open-late {
 		from {
 			transform: rotate(0deg);
 		}
@@ -264,12 +286,21 @@ const swatches = [7, 4, 3, 2, 1] as const;
 			gap: var(--s-6);
 		}
 
+		/* Stacked, a compact deck: three swatches in small steps, clear of the buttons. */
 		.hero__film {
 			width: min(100%, 36rem);
+			margin-top: var(--s-5);
 		}
 
-		/* Stacked, the film sits right under the buttons: no room for the deck. */
 		.fan {
+			--fan-step: 1.1deg;
+		}
+
+		.fan span {
+			transform: rotate(calc((var(--i) - 3) * var(--fan-step)));
+		}
+
+		.fan span:nth-child(n + 4) {
 			display: none;
 		}
 	}

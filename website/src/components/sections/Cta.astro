@@ -8,7 +8,7 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		<div class="cta__copy">
 			<h2 id="start-title" class="cta__title">Pick up the brush.</h2>
 			<div class="cta__actions">
-				<a class="btn cta__primary" href="/docs/quick-start" data-astro-prefetch data-capture="cta: get started">Get started</a>
+				<a class="btn cta__primary" href="/docs/quick-start" data-astro-prefetch data-capture="cta: get started">Start building</a>
 				<a class="btn btn--ghost" href={GITHUB_URL} data-capture="cta: star on github">Star on GitHub</a>
 			</div>
 		</div>
@@ -16,11 +16,6 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 </section>
 
 <style>
-	/* The last chip sits a little apart: the deck ends on a separate swatch. */
-	.cta {
-		margin-top: clamp(var(--s-2), 2vw, var(--s-6));
-	}
-
 	.cta__inner {
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr);

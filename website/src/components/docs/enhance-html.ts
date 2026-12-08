@@ -1,7 +1,7 @@
 /**
  * Build-time touches to the rendered markdown, so the article needs no
  * script for them: heading anchors, scrollable table regions, and a frame
- * around each code block for the copy button to sit in.
+ * around each code block for the copy button to sit in, and search weights.
  *
  * The input is the HTML the markdown pipeline emits, whose shapes are fixed:
  * headings carry one `id`, and tables and `<pre>` blocks never nest.
@@ -27,10 +27,25 @@ function anchorHeading(
 
 /** Wide tables scroll inside their own focusable region, never the page. */
 function wrapTables(html: string): string {
+	// Each region is named for the section it sits in, so a list of regions
+	// tells them apart: "Table: Commands", "Table: Commands (2)".
+	const seen = new Map<string, number>();
 	return html.replace(
 		/<table>[\s\S]*?<\/table>/g,
-		(table) =>
-			`<div class="docs-table" role="region" aria-label="Table" tabindex="0">${table}</div>`,
+		(table, offset: number) => {
+			const before = html.slice(0, offset);
+			const headings = [
+				...before.matchAll(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/g),
+			];
+			const section = headings.at(-1)?.[1]?.replace(/<[^>]*>/g, "").trim();
+			const base = section
+				? `Table: ${section.replace(/"/g, "&quot;")}`
+				: "Table";
+			const count = (seen.get(base) ?? 0) + 1;
+			seen.set(base, count);
+			const label = count === 1 ? base : `${base} (${count})`;
+			return `<div class="docs-table" role="region" aria-label="${label}" tabindex="0">${table}</div>`;
+		},
 	);
 }
 
@@ -40,11 +55,18 @@ export const BOX_DRAWING = /[\u2500-\u257F]/;
 function frameCode(html: string): string {
 	return html.replace(
 		/<pre class="astro-code[\s\S]*?<\/pre>/g,
+		// Search ranks code low, so a word in a sample doesn't outrank the
+		// page that explains it, and excerpts favour prose over markup.
 		(pre) =>
 			BOX_DRAWING.test(pre)
-				? `<div class="docs-code docs-code--diagram">${pre}</div>`
-				: `<div class="docs-code">${pre}</div>`,
+				? `<div class="docs-code docs-code--diagram" data-pagefind-weight="0.2">${pre}</div>`
+				: `<div class="docs-code" data-pagefind-weight="0.2">${pre}</div>`,
 	);
+}
+
+/** A page's own title outranks any heading or word inside another page. */
+function weightTitle(html: string): string {
+	return html.replace(/<h1(?=[\s>])/, '<h1 data-pagefind-weight="10"');
 }
 
 /**
@@ -64,6 +86,8 @@ function nameBrandTitle(html: string): string {
 
 export function enhanceDocsHtml(html: string): string {
 	return frameCode(
-		wrapTables(nameBrandTitle(html).replace(HEADING, anchorHeading)),
+		wrapTables(
+			weightTitle(nameBrandTitle(html)).replace(HEADING, anchorHeading),
+		),
 	);
 }

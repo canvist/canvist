@@ -44,6 +44,16 @@ const doc = {
 				<span class="legend"><span class="dot dot--preview" aria-hidden="true"></span> in preview</span>
 				<a href="/docs/quick-start#whats-available-today" data-astro-prefetch>See what’s available on each platform</a>
 			</p>
+			<!-- Shown by the script, which runs the tour: a visible way to stop it (WCAG 2.2.2). -->
+			<button type="button" class="tour-toggle" data-tour-toggle hidden>
+				<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" data-tour-icon="pause">
+					<path d="M3.5 2.5v7M8.5 2.5v7" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+				</svg>
+				<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" data-tour-icon="play">
+					<path d="M3.5 2.2v7.6L9.8 6Z" fill="currentColor"></path>
+				</svg>
+				<span data-tour-label>Pause the tour</span>
+			</button>
 		</div>
 
 		<div class="stage">
@@ -65,7 +75,7 @@ const doc = {
 						</div>
 						<div class="device__screen">
 							<article class="doc">
-								<h3>{doc.title}</h3>
+								<p class="doc__title">{doc.title}</p>
 								<p set:html={doc.body} />
 								<ul>
 									{doc.items.map((item) => <li data-done={item.done ? "" : undefined}>{item.text}</li>)}
@@ -160,6 +170,42 @@ const doc = {
 		font-size: var(--t-small);
 	}
 
+	.tour-toggle {
+		justify-self: start;
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 2.25rem;
+		padding: 0 var(--s-3);
+		border: 1px solid color-mix(in oklab, var(--chip-fg) 28%, transparent);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--chip-muted);
+		font-size: var(--t-micro);
+		font-weight: 600;
+		cursor: pointer;
+		transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+	}
+
+	.tour-toggle[hidden] {
+		display: none;
+	}
+
+	.tour-toggle:hover {
+		color: var(--chip-fg);
+		border-color: var(--chip-fg);
+	}
+
+	.tour-toggle svg {
+		width: 0.75rem;
+		height: 0.75rem;
+	}
+
+	.tour-toggle[data-running] [data-tour-icon="play"],
+	.tour-toggle:not([data-running]) [data-tour-icon="pause"] {
+		display: none;
+	}
+
 	.legend {
 		display: inline-flex;
 		align-items: center;
@@ -191,9 +237,10 @@ const doc = {
 		box-shadow: 0 30px 50px -34px color-mix(in oklab, var(--ink) 70%, transparent);
 		opacity: 1;
 		transform: none;
+		/* The incoming frame waits for the outgoing one to mostly fade: no double exposure. */
 		transition:
-			opacity 450ms var(--ease-wet),
-			transform 650ms var(--ease-wet);
+			opacity 450ms var(--ease-wet) 180ms,
+			transform 650ms var(--ease-wet) 180ms;
 	}
 
 	/* The hidden frames stay in the stack so the crossfade has something to fade. */
@@ -290,9 +337,12 @@ const doc = {
 		font-size: clamp(0.5rem, min(6.6cqi, 7.2cqb), 1.5rem);
 	}
 
-	.doc h3 {
+	/* The frames are a picture of a document, so its title is not a page heading. */
+	.doc__title {
 		font-size: 1.55em;
+		font-weight: 750;
 		line-height: 1.05;
+		letter-spacing: -0.02em;
 	}
 
 	.doc :global(strong) {

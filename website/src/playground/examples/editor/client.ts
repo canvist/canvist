@@ -31,7 +31,7 @@ const editor = await createEditor(element, {
 	content: {
 		format: "markdown",
 		input: [
-			"# Switch extensions on and off",
+			"## Switch extensions on and off",
 			"",
 			"**Bold**, *italic*, and ~~struck~~ text only look that way while their extensions are on.",
 			"",

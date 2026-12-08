@@ -18,7 +18,10 @@ import { services } from "../../data/services.ts";
 						<a href={`/services/${service.id}`} data-astro-prefetch>
 							<span class="services__head">
 								<span class="services__name">{service.name}</span>
-								<span class="status" data-status={service.status === "next" ? "planned" : "building"}>{service.statusText}</span>
+								<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
+									<span class="visually-hidden">Status:</span>
+									{service.statusText}
+								</span>
 							</span>
 							<span class="services__line chip-muted">{service.tagline}</span>
 						</a>

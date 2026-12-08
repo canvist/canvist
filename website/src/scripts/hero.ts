@@ -10,7 +10,9 @@ import { type NetworkHints, riveWorthLoading } from "./network.ts";
  * `motion-ok` it starts unpainted with the caret waiting at the left.
  *
  * - When Rive loads within `RIVE_DEADLINE_MS`, its canvas takes over and the
- *   caret paints the wordmark, lets the drip fall, then blinks.
+ *   caret paints the wordmark, lets the drip fall and blinks a few times.
+ *   Then the still lockup, caret solid, replaces it, so nothing blinks past
+ *   five seconds.
  * - Otherwise the CSS stroke in Hero.astro paints it (it also starts on its
  *   own after a delay, so the page never depends on this script).
  * - On a slow or metered connection, or a low-memory device, Rive's 300 KB
@@ -25,6 +27,13 @@ const RIVE_SRC = "/rive/wet-caret.riv";
 const STATE_MACHINE = "Lockup";
 const ARTBOARDS = { light: "Light", dark: "Dark" } as const;
 const RIVE_DEADLINE_MS = 2200;
+/**
+ * How long Rive plays after it paints before the still lockup, caret solid,
+ * takes over. The stroke and drip land in about 1.5 s, and the caret has to
+ * stop blinking within five seconds of the page loading (WCAG 2.2.2).
+ */
+const RIVE_MIN_PLAY_MS = 2600;
+const BLINK_LIMIT_MS = 5000;
 
 type StageState = "waiting" | "rive" | "css" | "static";
 
@@ -39,8 +48,12 @@ export function mountHero(stage: HTMLElement): void {
 	if (!canvas) throw new Error("Hero stage has no Rive canvas");
 	const surface = canvas;
 
+	// The hero section mirrors the state, so the fan behind the film can wait
+	// for the paint.
+	const hero = stage.closest<HTMLElement>(".hero");
 	const setState = (state: StageState) => {
 		stage.dataset["state"] = state;
+		if (hero) hero.dataset["paint"] = state;
 	};
 
 	if (prefersReducedMotion()) {
@@ -90,6 +103,16 @@ export function mountHero(stage: HTMLElement): void {
 				clearTimeout(deadline);
 				rive.resizeDrawingSurfaceToCanvas();
 				setState("rive");
+				const rest = Math.max(
+					RIVE_MIN_PLAY_MS,
+					BLINK_LIMIT_MS - performance.now(),
+				);
+				setTimeout(() => {
+					if (stage.dataset["state"] !== "rive") return;
+					observer.disconnect();
+					rive.cleanup();
+					setState("static");
+				}, rest);
 				stage.dataset["riveMs"] = String(
 					Math.round(performance.now() - startedAt),
 				);

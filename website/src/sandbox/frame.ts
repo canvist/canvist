@@ -36,10 +36,32 @@ Object.assign(window, {
 	fetch: sandboxFetch(dial, window.fetch.bind(window)),
 });
 
+/** The page's colour scheme, from its run command. */
+let scheme: "light" | "dark" = "light";
+
+/**
+ * Editors in a sample paint in the reader's light or dark scheme, as the
+ * site around them does; a sample that passes `theme.scheme` keeps its own.
+ * An app passes `theme: { scheme }` itself.
+ */
+function followScheme(
+	module: Record<string, unknown>,
+): Record<string, unknown> {
+	const create = module["createEditor"];
+	if (typeof create !== "function") return module;
+	return {
+		...module,
+		createEditor: (
+			element: HTMLElement,
+			options: { theme?: Record<string, unknown> } = {},
+		) => create(element, { ...options, theme: { scheme, ...options.theme } }),
+	};
+}
+
 const LOADERS: Record<BrowserModule, () => Promise<unknown>> = {
-	"@canvist/web": () => import("@canvist/web"),
+	"@canvist/web": () => import("@canvist/web").then(followScheme),
 	"@canvist/web/collab": () => import("@canvist/web/collab"),
-	"@canvist/web/full": () => import("@canvist/web/full"),
+	"@canvist/web/full": () => import("@canvist/web/full").then(followScheme),
 	"@canvist/web/menus": () => import("@canvist/web/menus"),
 	"@canvist/headless": () => import("@canvist/headless"),
 	"@canvist/headless/full": () => import("@canvist/headless/full"),
@@ -79,6 +101,7 @@ window.addEventListener("message", (event: MessageEvent<FrameCommand>) => {
 	if (ran) return;
 	ran = true;
 	file = command.file;
+	scheme = command.scheme;
 	document.documentElement.style.colorScheme = command.scheme;
 	document.body.innerHTML = command.html;
 	runFile({

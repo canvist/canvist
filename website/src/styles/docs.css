@@ -23,10 +23,14 @@
 	--docs-bar: 3.5rem;
 	--docs-side: 15.5rem;
 	--docs-rail: 13.5rem;
-	/* The column: wide enough for code and tables. */
-	--docs-measure: 41rem;
-	/* Prose inside it: 66 to 72 characters a line in Bricolage at 17 px. */
-	--docs-prose: 37rem;
+	/*
+	 * The column: 66 to 72 characters a line in Bricolage at 17 px. Prose,
+	 * headings, the contents and the pager share its edges; code and tables
+	 * bleed past both edges equally where there is room.
+	 */
+	--docs-measure: 37rem;
+	--docs-prose: var(--docs-measure);
+	--docs-bleed: 2rem;
 	/* A code block's corner buttons; a coarse pointer gets a full 44 px. */
 	--docs-action: 2rem;
 	--docs-max: 92rem;
@@ -195,6 +199,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-main {
+	container: docs-main / inline-size;
 	min-width: 0;
 	padding-block: var(--s-7) var(--s-9);
 }
@@ -308,11 +313,14 @@ html:not(.docs-js) .docs-search-open {
 }
 
 /*
- * Prose keeps a reading measure; code, tables and live samples may use the
- * full column, so they scroll less.
+ * Code, tables and live samples are wider than prose, so they scroll less;
+ * they grow out of both edges by the same amount, so the column stays one
+ * straight line on each side.
  */
-.docs-article > :is(p, ul, ol, blockquote, dl, h2, h3, h4, details) {
-	max-width: var(--docs-prose);
+@container docs-main (min-width: 41rem) {
+	.docs-article > :is(.docs-code, .docs-table) {
+		margin-inline: calc(var(--docs-bleed) * -1);
+	}
 }
 
 .docs-article > * + * {
@@ -451,8 +459,15 @@ html:not(.docs-js) .docs-search-open {
 	padding: 0.1em 0.35em;
 	border-radius: 0.3em;
 	background: color-mix(in oklab, var(--text) 7%, transparent);
-	font-size: 0.86em;
+	/* 14 px in body text, the size of block code. */
+	font-size: 0.8235em;
 	overflow-wrap: anywhere;
+}
+
+/* An identifier in a table cell stays whole; the table scrolls instead. */
+.docs-article .docs-table code {
+	overflow-wrap: normal;
+	white-space: nowrap;
 }
 
 .docs-article a > code {
@@ -469,10 +484,22 @@ html:not(.docs-js) .docs-search-open {
 	padding: var(--s-4) var(--s-5);
 	border: 1px solid var(--line);
 	border-radius: var(--r-2);
-	background: var(--raised);
+	/*
+	 * Scroll shadows: a soft edge appears on the side that has more code, and
+	 * the covers (attached to the content) hide it once the end is reached.
+	 */
+	--docs-code-bg: var(--raised);
+	--docs-code-shade: color-mix(in oklab, var(--text) 18%, transparent);
+	background:
+		linear-gradient(to right, var(--docs-code-bg) 30%, transparent) left / 2.5rem 100% no-repeat local,
+		linear-gradient(to left, var(--docs-code-bg) 30%, transparent) right / 2.5rem 100% no-repeat local,
+		radial-gradient(farthest-side at 0 50%, var(--docs-code-shade), transparent) left / 0.75rem 100% no-repeat scroll,
+		radial-gradient(farthest-side at 100% 50%, var(--docs-code-shade), transparent) right / 0.75rem 100% no-repeat scroll,
+		var(--docs-code-bg);
 	color: light-dark(var(--shiki-light), var(--shiki-dark));
-	font-size: 0.8125rem;
-	line-height: 1.7;
+	/* One code size across the site: docs blocks, inline code, the playground. */
+	font-size: 0.875rem;
+	line-height: 1.6;
 	tab-size: 2;
 	scrollbar-width: thin;
 	scrollbar-color: var(--line) transparent;
@@ -482,12 +509,9 @@ html:not(.docs-js) .docs-search-open {
 	color: light-dark(var(--shiki-light), var(--shiki-dark));
 }
 
-/*
- * Both GitHub themes colour comments #6A737D, which is under 4.5:1 on the
- * dark code background. Lift comments in dark mode only.
- */
-.docs-article .astro-code span[style*="--shiki-dark:#6A737D"] {
-	color: light-dark(var(--shiki-light), #a1a9b3);
+/* Comments are italic in both themes (src/lib/code-theme.ts). */
+.docs-article .astro-code span[style*="--shiki-light-font-style:italic"] {
+	font-style: italic;
 }
 
 .docs-article .astro-code code {
@@ -499,7 +523,15 @@ html:not(.docs-js) .docs-search-open {
  * lines are as tall as the glyphs. The build marks a block that draws boxes.
  */
 .docs-article .docs-code--diagram .astro-code {
+	font-size: 0.8125rem;
 	line-height: 1.2;
+}
+
+/* On a phone a diagram is set smaller, and scrolls (with its shadow) past that. */
+@media (max-width: 30rem) {
+	.docs-article .docs-code--diagram .astro-code {
+		font-size: 0.6875rem;
+	}
 }
 
 /*
@@ -786,9 +818,32 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-pager__dir {
-	font-family: var(--font-mono);
-	font-size: var(--t-micro);
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s-1);
+	font-size: var(--t-small);
+	font-weight: 560;
 	color: var(--text-muted);
+}
+
+.docs-pager__link--next .docs-pager__dir {
+	justify-content: flex-end;
+}
+
+/* Drawn, not typed: neither face has arrows, and a fallback glyph sits low. */
+.docs-pager__arrow {
+	width: 0.75rem;
+	height: 0.75rem;
+	flex: none;
+	transition: transform var(--dur-1) var(--ease-out);
+}
+
+.docs-pager__link:hover .docs-pager__arrow {
+	transform: translateX(-2px);
+}
+
+.docs-pager__link--next:hover .docs-pager__arrow {
+	transform: translateX(2px);
 }
 
 .docs-pager__title {
@@ -1106,6 +1161,11 @@ html:not(.docs-js) .docs-search-open {
 	margin-left: 2px;
 }
 
+.docs-search__keys kbd svg {
+	display: inline-block;
+	vertical-align: -0.05em;
+}
+
 /* ---------- Breakpoints ---------- */
 
 /* Below ~1100 px the rail folds into a collapsible list above the article. */
@@ -1223,6 +1283,7 @@ html:not(.docs-js) .docs-search-open {
 
 	.docs-nav a,
 	.docs-nav__fold > summary,
+	.docs-toc-inline summary,
 	.docs-toc__list a {
 		display: flex;
 		align-items: center;

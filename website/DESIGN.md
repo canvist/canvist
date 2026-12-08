@@ -20,8 +20,11 @@ The hero shows the rest of the deck fanned behind the film poster as plain colou
 
 ## Type
 
-- **Bricolage Grotesque** (variable, optical size and weight) for everything that isn't code. Display uses weights 750–800 with tight tracking (`-0.035em` to `-0.05em`); body copy uses the text optical size at 17 px with a 1.55 line height.
-- **Geist Mono** only for measurements, readouts and code. No eyebrows or section numbers.
+- **Bricolage Grotesque** (variable weight) for everything that isn't code. Display uses weights 750–800 with tight tracking (`-0.035em` to `-0.05em`). Body copy is 17 px with a 1.55 line height.
+- **Optical size:** the subset is cut at Bricolage's display optical size (opsz 36) only, because adding the text optical sizes costs about 16 KB on every page. To make up for it, body text carries `0.006em` of tracking, and small captions carry `0.012em`.
+- **Geist Mono** only for measurements, readouts and code. Captions (the hero film, the Together room) are sans at `--t-micro`, weight 500, muted. No eyebrows or section numbers.
+- **The hero's hierarchy:** the wordmark is the display line, and the `h1` under it is the strapline. So the `h1` is set smaller than the section titles on purpose (38–60 px against 38–92 px); don't "fix" it.
+- **Compounds stay whole:** wrap hyphenated compounds in short copy ("cross-platform", "100,000-block") in `.nowrap`, so a line never ends on a hyphen.
 - Both are subset to the characters the copy uses (`deno task fonts`) and load with `font-display: optional`, so they never shift layout.
 - Scale: `--t-mega` (hero numerals, closing titles), `--t-1` (section titles), `--t-2`, `--t-3` (ledes), body, `--t-small`, `--t-micro`.
 - The wordmark is never set in a live font. It is always the outlined lockup from `assets/brand/vector`.
@@ -31,6 +34,8 @@ The hero shows the rest of the deck fanned behind the film poster as plain colou
 - 4 px rhythm (`--s-1` to `--s-9`), with fluid section padding (`--chip-pad`) and gutters (`--gutter`).
 - Chips use `--r-chip` (20–36 px). Inner panels use `--r-2` (12 px). Buttons are pills.
 - Two-column beats run 5:7 (or 7:5 to alternate). Below 64 rem they stack to one column.
+- The deck is as wide as the header (`--content` plus chip padding and gutters) and centred, so on wide screens the chips' left edges line up with the logo.
+- Chips sit `--section-gap` apart everywhere, the last one included.
 
 ## Components
 
@@ -40,17 +45,21 @@ The hero shows the rest of the deck fanned behind the film poster as plain colou
 - **Buttons** (`.btn`, `.btn--ghost`): pills that lift 2 px on hover.
 - **Status tags** (`.status[data-status=live|building|planned]`): a filled dot means it exists or is being built, a hollow ring means planned. Every claim about a platform or service carries one.
 - **Swatch cards** (plans on the pricing page): a rounded panel with a small rivet. On the landing page the services are a ruled list, not cards.
-- **Readout** (under the live editor): mono numbers in tabular figures.
+- **Readout** (under the live editor): mono numbers in tabular figures. It shares one row with the "Load the editor" button, in the same grid cell, so swapping one for the other never moves anything. It times a keystroke to its painted frame in this browser, which is a different number from the core's per-keystroke cost quoted beside it; the copy says which is which.
 
 ## Motion
 
-- **One authored moment:** the caret painting the wordmark. The hero mark is a Rive file generated from the brand master (`deno task rive`). If Rive misses its 2.2 s deadline, a CSS stroke paints the wordmark instead. The caret blinks in hard steps (about 1 s, no fade) a few times, then rests solid.
+- **One authored moment:** the caret painting the wordmark. The hero mark is a Rive file generated from the brand master (`deno task rive`). If Rive misses its 2.2 s deadline, a CSS stroke paints the wordmark instead. The caret blinks in hard steps (about 1 s, no fade) a few times, then rests solid. Rive plays for about five seconds after load, then the still lockup, caret solid, takes its place.
 - **One easing:** `--ease-wet`, `cubic-bezier(0.16, 1, 0.3, 1)`: a fast start and a long, wet settle.
 - **Only `transform` and `opacity` animate.** There are no scroll-linked scripts, no pinned sections and no GSAP.
   - Chips below the fold settle once as they scroll in. They start 2.5 rem low and transparent, and a CSS transition brings them home.
   - The platform frames crossfade.
-  - The fan opens once on load, after the wordmark has painted.
-  - The platform tour pauses while a pointer or keyboard focus is in the section, and stops for good once a platform is picked. The Together room plays its sentence twice, fading between passes, then rests on the merged text.
+  - The fan opens once, after the wordmark has painted: `.hero[data-paint]` mirrors the stage's state, and the fan waits while it is `waiting`. Each swatch is the film's size and turns on the centre of the film's lower-left corner radius, so no edge shows past the film. Stacked (below 56 rem) the deck is compact: three swatches in smaller steps.
+- **Nothing moves for long (WCAG 2.2.2):** every blink and loop stops within about five seconds, or has a visible control.
+  - The hero caret rests solid after a few blinks, on both the Rive and CSS paths.
+  - The platform tour goes round once and rests on the first platform. A "Pause the tour" button stops or replays it, and it also pauses while a pointer is over the frames or focus is on the tabs. Picking a platform ends it.
+  - The live editor's demo caret stops blinking a few seconds after it has typed its sentence, until the visitor clicks in.
+  - The Together room plays its sentence once, then rests on the merged text. Its name flags never cover text: the shared line has a flag's height of space above it, and a flag that would collide flips to the caret's left before it rises.
 - **Loops run only on screen:** the caret demos run only while visible. The live editor starts only when its section is on screen and scrolling has paused, so its start-up never lands on a scrolling frame.
 - **Reduced motion:** nothing animates, Rive is never requested, and the editor loads only when the visitor asks for it. Every section's resting state is its final state, so nothing is missing without motion.
 

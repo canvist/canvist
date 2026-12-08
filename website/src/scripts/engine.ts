@@ -15,7 +15,7 @@ import {
 export interface LiveEditor {
 	/** Inserts text at the caret, as if typed. */
 	type(text: string): void;
-	/** Puts the caret at the end of the first paragraph. */
+	/** Puts the caret at the end of the document's first paragraph. */
 	caretToEnd(): void;
 	focus(): void;
 	/** Shows the caret blinking, as when focused, or hides it. Focus shows it too. */
@@ -83,13 +83,18 @@ export async function loadEditor(
 			editor.insertText(text);
 		},
 		caretToEnd() {
-			const [first] = editor.toJson().content ?? [];
-			const inline = first && "content" in first ? first.content ?? [] : [];
+			const blocks = editor.toJson().content ?? [];
+			const index = Math.max(
+				0,
+				blocks.findIndex((block) => block.type === "paragraph"),
+			);
+			const block = blocks[index];
+			const inline = block && "content" in block ? block.content ?? [] : [];
 			const offset = inline.reduce(
 				(length, node) => length + ("text" in node ? node.text.length : 0),
 				0,
 			);
-			editor.select({ path: [0], offset });
+			editor.select({ path: [index], offset });
 		},
 		focus() {
 			editor.focus();

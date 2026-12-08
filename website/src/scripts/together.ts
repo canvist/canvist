@@ -14,8 +14,13 @@ import {
  * Painted on a canvas, like the editor itself. The carets fly in once when
  * the room first comes into view, then type on a clock; the loop runs only
  * while the room is visible and repaints only when something changed. The
- * sentence plays `PASSES` times, fading out between passes, then rests
- * finished, so nothing on the page moves for ever (WCAG 2.2.2).
+ * sentence plays `PASSES` times (once: under six seconds), fading out
+ * between passes, then rests finished, so nothing on the page moves for
+ * long (WCAG 2.2.2).
+ *
+ * Name flags never cover text: the shared line has a flag's height of
+ * clear space above it, and a flag that would collide with another flips to
+ * the caret's left before it rises.
  */
 
 interface Actor {
@@ -80,7 +85,7 @@ const FILLER_BEFORE = [
 const FILLER_AFTER = ["Nobody leaves until the drips are dry."];
 const HOLD_MS = 2600;
 const APPROACH_MS = 1100;
-const PASSES = 2;
+const PASSES = 1;
 const FADE_MS = 300;
 
 interface Caret {
@@ -232,7 +237,12 @@ export function mountTogether(root: HTMLElement): void {
 		const size = cachedSize;
 		const lineHeight = size * 1.9;
 		const left = cachedPad;
-		const top = (height - LINES.length * lineHeight) / 2 + size;
+		const flagHeight = Math.max(14, size * 0.78);
+		// Clear space above the shared line, so its flags sit between lines.
+		const flagRoom = flagHeight + 4;
+		const top = (height - LINES.length * lineHeight - flagRoom) / 2 + size;
+		const lineY = (index: number) =>
+			top + index * lineHeight + (index >= SHARED_INDEX ? flagRoom : 0);
 
 		ctx.clearRect(0, 0, width, height);
 		ctx.textBaseline = "alphabetic";
@@ -244,10 +254,10 @@ export function mountTogether(root: HTMLElement): void {
 				isTitle ? size * 1.25 : size
 			}px Bricolage, system-ui, sans-serif`;
 			ctx.fillStyle = isTitle ? ink : muted;
-			ctx.fillText(line, left, top + index * lineHeight);
+			ctx.fillText(line, left, lineY(index));
 		}
 
-		const baseline = top + SHARED_INDEX * lineHeight;
+		const baseline = lineY(SHARED_INDEX);
 		const sharedFont = `560 ${size}px Bricolage, system-ui, sans-serif`;
 		const flagFont = `600 ${
 			Math.max(10, size * 0.52)
@@ -262,9 +272,15 @@ export function mountTogether(root: HTMLElement): void {
 			left + ctx.measureText(room.text.slice(0, caret.offset)).width
 		);
 		ctx.font = flagFont;
-		// Flags that would overlap one already placed rise above it instead.
-		const flagHeight = Math.max(14, size * 0.78);
-		const placed: { left: number; right: number; level: number; y: number }[] = [];
+		// A flag that would overlap one already placed flips to the caret's
+		// left; only if that overlaps too does it rise above the other.
+		const placed: { left: number; right: number; level: number; y: number }[] =
+			[];
+		const overlaps = (from: number, to: number, level: number, y: number) =>
+			placed.some((other) =>
+				other.level === level && Math.abs(other.y - y) < flagHeight * 2 &&
+				from < other.right + 3 && to > other.left - 3
+			);
 		const order = room.carets
 			.map((caret, index) => {
 				const startX = caret.actor.from.x * width;
@@ -279,16 +295,34 @@ export function mountTogether(root: HTMLElement): void {
 		for (const { caret, x, y } of order) {
 			const flagWidth = cachedFlagWidths.get(caret.actor.name) ??
 				(ctx.measureText(caret.actor.name).width + 10);
-			const flagLeft = Math.min(Math.round(x) - 1, width - flagWidth - 2);
+			const right = Math.min(Math.round(x) - 1, width - flagWidth - 2);
+			const leftSide = Math.max(2, Math.round(x) + 1 - flagWidth);
 			let level = 0;
-			while (
-				placed.some((other) =>
-					other.level === level && Math.abs(other.y - y) < flagHeight * 2 &&
-					flagLeft < other.right + 3 && flagLeft + flagWidth > other.left - 3
-				)
-			) level += 1;
+			let flagLeft = right;
+			let flipped = false;
+			for (;;) {
+				if (!overlaps(right, right + flagWidth, level, y)) {
+					flagLeft = right;
+					flipped = false;
+					break;
+				}
+				if (!overlaps(leftSide, leftSide + flagWidth, level, y)) {
+					flagLeft = leftSide;
+					flipped = true;
+					break;
+				}
+				level += 1;
+			}
 			placed.push({ left: flagLeft, right: flagLeft + flagWidth, level, y });
-			drawCaret(caret.actor, x, y, size, level * (flagHeight + 3));
+			drawCaret(
+				caret.actor,
+				x,
+				y,
+				size,
+				level * (flagHeight + 3),
+				flagLeft,
+				flipped,
+			);
 		}
 	}
 
@@ -297,7 +331,9 @@ export function mountTogether(root: HTMLElement): void {
 		x: number,
 		baseline: number,
 		size: number,
-		lift = 0,
+		lift: number,
+		flagX: number,
+		flipped: boolean,
 	): void {
 		const caretTop = baseline - size * 0.95 - lift;
 		const caretHeight = size * 1.25 + lift;
@@ -308,14 +344,15 @@ export function mountTogether(root: HTMLElement): void {
 		const labelWidth = cachedFlagWidths.get(label) ??
 			(ctx.measureText(label).width + 10);
 		const flagHeight = Math.max(14, size * 0.78);
-		const flagX = Math.min(Math.round(x) - 1, width - labelWidth - 2);
 		ctx.beginPath();
-		ctx.roundRect(flagX, caretTop - flagHeight, labelWidth, flagHeight, [
-			4,
-			4,
-			4,
-			0,
-		]);
+		// The corner that meets the caret is square.
+		ctx.roundRect(
+			flagX,
+			caretTop - flagHeight,
+			labelWidth,
+			flagHeight,
+			flipped ? [4, 4, 0, 4] : [4, 4, 4, 0],
+		);
 		ctx.fill();
 		ctx.fillStyle = "#FFFFFF";
 		ctx.fillText(label, flagX + 5, caretTop - flagHeight * 0.28);

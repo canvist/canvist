@@ -42,7 +42,7 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 			</div>
 		)
 	}
-	<figcaption class="code-label">
+	<figcaption>
 		{
 			src ? (
 				<>
@@ -52,7 +52,12 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 			) : (
 				<>
 					<span>From the launch film</span>
-					<a href="/playground" data-astro-prefetch data-capture="hero: try it live">Try it live →</a>
+					<a href="/playground" data-astro-prefetch data-capture="hero: try it live">
+						Try it live
+						<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12">
+							<path d="M2 6h7.5M6.5 2.5 10 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+						</svg>
+					</a>
 				</>
 			)
 		}
@@ -62,6 +67,7 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 <style>
 	.film {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-2);
 		padding: var(--s-2);
 		border-radius: calc(var(--r-2) + var(--s-2));
@@ -88,12 +94,17 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 		object-fit: cover;
 	}
 
+	/* A caption, not a measurement: sans, small and muted, never mono. */
 	figcaption {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
-		gap: var(--s-3);
+		gap: var(--s-1) var(--s-3);
 		padding: 0 var(--s-1);
 		color: var(--chip-muted, var(--text-muted));
+		font-size: var(--t-micro);
+		font-weight: 500;
+		letter-spacing: 0.012em;
 	}
 
 	figcaption > :global(*) {
@@ -101,8 +112,22 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 	}
 
 	figcaption a {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35em;
 		color: var(--chip-fg, var(--text));
+		font-weight: 600;
 		text-decoration: none;
+	}
+
+	figcaption svg {
+		width: 0.85em;
+		height: 0.85em;
+		transition: transform var(--dur-1) var(--ease-out);
+	}
+
+	figcaption a:hover svg {
+		transform: translateX(2px);
 	}
 
 	figcaption a:hover {

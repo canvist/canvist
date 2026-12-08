@@ -6,13 +6,25 @@ import { GITHUB_URL } from "../lib/brand.ts";
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
 
-/** Every plan ends with one honest next step: nothing is for sale until early access ends. */
+/**
+ * Every plan ends with one honest next step: nothing is for sale until early
+ * access ends, and early-access projects are set up by hand from an issue
+ * (docs/src/cloud/readme.md), so the paid plans open one already titled.
+ */
+const earlyAccess = (name: string) => `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${name}`)}`;
 const nextStep = {
 	hobby: { href: "/docs/cloud", label: "Read the Cloud docs", ghost: true },
-	builder: { href: `${GITHUB_URL}/issues`, label: "Ask for early access", ghost: false },
-	scale: { href: `${GITHUB_URL}/issues`, label: "Ask for early access", ghost: false },
+	builder: { href: earlyAccess("Builder"), label: "Ask for early access", ghost: false },
+	scale: { href: earlyAccess("Scale"), label: "Ask for early access", ghost: false },
 	enterprise: { href: "mailto:support@canvist.dev", label: "Talk to us", ghost: true },
 } as const;
+
+/** The most annual billing saves on any plan, from the plan data, rounded down. */
+const annualSaving = Math.floor(
+	Math.max(
+		...plans.map((plan) => plan.monthly && plan.annual !== undefined ? (1 - plan.annual / plan.monthly) * 100 : 0),
+	),
+);
 
 const faqs = [
 	{
@@ -43,24 +55,24 @@ const faqs = [
 		<section class="chip promise" data-chip="4" aria-labelledby="promise-title">
 			<h1 id="promise-title" class="promise__title">The editor is free. Forever.</h1>
 			<p class="promise__body">
-				Every line of canvist (the editor, its server, every binding) is released into the public domain under the Unlicense. No licence keys, no watermarks, no per-seat editor fees. You only pay if you want canvist to run the servers for you.
+				Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No licence keys, no watermarks, no per-seat fees. You only pay if canvist runs the servers for you.
 			</p>
 		</section>
 
 		<section class="chip plans-section" data-chip="1" aria-labelledby="plans-title">
 			<header class="plans-head">
-				<div class="plans-head__copy">
-					<h2 id="plans-title" class="plans-title">canvist Cloud plans</h2>
-					<p class="plans-sub">Billed per monthly active document (MAD). Add-ons work on any paid plan.</p>
-					<div class="billing" role="radiogroup" aria-label="Billing period" data-billing>
-						<button type="button" role="radio" aria-checked="true" data-billing-option="monthly">Monthly</button>
-						<button type="button" role="radio" aria-checked="false" tabindex="-1" data-billing-option="annual">Annual</button>
-					</div>
+				<h2 id="plans-title" class="plans-title">canvist Cloud plans</h2>
+				<div class="billing" role="radiogroup" aria-label="Billing period" data-billing>
+					<button type="button" role="radio" aria-checked="true" data-billing-option="monthly">Monthly</button>
+					<button type="button" role="radio" aria-checked="false" tabindex="-1" data-billing-option="annual">
+						Annual <span class="billing__save">save up to {annualSaving}%</span>
+					</button>
 				</div>
-				<p class="preview-flag" role="note">
-					<strong>Early access, preview prices.</strong> Billing runs in Stripe’s test mode, so nothing is charged yet. Prices become final after real cost benchmarks.
-				</p>
 			</header>
+			<p class="preview-flag" role="note">
+				<span class="status" data-status="building">Preview</span>
+				<span>Billed per monthly active document (MAD). During early access billing runs in Stripe’s test mode, so nothing is charged yet.</span>
+			</p>
 
 			<ol class="plans">
 				{
@@ -104,7 +116,7 @@ const faqs = [
 			</p>
 		</section>
 
-		<section class="chip calc" data-chip="7" aria-labelledby="calc-title" data-calculator>
+		<section class="chip calc" data-chip="3" aria-labelledby="calc-title" data-calculator>
 			<div class="calc__intro">
 				<h2 id="calc-title" class="calc__title">What would you pay?</h2>
 				<p>Drag to the number of documents people open or change in a month. A document edited by a hundred people still counts once.</p>
@@ -112,8 +124,8 @@ const faqs = [
 			<div class="calc__panel">
 				<label class="calc__label" for="mads">Monthly active documents</label>
 				<div class="calc__inputs">
-					<input id="mads-range" class="calc__range" type="range" min="0" max="1000" step="1" value="500" aria-label="Monthly active documents" data-mads-range />
-					<input id="mads" class="calc__number" type="number" min="0" max="10000000" step="100" value="25000" inputmode="numeric" data-mads-number />
+					<input id="mads-range" class="calc__range" type="range" min="0" max="1000" step="1" value="500" aria-label="Monthly active documents" aria-valuetext="25,000 documents" data-mads-range />
+					<input id="mads" class="calc__number" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="25,000" data-mads-number />
 				</div>
 				<div class="calc__options">
 					<label><input type="checkbox" data-opt-osi /> OSI-licensed open-source project</label>
@@ -172,30 +184,37 @@ const faqs = [
 
 	/* ---------- The promise, before anything costs money ---------- */
 
-	/* Sized so the plans start inside the first viewport on a laptop. */
+	/*
+	 * Sized so the plan prices start inside the first viewport on a laptop:
+	 * the promise and its reason sit side by side, with a shorter chip.
+	 */
 	.promise {
 		display: grid;
-		gap: var(--s-4);
+		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+		align-items: end;
+		gap: var(--s-4) var(--s-7);
+		padding-block-end: var(--s-6);
 	}
 
 	.promise__title {
-		font-size: clamp(2.75rem, 5.4vw, 5rem);
-		line-height: 0.95;
+		font-size: clamp(2.75rem, 4.8vw, 4.75rem);
+		line-height: 0.92;
+		max-width: 11ch;
 		font-weight: 800;
 		letter-spacing: -0.042em;
 	}
 
 	.promise__body {
-		font-size: var(--t-3);
+		font-size: clamp(1.125rem, 1.45vw, 1.375rem);
 		line-height: 1.4;
-		max-width: 60ch;
+		max-width: 48ch;
 	}
 
 	/* ---------- Plans ---------- */
 
 	.plans-section {
 		display: grid;
-		gap: var(--s-6);
+		gap: var(--s-4);
 	}
 
 	.plans-head {
@@ -206,33 +225,28 @@ const faqs = [
 		gap: var(--s-4) var(--s-6);
 	}
 
-	.plans-head__copy {
-		display: grid;
-		gap: var(--s-2);
-	}
-
-	.plans-head__copy .billing {
-		margin-top: var(--s-3);
-	}
 
 	.plans-title {
 		font-size: var(--t-2);
 		letter-spacing: -0.03em;
 	}
 
-	.plans-sub {
-		color: var(--text-muted);
-	}
-
+	/* A quiet panel led by the same status tag every preview claim carries. */
 	.preview-flag {
-		max-width: 30rem;
-		padding: var(--s-3) var(--s-4);
-		border: 2px dashed var(--accent);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--s-2) var(--s-3);
+		width: fit-content;
+		padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3);
 		border-radius: var(--r-2);
+		background: color-mix(in oklab, var(--chip-fg) 6%, transparent);
+		color: var(--chip-muted);
 		font-size: var(--t-small);
 	}
 
-	.preview-flag strong {
+	.preview-flag .status {
+		flex: none;
 		color: var(--accent);
 	}
 
@@ -245,7 +259,10 @@ const faqs = [
 	}
 
 	.billing button {
-		min-height: 2.5rem;
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 2.75rem;
 		padding: 0 var(--s-5);
 		border: 0;
 		border-radius: 999px;
@@ -257,6 +274,12 @@ const faqs = [
 	.billing button[aria-checked="true"] {
 		background: var(--text);
 		color: var(--page);
+	}
+
+	.billing__save {
+		font-size: var(--t-micro);
+		font-weight: 560;
+		opacity: 0.85;
 	}
 
 	/*
@@ -280,6 +303,8 @@ const faqs = [
 		padding: var(--s-6) var(--s-5) var(--s-5);
 		border-radius: var(--r-2);
 		background: var(--raised);
+		/* An edge in both themes: in dark, the raised card is close to chip 1. */
+		box-shadow: inset 0 0 0 1px var(--line);
 	}
 
 	.plan::before {
@@ -291,6 +316,7 @@ const faqs = [
 		height: 0.75rem;
 		border-radius: 50%;
 		background: var(--chip-1);
+		box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--text) 14%, transparent);
 	}
 
 	.plan[data-highlighted] {
@@ -304,6 +330,7 @@ const faqs = [
 
 	.plan__pitch {
 		color: var(--text-muted);
+		line-height: 1.4;
 		font-size: var(--t-small);
 	}
 
@@ -372,34 +399,36 @@ const faqs = [
 	}
 
 	.plans-footnote {
-		color: var(--text-muted);
+		color: var(--chip-muted);
 		font-size: var(--t-small);
 		max-width: 52ch;
 	}
 
 	/* ---------- Calculator ---------- */
 
+	/* Chip 3 steps the ramp in both themes, so dark mode never flashes a pale slab. */
 	.calc {
-		/* Inverted chip: the ring takes the caret colour so it stays visible. */
-		--focus: light-dark(var(--paint-on-dark), var(--paint));
 		display: grid;
 		grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
 		gap: var(--s-7) var(--s-8);
 	}
 
+	/* The title sizes to its column, so it breaks in two lines, not three. */
 	.calc__intro {
 		display: grid;
 		align-content: start;
 		gap: var(--s-4);
+		container-type: inline-size;
 	}
 
 	.calc__intro p {
 		max-width: 38ch;
-		color: color-mix(in oklab, currentColor 80%, var(--chip-7));
+		color: var(--chip-muted);
 	}
 
 	.calc__title {
-		font-size: var(--t-1);
+		font-size: clamp(2.375rem, min(13cqi, 6.2vw), 5.75rem);
+		max-width: 9ch;
 		line-height: 0.95;
 		letter-spacing: -0.04em;
 	}
@@ -423,7 +452,7 @@ const faqs = [
 
 	.calc__range {
 		width: 100%;
-		accent-color: light-dark(var(--paint-on-dark), var(--paint));
+		accent-color: var(--accent);
 		height: 2.75rem;
 	}
 
@@ -455,7 +484,7 @@ const faqs = [
 	.calc__options input {
 		width: 1.125rem;
 		height: 1.125rem;
-		accent-color: light-dark(var(--paint-on-dark), var(--paint));
+		accent-color: var(--accent);
 	}
 
 	.calc__result {
@@ -502,7 +531,7 @@ const faqs = [
 	.calc__bar-track {
 		height: 0.625rem;
 		border-radius: 999px;
-		background: color-mix(in oklab, currentColor 14%, transparent);
+		background: color-mix(in oklab, currentColor 9%, transparent);
 		overflow: hidden;
 	}
 
@@ -511,14 +540,14 @@ const faqs = [
 		height: 100%;
 		border-radius: inherit;
 		/* Plans that aren't the pick stay quiet, so the pick reads first. */
-		background: color-mix(in oklab, currentColor 45%, transparent);
+		background: color-mix(in oklab, currentColor 22%, transparent);
 		transform: scaleX(var(--fill, 0));
 		transform-origin: left center;
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
 	.calc__bars li[data-best] .calc__bar-fill {
-		background: light-dark(var(--paint-on-dark), var(--paint));
+		background: var(--accent);
 	}
 
 	.calc__bars li[data-best] .calc__bar-name {
@@ -531,7 +560,7 @@ const faqs = [
 
 	.calc__note {
 		font-size: var(--t-small);
-		color: color-mix(in oklab, currentColor 86%, var(--chip-7));
+		color: var(--chip-muted);
 	}
 
 	.calc__note a {
@@ -579,6 +608,7 @@ const faqs = [
 	}
 
 	@media (max-width: 56rem) {
+		.promise,
 		.calc,
 		.faq {
 			grid-template-columns: minmax(0, 1fr);
@@ -588,6 +618,19 @@ const faqs = [
 	@media (max-width: 36rem) {
 		.plans {
 			grid-template-columns: minmax(0, 1fr);
+		}
+
+		/* The saving sits under "Annual", so the toggle stays one pill. */
+		.billing button {
+			flex-direction: column;
+			justify-content: center;
+			gap: 0;
+			line-height: 1.15;
+			padding: var(--s-1) var(--s-4);
+		}
+
+		.billing__save {
+			white-space: nowrap;
 		}
 
 		.calc__inputs {

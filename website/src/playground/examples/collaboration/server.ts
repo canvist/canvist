@@ -14,7 +14,7 @@ function room(name: string) {
 	if (found === undefined) {
 		const doc = engine.parse(
 			"markdown",
-			"# New document\n\nType in either editor, and watch the other one's cursor.",
+			"## New document\n\nType in either editor, and watch the other one's cursor.",
 		);
 		doc.share(1);
 		found = { doc, sockets: new Set() };

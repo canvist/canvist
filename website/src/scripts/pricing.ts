@@ -28,6 +28,16 @@ const usd = new Intl.NumberFormat("en-US", {
 });
 const count = new Intl.NumberFormat("en-US");
 
+/** The most the number field accepts; past this an estimate means nothing. */
+const MADS_LIMIT = 10_000_000;
+
+/** Reads "25,000", "25000" or "25 000" as 25000; anything without digits is `undefined`. */
+export function parseMads(text: string): number | undefined {
+	const digits = text.replace(/[^0-9]/g, "");
+	if (digits === "") return undefined;
+	return Math.min(MADS_LIMIT, Number(digits));
+}
+
 export function mountPricing(scope: ParentNode): void {
 	const range = scope.querySelector<HTMLInputElement>("[data-mads-range]");
 	const number = scope.querySelector<HTMLInputElement>("[data-mads-number]");
@@ -46,7 +56,12 @@ export function mountPricing(scope: ParentNode): void {
 	}
 
 	let billing: Billing = "monthly";
-	let mads = Number(number.value);
+	let mads = parseMads(number.value) ?? 0;
+
+	/** The slider is logarithmic, so it announces documents, not its position. */
+	function describeRange(): void {
+		range?.setAttribute("aria-valuetext", `${count.format(mads)} documents`);
+	}
 
 	function render(): void {
 		if (!planOut || !totalOut || !detailOut || !osi || !small) return;
@@ -140,17 +155,25 @@ export function mountPricing(scope: ParentNode): void {
 	}
 
 	range.value = String(madsToSlider(mads));
+	describeRange();
 	range.addEventListener("input", () => {
 		mads = sliderToMads(Number(range.value));
-		number.value = String(mads);
+		number.value = count.format(mads);
+		describeRange();
 		render();
 	});
+	// Typing leaves the field alone (reformatting would move the caret); the
+	// digits are grouped once the visitor leaves it.
 	number.addEventListener("input", () => {
-		const value = Math.max(0, Math.floor(Number(number.value)));
-		if (!Number.isFinite(value)) return;
+		const value = parseMads(number.value);
+		if (value === undefined) return;
 		mads = value;
 		range.value = String(madsToSlider(mads));
+		describeRange();
 		render();
+	});
+	number.addEventListener("change", () => {
+		number.value = count.format(mads);
 	});
 	osi.addEventListener("change", render);
 	small.addEventListener("change", render);
