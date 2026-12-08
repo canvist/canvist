@@ -66,9 +66,12 @@ const titleId = `docs-toc-title-${variant}`;
 
 	function activeId(): string | undefined {
 		const y = scrollY;
-		if (y >= maxScroll) return headings.at(-1)?.id;
+		// At the bottom the last section is current, but only once the reader has
+		// scrolled: a page that opens at the top is on its first section.
+		if (y > 0 && y >= maxScroll) return headings.at(-1)?.id;
 		const threshold = y + Math.min(innerHeight * 0.3, 160);
-		let active: string | undefined;
+		// Above the first heading, the reader is still headed into it.
+		let active = headings[0]?.id;
 		for (let i = 0; i < headings.length; i++) {
 			if (tops[i]! > threshold) break;
 			active = headings[i]!.id;

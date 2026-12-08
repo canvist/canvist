@@ -189,24 +189,58 @@ function frameCode(html: string): string {
 	);
 }
 
+/** Hyphenated words ("TipTap-compatible", "server-rendered"). */
+const COMPOUND = /[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+/gu;
+
 /**
- * A title never breaks at a hyphen ("Server-" / "side rendering"): each
- * hyphenated word in the h1 is kept whole. (The subset fonts have no
- * non-breaking hyphen, so the word is wrapped instead.)
+ * Wraps each hyphenated word in the text of `inner` so it never breaks at
+ * its hyphen. Markup and text inside `<code>` are left alone (code has its
+ * own wrapping rules).
  */
-function keepTitleCompoundsWhole(html: string): string {
-	return html.replace(
-		/<h1(\s[^>]*)?>([\s\S]*?)<\/h1>/,
-		(_match, attributes: string | undefined, inner: string) => {
-			const kept = inner.split(/(<[^>]*>)/).map((part) =>
-				part.startsWith("<") ? part : part.replace(
-					/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+/gu,
-					(word) => `<span class="docs-nw">${word}</span>`,
-				)
-			).join("");
-			return `<h1${attributes ?? ""}>${kept}</h1>`;
-		},
-	);
+function keepCompoundsIn(inner: string): string {
+	let code = 0;
+	return inner.split(/(<[^>]*>)/).map((part) => {
+		if (part.startsWith("<")) {
+			if (/^<code[\s>]/.test(part)) code += 1;
+			else if (part === "</code>") code -= 1;
+			return part;
+		}
+		return code > 0 ? part : part.replace(
+			COMPOUND,
+			(word) => `<span class="docs-nw">${word}</span>`,
+		);
+	}).join("");
+}
+
+/**
+ * A heading never breaks at a hyphen ("Server-" / "side rendering",
+ * "TipTap-" / "compatible JSON"): each hyphenated word in an h1 to h3 is
+ * kept whole, and so is each one in a link's text, which reads as one name.
+ * (The subset fonts have no non-breaking hyphen, so the word is wrapped
+ * instead.) Prose outside links keeps its ordinary breaks.
+ */
+export function keepCompoundsWhole(html: string): string {
+	return html.split(/(<pre[\s\S]*?<\/pre>)/).map((part) =>
+		part.startsWith("<pre") ? part : part
+			.replace(
+				/<h([1-3])(\s[^>]*)?>([\s\S]*?)<\/h\1>/g,
+				(
+					_match,
+					level: string,
+					attributes: string | undefined,
+					inner: string,
+				) =>
+					`<h${level}${attributes ?? ""}>${keepCompoundsIn(inner)}</h${level}>`,
+			)
+			.replace(
+				/<a(\s[^>]*)?>([\s\S]*?)<\/a>/g,
+				(_match, attributes: string | undefined, inner: string) =>
+					// A link inside a heading was kept whole with the heading.
+					`<a${attributes ?? ""}>${
+						inner.includes("docs-nw") ? inner : keepCompoundsIn(inner)
+					}</a>`,
+			)
+	).join("");
 }
 
 /** A page's own title outranks any heading or word inside another page. */
@@ -215,17 +249,16 @@ function weightTitle(html: string): string {
 }
 
 /**
- * The book's readme opens with the lockup as its only heading. Both theme
- * variants say "canvist", so the page's h1 would read as the name alone; the
- * images become decoration and the heading says what the page is.
+ * The book's readme opens with the lockup as its only heading, as a light and
+ * a dark image. The page draws it instead from the header's inline lockup
+ * (`<use>`), which takes the theme's colours, so no image is fetched; the
+ * heading itself says what the page is.
  */
 function nameBrandTitle(html: string): string {
 	return html.replace(
 		/<h1 class="brand-title">([\s\S]*?)<\/h1>/,
-		(_match, inner: string) =>
-			`<h1 class="brand-title">${
-				inner.replace(/alt="canvist"/g, 'alt=""')
-			}<span class="visually-hidden">canvist documentation</span></h1>`,
+		() =>
+			`<h1 class="brand-title"><svg class="brand-title__mark" viewBox="0 0 240.1 64" aria-hidden="true" focusable="false"><use href="#canvist-lockup"></use></svg><span class="visually-hidden">canvist documentation</span></h1>`,
 	);
 }
 
@@ -422,7 +455,7 @@ export function enhanceDocsHtml(html: string): string {
 	return frameCode(
 		wrapTables(
 			keepShortCodeWhole(
-				typeset(weightTitle(keepTitleCompoundsWhole(nameBrandTitle(html))))
+				typeset(weightTitle(keepCompoundsWhole(nameBrandTitle(html))))
 					.replace(
 						HEADING,
 						anchorHeading,

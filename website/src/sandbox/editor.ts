@@ -233,6 +233,18 @@ export function createCodeEditor(
 		parent,
 		state: EditorState.create({ doc: options.doc, extensions }),
 	});
+	// Until its first measure the editor guesses how tall wrapped lines are, so
+	// the line numbers would jump into place; it shows once they are measured.
+	// (A panel that is not shown yet may never measure; the timer covers it.)
+	const show = () => {
+		view.dom.style.visibility = "";
+	};
+	view.dom.style.visibility = "hidden";
+	view.requestMeasure({
+		read: () => undefined,
+		write: () => requestAnimationFrame(show),
+	});
+	setTimeout(show, 1000);
 	if (options.language === "html") {
 		void import("@codemirror/lang-html").then(({ html }) => {
 			if (destroyed) return;

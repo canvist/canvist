@@ -38,7 +38,7 @@ export const EXAMPLES: readonly PlaygroundExample[] = [
 		id: "editor",
 		title: "Editor",
 		summary:
-			"The browser editor, with a toolbar built from the extensions you switch on.",
+			"The browser editor, with a toolbar button for each format the extensions you switch on can toggle.",
 		client: editorClient,
 		html: editorHtml,
 		peers: 1,
@@ -74,3 +74,19 @@ export const EXAMPLES: readonly PlaygroundExample[] = [
 ];
 
 export const DEFAULT_EXAMPLE = "editor";
+
+/**
+ * What the Extensions panel says while an example's list can be switched.
+ * The page renders it, so the panel holds its height before the script runs.
+ */
+export const SWITCH_NOTE =
+	"Switching one rewrites the extension list and the import, and runs the code again.";
+
+/**
+ * Whether server code is a sync server, which browser pages join as peers:
+ * it uses canvist's collaboration engine or accepts WebSockets. A server
+ * that only answers requests (the Node example) has one page, not peers.
+ */
+export function isSyncServer(code: string): boolean {
+	return /@canvist\/collab\b|\bWebSocket\b|\bupgradeWebSocket\b/.test(code);
+}

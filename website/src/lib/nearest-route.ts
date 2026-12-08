@@ -5,7 +5,10 @@
  * that a moved page keeps (`/docs/collaboration` for
  * `/docs/guides/collaboration`), and by the whole path. A guess must be close:
  * at most one edit in four characters, and exact for very short names, so
- * `/docs/nope` offers nothing rather than a random page.
+ * `/docs/nope` offers nothing rather than a random page. Where the folders
+ * match exactly, a short name may carry one edit (`/services/synk` is Sync)
+ * and a name typed without its vowels still counts (`/plygrnd` is the
+ * playground).
  */
 
 /** Levenshtein distance, stopping early once it passes `limit`. */
@@ -49,9 +52,33 @@ function lastSegment(path: string): string {
 	return path.slice(path.lastIndexOf("/") + 1);
 }
 
-/** How many edits a name of this length may carry and still be a guess. */
-function allowance(name: string): number {
-	return name.length < 5 ? 0 : Math.floor(name.length / 4);
+function parentOf(path: string): string {
+	return path.slice(0, path.lastIndexOf("/"));
+}
+
+/**
+ * How many edits a name of this length may carry and still be a guess. In
+ * the same folder the choice is narrow, so a name of three or four
+ * characters may carry one.
+ */
+export function allowance(name: string, sameFolder = false): number {
+	if (name.length < 5) return sameFolder && name.length >= 3 ? 1 : 0;
+	return Math.floor(name.length / 4);
+}
+
+/**
+ * True when `typed` reads as `name` with letters left out (`plygrnd` for
+ * `playground`): same first letter, the letters in order, and most of them.
+ */
+export function isShorthand(typed: string, name: string): boolean {
+	if (typed.length < 4 || typed.length >= name.length) return false;
+	if (typed[0] !== name[0] || typed.length < name.length * 0.6) return false;
+	let at = 0;
+	for (const letter of name) {
+		if (letter === typed[at]) at++;
+		if (at === typed.length) return true;
+	}
+	return false;
 }
 
 /**
@@ -66,14 +93,20 @@ export function nearestRoute<T extends readonly [string, string]>(
 	if (path === "/") return undefined;
 	const inDocs = path === "/docs" || path.startsWith("/docs/");
 	const name = lastSegment(path);
-	const limit = allowance(name);
+	const folder = parentOf(path);
 	let best: { route: T; score: number; whole: number } | undefined;
 	for (const route of routes) {
 		const candidate = route[0].toLowerCase();
 		if (candidate === path) continue;
 		if (inDocs && !candidate.startsWith("/docs")) continue;
-		const score = editDistance(name, lastSegment(candidate), limit);
-		if (score > limit) continue;
+		const sameFolder = parentOf(candidate) === folder;
+		const limit = allowance(name, sameFolder);
+		const target = lastSegment(candidate);
+		let score = editDistance(name, target, limit);
+		// Shorthand ranks after every real near miss.
+		if (score > limit && sameFolder && isShorthand(name, target)) {
+			score = limit + 0.5;
+		} else if (score > limit) continue;
 		const whole = editDistance(path, candidate);
 		if (
 			!best || score < best.score ||

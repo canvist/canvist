@@ -62,9 +62,11 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 		border-radius: var(--r-1);
 	}
 
+	/* The lockup's "c" starts 2.1% into its box; pull the ink onto the frame edge. */
 	.site-header__logo :global(svg) {
 		width: 100%;
 		height: auto;
+		translate: -2.1% 0;
 	}
 
 	.site-header__nav {

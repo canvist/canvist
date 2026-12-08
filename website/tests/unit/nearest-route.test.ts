@@ -9,7 +9,9 @@ import {
 const routes = [
 	["/", "the home page"],
 	["/pricing", "Pricing"],
+	["/services", "Services"],
 	["/services/sync", "Sync"],
+	["/services/convert", "Convert"],
 	["/playground", "the playground"],
 	["/docs", "Introduction"],
 	["/docs/guides/collaboration", "Collaboration"],
@@ -34,6 +36,14 @@ Deno.test("nearestRoute offers the page a typo meant", () => {
 		"Collaboration",
 	);
 	assertEquals(nearestRoute("/plaground", routes)?.[1], "the playground");
+});
+
+Deno.test("nearestRoute allows short typos and shorthand in the same folder", () => {
+	assertEquals(nearestRoute("/services/synk", routes)?.[1], "Sync");
+	assertEquals(nearestRoute("/plygrnd", routes)?.[1], "the playground");
+	assertEquals(nearestRoute("/docs/guides/perf", routes), undefined);
+	// A short name in another folder is still too far to guess.
+	assertEquals(nearestRoute("/synk", routes), undefined);
 });
 
 Deno.test("nearestRoute offers nothing for a short or distant miss", () => {

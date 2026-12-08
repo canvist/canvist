@@ -27,12 +27,12 @@ const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long
 const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z`));
 ---
 
-<Base title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, newest first.">
+<Base title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, plus the biggest editor news, newest first.">
 	<div class="deck changelog">
 		<section class="chip changelog__intro" data-chip="0" aria-labelledby="changelog-title">
 			<h1 id="changelog-title" class="page-title">What’s new</h1>
 			<p>
-				Changes you’ll notice on the canvist website and in canvist Cloud, newest first. For changes to the editor and its packages, see each package’s <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
+				Changes you’ll notice on the canvist website and in canvist Cloud, newest first, plus the biggest editor news. Every package’s own notes are in its <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
 			</p>
 		</section>
 
@@ -49,7 +49,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 							<header class="release__head">
 								<h2 class="release__version">
 									<a href={`#v${release.data.version}`}>
-										<span class="release__product">canvist app</span> {release.data.version}
+										<span class="release__product">Website and Cloud</span> {release.data.version}
 									</a>
 								</h2>
 								<time class="release__date" datetime={release.data.date}>{formatDate(release.data.date)}</time>
@@ -141,7 +141,10 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		}
 	}
 
-	/* The app's release title, "canvist app 0.1.1", with the version as the headline. */
+	/*
+	 * The release title, "Website and Cloud 0.1.1" (monochange's `app` group
+	 * is the website and canvist Cloud), with the version as the headline.
+	 */
 	.release__product {
 		display: block;
 		font-size: var(--t-small);

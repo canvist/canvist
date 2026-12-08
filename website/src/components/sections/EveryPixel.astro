@@ -27,11 +27,12 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 			</p>
 			<p class="pixel__proof">
 				<a href="/docs/guides/performance#performance-budgets" data-astro-prefetch>
-					<span class="pixel__number">{keystroke.today.text.replace(" ", " ")}</span>
-					<span>
-						for the core to apply a keystroke in a <span class="nowrap">100,000-block</span> document. Painting it takes one frame, timed under the editor.
+					<span class="pixel__number">{keystroke.today.text.replace(" ", " ")}</span>{" "}
+					<span class="pixel__claim">
+						for the core to apply a keystroke in a <span class="nowrap">100,000-block</span> document.
 					</span>
 				</a>
+				<span class="pixel__note">Painting it takes one frame, timed under the editor.</span>
 			</p>
 		</div>
 
@@ -78,15 +79,26 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		align-content: start;
 	}
 
-	.pixel__proof a {
-		display: inline-grid;
+	/*
+	 * The link names the figure and its claim; the timing note follows as
+	 * plain text, so the link reads short in a list of links.
+	 */
+	.pixel__proof {
+		display: grid;
+		justify-items: start;
 		gap: var(--s-1);
-		text-decoration: none;
 		color: var(--text-muted);
 		font-size: var(--t-small);
 	}
 
-	.pixel__proof a:hover span:last-child {
+	.pixel__proof a {
+		display: inline-grid;
+		gap: var(--s-1);
+		text-decoration: none;
+		color: inherit;
+	}
+
+	.pixel__proof a:hover .pixel__claim {
 		text-decoration: underline;
 	}
 
@@ -207,6 +219,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 0 var(--s-2);
+		max-width: 100%;
 		white-space: nowrap;
 	}
 
@@ -220,8 +233,11 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	 * A hidden copy of the longer label holds its width from the start, so
 	 * the change never moves the number or wraps the row.
 	 */
+	/* With large text on a phone the long label may wrap rather than overflow. */
 	.readout__label--source {
 		display: inline-grid;
+		min-width: 0;
+		white-space: normal;
 	}
 
 	.readout__label--source > * {
@@ -237,6 +253,16 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		min-width: 8ch;
 		font-size: var(--t-small);
 		font-weight: 600;
+	}
+
+	/*
+	 * Stacked, the sheet and its readout stop at 40rem, like the platform
+	 * stage and the Together room, so the three demos share one right edge.
+	 */
+	@media (max-width: 64rem) {
+		.sheet {
+			max-inline-size: 40rem;
+		}
 	}
 
 	/* The narrowest phones wrap the document onto two more lines. */

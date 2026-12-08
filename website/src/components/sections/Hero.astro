@@ -115,7 +115,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		transform-box: view-box;
 		animation:
 			paint-sweep-late 1.4s var(--ease-paint) 2.8s both,
-			caret-blink 1.06s steps(1, end) 4;
+			caret-blink 1s steps(1, end) 4;
 	}
 
 	/* Rive missed its deadline or failed: paint the stroke in CSS now. */
@@ -127,7 +127,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		transform-box: view-box;
 		animation:
 			paint-sweep 1.4s var(--ease-paint) both,
-			caret-blink 1.06s steps(1, end) 1.6s 3;
+			caret-blink 1s steps(1, end) 1.6s 3;
 	}
 
 	/*

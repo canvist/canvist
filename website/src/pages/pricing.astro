@@ -134,18 +134,13 @@ const faqs = [
 										</svg>
 									)}
 								</a>
-								{plan.id === "hobby" && (
-									<a class="plan__docs" href="/docs/cloud" data-astro-prefetch>
-										Or read the Cloud docs
-									</a>
-								)}
 							</div>
 						</li>
 					))
 				}
 			</ol>
 			<p class="plans-footnote">
-				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it. <a href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
 			</p>
 		</section>
 
@@ -429,7 +424,7 @@ const faqs = [
 		text-wrap: balance;
 	}
 
-	/* The next step: buttons share one line across the cards; Hobby adds a link under its own. */
+	/* The next step: one button per card, on one shared line, so every card ends level. */
 	.plan__next {
 		display: grid;
 		align-content: start;
@@ -438,16 +433,6 @@ const faqs = [
 
 	.plan__cta {
 		justify-content: center;
-	}
-
-	.plan__docs {
-		justify-self: center;
-		display: inline-flex;
-		align-items: center;
-		min-height: 1.5rem;
-		color: var(--text-muted);
-		font-size: var(--t-small);
-		font-weight: 600;
 	}
 
 	.plan__cta svg,
@@ -736,7 +721,7 @@ const faqs = [
 		height: 100%;
 		border-radius: inherit;
 		/* Plans that aren't the pick stay quiet, so the pick reads first. */
-		background: color-mix(in oklab, currentColor 22%, transparent);
+		background: color-mix(in oklab, currentColor 14%, transparent);
 		transform: scaleX(var(--fill, 0));
 		transform-origin: left center;
 		transition: transform var(--dur-2) var(--ease-out);
@@ -834,8 +819,16 @@ const faqs = [
 			padding: var(--s-1) var(--s-4);
 		}
 
-		.billing__save {
-			white-space: nowrap;
+		/*
+		 * Under "Annual" the saving can wrap at large text sizes, so the
+		 * pill never pushes the page wider than a phone.
+		 */
+		.billing {
+			max-width: 100%;
+		}
+
+		.billing button {
+			text-align: center;
 		}
 
 		.calc__inputs {

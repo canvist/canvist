@@ -95,8 +95,15 @@ export interface Quote {
 	base: number;
 	/** USD per month for MADs over the included amount. */
 	overage: number;
-	/** USD per month, after every discount. */
+	/** USD per month, after the discount that applies. */
 	total: number;
+	/** True when the open-source coupon makes this plan free. */
+	waived: boolean;
+}
+
+/** Open-source projects get Builder free; the coupon covers the whole invoice. */
+export function openSourceWaives(plan: Plan, discounts: Discounts): boolean {
+	return discounts.openSource && plan.id === "builder";
 }
 
 export interface Estimate {
@@ -123,13 +130,19 @@ export function quote(
 	if (listed === undefined) return undefined;
 	const over = Math.max(0, mads - plan.includedMads);
 	if (over > 0 && plan.overagePer1000 === undefined) return undefined;
-	const base = discounts.openSource && plan.id === "builder" ? 0 : listed;
 	const overage = Math.ceil(over / 1000) * (plan.overagePer1000 ?? 0);
-	const subtotal = base + overage;
+	// The open-source coupon is 100% off the Builder subscription, forever
+	// (`src/lib/admin.ts`), so it covers overage too: the invoice is zero.
+	if (openSourceWaives(plan, discounts)) {
+		return { plan, base: 0, overage, total: 0, waived: true };
+	}
+	const subtotal = listed + overage;
+	// A subscription carries one coupon, so the small-team half applies only
+	// where the open-source waiver doesn't.
 	const total = discounts.smallTeam
 		? subtotal * (1 - SMALL_TEAM_DISCOUNT)
 		: subtotal;
-	return { plan, base, overage, total };
+	return { plan, base: listed, overage, total, waived: false };
 }
 
 export function estimate(

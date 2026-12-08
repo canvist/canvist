@@ -19,7 +19,12 @@ import type {
 	RealmEvent,
 	RunError,
 } from "../sandbox/protocol.ts";
-import { EXAMPLES, type PlaygroundExample } from "./examples.ts";
+import {
+	EXAMPLES,
+	isSyncServer,
+	type PlaygroundExample,
+	SWITCH_NOTE,
+} from "./examples.ts";
 
 /**
  * The playground page: an example's files in editors, the extension
@@ -438,6 +443,7 @@ export function mountPlayground(root: HTMLElement): void {
 		const index = peers.length;
 		const label = `peer ${index + 1}`;
 		const color = PEER_COLORS[index % PEER_COLORS.length] ?? PEER_COLORS[0]!;
+		const shared = syncs();
 		const element = document.createElement("div");
 		element.className = "pg-peer";
 		element.style.setProperty("--peer", color);
@@ -450,8 +456,8 @@ export function mountPlayground(root: HTMLElement): void {
 		remove.textContent = "Remove";
 		remove.setAttribute("aria-label", `Remove peer ${index + 1}`);
 		head.append(name, remove);
-		// One page with no server to share has no peers to tell apart or remove.
-		head.hidden = file("server.ts") === undefined;
+		// A page with no sync server to share has no peers to tell apart or remove.
+		head.hidden = !shared;
 		element.append(head);
 		peersGrid.append(element);
 		const htmlFile = file("index.html");
@@ -459,30 +465,67 @@ export function mountPlayground(root: HTMLElement): void {
 			file: "client.ts",
 			source: codeOf(client),
 			html: htmlFile ? codeOf(htmlFile) : "",
-			title: `Peer ${index + 1}: client.ts running`,
+			title: shared
+				? `Peer ${index + 1}: client.ts running`
+				: "The page: client.ts running",
 			params: { name: `Peer ${index + 1}`, color },
 		});
 		const entry: Peer = { peer, element, label };
 		peers.push(entry);
 		remove.addEventListener("click", () => {
+			const at = peers.indexOf(entry);
 			peer.remove();
 			element.remove();
 			peers = peers.filter((candidate) => candidate !== entry);
 			updatePeerButton();
 			if (peers.length === 0) showEmptyPeers();
-			if (statusBase !== undefined && root.dataset["state"] === "ok") {
-				setState("ok", `${statusBase}${peerSuffix()}`);
-			}
+			focusAfterRemove(at);
+			recountPeers();
 		});
 		return peer;
 	}
 
+	/**
+	 * Whether the browser pages are peers: they share a sync server, so one
+	 * more is worth adding and each can be removed. A page that only calls a
+	 * server (the Node example) is one page, not a peer.
+	 */
+	function syncs(): boolean {
+		const server = file("server.ts");
+		return server !== undefined && file("client.ts") !== undefined &&
+			isSyncServer(codeOf(server));
+	}
+
+	/** After a run, the status line keeps count as peers come and go. */
+	function recountPeers(): void {
+		if (statusBase !== undefined && root.dataset["state"] === "ok") {
+			setState("ok", `${statusBase}${peerSuffix()}`);
+		}
+	}
+
 	function peerSuffix(): string {
+		// Peers are only counted where they are peers.
+		if (!syncs()) return "";
 		if (peers.length > 0) {
 			return ` · ${peers.length} ${peers.length === 1 ? "peer" : "peers"}`;
 		}
-		// Only an example with browser code can be down to none.
-		return file("client.ts") === undefined ? "" : " · no peers";
+		return " · no peers";
+	}
+
+	/**
+	 * A removed peer took the focus with it: hand it to the next peer's
+	 * Remove, else the one before, else Add a peer, else Run again.
+	 */
+	function focusAfterRemove(at: number): void {
+		const removeAt = (index: number) =>
+			peers[index]?.element.querySelector<HTMLButtonElement>(
+				".pg-peer__head:not([hidden]) button",
+			);
+		const target = removeAt(at) ?? removeAt(at - 1) ??
+			(!addPeerButton.hidden && !addPeerButton.disabled
+				? addPeerButton
+				: emptyPeers?.querySelector<HTMLButtonElement>("button"));
+		target?.focus();
 	}
 
 	/** With every peer removed, the grid says so and offers the way back. */
@@ -502,9 +545,9 @@ export function mountPlayground(root: HTMLElement): void {
 		peersGrid.append(emptyPeers);
 	}
 
-	/** Peers share what a server keeps; without one, another peer is the same page again. */
+	/** Peers share what a sync server keeps; without one, another peer is the same page again. */
 	function updatePeerButton(): void {
-		addPeerButton.hidden = file("server.ts") === undefined;
+		addPeerButton.hidden = !syncs();
 		addPeerButton.disabled = file("client.ts") === undefined ||
 			peers.length >= MAX_PEERS;
 	}
@@ -517,6 +560,7 @@ export function mountPlayground(root: HTMLElement): void {
 			});
 		}
 		updatePeerButton();
+		recountPeers();
 	});
 	find<HTMLButtonElement>("[data-run]").addEventListener(
 		"click",
@@ -677,7 +721,7 @@ export function mountPlayground(root: HTMLElement): void {
 			? `This example runs ${fixed.label}, shown checked. To switch extensions, open the Editor example.`
 			: managed.length === 0
 			? reason
-			: "Switching one rewrites the extension list and the import, and runs the code again.";
+			: SWITCH_NOTE;
 	}
 
 	function setExtensions(names: readonly string[]): boolean {
@@ -766,6 +810,7 @@ export function mountPlayground(root: HTMLElement): void {
 			}
 			await startPeer().settled;
 			updatePeerButton();
+			recountPeers();
 		},
 		fetch: sandbox.fetch,
 		logs: () => result.logs,

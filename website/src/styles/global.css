@@ -175,13 +175,22 @@ pre {
  * On touch the press is the feedback: the pill gives a little under the
  * finger (transform only) instead of the browser's grey tap flash.
  */
-:where(.btn, button, [role="tab"], summary) {
+:where(a, .btn, button, [role="tab"], summary) {
 	-webkit-tap-highlight-color: transparent;
 }
 
 @media (hover: none) {
-	.btn:active {
+	:where(.btn, button, [role="tab"], summary) {
+		transition: transform var(--dur-1) var(--ease-out);
+	}
+
+	:where(.btn, button, [role="tab"], summary):active {
 		transform: scale(0.97);
+	}
+
+	/* Links have no pill to press, so they dim (opacity only) under the finger. */
+	:where(a):active {
+		opacity: 0.6;
 	}
 }
 

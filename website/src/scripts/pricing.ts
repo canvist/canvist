@@ -164,7 +164,11 @@ export function mountPricing(scope: ParentNode): void {
 			totalOut.textContent = free ? "Free" : money(best.total);
 			// An annual plan bills its base fee yearly and its overage every
 			// month (docs/src/cloud/billing.md), so say which part is which.
-			const factor = discounts.smallTeam ? 1 - SMALL_TEAM_DISCOUNT : 1;
+			// One coupon per subscription: the small-team half never stacks
+			// on the open-source waiver.
+			const factor = discounts.smallTeam && !best.waived
+				? 1 - SMALL_TEAM_DISCOUNT
+				: 1;
 			const parts: string[] = [];
 			if (free) {
 				// Nothing to add: the total already says "Free".
@@ -197,11 +201,17 @@ export function mountPricing(scope: ParentNode): void {
 					`up to ${count.format(best.plan.includedMads ?? 0)} MADs, no card`,
 				);
 			}
-			if (discounts.smallTeam && !free) {
+			if (best.waived) {
+				parts.push(
+					best.overage > 0
+						? "Builder is free for open source, usage included"
+						: "Builder is free for open source",
+				);
+				if (discounts.smallTeam) {
+					parts.push("the open-source waiver applies instead of 50% off");
+				}
+			} else if (discounts.smallTeam && !free) {
 				parts.push("50% off for the first year");
-			}
-			if (discounts.openSource && best.plan.id === "builder") {
-				parts.push("Builder is free for open source");
 			}
 			detailOut.textContent = parts.join(" · ");
 		}

@@ -81,14 +81,14 @@ Deno.test("a book image is sized from its file; the first one loads first, later
 	]) as Element[];
 	const props = (node: Element | undefined) =>
 		(node?.children[0] as Element | undefined)?.properties;
-	assertEquals(props(first)?.["width"], 1238);
-	assertEquals(props(first)?.["height"], 584);
+	assertEquals(props(first)?.["width"], 1312);
+	assertEquals(props(first)?.["height"], 665);
 	assertEquals(props(first)?.["fetchpriority"], "high");
 	assertEquals(props(first)?.["decoding"], "async");
 	assertEquals(props(second)?.["loading"], "lazy");
 	assertEquals(props(second)?.["fetchpriority"], undefined);
 	assertEquals(imageSize(`${REPO_ROOT}docs/src/images/editor-panel.webp`), {
-		width: 1238,
-		height: 584,
+		width: 1312,
+		height: 665,
 	});
 });

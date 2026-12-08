@@ -1,7 +1,7 @@
 ---
 import { extras, starterKit } from "@canvist/headless/full";
 import Base from "../layouts/Base.astro";
-import { DEFAULT_EXAMPLE, EXAMPLES, EXTENSION_COUNT } from "../playground/examples.ts";
+import { DEFAULT_EXAMPLE, EXAMPLES, EXTENSION_COUNT, SWITCH_NOTE } from "../playground/examples.ts";
 import "../styles/sandbox.css";
 
 /**
@@ -56,7 +56,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 					<span class="pg-panel__title">Extensions</span>
 					<span class="pg-extensions__count" data-extensions-count></span>
 				</summary>
-				<p class="pg-extensions__note" data-extensions-note role="status"></p>
+				<p class="pg-extensions__note" data-extensions-note role="status">{SWITCH_NOTE}</p>
 				{
 					groups.map((group) => (
 						<fieldset class="pg-extensions__group" data-group={group.id}>
@@ -382,6 +382,16 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		display: none;
 	}
 
+	/*
+	 * In the side column the note is four lines at most, whichever example
+	 * opens; it holds them, so the switches below never move when it changes.
+	 */
+	@media (min-width: 64.0625rem) {
+		.pg-extensions__note {
+			min-height: calc(var(--s-3) + 4lh);
+		}
+	}
+
 	.pg-extensions__group {
 		margin: 0;
 		padding: var(--s-3) var(--s-2) var(--s-2);
@@ -473,9 +483,13 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 
 	/* ---------- Code ---------- */
 
+	/* Three files fit beside the title down to 320 px; past that they wrap, never overflow. */
 	.pg-files {
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: var(--s-1);
+		min-width: 0;
 		margin-left: auto;
 	}
 
@@ -497,11 +511,19 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		color: var(--text);
 	}
 
-	/* The editor fills the panel when Output is the taller of the two. */
+	/*
+	 * The editor fills the panel when Output is the taller of the two. Its
+	 * height is held before the script mounts it, so nothing below moves.
+	 */
+	.pg-code {
+		--pg-code-height: min(70dvh, 46rem);
+	}
+
 	.pg-code__editors {
 		display: flex;
 		flex: 1 1 auto;
 		flex-direction: column;
+		min-height: var(--pg-code-height);
 	}
 
 	.pg-code__editors > :global([role="tabpanel"]:not([hidden])) {
@@ -512,7 +534,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 
 	.pg-code__editors :global(.cm-editor) {
 		flex: 1 1 auto;
-		height: min(70dvh, 46rem);
+		height: var(--pg-code-height);
 	}
 
 	.pg-code__bar {
@@ -763,10 +785,15 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		flex: 1 1 auto;
 	}
 
+	/*
+	 * The console keeps to the foot of Output, so what an example shows above
+	 * it (peers, the server's document) fills in without moving it.
+	 */
 	.pg-console {
 		display: flex;
 		flex: 0 1 auto;
 		flex-direction: column;
+		margin-top: auto;
 		border-top: 1px solid var(--line);
 	}
 
@@ -868,6 +895,36 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 			overflow: hidden;
 			clip-path: inset(50%);
 			white-space: nowrap;
+		}
+
+		/*
+		 * The code is a window onto its file, not a whole screen of it, so the
+		 * live editor it makes starts one short scroll below, in the same
+		 * order it is read in.
+		 */
+		.pg-code {
+			--pg-code-height: min(40dvh, 20rem);
+		}
+
+		/*
+		 * The file tabs take a row of their own under the title, held before
+		 * the script adds them, so the head is one height for every example.
+		 * Three files are wider than a 320 px phone: that row scrolls.
+		 */
+		.pg-files {
+			flex: 1 0 100%;
+			flex-wrap: nowrap;
+			justify-content: flex-start;
+			min-height: 1.75rem;
+			/* Room inside the scroller for a focused tab's ring. */
+			margin: -6px;
+			padding: 6px;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+
+		.pg-files :global(button) {
+			flex: none;
 		}
 	}
 </style>

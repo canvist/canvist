@@ -91,9 +91,11 @@ const columns = [
 		border-radius: var(--r-1);
 	}
 
+	/* As in the header: the "c" meets the frame edge, not the lockup's box. */
 	.site-footer__logo :global(svg) {
 		width: 100%;
 		height: auto;
+		translate: -2.1% 0;
 	}
 
 	.site-footer__brand p {

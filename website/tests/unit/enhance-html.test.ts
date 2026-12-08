@@ -133,15 +133,36 @@ Deno.test("long inline code may break after a slash or underscore, never before 
 	);
 });
 
-Deno.test("a hyphenated word in the page title never breaks at its hyphen", () => {
+Deno.test("a hyphenated word in a heading or a link never breaks at its hyphen", () => {
 	const html = enhanceDocsHtml(
-		"<h1>Quick start: Server-side rendering</h1><h2>Server-side again</h2>",
+		'<h1>Quick start: Server-side rendering</h1><h2 id="again">Server-side <code>x-y</code></h2><h4 id="deep">Four-level</h4><p>Read <a href="/p">TipTap-compatible notes</a>, not well-known prose.</p><pre><code>a-b</code></pre>',
 	);
 	assertStringIncludes(
 		html,
 		'<span class="docs-nw">Server-side</span> rendering</h1>',
 	);
-	assertStringIncludes(html, "<h2>Server-side again</h2>");
+	assertStringIncludes(html, '<span class="docs-nw">Server-side</span> <code');
+	// Code is already whole, and stays exactly as written.
+	assertStringIncludes(html, ">x-y</code>");
+	assertEquals(html.includes('<span class="docs-nw">Four-level'), false);
+	assertStringIncludes(
+		html,
+		'<a href="/p"><span class="docs-nw">TipTap-compatible</span> notes</a>',
+	);
+	assertStringIncludes(html, "not well-known prose");
+	assertStringIncludes(html, "<pre><code>a-b</code></pre>");
+});
+
+Deno.test("the book's title is the header's lockup, not two image requests", () => {
+	const html = enhanceDocsHtml(
+		'<h1 class="brand-title"><img class="brand-light" src="a.svg" alt="canvist"><img class="brand-dark" src="b.svg" alt="canvist"></h1>',
+	);
+	assertStringIncludes(html, '<use href="#canvist-lockup"></use>');
+	assertStringIncludes(
+		html,
+		'<span class="visually-hidden">canvist documentation</span>',
+	);
+	assertEquals(html.includes("<img"), false);
 });
 
 Deno.test("a table whose first column holds long keys is marked for phones", () => {

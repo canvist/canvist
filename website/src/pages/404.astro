@@ -77,16 +77,36 @@ const routes: [string, string][] = [
 		font-size: var(--t-small);
 		font-weight: 650;
 	}
+
+	/* On a phone the buttons fill the width and each text link takes a line. */
+	@media (max-width: 30rem) {
+		.lost__actions {
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		/* Global: the script adds the guessed page's button after render. */
+		.lost__actions :global(.btn) {
+			justify-content: center;
+			text-align: center;
+		}
+
+		.lost__browse {
+			align-self: start;
+		}
+	}
 </style>
 
 <script>
 	import { nearestRoute } from "../lib/nearest-route.ts";
 
 	// Recovery leads with the likeliest page: a near miss of a real address,
-	// then (for a docs address) the docs search with the old page's words.
+	// then the docs search, already typed with that page's name or, for a
+	// docs address, the old page's words.
 	const chip = document.querySelector<HTMLElement>("[data-routes]");
 	const home = document.querySelector<HTMLAnchorElement>("[data-lost-home]");
 	const search = document.querySelector<HTMLAnchorElement>("[data-lost-search]");
+	const browse = document.querySelector<HTMLAnchorElement>(".lost__browse");
 	const inDocs = /^\/docs(\/|$)/.test(location.pathname);
 
 	if (chip && home && search) {
@@ -119,8 +139,12 @@ const routes: [string, string][] = [
 			name.textContent = title;
 			lede.append(name, "?");
 			chip.querySelector(".lost__lede")?.after(lede);
-			if (inDocs) search.after(home);
-			else search.remove();
+			// The search opens on the guessed page's name, and the guess and
+			// that search are the whole recovery: no third way into the docs.
+			const words = title.replace(/^the /, "");
+			if (path !== "/") search.href = `/docs#search=${encodeURIComponent(words)}`;
+			browse?.remove();
+			search.after(home);
 			plain(home);
 		} else if (inDocs) {
 			search.className = "btn";

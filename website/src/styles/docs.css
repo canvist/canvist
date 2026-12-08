@@ -103,6 +103,11 @@ html:has(.docs) {
 	min-width: 0;
 }
 
+/* "Menu" itself never shrinks; only the section beside it is trimmed. */
+.docs-menu__label {
+	flex: none;
+}
+
 /* "Menu · Core concepts": the section, set apart and muted, trimmed if long. */
 .docs-menu__section {
 	min-width: 0;
@@ -345,8 +350,11 @@ html:not(.docs-js) .docs-search-open {
 	white-space: nowrap;
 }
 
-/* A hyphenated word in the page title ("Server-side") moves to the next line whole. */
-.docs-article h1 .docs-nw {
+/*
+ * A hyphenated word in a heading ("Server-side") or a link ("TipTap-compatible")
+ * moves to the next line whole, rather than leaving "Server-" behind.
+ */
+.docs-article :is(h1, h2, h3, a) .docs-nw {
 	white-space: nowrap;
 }
 
@@ -510,15 +518,34 @@ html:not(.docs-js) .docs-search-open {
 	border: 1px solid var(--line);
 }
 
-/* Product shots are light; dim them a touch on a dark page, as the hero film is. */
+/*
+ * Product shots are light. On a dark page one sits in a dark bezel, as a
+ * screen sits in its frame, and is dimmed, so it doesn't glare off the page.
+ */
 @media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) .docs-article p:has(> img:only-child) {
+		padding: var(--s-2);
+		border: 1px solid var(--line);
+		border-radius: calc(var(--r-2) + var(--s-2));
+		background: var(--raised);
+	}
+
 	:root:not([data-theme="light"]) .docs-article p > img:only-child {
-		filter: brightness(0.92);
+		border-color: transparent;
+		filter: brightness(0.78);
 	}
 }
 
+:root[data-theme="dark"] .docs-article p:has(> img:only-child) {
+	padding: var(--s-2);
+	border: 1px solid var(--line);
+	border-radius: calc(var(--r-2) + var(--s-2));
+	background: var(--raised);
+}
+
 :root[data-theme="dark"] .docs-article p > img:only-child {
-	filter: brightness(0.92);
+	border-color: transparent;
+	filter: brightness(0.78);
 }
 
 /*
@@ -672,6 +699,23 @@ html:not(.docs-js) .docs-search-open {
 	font-weight: 650;
 }
 
+/*
+ * A note hangs its number in the margin, so its lines start flush with each
+ * other and the numbers read down one edge. Out of the flow, the number
+ * leaves the space after it at the start of the line, where it collapses.
+ */
+.docs-article p:has(> .docs-note-num:first-child) {
+	position: relative;
+	padding-inline-start: 1.75em;
+}
+
+.docs-article p > .docs-note-num:first-child {
+	position: absolute;
+	inset-inline-start: 0;
+	/* Raised as an inline note number is: its top on the first line's cap height. */
+	line-height: 1.6;
+}
+
 /* Arriving at a note marks its number. */
 .docs-note-num:target {
 	outline: 2px solid var(--accent);
@@ -767,20 +811,13 @@ html:not(.docs-js) .docs-search-open {
 /*
  * Box-drawing diagrams: the strokes of one row meet the next only when the
  * lines are as tall as the glyphs. The build marks a block that draws boxes.
+ * Geist Mono advances 0.6em, so 8px / 0.6 puts every column on a whole pixel
+ * (8px) and every row on one too (16px): strokes join crisply at 1x. On a
+ * phone a diagram keeps this size and scrolls, its edge shadow saying so.
  */
 .docs-article .docs-code--diagram .astro-code {
-	font-size: 0.8125rem;
-	line-height: 1.2;
-}
-
-/*
- * On a phone a diagram keeps its size and scrolls, with its edge shadow
- * saying there is more. Whole-pixel lines keep the strokes joined at 1x.
- */
-@media (max-width: 40rem) {
-	.docs-article .docs-code--diagram .astro-code {
-		line-height: 1rem;
-	}
+	font-size: calc(0.5rem / 0.6);
+	line-height: 1rem;
 }
 
 .docs-code__actions {
@@ -1000,9 +1037,14 @@ html:not(.docs-js) .docs-search-open {
  * On a phone a table with long row names ("Apply one keystroke in a
  * 100,000-block document") would squeeze them into six-line cells; that
  * column keeps a readable width and the table scrolls instead, as code
- * blocks do. Tables with short keys ("Hobby") fit as they are.
+ * blocks do. Short keys ("Hobby") take a narrower column, leaving the
+ * values room.
  */
 @media (max-width: 40rem) {
+	.docs-table :is(th, td):first-child {
+		min-width: 6rem;
+	}
+
 	.docs-table--long-key :is(th, td):first-child {
 		min-width: 12rem;
 	}
@@ -1522,6 +1564,13 @@ html:not(.docs-js) .docs-search-open {
 	}
 }
 
+/* On the narrowest phones the bar keeps "Menu" and search; the section name goes. */
+@media (max-width: 22rem) {
+	.docs-menu__section {
+		display: none;
+	}
+}
+
 @media (max-width: 30rem) {
 	.docs-search-open {
 		min-width: 0;
@@ -1559,34 +1608,17 @@ html:not(.docs-js) .docs-search-open {
 	}
 }
 
-/* The book's readme shows a light and a dark lockup; show the one for the theme. */
-.docs-article .brand-title img {
+/*
+ * The book's title is the header's own lockup, drawn again from the same
+ * symbol: no extra request, and its ink follows the theme.
+ */
+.docs-article .brand-title__mark {
+	display: block;
 	width: min(100%, 18rem);
 	height: auto;
+	aspect-ratio: 240.1 / 64;
 	/* The lockup's "c" starts 2.1% into its box; pull it onto the prose edge. */
 	translate: -2.1% 0;
-}
-
-.docs-article .brand-dark {
-	display: none;
-}
-
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) .docs-article .brand-light {
-		display: none;
-	}
-
-	:root:not([data-theme="light"]) .docs-article .brand-dark {
-		display: block;
-	}
-}
-
-:root[data-theme="dark"] .docs-article .brand-light {
-	display: none;
-}
-
-:root[data-theme="dark"] .docs-article .brand-dark {
-	display: block;
 }
 
 /* A finger needs 44 px: the corner buttons, nav and contents links grow on touch screens. */

@@ -5,6 +5,12 @@
  */
 
 import { searchOnArrival } from "../components/docs/search-arrival.ts";
+import {
+	MAX_HITS,
+	type SearchHit,
+	statusFor,
+	withBestBet,
+} from "../components/docs/search-results.ts";
 
 /** The slice of Pagefind's JS API (v1) this modal uses. */
 interface PagefindSubResult {
@@ -45,167 +51,7 @@ interface Pagefind {
 	): Promise<PagefindResponse | null>;
 }
 
-interface SearchHit {
-	title: string;
-	section: string | undefined;
-	url: string;
-	excerpt: string;
-}
-
 const PAGEFIND_PATH = "/pagefind/pagefind.js";
-const MAX_HITS = 8;
-
-/**
- * Best bets: a few searches have one right answer that word counts alone
- * don't rank first (every platform page is titled "Quick start: …", and
- * "undo" appears in more crate pages than in the History extension). When a
- * search starts like one of these, its page leads the list. The excerpts are
- * plain text.
- */
-const BEST_BETS: readonly {
-	readonly match: RegExp;
-	readonly hit: SearchHit;
-}[] = [
-	{
-		match: /^(quick ?start|get(ting)? started|install)/i,
-		hit: {
-			title: "Pick your platform",
-			section: undefined,
-			url: "/docs/quick-start",
-			excerpt:
-				"Find your platform, see what works there today, and jump to its five-minute quick start.",
-		},
-	},
-	{
-		match: /^(collab|real[ -]?time|multiplayer|crdt|co-?edit)/i,
-		hit: {
-			title: "Collaboration",
-			section: undefined,
-			url: "/docs/guides/collaboration",
-			excerpt:
-				"Put live editors in a room, merge edits in any order, run a sync server, or use canvist Cloud.",
-		},
-	},
-	{
-		match: /^(accessib|a11y|screen ?reader|aria\b)/i,
-		hit: {
-			title: "Text input on the web",
-			section: "Screen readers",
-			url: "/docs/guides/web-input#screen-readers",
-			excerpt:
-				"A hidden copy of the document beside the canvas, a named textbox, and an axe audit on every change.",
-		},
-	},
-	{
-		match: /^(tiptap|remirror|prosemirror)/i,
-		hit: {
-			title: "Parity with TipTap and Remirror",
-			section: undefined,
-			url: "/docs/extensions/parity",
-			excerpt:
-				"Which TipTap and Remirror extensions canvist has, and what each one is called here.",
-		},
-	},
-	{
-		match: /^(yjs|y-?websocket|hocuspocus|yrs)/i,
-		hit: {
-			title: "Collaboration",
-			section: undefined,
-			url: "/docs/guides/collaboration",
-			excerpt:
-				"canvist documents use their own CRDT and the canvist-sync protocol: put editors in a room, run a sync server, or use canvist Cloud.",
-		},
-	},
-	{
-		match: /^(plugins?|extensions?)$/i,
-		hit: {
-			title: "Extensions",
-			section: undefined,
-			url: "/docs/concepts/extensions",
-			excerpt:
-				"Every feature is an extension: how they shape your editor, so you register exactly the features your app needs.",
-		},
-	},
-	{
-		match: /^(mobile|ios|iphone|ipad|android)/i,
-		hit: {
-			title: "Pick your platform",
-			section: undefined,
-			url: "/docs/quick-start",
-			excerpt:
-				"iOS, Android, Flutter, React Native and the rest: see what works on each today, and open its quick start.",
-		},
-	},
-	{
-		match: /^(ime|input method|composition|preedit)/i,
-		hit: {
-			title: "Text input on the web",
-			section: "Composition, the clipboard, and drops",
-			url: "/docs/guides/web-input#composition-the-clipboard-and-drops",
-			excerpt:
-				"Japanese, Chinese and Korean input methods compose in place, and key bindings wait until the composition ends.",
-		},
-	},
-	{
-		match: /^(dictat|speech|voice)/i,
-		hit: {
-			title: "Dictation",
-			section: undefined,
-			url: "/docs/guides/dictation",
-			excerpt:
-				"Let people talk into the editor: run the dictation relay, give your app tokens, and dictate from iOS and Android.",
-		},
-	},
-	{
-		match: /^(licen[cs]e|unlicense|public domain|open ?source|free)/i,
-		hit: {
-			title: "Introduction",
-			section: "Why canvist",
-			url: "/docs#why-canvist",
-			excerpt:
-				"Free forever: the code is released into the public domain under the Unlicense.",
-		},
-	},
-	{
-		match: /^(pric|cost|plans?\b|billing|mads?\b)/i,
-		hit: {
-			title: "Plans and billing",
-			section: undefined,
-			url: "/docs/cloud/billing",
-			excerpt:
-				"What canvist Cloud costs: plans, monthly active documents, overage and conversions.",
-		},
-	},
-	{
-		// Frameworks without a page of their own: `@canvist/web` mounts on an element.
-		match: /^(svelte|angular|solid|astro|qwik|preact|lit\b|ember|alpine)/i,
-		hit: {
-			title: "Quick start: Web",
-			section: undefined,
-			url: "/docs/quick-start/web",
-			excerpt:
-				"@canvist/web puts a live editor on any web page: give createEditor an element, from whichever framework renders it.",
-		},
-	},
-	{
-		match: /^(undo|redo)/i,
-		hit: {
-			title: "Extensions",
-			section: "History",
-			url: "/docs/extensions#history",
-			excerpt:
-				"Undo and redo: the commands and the keys (Mod-z, Mod-Shift-z, Mod-y).",
-		},
-	},
-];
-
-function withBestBet(term: string, hits: readonly SearchHit[]): SearchHit[] {
-	const bet = BEST_BETS.find((candidate) => candidate.match.test(term))?.hit;
-	if (bet === undefined) return [...hits];
-	const page = bet.url.split("#")[0];
-	const rest = hits.filter((hit) => hit.url.split("#")[0] !== page);
-	return [bet, ...rest].slice(0, MAX_HITS);
-}
 
 function isPagefind(value: unknown): value is Pagefind {
 	return typeof value === "object" && value !== null &&
@@ -392,11 +238,7 @@ export function mountDocsSearch(): void {
 			);
 			return;
 		}
-		const count = Math.max(response.results.length, found.length);
-		show(
-			`${count} ${count === 1 ? "page matches" : "pages match"} “${term}”.`,
-			found,
-		);
+		show(statusFor(term, response.results.length, found.length), found);
 	}
 
 	function open(): void {

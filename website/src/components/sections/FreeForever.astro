@@ -83,6 +83,18 @@ import { services } from "../../data/services.ts";
 	@media (min-width: 40.0625rem) {
 		.free__lead {
 			display: block;
+			white-space: nowrap;
+		}
+	}
+
+	/*
+	 * Between the stacking point and wide desktops the 5 column is narrow
+	 * (330-450 px), so the title scales with the viewport and keeps to three
+	 * lines instead of stacking into a tower.
+	 */
+	@media (min-width: 64.0625rem) and (max-width: 89.99rem) {
+		.free__copy .section-title {
+			font-size: min(4.5rem, 4.6vw);
 		}
 	}
 
