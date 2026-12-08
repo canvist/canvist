@@ -219,6 +219,10 @@ export function mountPlayground(root: HTMLElement): void {
 				doc: open.code,
 				language: open.language,
 				label: `${open.name}, editable`,
+				describedBy: "pg-code-hint",
+				// The code column is narrow; its comments explain the example, so
+				// they wrap rather than run off the edge.
+				wrap: true,
 				onRun: () => void run(),
 				onChange: (value) => {
 					open.code = value;

@@ -33,8 +33,9 @@ import { tags } from "@lezer/highlight";
 
 /**
  * The code editor the live samples and the playground share: CodeMirror,
- * coloured like the docs' highlighted code (GitHub's light and dark
- * themes), with tabs for indentation. Escape, then Tab, moves focus on.
+ * coloured like the docs' highlighted code (canvist's light and dark
+ * code theme, src/lib/code-theme.ts), with tabs for indentation. Escape,
+ * then Tab, moves focus on; pass `describedBy` to say so where it shows.
  */
 
 export type Language = "ts" | "html";
@@ -48,6 +49,13 @@ export interface CodeEditorOptions {
 	readonly onChange?: (value: string) => void;
 	/** Mod-Enter. */
 	readonly onRun?: () => void;
+	/**
+	 * The id of visible text that says how to leave the editor (Tab indents,
+	 * so Escape, then Tab, moves focus on).
+	 */
+	readonly describedBy?: string;
+	/** Wrap long lines instead of scrolling sideways (narrow columns). */
+	readonly wrap?: boolean;
 }
 
 export interface CodeEditor {
@@ -87,7 +95,6 @@ const highlight = HighlightStyle.define([
 	{
 		tag: [tags.comment, tags.lineComment, tags.blockComment],
 		color: "var(--code-comment)",
-		fontStyle: "italic",
 	},
 	{
 		tag: [
@@ -207,7 +214,11 @@ export function createCodeEditor(
 		EditorView.contentAttributes.of({
 			"aria-label": options.label,
 			tabindex: "0",
+			...(options.describedBy === undefined
+				? {}
+				: { "aria-describedby": options.describedBy }),
 		}),
+		options.wrap === true ? EditorView.lineWrapping : [],
 		EditorView.updateListener.of((update) => {
 			if (update.docChanged) options.onChange?.(update.state.doc.toString());
 		}),

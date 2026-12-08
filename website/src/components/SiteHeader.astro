@@ -111,13 +111,20 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 			width: 6.25rem;
 		}
 
+		/*
+		 * The links' text lines up with the logo; their pills (hover, current
+		 * page) hang into the margin by the links' padding, as optical
+		 * alignment asks.
+		 */
 		.site-header__nav {
+			--nav-pad: var(--s-3);
 			order: 3;
 			width: 100%;
+			margin-inline-start: calc(-1 * var(--nav-pad));
 		}
 
 		.site-header__nav a {
-			padding: 0 var(--s-3);
+			padding: 0 var(--nav-pad);
 		}
 
 		.site-header__gh span {
@@ -135,15 +142,18 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 			gap: 0;
 		}
 
+		.site-header__nav {
+			--nav-pad: var(--s-2);
+		}
+
 		.site-header__nav a {
-			padding: 0 var(--s-2);
 			font-size: 0.875rem;
 		}
 	}
 
 	@media (max-width: 21.25rem) {
-		.site-header__nav a {
-			padding: 0 var(--s-1);
+		.site-header__nav {
+			--nav-pad: var(--s-1);
 		}
 	}
 </style>

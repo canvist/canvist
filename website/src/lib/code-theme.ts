@@ -14,7 +14,7 @@ export const codeColours = {
 		keyword: "#3b2cf5", // Paint, 7.3:1
 		tint: "#6355d4", // functions, types, numbers: a lighter Paint, 5.5:1
 		string: "#4d4762", // --text-muted, 8.8:1
-		comment: "#6b6584", // italic, 5.5:1
+		comment: "#6b6584", // upright: only upright Geist Mono loads, 5.5:1
 		background: "#ffffff",
 	},
 	dark: {
@@ -22,7 +22,7 @@ export const codeColours = {
 		keyword: "#a49cff", // chip 5, 7.0:1
 		tint: "#cfc8ff", // chip 6, 10.6:1
 		string: "#b9b3d3", // --text-muted, 8.3:1
-		comment: "#948daf", // italic, 5.3:1
+		comment: "#948daf", // 5.3:1
 		background: "#201c2b",
 	},
 } as const;
@@ -45,7 +45,7 @@ function theme(name: string, type: "light" | "dark", colours: Palette) {
 			},
 			{
 				scope: ["comment", "punctuation.definition.comment"],
-				settings: { foreground: colours.comment, fontStyle: "italic" },
+				settings: { foreground: colours.comment },
 			},
 			{
 				scope: [
@@ -94,7 +94,6 @@ function theme(name: string, type: "light" | "dark", colours: Palette) {
 				scope: ["markup.heading", "markup.bold"],
 				settings: { foreground: colours.keyword, fontStyle: "bold" },
 			},
-			{ scope: ["markup.italic"], settings: { fontStyle: "italic" } },
 		],
 	};
 }

@@ -17,6 +17,8 @@ import type { RealmEvent } from "./protocol.ts";
 
 const RERUN_DELAY_MS = 600;
 const DEFAULT_MARKUP = '<div id="editor"></div>';
+/** Numbers each sample's hint, so its editor can point at it. */
+let samples = 0;
 
 export interface LiveSampleOptions {
 	/** The `.docs-code` frame around the sample. */
@@ -41,7 +43,11 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 	status.setAttribute("role", "status");
 	const reset = button("Reset", "docs-live__action");
 	const open = button("Open in playground", "docs-live__action");
-	bar.append(status, reset, open);
+	// Tab indents in the editor, so the way out is said where it can be seen.
+	const hint = element("p", "docs-live__hint");
+	hint.id = `docs-live-hint-${++samples}`;
+	hint.innerHTML = "<kbd>Esc</kbd> then <kbd>Tab</kbd> leaves the code";
+	bar.append(status, hint, reset, open);
 	const output = element("div", "docs-live__output");
 	const consoleHost = element("div", "docs-live__console");
 	const previewHost = element("div", "");
@@ -72,6 +78,7 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 		doc: original,
 		language: "ts",
 		label: "Sample code, live: it runs as you edit",
+		describedBy: hint.id,
 		onRun: () => start(),
 		onChange: (value) => {
 			pre.querySelector("code")!.textContent = value;

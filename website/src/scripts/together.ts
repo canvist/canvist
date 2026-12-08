@@ -18,9 +18,10 @@ import {
  * between passes, then rests finished, so nothing on the page moves for
  * long (WCAG 2.2.2).
  *
- * Name flags never cover text: the shared line has a flag's height of
- * clear space above it, and a flag that would collide with another flips to
- * the caret's left before it rises.
+ * Name flags never cover text: they stay hidden while the carets fly in
+ * and fade in once each caret has landed, the shared line has two flags'
+ * height of clear space above it, and a flag that would collide with
+ * another flips to the caret's left before it rises one level.
  */
 
 interface Actor {
@@ -87,6 +88,8 @@ const HOLD_MS = 2600;
 const APPROACH_MS = 1100;
 const PASSES = 1;
 const FADE_MS = 300;
+/** Flags fade in over this long once the carets have landed. */
+const FLAG_FADE_MS = 220;
 
 interface Caret {
 	actor: Actor;
@@ -187,6 +190,8 @@ export function mountTogether(root: HTMLElement): void {
 	let passes = 1;
 	let fading = false;
 	let resting = false;
+	let landedAt: number | undefined;
+	let lastNow: number | undefined;
 
 	function refreshColors(): void {
 		const scope = canvas?.parentElement ?? canvas;
@@ -238,8 +243,9 @@ export function mountTogether(root: HTMLElement): void {
 		const lineHeight = size * 1.9;
 		const left = cachedPad;
 		const flagHeight = Math.max(14, size * 0.78);
-		// Clear space above the shared line, so its flags sit between lines.
-		const flagRoom = flagHeight + 4;
+		// Clear space above the shared line for two levels of flags, so even a
+		// flag that rises above another sits between lines, never on text.
+		const flagRoom = 2 * flagHeight + 7;
 		const top = (height - LINES.length * lineHeight - flagRoom) / 2 + size;
 		const lineY = (index: number) =>
 			top + index * lineHeight + (index >= SHARED_INDEX ? flagRoom : 0);
@@ -272,6 +278,7 @@ export function mountTogether(root: HTMLElement): void {
 			left + ctx.measureText(room.text.slice(0, caret.offset)).width
 		);
 		ctx.font = flagFont;
+		const flagAlpha = flagOpacity();
 		// A flag that would overlap one already placed flips to the caret's
 		// left; only if that overlaps too does it rise above the other.
 		const placed: { left: number; right: number; level: number; y: number }[] =
@@ -322,6 +329,7 @@ export function mountTogether(root: HTMLElement): void {
 				level * (flagHeight + 3),
 				flagLeft,
 				flipped,
+				flagAlpha,
 			);
 		}
 	}
@@ -334,11 +342,14 @@ export function mountTogether(root: HTMLElement): void {
 		lift: number,
 		flagX: number,
 		flipped: boolean,
+		flagAlpha: number,
 	): void {
 		const caretTop = baseline - size * 0.95 - lift;
 		const caretHeight = size * 1.25 + lift;
 		ctx.fillStyle = actor.color;
 		ctx.fillRect(Math.round(x) - 1, caretTop, 2, caretHeight);
+		if (flagAlpha <= 0) return;
+		ctx.globalAlpha = flagAlpha;
 		// Name flag (`ctx.font` is already set to `flagFont` by `draw`).
 		const label = actor.name;
 		const labelWidth = cachedFlagWidths.get(label) ??
@@ -356,6 +367,14 @@ export function mountTogether(root: HTMLElement): void {
 		ctx.fill();
 		ctx.fillStyle = "#FFFFFF";
 		ctx.fillText(label, flagX + 5, caretTop - flagHeight * 0.28);
+		ctx.globalAlpha = 1;
+	}
+
+	/** Hidden while the carets travel; fades in once they have landed. */
+	function flagOpacity(): number {
+		if (approach < 1) return 0;
+		if (landedAt === undefined || lastNow === undefined) return 1;
+		return Math.min(1, (lastNow - landedAt) / FLAG_FADE_MS);
 	}
 
 	function writeLog(text: string): void {
@@ -366,9 +385,11 @@ export function mountTogether(root: HTMLElement): void {
 
 	function tick(now: number): void {
 		frame = 0;
+		lastNow = now;
 		approachStartedAt ??= now;
 		approach = Math.min(1, (now - approachStartedAt) / APPROACH_MS);
 		if (approach >= 1) {
+			landedAt ??= now;
 			typingStartedAt ??= now;
 			const elapsed = now - typingStartedAt;
 			const typing: string[] = [];
@@ -415,7 +436,7 @@ export function mountTogether(root: HTMLElement): void {
 			);
 		}
 		// Repaint only when the text or the carets moved.
-		const state = `${approach}|${room.text}|${
+		const state = `${approach}|${flagOpacity()}|${room.text}|${
 			room.carets.map((caret) => caret.offset).join(",")
 		}`;
 		if (state !== painted) {

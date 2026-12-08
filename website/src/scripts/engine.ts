@@ -1,6 +1,7 @@
 import type { Content, StarterKit } from "@canvist/web";
 import {
 	PIXEL_CONTENT,
+	PIXEL_GHOST_AFTER,
 	pixelTheme,
 	type Scheme,
 } from "../lib/pixel-document.ts";
@@ -15,7 +16,10 @@ import {
 export interface LiveEditor {
 	/** Inserts text at the caret, as if typed. */
 	type(text: string): void;
-	/** Puts the caret at the end of the document's first paragraph. */
+	/**
+	 * Puts the caret at the end of the paragraph that ends with
+	 * `PIXEL_GHOST_AFTER` (else the first paragraph).
+	 */
 	caretToEnd(): void;
 	focus(): void;
 	/** Shows the caret blinking, as when focused, or hides it. Focus shows it too. */
@@ -84,17 +88,21 @@ export async function loadEditor(
 		},
 		caretToEnd() {
 			const blocks = editor.toJson().content ?? [];
-			const index = Math.max(
-				0,
-				blocks.findIndex((block) => block.type === "paragraph"),
-			);
-			const block = blocks[index];
-			const inline = block && "content" in block ? block.content ?? [] : [];
-			const offset = inline.reduce(
-				(length, node) => length + ("text" in node ? node.text.length : 0),
-				0,
-			);
-			editor.select({ path: [index], offset });
+			const textOf = (block: (typeof blocks)[number] | undefined) =>
+				(block && "content" in block ? block.content ?? [] : [])
+					.map((node) => ("text" in node ? node.text : ""))
+					.join("");
+			const paragraphs = blocks
+				.map((block, index) => ({ block, index }))
+				.filter(({ block }) => block.type === "paragraph");
+			const target =
+				paragraphs.find(({ block }) =>
+					textOf(block).includes(PIXEL_GHOST_AFTER)
+				) ?? paragraphs[0] ?? { block: blocks[0], index: 0 };
+			editor.select({
+				path: [target.index],
+				offset: textOf(target.block).length,
+			});
 		},
 		focus() {
 			editor.focus();

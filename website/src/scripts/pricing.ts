@@ -20,12 +20,22 @@ export function madsToSlider(mads: number): number {
 	);
 }
 
-const usd = new Intl.NumberFormat("en-US", {
+const whole = new Intl.NumberFormat("en-US", {
 	style: "currency",
 	currency: "USD",
-	maximumFractionDigits: 2,
-	minimumFractionDigits: 0,
+	maximumFractionDigits: 0,
 });
+const cents = new Intl.NumberFormat("en-US", {
+	style: "currency",
+	currency: "USD",
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+
+/** Whole dollars as "$29"; anything with cents always shows two places, "$300.50". */
+export function money(value: number): string {
+	return Number.isInteger(value) ? whole.format(value) : cents.format(value);
+}
 const count = new Intl.NumberFormat("en-US");
 
 /** The most the number field accepts; past this an estimate means nothing. */
@@ -46,6 +56,9 @@ export function mountPricing(scope: ParentNode): void {
 	const planOut = scope.querySelector<HTMLElement>("[data-calc-plan]");
 	const totalOut = scope.querySelector<HTMLElement>("[data-calc-total]");
 	const detailOut = scope.querySelector<HTMLElement>("[data-calc-detail]");
+	const cta = scope.querySelector<HTMLAnchorElement>("[data-calc-cta]");
+	const ctaLabel = scope.querySelector<HTMLElement>("[data-calc-cta-label]");
+	const ctaGithub = scope.querySelector<SVGElement>("[data-calc-cta-github]");
 	const billingButtons = [
 		...scope.querySelectorAll<HTMLButtonElement>("[data-billing-option]"),
 	];
@@ -63,10 +76,30 @@ export function mountPricing(scope: ParentNode): void {
 		range?.setAttribute("aria-valuetext", `${count.format(mads)} documents`);
 	}
 
+	/** The calculator's next step is the picked plan card's own button. */
+	function syncCta(planId: string): void {
+		const source = scope.querySelector<HTMLAnchorElement>(
+			`[data-plan="${planId}"] .plan__cta`,
+		);
+		if (!cta || !ctaLabel || !source) return;
+		cta.href = source.href;
+		cta.setAttribute("aria-label", source.getAttribute("aria-label") ?? "");
+		const onGithub = source.querySelector("svg") !== null;
+		const name = source.closest("[data-plan]")?.querySelector(".plan__name")
+			?.textContent?.trim();
+		const label = source.textContent?.trim() ?? "";
+		// "Early access" alone is vague away from its card, so name the plan.
+		ctaLabel.textContent = onGithub && name ? `${label} to ${name}` : label;
+		ctaGithub?.toggleAttribute("hidden", !onGithub);
+	}
+
 	function render(): void {
 		if (!planOut || !totalOut || !detailOut || !osi || !small) return;
 		const discounts = { openSource: osi.checked, smallTeam: small.checked };
 		const result = estimate(mads, billing, discounts);
+		syncCta(
+			result.contract || !result.best ? "enterprise" : result.best.plan.id,
+		);
 
 		if (result.contract || !result.best) {
 			planOut.textContent = "Enterprise";
@@ -77,16 +110,25 @@ export function mountPricing(scope: ParentNode): void {
 		} else {
 			const { best } = result;
 			planOut.textContent = best.plan.name;
-			totalOut.textContent = usd.format(best.total);
-			const parts = [
+			// Nothing to pay has no billing period: it is simply free.
+			const free = best.total === 0;
+			totalOut.textContent = free ? "Free" : money(best.total);
+			const parts = free ? [] : [
 				`per month, ${
 					billing === "annual" ? "billed annually" : "billed monthly"
 				}`,
 			];
-			if (best.overage > 0) {
-				parts.push(`includes ${usd.format(best.overage)} of overage`);
+			if (free && best.plan.id === "hobby") {
+				parts.push(
+					`up to ${count.format(best.plan.includedMads ?? 0)} MADs, no card`,
+				);
 			}
-			if (discounts.smallTeam) parts.push("50% off for the first year");
+			if (best.overage > 0) {
+				parts.push(`includes ${money(best.overage)} of overage`);
+			}
+			if (discounts.smallTeam && !free) {
+				parts.push("50% off for the first year");
+			}
 			if (discounts.openSource && best.plan.id === "builder") {
 				parts.push("Builder is free for open source");
 			}
@@ -111,7 +153,7 @@ export function mountPricing(scope: ParentNode): void {
 				quote ? String(Math.max(0.015, quote.total / max)) : "0",
 			);
 			value.textContent = quote
-				? usd.format(quote.total)
+				? money(quote.total)
 				: plan.id === "enterprise"
 				? "custom"
 				: `over ${count.format(plan.includedMads ?? 0)}`;
@@ -149,7 +191,7 @@ export function mountPricing(scope: ParentNode): void {
 					? amount.dataset["priceAnnual"]
 					: amount.dataset["priceMonthly"],
 			);
-			amount.textContent = usd.format(value);
+			amount.textContent = money(value);
 		}
 		render();
 	}

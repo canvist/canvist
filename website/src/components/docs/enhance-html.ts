@@ -52,15 +52,47 @@ function wrapTables(html: string): string {
 /** Box-drawing characters: a block that draws a diagram needs tight lines. */
 export const BOX_DRAWING = /[\u2500-\u257F]/;
 
+/** The name a code block's header shows for its language. */
+const LANGUAGES: Record<string, string> = {
+	bash: "Shell",
+	dart: "Dart",
+	groovy: "Groovy",
+	html: "HTML",
+	json: "JSON",
+	kotlin: "Kotlin",
+	markdown: "Markdown",
+	ruby: "Ruby",
+	rust: "Rust",
+	sh: "Shell",
+	swift: "Swift",
+	ts: "TypeScript",
+	tsx: "TSX",
+	vue: "Vue",
+	xml: "XML",
+	yaml: "YAML",
+};
+
+/**
+ * Each block gets a header row: its language on the left, and (once the
+ * page's script runs) Copy and Run on the right, so no button ever sits on
+ * a line of code. The row is in the HTML from the start, so adding the
+ * buttons never moves anything.
+ */
 function frameCode(html: string): string {
 	return html.replace(
 		/<pre class="astro-code[\s\S]*?<\/pre>/g,
-		// Search ranks code low, so a word in a sample doesn't outrank the
-		// page that explains it, and excerpts favour prose over markup.
-		(pre) =>
-			BOX_DRAWING.test(pre)
-				? `<div class="docs-code docs-code--diagram" data-pagefind-weight="0.2">${pre}</div>`
-				: `<div class="docs-code" data-pagefind-weight="0.2">${pre}</div>`,
+		(pre) => {
+			const diagram = BOX_DRAWING.test(pre);
+			const language = /data-language="([^"]*)"/.exec(pre)?.[1] ?? "";
+			const name = diagram ? "Diagram" : (LANGUAGES[language] ?? "");
+			const head =
+				`<div class="docs-code__head" data-pagefind-ignore><span class="docs-code__lang">${name}</span></div>`;
+			// Search ranks code low, so a word in a sample doesn't outrank the
+			// page that explains it, and excerpts favour prose over markup.
+			return `<div class="${
+				diagram ? "docs-code docs-code--diagram" : "docs-code"
+			}" data-pagefind-weight="0.2">${head}${pre}</div>`;
+		},
 	);
 }
 

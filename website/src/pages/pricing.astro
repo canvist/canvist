@@ -13,11 +13,15 @@ const count = new Intl.NumberFormat("en-US");
  */
 const earlyAccess = (name: string) => `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${name}`)}`;
 const nextStep = {
-	hobby: { href: "/docs/cloud", label: "Read the Cloud docs", ghost: true },
-	builder: { href: earlyAccess("Builder"), label: "Ask for early access", ghost: false },
-	scale: { href: earlyAccess("Scale"), label: "Ask for early access", ghost: false },
-	enterprise: { href: "mailto:support@canvist.dev", label: "Talk to us", ghost: true },
+	hobby: { href: "/docs/cloud", label: "Read the Cloud docs", ghost: true, github: false, name: "Read the Cloud docs to start on Hobby" },
+	builder: { href: earlyAccess("Builder"), label: "Early access", ghost: false, github: true, name: "Ask for early access to Builder on GitHub" },
+	scale: { href: earlyAccess("Scale"), label: "Early access", ghost: true, github: true, name: "Ask for early access to Scale on GitHub" },
+	enterprise: { href: "mailto:support@canvist.dev", label: "Talk to us", ghost: true, github: false, name: "Talk to us about Enterprise" },
 } as const;
+
+/** The GitHub mark (as in the site header): the button says where it goes. */
+const githubMark =
+	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
 
 /** The most annual billing saves on any plan, from the plan data, rounded down. */
 const annualSaving = Math.floor(
@@ -41,7 +45,7 @@ const faqs = [
 	},
 	{
 		q: "Can I run it all myself?",
-		a: "Yes. canvist publishes the exact binary it runs, with a guide. Self-hosting is a first-class path, not a trial.",
+		a: 'Yes. canvist publishes the exact binary it runs, with <a href="/docs/cloud/self-hosting">a self-hosting guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, not a trial.',
 	},
 	{
 		q: "Why are these prices marked preview?",
@@ -102,17 +106,22 @@ const faqs = [
 							<a
 								class:list={["btn", "plan__cta", { "btn--ghost": nextStep[plan.id].ghost }]}
 								href={nextStep[plan.id].href}
-								aria-label={`${nextStep[plan.id].label}: ${plan.name}`}
+								aria-label={nextStep[plan.id].name}
 								data-capture={`pricing: ${plan.id}`}
 							>
 								{nextStep[plan.id].label}
+								{nextStep[plan.id].github && (
+									<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+										<path fill="currentColor" d={githubMark} />
+									</svg>
+								)}
 							</a>
 						</li>
 					))
 				}
 			</ol>
 			<p class="plans-footnote">
-				OSI-licensed open-source projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: the paid plans open a GitHub issue to ask for it.
 			</p>
 		</section>
 
@@ -128,7 +137,7 @@ const faqs = [
 					<input id="mads" class="calc__number" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="25,000" data-mads-number />
 				</div>
 				<div class="calc__options">
-					<label><input type="checkbox" data-opt-osi /> OSI-licensed open-source project</label>
+					<label><input type="checkbox" data-opt-osi /> <span><span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> project</span></label>
 					<label><input type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
 				</div>
 				<output class="calc__result" for="mads mads-range" aria-live="polite" data-calc-result>
@@ -136,6 +145,12 @@ const faqs = [
 					<span class="calc__total" data-calc-total>$349</span>
 					<span class="calc__detail" data-calc-detail>per month</span>
 				</output>
+				<a class="btn calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
+					<span data-calc-cta-label>{nextStep.scale.label} to Scale</span>
+					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
+						<path fill="currentColor" d={githubMark} />
+					</svg>
+				</a>
 				<ol class="calc__bars" aria-label="Every plan at this usage" data-calc-bars>
 					{
 						plans.map((plan) => (
@@ -160,7 +175,7 @@ const faqs = [
 					faqs.map((faq) => (
 						<div class="faq__item">
 							<dt>{faq.q}</dt>
-							<dd>{faq.a}</dd>
+							<dd set:html={faq.a} />
 						</div>
 					))
 				}
@@ -237,7 +252,6 @@ const faqs = [
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: var(--s-2) var(--s-3);
-		width: fit-content;
 		padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3);
 		border-radius: var(--r-2);
 		background: color-mix(in oklab, var(--chip-fg) 6%, transparent);
@@ -245,9 +259,10 @@ const faqs = [
 		font-size: var(--t-small);
 	}
 
+	/* A step stronger than the accent in dark, so the small tag clears AA with room. */
 	.preview-flag .status {
 		flex: none;
-		color: var(--accent);
+		color: light-dark(var(--paint), var(--chip-5));
 	}
 
 	.billing {
@@ -388,6 +403,12 @@ const faqs = [
 		align-self: end;
 	}
 
+	.plan__cta svg,
+	.calc__cta svg {
+		width: 1rem;
+		height: 1rem;
+	}
+
 	.plan__features li::before {
 		content: "";
 		display: inline-block;
@@ -427,7 +448,8 @@ const faqs = [
 	}
 
 	.calc__title {
-		font-size: clamp(2.375rem, min(13cqi, 6.2vw), 5.75rem);
+		/* Below the page's h1 at every width, like every other heading here. */
+		font-size: clamp(2.375rem, min(13cqi, 6.2vw), 3rem);
 		max-width: 9ch;
 		line-height: 0.95;
 		letter-spacing: -0.04em;
@@ -481,10 +503,48 @@ const faqs = [
 		cursor: pointer;
 	}
 
+	/*
+	 * Drawn, not browser-default: the default grey border is under 3:1 on the
+	 * lilac chip. A text-coloured border, an accent fill and a drawn tick.
+	 */
 	.calc__options input {
-		width: 1.125rem;
-		height: 1.125rem;
-		accent-color: var(--accent);
+		appearance: none;
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1.25rem;
+		height: 1.25rem;
+		margin: 0;
+		border: 2px solid var(--chip-fg);
+		border-radius: var(--r-1);
+		background: var(--raised);
+		cursor: pointer;
+		transition: background-color var(--dur-1) var(--ease-out);
+	}
+
+	.calc__options input::after {
+		content: "";
+		width: 0.65rem;
+		height: 0.35rem;
+		margin-top: -0.15rem;
+		border: solid var(--accent-text);
+		border-width: 0 0 2px 2px;
+		transform: rotate(-45deg);
+		opacity: 0;
+	}
+
+	.calc__options input:checked {
+		border-color: var(--accent);
+		background: var(--accent);
+	}
+
+	.calc__options input:checked::after {
+		opacity: 1;
+	}
+
+	.calc__options input:focus-visible {
+		outline: 3px solid var(--focus);
+		outline-offset: 2px;
 	}
 
 	.calc__result {
@@ -511,6 +571,15 @@ const faqs = [
 
 	.calc__detail {
 		font-size: var(--t-small);
+	}
+
+	/* The next step for the plan the calculator picked; pricing.ts keeps it in step. */
+	.calc__cta {
+		justify-self: start;
+	}
+
+	.calc__cta[hidden] {
+		display: none;
 	}
 
 	.calc__bars {
@@ -576,9 +645,10 @@ const faqs = [
 		gap: var(--s-6) var(--s-8);
 	}
 
+	/* A section label, smaller than the page's h1. */
 	.faq__title {
-		font-size: var(--t-1);
-		letter-spacing: -0.04em;
+		font-size: var(--t-2);
+		letter-spacing: -0.03em;
 	}
 
 	.faq dl {
@@ -599,6 +669,11 @@ const faqs = [
 		color: var(--text-muted);
 		max-width: 52ch;
 		text-wrap: pretty;
+	}
+
+	.faq dd a {
+		color: var(--text);
+		font-weight: 600;
 	}
 
 	@media (max-width: 72rem) {

@@ -1,5 +1,11 @@
 import { assertEquals, assertThrows } from "@std/assert";
-import { fluid, pageColor, themedCss } from "../../src/lib/cv-doc-css.ts";
+import {
+	fluid,
+	namedDocument,
+	pageColor,
+	silentMarkers,
+	themedCss,
+} from "../../src/lib/cv-doc-css.ts";
 
 Deno.test("fluid replaces exactly the width the stylesheet was rendered at", () => {
 	assertEquals(
@@ -24,4 +30,21 @@ Deno.test("themedCss applies the dark stylesheet wherever the site is dark", () 
 			'@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){.cv-doc{color:#fff}}}' +
 			':root[data-theme="dark"]{.cv-doc{color:#fff}}',
 	);
+});
+
+Deno.test("silentMarkers keeps each marker and hides it from assistive tech", () => {
+	assertEquals(
+		silentMarkers(
+			'.cv-mk-b0::before{content:"•"}.cv-mk-o::before{content:counter(cv-n) "."}.cv-x::before{content:"x"}',
+		),
+		'.cv-mk-b0::before{content:"•";content:"•" / ""}.cv-mk-o::before{content:counter(cv-n) ".";content:counter(cv-n) "." / ""}.cv-x::before{content:"x"}',
+	);
+});
+
+Deno.test("namedDocument labels the server-rendered document", () => {
+	assertEquals(
+		namedDocument('<div class="cv-doc"><p>Hi</p></div>', "Sample document"),
+		'<div class="cv-doc" role="document" aria-label="Sample document"><p>Hi</p></div>',
+	);
+	assertThrows(() => namedDocument("<p>Hi</p>", "Sample document"));
 });

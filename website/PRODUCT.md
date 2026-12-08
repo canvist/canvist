@@ -34,7 +34,7 @@ The only editor whose one Rust core renders the same document, pixel for pixel, 
 ## Capabilities and Constraints
 
 - Licence: Unlicense. The editor, its server and every binding are free forever.
-- Hosted products: Sync (managed `yrs` relay; building), Convert (REST conversions; building), History (snapshots, versions, diff, restore; next). Review, AI, Self-host Support and UI Kits are later.
+- Hosted products: Sync (managed `canvist-sync` relay over canvist's own CRDT; building), Convert (REST conversions; building), History (snapshots, versions, diff, restore; next). Review, AI, Self-host Support and UI Kits are later.
 - Billing is per monthly active document (MAD). Plans are **provisional**: Hobby $0 (1,000 MADs, hard cap), Builder $29/month or $24 annual (10,000, $2 per 1,000 over), Scale $349/month or $299 annual (150,000, $1.50 per 1,000 over), Enterprise from $2,000/month annual. OSI projects get Builder free; companies under five people get 50% off the first year. Prices must always be labelled preview or early access.
 - Self-hosting is first class: the exact binary canvist runs is published.
 - No custom domain yet; the site lives on a Railway subdomain.

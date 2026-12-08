@@ -119,7 +119,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	 */
 	.sheet__paper {
 		position: relative;
-		height: clamp(17rem, 27rem - 14vw, 24rem);
+		height: clamp(19rem, 29rem - 14vw, 26rem);
 		padding: clamp(var(--s-4), 2.4vw, var(--s-5));
 		border-radius: var(--r-2);
 		background: var(--pixel-page);
@@ -139,11 +139,26 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		outline-offset: 3px;
 	}
 
-	/* The editor: its width from the sheet, no padding, and its own scrolling. */
+	/*
+	 * The editor: its width from the sheet, no padding, and its own
+	 * scrolling. The sheet is tall enough for the document at every width,
+	 * so there is nothing to scroll at rest and no scrollbar to show; once
+	 * the visitor types past the bottom, wheel and keys still scroll it, and
+	 * the top edge fades so no line is cut in half.
+	 */
 	.sheet__editor {
 		height: 100%;
 		overflow: auto;
 		overscroll-behavior: contain;
+		scrollbar-width: none;
+	}
+
+	.sheet__editor::-webkit-scrollbar {
+		display: none;
+	}
+
+	.sheet__paper[data-scrolled] .sheet__editor {
+		mask-image: linear-gradient(transparent, #000 var(--s-5));
 	}
 
 	.sheet__foot {
@@ -213,6 +228,13 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	@media (max-width: 64rem) {
 		.pixel__grid {
 			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	/* The narrowest phones wrap the document onto two more lines. */
+	@media (max-width: 22rem) {
+		.sheet__paper {
+			height: 31rem;
 		}
 	}
 </style>

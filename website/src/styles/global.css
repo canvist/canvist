@@ -25,11 +25,6 @@ body {
 	font-size: var(--t-body);
 	line-height: var(--lh-body);
 	font-optical-sizing: auto;
-	/*
-	 * The Bricolage subset is cut at its display optical size (opsz 36), which
-	 * sets tight at text sizes; a hair of tracking opens body copy back up.
-	 */
-	letter-spacing: 0.006em;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 	overflow-x: clip;
@@ -66,6 +61,21 @@ li,
 dd,
 figcaption {
 	text-wrap: pretty;
+}
+
+/*
+ * The Bricolage subset is cut at its display optical size (opsz 36), which
+ * sets tight at text sizes; a hair of tracking opens running text back up.
+ * Set on the text elements themselves, so the em resolves at each one's own
+ * size, and at zero specificity, so any component's tracking wins.
+ */
+:where(p, li, dd, dt, td, th, figcaption, label, summary, blockquote) {
+	letter-spacing: 0.006em;
+}
+
+/* Mono never inherits the text tracking: box-drawing and code must join. */
+:where(pre, code, kbd, samp) {
+	letter-spacing: 0;
 }
 
 a {

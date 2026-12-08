@@ -4,7 +4,13 @@
  * JavaScript runs and `@canvist/web` hydrates it without moving.
  */
 import { createRenderer, type WasmSource } from "@canvist/ssr";
-import { fluid, pageColor, themedCss } from "./cv-doc-css.ts";
+import {
+	fluid,
+	namedDocument,
+	pageColor,
+	silentMarkers,
+	themedCss,
+} from "./cv-doc-css.ts";
 import { PIXEL_CONTENT, pixelTheme, type Scheme } from "./pixel-document.ts";
 
 /**
@@ -44,8 +50,8 @@ async function render(wasm: WasmSource): Promise<PixelDocument> {
 		throw new Error("The light and dark themes rendered different HTML");
 	}
 	return {
-		html: light.html,
-		css: themedCss(light.css, dark.css),
+		html: namedDocument(light.html, "Sample document"),
+		css: silentMarkers(themedCss(light.css, dark.css)),
 		page: { light: pageColor(light.css), dark: pageColor(dark.css) },
 	};
 }

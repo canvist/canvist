@@ -138,9 +138,8 @@ html:has(.docs) {
 .docs-search-open__kbd {
 	margin-left: auto;
 	/*
-	 * A fixed box: the script swaps "Ctrl K" for "⌘K" on Apple platforms, and
-	 * "⌘" comes from a fallback font with different metrics. Neither may move
-	 * the layout.
+	 * A fixed box: the script swaps "Ctrl K" for "Cmd K" on Apple platforms,
+	 * and neither may move the layout.
 	 */
 	box-sizing: border-box;
 	width: 5.25em;
@@ -476,14 +475,37 @@ html:not(.docs-js) .docs-search-open {
 
 /* ---------- Code blocks ---------- */
 
+/*
+ * A code block is one bordered panel: a header row (language, then Copy and
+ * Run) over the code, split by a hairline, with even padding around the code.
+ */
 .docs-code {
 	position: relative;
+	border: 1px solid var(--line);
+	border-radius: var(--r-2);
+	background: var(--raised);
+}
+
+.docs-code__head {
+	display: flex;
+	align-items: center;
+	gap: var(--s-2);
+	/* Tall enough for the buttons before they arrive, so adding them moves nothing. */
+	min-height: calc(var(--docs-action) + var(--s-1) * 2);
+	padding: var(--s-1) var(--s-1) var(--s-1) var(--s-5);
+	border-bottom: 1px solid var(--line);
+}
+
+.docs-code__lang {
+	margin-right: auto;
+	color: var(--text-muted);
+	font-size: var(--t-micro);
+	font-weight: 550;
 }
 
 .docs-article .astro-code {
 	padding: var(--s-4) var(--s-5);
-	border: 1px solid var(--line);
-	border-radius: var(--r-2);
+	border-radius: 0 0 calc(var(--r-2) - 1px) calc(var(--r-2) - 1px);
 	/*
 	 * Scroll shadows: a soft edge appears on the side that has more code, and
 	 * the covers (attached to the content) hide it once the end is reached.
@@ -509,11 +531,6 @@ html:not(.docs-js) .docs-search-open {
 	color: light-dark(var(--shiki-light), var(--shiki-dark));
 }
 
-/* Comments are italic in both themes (src/lib/code-theme.ts). */
-.docs-article .astro-code span[style*="--shiki-light-font-style:italic"] {
-	font-style: italic;
-}
-
 .docs-article .astro-code code {
 	font-size: inherit;
 }
@@ -527,35 +544,24 @@ html:not(.docs-js) .docs-search-open {
 	line-height: 1.2;
 }
 
-/* On a phone a diagram is set smaller, and scrolls (with its shadow) past that. */
-@media (max-width: 30rem) {
-	.docs-article .docs-code--diagram .astro-code {
-		font-size: 0.6875rem;
-	}
-}
-
 /*
- * Once a block has corner buttons, its code starts below them, so neither
- * Run nor Copy ever sits on a line of code.
+ * On a phone a diagram keeps its size and scrolls, with its edge shadow
+ * saying there is more. Whole-pixel lines keep the strokes joined at 1x.
  */
-.docs-code:has(.docs-code__actions) .astro-code {
-	padding-top: calc(var(--docs-action) + var(--s-2) * 2);
-}
-
-@media (hover: hover) {
-	/* Copy alone appears only on hover, so it may overlap; Run is always there. */
-	.docs-code:has(.docs-code__actions):not(:has(.docs-run)) .astro-code {
-		padding-top: var(--s-4);
+@media (max-width: 40rem) {
+	.docs-article .docs-code--diagram .astro-code {
+		line-height: 1rem;
 	}
 }
 
 .docs-code__actions {
-	position: absolute;
-	z-index: 1;
-	top: var(--s-2);
-	right: var(--s-2);
 	display: flex;
 	gap: var(--s-1);
+}
+
+/* The header's padding holds the focus ring, so the panel never clips it. */
+.docs-code__actions :focus-visible {
+	outline-offset: 1px;
 }
 
 .docs-copy {
@@ -565,28 +571,14 @@ html:not(.docs-js) .docs-search-open {
 	border-radius: 999px;
 	background: var(--raised);
 	color: var(--text-muted);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
+	font-weight: 600;
 	cursor: pointer;
-	opacity: 0;
-	transition:
-		opacity var(--dur-1) var(--ease-out),
-		color var(--dur-1) var(--ease-out);
-}
-
-.docs-code:hover .docs-copy,
-.docs-copy:focus-visible {
-	opacity: 1;
+	transition: color var(--dur-1) var(--ease-out);
 }
 
 .docs-copy:hover {
 	color: var(--accent);
-}
-
-@media (hover: none) {
-	.docs-copy {
-		opacity: 1;
-	}
 }
 
 /* ---------- Live samples: edit and run on the page ---------- */
@@ -601,8 +593,8 @@ html:not(.docs-js) .docs-search-open {
 	border-radius: 999px;
 	background: var(--accent);
 	color: var(--accent-text);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
+	font-weight: 650;
 	cursor: pointer;
 	transition: transform var(--dur-1) var(--ease-wet);
 }
@@ -625,11 +617,9 @@ html:not(.docs-js) .docs-search-open {
 	transform: none;
 }
 
+/* A live sample keeps its block's panel and header; the editor replaces the code. */
 .docs-live {
 	overflow: hidden;
-	border: 1px solid var(--line);
-	border-radius: var(--r-2);
-	background: var(--raised);
 }
 
 .docs-live__editor .cm-editor {
@@ -643,10 +633,10 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-2);
 	padding: var(--s-2) var(--s-3);
 	border-top: 1px solid var(--line);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
 }
 
+/* The status is a readout (times, counts), so it alone is mono. */
 .docs-live__status {
 	display: flex;
 	flex: 1 1 14rem;
@@ -654,6 +644,14 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-2);
 	margin: 0;
 	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+}
+
+.docs-live__hint {
+	margin: 0;
+	color: var(--text-muted);
+	line-height: 1.9;
 }
 
 .docs-live__status::before {
@@ -697,6 +695,7 @@ html:not(.docs-js) .docs-search-open {
 	background: transparent;
 	color: var(--text-muted);
 	font: inherit;
+	font-weight: 600;
 	cursor: pointer;
 }
 
@@ -1235,9 +1234,17 @@ html:not(.docs-js) .docs-search-open {
 
 	.docs-article .astro-code {
 		padding-inline: var(--s-4);
+		border-radius: 0;
+	}
+
+	.docs-code {
 		margin-inline: calc(var(--gutter) * -1);
 		border-inline: 0;
 		border-radius: 0;
+	}
+
+	.docs-code__head {
+		padding-left: var(--s-4);
 	}
 
 	.docs-table {
@@ -1279,6 +1286,17 @@ html:not(.docs-js) .docs-search-open {
 @media (pointer: coarse) {
 	.docs {
 		--docs-action: 2.75rem;
+	}
+
+	.docs-menu,
+	.docs-search-open,
+	.docs-drawer__close,
+	.docs-search__close {
+		min-height: 2.75rem;
+	}
+
+	.docs-drawer__close {
+		width: 2.75rem;
 	}
 
 	.docs-nav a,

@@ -21,7 +21,7 @@ The hero shows the rest of the deck fanned behind the film poster as plain colou
 ## Type
 
 - **Bricolage Grotesque** (variable weight) for everything that isn't code. Display uses weights 750–800 with tight tracking (`-0.035em` to `-0.05em`). Body copy is 17 px with a 1.55 line height.
-- **Optical size:** the subset is cut at Bricolage's display optical size (opsz 36) only, because adding the text optical sizes costs about 16 KB on every page. To make up for it, body text carries `0.006em` of tracking, and small captions carry `0.012em`.
+- **Optical size:** the subset is cut at Bricolage's display optical size (opsz 36) only, because adding the text optical sizes costs about 16 KB on every page. To make up for it, running text (`p`, `li`, `dd`, `td`, captions and labels) carries `0.006em` of tracking at its own size, and small captions carry `0.012em`. Mono (`pre`, `code`, `kbd`) is always tracked at zero, so box-drawing and code join.
 - **Geist Mono** only for measurements, readouts and code. Captions (the hero film, the Together room) are sans at `--t-micro`, weight 500, muted. No eyebrows or section numbers.
 - **The hero's hierarchy:** the wordmark is the display line, and the `h1` under it is the strapline. So the `h1` is set smaller than the section titles on purpose (38–60 px against 38–92 px); don't "fix" it.
 - **Compounds stay whole:** wrap hyphenated compounds in short copy ("cross-platform", "100,000-block") in `.nowrap`, so a line never ends on a hyphen.
@@ -43,23 +43,25 @@ The hero shows the rest of the deck fanned behind the film poster as plain colou
 - **Split beats** (`.beat-copy`): in a two-column beat the title sizes to its column (container query), so it breaks in two lines.
 - **Beat** (`.beat`): an open section on the page, between chips.
 - **Buttons** (`.btn`, `.btn--ghost`): pills that lift 2 px on hover.
+- **Platform frames** (the Everywhere tour): the note inside each frame follows the theme (`--raised`, `--text`, accent marks), and the Ink bezel carries a hairline ring so it holds on the dark deck. The frames are pictures, hidden from assistive tech; each panel says in words what it shows.
 - **Status tags** (`.status[data-status=live|building|planned]`): a filled dot means it exists or is being built, a hollow ring means planned. Every claim about a platform or service carries one.
 - **Swatch cards** (plans on the pricing page): a rounded panel with a small rivet. On the landing page the services are a ruled list, not cards.
+- **Live editor sheet:** tall enough for its document at every width, so it never scrolls at rest and shows no scrollbar; once the visitor types past the bottom it scrolls, and its top edge fades. Its sample document has no heading of its own (a bold first line instead), so the page's outline stays the page's.
 - **Readout** (under the live editor): mono numbers in tabular figures. It shares one row with the "Load the editor" button, in the same grid cell, so swapping one for the other never moves anything. It times a keystroke to its painted frame in this browser, which is a different number from the core's per-keystroke cost quoted beside it; the copy says which is which.
 
 ## Motion
 
-- **One authored moment:** the caret painting the wordmark. The hero mark is a Rive file generated from the brand master (`deno task rive`). If Rive misses its 2.2 s deadline, a CSS stroke paints the wordmark instead. The caret blinks in hard steps (about 1 s, no fade) a few times, then rests solid. Rive plays for about five seconds after load, then the still lockup, caret solid, takes its place.
+- **One authored moment:** the caret painting the wordmark. The hero mark is a Rive file generated from the brand master (`deno task rive`). If Rive misses its 2.2 s deadline, a CSS stroke paints the wordmark instead. The caret blinks in hard steps (about 1 s, no fade) a few times, then rests solid. Rive plays for about five seconds after load, then its canvas fades out (240 ms) over the still lockup, caret solid, so the handover never ticks.
 - **One easing:** `--ease-wet`, `cubic-bezier(0.16, 1, 0.3, 1)`: a fast start and a long, wet settle.
 - **Only `transform` and `opacity` animate.** There are no scroll-linked scripts, no pinned sections and no GSAP.
   - Chips below the fold settle once as they scroll in. They start 2.5 rem low and transparent, and a CSS transition brings them home.
   - The platform frames crossfade.
-  - The fan opens once, after the wordmark has painted: `.hero[data-paint]` mirrors the stage's state, and the fan waits while it is `waiting`. Each swatch is the film's size and turns on the centre of the film's lower-left corner radius, so no edge shows past the film. Stacked (below 56 rem) the deck is compact: three swatches in smaller steps.
+  - The fan opens once, after the wordmark has painted: `.hero[data-paint]` mirrors the stage's state, and the fan waits while it is `waiting`, then opens once the drip has fallen (about 1.45 s after Rive starts painting). Each swatch is the film's size and turns on the centre of the film's lower-left corner radius, so no edge shows past the film. Stacked (below 56 rem) the deck is compact: three swatches in smaller steps.
 - **Nothing moves for long (WCAG 2.2.2):** every blink and loop stops within about five seconds, or has a visible control.
   - The hero caret rests solid after a few blinks, on both the Rive and CSS paths.
   - The platform tour goes round once and rests on the first platform. A "Pause the tour" button stops or replays it, and it also pauses while a pointer is over the frames or focus is on the tabs. Picking a platform ends it.
   - The live editor's demo caret stops blinking a few seconds after it has typed its sentence, until the visitor clicks in.
-  - The Together room plays its sentence once, then rests on the merged text. Its name flags never cover text: the shared line has a flag's height of space above it, and a flag that would collide flips to the caret's left before it rises.
+  - The Together room plays its sentence once, then rests on the merged text. Its name flags never cover text: they stay hidden while the carets fly in and fade in once each caret lands, the shared line has two flags' height of space above it, and a flag that would collide flips to the caret's left before it rises one level. Its caption is two fixed rows (the live log never wraps), so the demo never shifts the page.
 - **Loops run only on screen:** the caret demos run only while visible. The live editor starts only when its section is on screen and scrolling has paused, so its start-up never lands on a scrolling frame.
 - **Reduced motion:** nothing animates, Rive is never requested, and the editor loads only when the visitor asks for it. Every section's resting state is its final state, so nothing is missing without motion.
 

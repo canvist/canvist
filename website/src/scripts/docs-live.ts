@@ -41,20 +41,22 @@ export function enhanceLiveSamples(): void {
 				run.textContent = "Retry";
 			}
 		});
-		// After Copy: Run is always shown, so it keeps the corner and Copy appears beside it.
+		// After Copy, so Run keeps the header's end.
 		actionsOf(frame).append(run);
 	}
 }
 
-/** The row of buttons in a code block's corner, made on first use. */
+/** The row of buttons in a code block's header, made on first use. */
 export function actionsOf(frame: HTMLElement): HTMLElement {
-	let actions = frame.querySelector<HTMLElement>(
+	const head = frame.querySelector<HTMLElement>(":scope > .docs-code__head") ??
+		frame;
+	let actions = head.querySelector<HTMLElement>(
 		":scope > .docs-code__actions",
 	);
 	if (actions === null) {
 		actions = document.createElement("div");
 		actions.className = "docs-code__actions";
-		frame.append(actions);
+		head.append(actions);
 	}
 	return actions;
 }

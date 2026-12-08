@@ -1,9 +1,11 @@
 ---
 import type { GetStaticPaths } from "astro";
+import { Code } from "astro:components";
 import { type Service, services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
 import { GITHUB_URL } from "../../lib/brand.ts";
 import { cloudDocsFor } from "../../lib/cloud-docs.ts";
+import { canvistDark, canvistLight } from "../../lib/code-theme.ts";
 
 export const getStaticPaths = (() =>
 	services.map((service) => ({ params: { service: service.id }, props: { service } }))) satisfies GetStaticPaths;
@@ -46,8 +48,13 @@ const index = services.indexOf(service);
 				</ul>
 			</div>
 			<figure class="service__example">
-				<figcaption class="code-label">{service.example.label}</figcaption>
-				<pre tabindex="0"><code>{service.example.code}</code></pre>
+				<figcaption>{service.example.label}</figcaption>
+				<Code
+					code={service.example.code}
+					lang={service.example.lang}
+					themes={{ light: canvistLight, dark: canvistDark }}
+					defaultColor={false}
+				/>
 			</figure>
 		</section>
 
@@ -73,7 +80,12 @@ const index = services.indexOf(service);
 								{other.statusText}
 							</span>
 						</span>
-						<span>{other.tagline}</span>
+						<span class="service__other-foot">
+							<span>{other.tagline}</span>
+							<svg class="service__other-arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+								<path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+							</svg>
+						</span>
 					</a>
 				))
 			}
@@ -125,10 +137,12 @@ const index = services.indexOf(service);
 		max-width: 22ch;
 	}
 
+	/* About 50 characters a line, so the last line never ends on one word. */
 	.service__summary {
 		font-size: var(--t-3);
 		line-height: 1.4;
-		max-width: 52ch;
+		max-width: 30em;
+		text-wrap: pretty;
 	}
 
 	.service__actions {
@@ -184,20 +198,46 @@ const index = services.indexOf(service);
 		align-content: start;
 	}
 
+	/* A caption, not code: sans, small and muted like the site's other captions. */
 	.service__example figcaption {
+		font-size: var(--t-micro);
+		font-weight: 500;
 		color: var(--text-muted);
 	}
 
-	.service__example pre {
-		padding: var(--s-5);
+	/* The docs' code system: the brand theme, 0.875rem on 1.6, a hairline edge. */
+	.service__example :global(.astro-code) {
+		padding: var(--s-4) var(--s-5);
+		border: 1px solid var(--line);
 		border-radius: var(--r-2);
-		background: #121019;
-		color: #e6e3f5;
-		/* An edge in dark mode, where the page is almost the same colour. */
-		box-shadow: inset 0 0 0 1px light-dark(transparent, var(--line));
+		/* The docs' scroll shadows: a soft edge on the side with more code. */
+		--code-bg: var(--raised);
+		--code-shade: color-mix(in oklab, var(--text) 18%, transparent);
+		background:
+			linear-gradient(to right, var(--code-bg) 30%, transparent) left / 2.5rem 100% no-repeat local,
+			linear-gradient(to left, var(--code-bg) 30%, transparent) right / 2.5rem 100% no-repeat local,
+			radial-gradient(farthest-side at 0 50%, var(--code-shade), transparent) left / 0.75rem 100% no-repeat scroll,
+			radial-gradient(farthest-side at 100% 50%, var(--code-shade), transparent) right / 0.75rem 100% no-repeat scroll,
+			var(--code-bg);
+		color: light-dark(var(--shiki-light), var(--shiki-dark));
 		overflow-x: auto;
-		font-size: var(--t-small);
-		line-height: 1.7;
+		font-size: 0.875rem;
+		line-height: 1.6;
+		tab-size: 2;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+
+	.service__example :global(.astro-code span[style*="--shiki-light"]) {
+		color: light-dark(var(--shiki-light), var(--shiki-dark));
+	}
+
+	.service__example :global(.astro-code span[style*="--shiki-light-font-style:italic"]) {
+		font-style: italic;
+	}
+
+	.service__example :global(.astro-code code) {
+		font-size: inherit;
 	}
 
 	/* Paint in both themes, so the page never flips to a pale slab in dark mode. */
@@ -251,6 +291,24 @@ const index = services.indexOf(service);
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--s-2) var(--s-4);
+	}
+
+	.service__other-foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-4);
+	}
+
+	.service__other-arrow {
+		width: 1.25rem;
+		height: 1.25rem;
+		flex: none;
+		transition: transform var(--dur-2) var(--ease-out);
+	}
+
+	.service__others a:hover .service__other-arrow {
+		transform: translateX(0.25rem);
 	}
 
 	.service__other-name {

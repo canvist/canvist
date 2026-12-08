@@ -18,7 +18,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		</div>
 
 		<div class="hero__copy">
-			<h1 id="hero-title" class="hero__title">The rich-text editor that paints every pixel itself.</h1>
+			<h1 id="hero-title" class="hero__title">The <span class="nowrap">rich-text</span> editor that paints every pixel itself.</h1>
 			<p class="hero__lede chip-muted">
 				One Rust core lays out and paints your text on a canvas, on the web, desktop, mobile and every <span class="nowrap">cross-platform</span> toolkit.
 			</p>
@@ -89,6 +89,14 @@ const swatches = [7, 4, 3, 2, 1] as const;
 
 	.hero__stage[data-state="rive"] .hero__lockup {
 		visibility: hidden;
+	}
+
+	/*
+	 * Rive hands back to the still lockup by fading its canvas out over the
+	 * master (the two differ by a hair, so an instant swap would tick).
+	 */
+	.hero__stage[data-state="static"] .hero__rive {
+		transition: opacity 240ms var(--ease-wet);
 	}
 
 	/*
@@ -197,10 +205,24 @@ const swatches = [7, 4, 3, 2, 1] as const;
 		max-width: 34ch;
 	}
 
+	/* Two buttons of one width, side by side, or stacked full width on phones. */
 	.hero__actions {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: 1fr;
+		justify-self: start;
 		gap: var(--s-3);
+	}
+
+	.hero__actions .btn {
+		justify-content: center;
+	}
+
+	@media (max-width: 30rem) {
+		.hero__actions {
+			grid-auto-flow: row;
+			justify-self: stretch;
+		}
 	}
 
 	.hero__film {
@@ -241,7 +263,7 @@ const swatches = [7, 4, 3, 2, 1] as const;
 	}
 
 	:global(.motion-ok) .hero[data-paint="rive"] .fan span {
-		animation: fan-open 1.2s var(--ease-wet) calc(1s + (4 - var(--i)) * 70ms) backwards;
+		animation: fan-open 1.2s var(--ease-wet) calc(1.45s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	:global(.motion-ok) .hero[data-paint="css"] .fan span {

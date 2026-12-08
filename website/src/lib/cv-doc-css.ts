@@ -40,3 +40,32 @@ export function themedCss(light: string, dark: string): string {
 		`:root[data-theme="dark"]{${dark}}`,
 	].join("");
 }
+
+/**
+ * `css` with list markers hidden from assistive tech. The markers are
+ * `::before` content, which screen readers read out ("bullet •") on top of
+ * the list semantics the `<ul>` and `<ol>` already carry. Browsers without
+ * the `content: "x" / ""` alt-text syntax keep the plain declaration before
+ * it.
+ */
+export function silentMarkers(css: string): string {
+	return css.replace(
+		/(\.cv-mk-[a-z0-9]+::before\{content:)([^;}]+)/g,
+		'$1$2;content:$2 / ""',
+	);
+}
+
+/**
+ * The server-rendered `.cv-doc` named as a document, as the live editor
+ * that replaces it is, so its heading sits inside a named region instead of
+ * in the page's outline.
+ */
+export function namedDocument(html: string, label: string): string {
+	const open = '<div class="cv-doc">';
+	if (!html.startsWith(open)) {
+		throw new Error(`Expected canvist's HTML to start with ${open}`);
+	}
+	return `<div class="cv-doc" role="document" aria-label="${label}">${
+		html.slice(open.length)
+	}`;
+}

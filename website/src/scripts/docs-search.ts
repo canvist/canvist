@@ -53,6 +53,57 @@ interface SearchHit {
 const PAGEFIND_PATH = "/pagefind/pagefind.js";
 const MAX_HITS = 8;
 
+/**
+ * Best bets: a few searches have one right answer that word counts alone
+ * don't rank first (every platform page is titled "Quick start: …", and
+ * "undo" appears in more crate pages than in the History extension). When a
+ * search starts like one of these, its page leads the list. The excerpts are
+ * plain text.
+ */
+const BEST_BETS: readonly {
+	readonly match: RegExp;
+	readonly hit: SearchHit;
+}[] = [
+	{
+		match: /^(quick ?start|get(ting)? started|install)/i,
+		hit: {
+			title: "Pick your platform",
+			section: undefined,
+			url: "/docs/quick-start",
+			excerpt:
+				"Find your platform, see what works there today, and jump to its five-minute quick start.",
+		},
+	},
+	{
+		match: /^(collab|real[ -]?time|multiplayer|crdt|co-?edit)/i,
+		hit: {
+			title: "Collaboration",
+			section: undefined,
+			url: "/docs/guides/collaboration",
+			excerpt:
+				"Put live editors in a room, merge edits in any order, run a sync server, or use canvist Cloud.",
+		},
+	},
+	{
+		match: /^(undo|redo)/i,
+		hit: {
+			title: "Extensions",
+			section: "History",
+			url: "/docs/extensions#history",
+			excerpt:
+				"Undo and redo: the commands and the keys (Mod-z, Mod-Shift-z, Mod-y).",
+		},
+	},
+];
+
+function withBestBet(term: string, hits: readonly SearchHit[]): SearchHit[] {
+	const bet = BEST_BETS.find((candidate) => candidate.match.test(term))?.hit;
+	if (bet === undefined) return [...hits];
+	const page = bet.url.split("#")[0];
+	const rest = hits.filter((hit) => hit.url.split("#")[0] !== page);
+	return [bet, ...rest].slice(0, MAX_HITS);
+}
+
 function isPagefind(value: unknown): value is Pagefind {
 	return typeof value === "object" && value !== null &&
 		"debouncedSearch" in value && typeof value.debouncedSearch === "function" &&
@@ -153,7 +204,8 @@ export function mountDocsSearch(): void {
 	);
 	if (isMac) {
 		for (const kbd of document.querySelectorAll("[data-docs-kbd]")) {
-			kbd.textContent = "⌘K";
+			// "Cmd", not "⌘": the mono subset has no ⌘, and a fallback glyph sits low.
+			kbd.textContent = "Cmd K";
 		}
 	}
 
@@ -230,16 +282,17 @@ export function mountDocsSearch(): void {
 			response.results.slice(0, MAX_HITS).map((result) => result.data()),
 		);
 		if (term !== latest) return;
-		if (data.length === 0) {
+		const found = withBestBet(term, data.map(toHit));
+		if (found.length === 0) {
 			show(
 				`Nothing matches “${term}”. Try a shorter word or a different spelling.`,
 			);
 			return;
 		}
-		const count = response.results.length;
+		const count = Math.max(response.results.length, found.length);
 		show(
 			`${count} ${count === 1 ? "page matches" : "pages match"} “${term}”.`,
-			data.map(toHit),
+			found,
 		);
 	}
 

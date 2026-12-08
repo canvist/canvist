@@ -88,33 +88,40 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 <script>
 	import { actionsOf, enhanceLiveSamples } from "../scripts/docs-live.ts";
 
-	// The desktop sidebar scrolls on its own; open it at the page being read,
-	// a third of the way down, without moving the window.
+	/**
+	 * Opens a scrolling nav at the page being read, without moving the window.
+	 * It starts at the page's group label when the page then lands in the top
+	 * two thirds; otherwise at a row a third of the way up. `inset` is what
+	 * covers the top of the scroller (the drawer's sticky header), so the top
+	 * edge always falls in a gap between rows, never through one.
+	 */
+	function openAt(scroller: HTMLElement, here: HTMLElement, inset: number): void {
+		const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+		const at = (node: Element) => node.getBoundingClientRect().top - origin;
+		const view = scroller.clientHeight - inset;
+		const hereTop = at(here) - inset;
+		if (hereTop < view * 0.75) {
+			scroller.scrollTop = 0;
+			return;
+		}
+		const title = here.closest(".docs-nav__group")?.querySelector(".docs-nav__title");
+		let snap: number;
+		if (title && at(here) - at(title) < view * 0.66) {
+			snap = at(title) - inset - 12;
+		} else {
+			const target = hereTop - view / 3;
+			snap = 0;
+			for (const row of scroller.querySelectorAll(".docs-nav a, .docs-nav__title, .docs-nav__fold > summary")) {
+				const top = at(row) - inset - 4;
+				if (top <= target && top > snap) snap = top;
+			}
+		}
+		scroller.scrollTop = Math.max(0, snap);
+	}
+
 	const side = document.querySelector<HTMLElement>(".docs-sidebar");
 	const here = side?.querySelector<HTMLElement>('[aria-current="page"]');
-	if (side && here && side.scrollHeight > side.clientHeight) {
-		const sideTop = side.getBoundingClientRect().top;
-		const offset = here.getBoundingClientRect().top - sideTop;
-		if (offset > side.clientHeight * 0.75) {
-			// Start at the page's group label when the page still lands in the
-			// top two thirds; otherwise at the start of a link a third of the way
-			// up. Either way the top edge falls in a gap, never through a row.
-			const title = here.closest(".docs-nav__group")?.querySelector<HTMLElement>(".docs-nav__title");
-			const titleTop = title ? title.getBoundingClientRect().top - sideTop : undefined;
-			let snap: number;
-			if (titleTop !== undefined && offset - titleTop < side.clientHeight * 0.66) {
-				snap = titleTop - 16;
-			} else {
-				const target = offset - side.clientHeight / 3;
-				snap = 0;
-				for (const row of side.querySelectorAll<HTMLElement>(".docs-nav a")) {
-					const top = row.getBoundingClientRect().top - sideTop;
-					if (top <= target && top > snap) snap = top;
-				}
-			}
-			side.scrollTop = Math.max(0, snap);
-		}
-	}
+	if (side && here && side.scrollHeight > side.clientHeight) openAt(side, here, 0);
 
 	// The small-screen drawer: a modal dialog, so focus and Escape come for free.
 	const menu = document.querySelector<HTMLButtonElement>("[data-docs-menu]");
@@ -141,7 +148,9 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 			}
 			drawer.showModal();
 			menu.setAttribute("aria-expanded", "true");
-			drawer.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" });
+			const current = drawer.querySelector<HTMLElement>('[aria-current="page"]');
+			const head = drawer.querySelector<HTMLElement>(".docs-drawer__head");
+			if (current) openAt(drawer, current, head ? head.offsetHeight + 16 : 0);
 		});
 		drawer.addEventListener("close", () => menu.setAttribute("aria-expanded", "false"));
 		drawer.addEventListener("click", (event) => {

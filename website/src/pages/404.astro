@@ -5,9 +5,8 @@ import Base from "../layouts/Base.astro";
 <Base title="Not found" description="This page doesn’t exist.">
 	<div class="lost">
 		<section class="lost__chip" aria-labelledby="lost-title">
-			<p class="code-label">404 · nothing painted here</p>
 			<h1 id="lost-title" class="lost__title">This swatch is missing from the deck.</h1>
-			<p>The page you were after has moved or never existed.</p>
+			<p class="lost__lede">Nothing is painted here: the page you were after has moved, or never existed (error 404).</p>
 			<div class="lost__actions">
 				<a class="btn" href="/">Back to the start</a>
 				<a class="btn btn--ghost" href="/docs" data-astro-prefetch>Browse the docs</a>
@@ -36,6 +35,13 @@ import Base from "../layouts/Base.astro";
 		line-height: 0.95;
 		letter-spacing: -0.04em;
 		max-width: 16ch;
+	}
+
+	.lost__lede {
+		font-size: var(--t-3);
+		line-height: 1.4;
+		max-width: 36ch;
+		color: var(--text-muted);
 	}
 
 	.lost__actions {

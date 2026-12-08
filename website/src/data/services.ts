@@ -16,7 +16,7 @@ export interface Service {
 	/** What you would run yourself instead. */
 	selfHost: string;
 	/** A short example of using it. */
-	example: { label: string; code: string };
+	example: { label: string; code: string; lang: "ts" | "bash" };
 }
 
 export const services: Service[] = [
@@ -25,11 +25,11 @@ export const services: Service[] = [
 		name: "Sync",
 		tagline: "Real-time collaboration without running a server.",
 		summary:
-			"A managed yrs relay with persistence, auth, presence and webhooks. It speaks the y-websocket and Hocuspocus protocols, so any Yjs client can join.",
+			"A managed relay for canvist’s own CRDT, with persistence, auth, presence and webhooks. Every canvist editor and server, on any platform, joins over canvist’s binary sync protocol.",
 		status: "building",
 		statusText: "Building",
 		does: [
-			"Relays Yjs updates between every peer in a document",
+			"Relays every edit to every peer in a document",
 			"Persists each document between sessions",
 			"Carries presence: carets, selections and who is here",
 			"Authenticates connections and calls your webhooks on change",
@@ -37,14 +37,19 @@ export const services: Service[] = [
 		selfHost:
 			"Run the exact relay binary canvist runs, on your own infrastructure, with the same protocols.",
 		example: {
-			label: "Connect an editor (provisional API)",
-			code: `const sync = await connectSync({
-  url: "wss://sync.canvist.example/v1",
-  document: "notes/launch-plan",
-  token: await getToken(),
-});
+			label: "Connect a browser editor",
+			lang: "ts",
+			code: `import { connect, createEditor } from "@canvist/web/collab";
 
-editor.collaborate(sync);`,
+const token = await fetch("/api/canvist-token").then((r) => r.text());
+const host = document.querySelector("#editor")!;
+const editor = await createEditor(host);
+const connection = connect(editor, {
+  url: "wss://SYNC_HOST/v1/sync",
+  room: "team/notes",
+  params: { token },
+});
+await connection.whenSynced();`,
 		},
 	},
 	{
@@ -62,6 +67,7 @@ editor.collaborate(sync);`,
 		selfHost: "Run the exact conversion binary canvist runs, next to your app.",
 		example: {
 			label: "Markdown to canvist JSON (provisional API)",
+			lang: "bash",
 			code: `curl https://convert.canvist.example/v1/convert \\
   -H "Authorization: Bearer $CANVIST_KEY" \\
   -H "Content-Type: text/markdown" \\
@@ -74,7 +80,7 @@ editor.collaborate(sync);`,
 		name: "History",
 		tagline: "Every version of every document, kept.",
 		summary:
-			"Snapshots, named versions, diffs and restore for documents on Sync. Scrub back through a document's life and bring any moment back.",
+			"Snapshots, named versions, diffs and restore for documents on Sync. Scrub back through a document’s life and bring any moment back.",
 		status: "next",
 		statusText: "Next",
 		does: [
@@ -87,6 +93,7 @@ editor.collaborate(sync);`,
 			"Run the exact binary canvist runs and keep every version on your own storage.",
 		example: {
 			label: "Name and restore a version (provisional API)",
+			lang: "ts",
 			code: `const v = await history.name("notes/launch-plan", "Sent to legal");
 
 // Later:

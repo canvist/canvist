@@ -34,6 +34,8 @@ const RIVE_DEADLINE_MS = 2200;
  */
 const RIVE_MIN_PLAY_MS = 2600;
 const BLINK_LIMIT_MS = 5000;
+/** The canvas's fade out over the still lockup (Hero.astro). */
+const HANDOFF_MS = 240;
 
 type StageState = "waiting" | "rive" | "css" | "static";
 
@@ -109,9 +111,14 @@ export function mountHero(stage: HTMLElement): void {
 				);
 				setTimeout(() => {
 					if (stage.dataset["state"] !== "rive") return;
-					observer.disconnect();
-					rive.cleanup();
-					setState("static");
+					// Only the stage changes: the fan behind the film keeps
+					// following the Rive paint it started with. The canvas fades
+					// out over the still master (Hero.astro), then goes.
+					stage.dataset["state"] = "static";
+					setTimeout(() => {
+						observer.disconnect();
+						rive.cleanup();
+					}, HANDOFF_MS);
 				}, rest);
 				stage.dataset["riveMs"] = String(
 					Math.round(performance.now() - startedAt),
@@ -139,7 +146,7 @@ export function mountHero(stage: HTMLElement): void {
 		document.addEventListener("canvist:theme", () => {
 			observer.disconnect();
 			rive.cleanup();
-			setState("static");
+			stage.dataset["state"] = "static";
 		}, { once: true });
 	};
 

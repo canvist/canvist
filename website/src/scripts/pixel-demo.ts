@@ -82,6 +82,8 @@ export function mountPixelDemo(root: HTMLElement): void {
 	let ghostTimer: number | undefined;
 	let caretTimer: number | undefined;
 	let ghostDone = false;
+	/** How much of `PIXEL_GHOST_TEXT` the ghost has typed. */
+	let ghostTyped = 0;
 	let onScreen = false;
 
 	function format(ms: number): string {
@@ -112,7 +114,19 @@ export function mountPixelDemo(root: HTMLElement): void {
 		ghostTimer = undefined;
 	}
 
+	/**
+	 * Gives the editor to the visitor. A ghost cut off mid-word would leave
+	 * its fragment in the document as real text, so it finishes its sentence
+	 * first, at its own caret, before the visitor's click or key lands.
+	 */
 	function handOver(): void {
+		if (
+			source === "auto" && editor && ghostTimer !== undefined &&
+			ghostTyped < PIXEL_GHOST_TEXT.length
+		) {
+			editor.type(PIXEL_GHOST_TEXT.slice(ghostTyped));
+			ghostTyped = PIXEL_GHOST_TEXT.length;
+		}
 		setSource("you");
 		stopGhost();
 		clearTimeout(caretTimer);
@@ -146,6 +160,7 @@ export function mountPixelDemo(root: HTMLElement): void {
 		const char = PIXEL_GHOST_TEXT[index] ?? "";
 		const startedAt = performance.now();
 		editor.type(char);
+		ghostTyped = index + 1;
 		afterNextPaint((paintedAt) => record(paintedAt - startedAt));
 		const pause = char === " "
 			? 70
@@ -221,6 +236,8 @@ export function mountPixelDemo(root: HTMLElement): void {
 	start.addEventListener("click", takeOver);
 	// Before the editor has loaded, the document is HTML: pressing it loads
 	// the editor. After, the editor handles the press itself.
+	// In the capture phase, so the ghost finishes before the canvas moves
+	// the caret to where the visitor pressed.
 	paper.addEventListener("pointerdown", (event) => {
 		if (!editor) {
 			takeOver();
@@ -234,7 +251,13 @@ export function mountPixelDemo(root: HTMLElement): void {
 			editor.caretToEnd();
 			editor.focus();
 		}
-	});
+	}, { capture: true });
+
+	// Once the document scrolls inside the sheet, its top edge fades instead
+	// of cutting a line in half.
+	element.addEventListener("scroll", () => {
+		paper.toggleAttribute("data-scrolled", element.scrollTop > 1);
+	}, { passive: true });
 
 	// Start the editor when the section is on screen and scrolling has
 	// paused: its start-up is main-thread work that would otherwise drop
