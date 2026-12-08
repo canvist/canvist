@@ -1,4 +1,5 @@
 import type { Element, ElementContent, Root, RootContent } from "hast";
+import { readFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,6 +67,66 @@ function rewriteImage(src: string, sourceFile: string): string {
 		: `/docs/${inDocs}`;
 }
 
+/**
+ * The pixel size of a PNG or WebP inside the book, read from its header, so
+ * the page can reserve the picture's box before it loads (no layout shift).
+ * `undefined` for other formats and for files outside `docs/src`.
+ */
+export function imageSize(
+	file: string,
+): { width: number; height: number } | undefined {
+	let bytes: Uint8Array;
+	try {
+		bytes = readFileSync(file);
+	} catch {
+		return undefined;
+	}
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const ascii = (start: number, length: number) =>
+		String.fromCharCode(...bytes.subarray(start, start + length));
+	if (bytes.length > 24 && ascii(1, 3) === "PNG") {
+		return { width: view.getUint32(16), height: view.getUint32(20) };
+	}
+	if (bytes.length > 30 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") {
+		const chunk = ascii(12, 4);
+		if (chunk === "VP8 ") {
+			return {
+				width: view.getUint16(26, true) & 0x3fff,
+				height: view.getUint16(28, true) & 0x3fff,
+			};
+		}
+		if (chunk === "VP8L") {
+			const bits = view.getUint32(21, true);
+			return {
+				width: (bits & 0x3fff) + 1,
+				height: ((bits >> 14) & 0x3fff) + 1,
+			};
+		}
+		if (chunk === "VP8X") {
+			const u24 = (at: number) =>
+				bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16);
+			return { width: u24(24) + 1, height: u24(27) + 1 };
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Gives a raster picture from the book its size, so its box is reserved
+ * before it loads, and decodes it off the main thread. The first picture
+ * near the top of a page is usually its largest paint, so it loads at high
+ * priority; every other picture waits until it is near the viewport.
+ */
+function sizeImage(element: Element, file: string, first: boolean): void {
+	const size = imageSize(file);
+	if (size === undefined) return;
+	element.properties["width"] = size.width;
+	element.properties["height"] = size.height;
+	element.properties["decoding"] = "async";
+	if (first) element.properties["fetchpriority"] = "high";
+	else element.properties["loading"] = "lazy";
+}
+
 /** Inline HTML in markdown (mdBook pages use it for images) stays a `raw` string node. */
 interface RawNode {
 	type: "raw";
@@ -91,6 +152,9 @@ function rewriteRaw(node: RawNode, sourceFile: string): void {
 		);
 }
 
+/** Per-page state while the tree is walked. */
+const state = { firstImage: false };
+
 function rewriteElement(element: Element, sourceFile: string): void {
 	const attribute = element.tagName === "a"
 		? "href"
@@ -103,6 +167,13 @@ function rewriteElement(element: Element, sourceFile: string): void {
 	element.properties[attribute] = attribute === "href"
 		? rewrite(value, sourceFile)
 		: rewriteImage(value, sourceFile);
+	if (attribute === "src" && !/^[a-z]+:|^\//i.test(value)) {
+		const target = normalize(join(dirname(sourceFile), value));
+		if (target.startsWith(DOCS_SOURCE)) {
+			sizeImage(element, target, state.firstImage);
+			state.firstImage = false;
+		}
+	}
 }
 
 function visit(
@@ -147,6 +218,14 @@ export function rehypeDocsLinks() {
 	return (tree: Root, file: { path?: string }) => {
 		if (file.path === undefined || !rendersInDocs(file.path)) return;
 		if (!file.path.startsWith(DOCS_SOURCE)) dropReadmeHeader(tree);
-		visit(tree, file.path);
+		// Only a picture among the page's first few blocks can be its largest paint.
+		state.firstImage = true;
+		for (const [index, child] of tree.children.entries()) {
+			if (index >= 8) state.firstImage = false;
+			if (isRaw(child)) rewriteRaw(child, file.path);
+			else if (child.type === "element") rewriteElement(child, file.path);
+			visit(child, file.path);
+		}
+		state.firstImage = false;
 	};
 }

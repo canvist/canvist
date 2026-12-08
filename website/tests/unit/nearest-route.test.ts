@@ -1,0 +1,61 @@
+/// <reference lib="dom" />
+import { assertEquals } from "@std/assert";
+import { editDistance, nearestRoute } from "../../src/lib/nearest-route.ts";
+import {
+	nextDistinctPosition,
+	sliderToMads,
+} from "../../src/scripts/pricing.ts";
+
+const routes = [
+	["/", "the home page"],
+	["/pricing", "Pricing"],
+	["/services/sync", "Sync"],
+	["/playground", "the playground"],
+	["/docs", "Introduction"],
+	["/docs/guides/collaboration", "Collaboration"],
+	["/docs/guides/performance", "Performance"],
+	["/docs/quick-start/react", "React"],
+] as const;
+
+Deno.test("editDistance counts single edits", () => {
+	assertEquals(editDistance("colaboration", "collaboration"), 1);
+	assertEquals(editDistance("pricng", "pricing"), 1);
+	assertEquals(editDistance("abc", "abc"), 0);
+});
+
+Deno.test("nearestRoute offers the page a typo meant", () => {
+	assertEquals(
+		nearestRoute("/docs/guides/colaboration", routes)?.[1],
+		"Collaboration",
+	);
+	assertEquals(nearestRoute("/pricng", routes)?.[1], "Pricing");
+	assertEquals(
+		nearestRoute("/docs/collaboration/", routes)?.[1],
+		"Collaboration",
+	);
+	assertEquals(nearestRoute("/plaground", routes)?.[1], "the playground");
+});
+
+Deno.test("nearestRoute offers nothing for a short or distant miss", () => {
+	assertEquals(nearestRoute("/docs/nope", routes), undefined);
+	assertEquals(nearestRoute("/docs/reactor-core", routes), undefined);
+	assertEquals(nearestRoute("/", routes), undefined);
+});
+
+Deno.test("nearestRoute keeps docs misses inside the docs", () => {
+	assertEquals(nearestRoute("/docs/pricing", routes), undefined);
+});
+
+Deno.test("nextDistinctPosition skips steps that name the same count", () => {
+	for (const start of [0, 300, 733, 999]) {
+		const up = nextDistinctPosition(start, 1);
+		if (up !== undefined) {
+			assertEquals(sliderToMads(up) !== sliderToMads(start), true);
+			for (let p = start + 1; p < up; p++) {
+				assertEquals(sliderToMads(p), sliderToMads(start));
+			}
+		}
+	}
+	assertEquals(nextDistinctPosition(1000, 1), undefined);
+	assertEquals(nextDistinctPosition(0, -1), undefined);
+});

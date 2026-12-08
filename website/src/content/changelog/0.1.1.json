@@ -44,7 +44,7 @@
 			"entries": [
 				{
 					"summary": "canvist runs in React Native and Lynx apps",
-					"details_markdown": "##### User impact\n\nApps built with React Native or Lynx can now add canvist’s editor. It is the same native editor as on iOS and Android, so typing, autocorrect, dictation, selection, and screen readers work as people expect, not like a web page squeezed into an app. Both are previews for now: they install from GitHub rather than npm.",
+					"details_markdown": "##### User impact\n\nApps built with [React Native](/docs/quick-start/react-native) or [Lynx](/docs/quick-start/lynx) can now add canvist’s editor. It is the same native editor as on iOS and Android, so typing, autocorrect, dictation, selection, and screen readers work as people expect, not like a web page squeezed into an app. Both are previews for now: they install from GitHub rather than npm.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",
@@ -67,36 +67,8 @@
 					}
 				},
 				{
-					"summary": "See what’s new on the changelog page",
-					"details_markdown": "##### User impact\n\nThe website has a changelog listing new features, fixes and pricing changes on the website and canvist Cloud, newest first. You can find it in the footer.",
-					"change_type": "user_feature",
-					"bump": "minor",
-					"stream": "user",
-					"style": "expanded",
-					"provenance": {
-						"source_path": ".changeset/website-changelog-user.md",
-						"changeset_path": ".changeset/website-changelog-user.md",
-						"change_owner": {
-							"label": "@ifiokjr",
-							"url": "https://github.com/ifiokjr"
-						},
-						"review_request": {
-							"label": "PR #127",
-							"url": "https://github.com/canvist/canvist/pull/127"
-						},
-						"introduced_commit": {
-							"label": "7e3a0ee",
-							"url": "https://github.com/canvist/canvist/commit/7e3a0eecb3a670781c7bbb61382872586e2d7f02"
-						},
-						"last_updated_commit": {
-							"label": "9b4d9b6",
-							"url": "https://github.com/canvist/canvist/commit/9b4d9b666b7c44f9d9b9fa426fbcc37ba9a216ec"
-						}
-					}
-				},
-				{
 					"summary": "Type in the docs’ previews and see who’s editing",
-					"details_markdown": "##### User impact\n\nWhen you run a sample in the docs, the document it makes opens in a real editor you can type in, whichever extensions it uses. In the playground, the Every extension document is editable too, and in the Collaboration example each person’s cursor shows in the other editors with their name, so you can watch someone type.",
+					"details_markdown": "##### User impact\n\nWhen you [run a sample in the docs](/docs#see-it-in-ten-lines), the document it makes opens in a real editor you can type in, whichever extensions it uses. In the [playground](/playground), the Every extension document is editable too, and in the Collaboration example each person’s cursor shows in the other editors with their name, so you can watch someone type.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",
@@ -120,7 +92,7 @@
 				},
 				{
 					"summary": "The canvist website is live",
-					"details_markdown": "##### User impact\n\nYou can now see what canvist is and try the editor in your browser. The pricing page estimates your monthly bill from the number of documents you edit each month. The documentation has built-in search. Every animation respects your reduced-motion setting.",
+					"details_markdown": "##### User impact\n\nYou can now see what canvist is and try the editor in your browser. The [pricing page](/pricing) estimates your monthly bill from the number of documents you edit each month. The documentation has built-in search. Every animation respects your reduced-motion setting.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",
@@ -148,7 +120,7 @@
 				},
 				{
 					"summary": "Try canvist in your browser",
-					"details_markdown": "##### User impact\n\nCode samples in the docs have a Run button: edit them and see what they print and the document they make. The new playground lets you switch any of canvist’s extensions on and off, and runs a collaboration server and several live editors in the same browser tab, with nothing to install.",
+					"details_markdown": "##### User impact\n\nCode samples in the docs have a Run button: edit them and see what they print and the document they make. The new [playground](/playground) lets you switch any of canvist’s extensions on and off, and runs a collaboration server and several live editors in the same browser tab, with nothing to install.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",

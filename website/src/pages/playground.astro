@@ -1,7 +1,7 @@
 ---
 import { extras, starterKit } from "@canvist/headless/full";
 import Base from "../layouts/Base.astro";
-import { DEFAULT_EXAMPLE, EXAMPLES } from "../playground/examples.ts";
+import { DEFAULT_EXAMPLE, EXAMPLES, EXTENSION_COUNT } from "../playground/examples.ts";
 import "../styles/sandbox.css";
 
 /**
@@ -12,11 +12,11 @@ import "../styles/sandbox.css";
  */
 
 const groups = [
-	{ id: "starter-kit", title: "StarterKit", note: "In every editor and engine by default.", extensions: starterKit },
+	{ id: "starter-kit", title: "StarterKit", note: "What createEditor loads when you pass no list.", extensions: starterKit },
 	{ id: "extras", title: "Beyond the StarterKit", note: "In @canvist/headless/full.", extensions: extras },
 ];
 const catalog = { starterKit: starterKit.map((extension) => extension.name), extras: extras.map((extension) => extension.name) };
-const description = "Try canvist in your browser: switch any of its 49 extensions on and off, edit the code, and run collaboration servers in the same tab.";
+const description = `Try canvist in your browser: switch any of its ${EXTENSION_COUNT} extensions on and off, edit the code, and run collaboration servers in the same tab.`;
 ---
 
 <Base title="Playground" description={description} preloadMono>
@@ -43,7 +43,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		</section>
 
 		<div class="pg-work">
-			<!-- 49 switches come before the code in reading order; these skip them. -->
+			<!-- The extension switches come before the code in reading order; these skip them. -->
 			<a class="pg-skip" href="#pg-code-title">Skip to the code</a>
 			<a class="pg-skip" href="#pg-output-title">Skip to the output</a>
 			<!-- On one column the panels stack; this row jumps past them, in the same order. -->
@@ -685,6 +685,44 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		color: var(--text-muted);
 		font: inherit;
 		cursor: pointer;
+	}
+
+	.pg-peers__grid :global(.pg-peer__head[hidden]) {
+		display: none;
+	}
+
+	/* Every peer removed: say so where they were, with the way back. */
+	.pg-peers__grid :global(.pg-peers-empty) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-2) var(--s-3);
+		min-height: 12rem;
+		padding: var(--s-4);
+		border: 1px dashed var(--line-strong);
+		border-radius: var(--r-1);
+		color: var(--text-muted);
+	}
+
+	.pg-peers__grid :global(.pg-peers-empty p) {
+		margin: 0;
+	}
+
+	.pg-peers__grid :global(.pg-peers-empty__run) {
+		min-height: 2.75rem;
+		padding: 0 var(--s-3);
+		border: 1px solid var(--line-strong);
+		border-radius: var(--r-1);
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.pg-peers__grid :global(.pg-peers-empty__run:hover) {
+		color: var(--accent);
 	}
 
 	/* Each peer fits its content, within reason; past that it scrolls inside. */

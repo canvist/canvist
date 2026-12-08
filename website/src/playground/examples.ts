@@ -1,3 +1,4 @@
+import { allExtensions } from "@canvist/core/extras";
 import collaborationClient from "./examples/collaboration/client.ts?raw";
 import collaborationHtml from "./examples/collaboration/index.html?raw";
 import collaborationServer from "./examples/collaboration/server.ts?raw";
@@ -7,6 +8,14 @@ import extensionsServer from "./examples/extensions/server.ts?raw";
 import nodeClient from "./examples/node/client.ts?raw";
 import nodeHtml from "./examples/node/index.html?raw";
 import nodeServer from "./examples/node/server.ts?raw";
+
+/**
+ * How many extensions the playground can switch: the StarterKit and
+ * everything beyond it. Plain data, so the page loads no engine for it.
+ */
+export const EXTENSION_COUNT = new Set(
+	allExtensions.map((extension) => extension.name),
+).size;
 
 /**
  * The playground's starting points. Each runs server code, browser code,
@@ -38,7 +47,7 @@ export const EXAMPLES: readonly PlaygroundExample[] = [
 		id: "extensions",
 		title: "Every extension",
 		summary:
-			"One document using all 49 extensions, built by a server running in this tab, in an editor you can type in.",
+			`One document using all ${EXTENSION_COUNT} extensions, built by a server running in this tab, in an editor you can type in.`,
 		server: extensionsServer,
 		peers: 0,
 	},

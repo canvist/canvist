@@ -328,19 +328,23 @@ export function mountTogether(root: HTMLElement): void {
 				(ctx.measureText(caret.actor.name).width + 10);
 			const right = Math.min(Math.round(x) - 1, width - flagWidth - 2);
 			const leftSide = Math.max(2, Math.round(x) + 1 - flagWidth);
+			// A flag that would run into the room's text inset at the right
+			// edge flips to the caret's left first, so it keeps the same margin
+			// from the border as the text does.
+			const fitsRight = Math.round(x) - 1 + flagWidth <= width - left;
+			const sides = fitsRight
+				? [{ at: right, flipped: false }, { at: leftSide, flipped: true }]
+				: [{ at: leftSide, flipped: true }, { at: right, flipped: false }];
 			let level = 0;
 			let flagLeft = right;
 			let flipped = false;
-			for (;;) {
-				if (!overlaps(right, right + flagWidth, level, y)) {
-					flagLeft = right;
-					flipped = false;
-					break;
-				}
-				if (!overlaps(leftSide, leftSide + flagWidth, level, y)) {
-					flagLeft = leftSide;
-					flipped = true;
-					break;
+			search: for (;;) {
+				for (const side of sides) {
+					if (!overlaps(side.at, side.at + flagWidth, level, y)) {
+						flagLeft = side.at;
+						flipped = side.flipped;
+						break search;
+					}
 				}
 				level += 1;
 			}

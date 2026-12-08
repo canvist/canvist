@@ -11,6 +11,18 @@ import { compareVersionsDescending } from "../lib/changelog.ts";
  */
 const releases = (await getCollection("changelog")).sort((a, b) => compareVersionsDescending(a.data.version, b.data.version));
 
+/**
+ * What people can now do leads, then what changed, then fixes; monochange
+ * orders sections by its own priority, which puts "Changed" first.
+ */
+const SECTION_ORDER = ["New", "Plans and pricing", "Changed", "Fixed"];
+const sectionRank = (title: string) => {
+	const rank = SECTION_ORDER.indexOf(title);
+	return rank === -1 ? SECTION_ORDER.length : rank;
+};
+const ordered = <T extends { title: string }>(sections: readonly T[]) =>
+	[...sections].sort((a, b) => sectionRank(a.title) - sectionRank(b.title));
+
 const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z`));
 ---
@@ -43,7 +55,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 								<time class="release__date" datetime={release.data.date}>{formatDate(release.data.date)}</time>
 							</header>
 							<div class="release__body">
-								{release.data.sections.map((section) => (
+								{ordered(release.data.sections).map((section) => (
 									<section class="release__section" aria-label={`${section.title} in ${release.data.version}`}>
 										<p class="release__section-title">{section.title}</p>
 										<ul class="entries">

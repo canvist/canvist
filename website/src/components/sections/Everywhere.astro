@@ -246,6 +246,17 @@ const doc = {
 		aspect-ratio: 4 / 3;
 	}
 
+	/*
+	 * Stacked, the stage stops at 40rem like the Together room, so the frames
+	 * keep the measure the note was drawn for instead of a tall, half-empty
+	 * window at tablet widths.
+	 */
+	@media (max-width: 64rem) {
+		.stage {
+			max-inline-size: 40rem;
+		}
+	}
+
 	.device {
 		--ratio: 16 / 10;
 		position: absolute;

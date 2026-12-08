@@ -1,7 +1,7 @@
 import { assertEquals } from "@std/assert";
-import type { Root, RootContent, Text } from "hast";
+import type { Element, Root, RootContent, Text } from "hast";
 import { fileURLToPath } from "node:url";
-import { rehypeDocsLinks } from "../../src/lib/rehype-docs-links.ts";
+import { imageSize, rehypeDocsLinks } from "../../src/lib/rehype-docs-links.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -61,4 +61,34 @@ Deno.test("book pages keep a leading centred block", () => {
 	const children = render("docs/src/guides/performance.md", [figure, heading]);
 
 	assertEquals(children, [figure, heading]);
+});
+
+Deno.test("a book image is sized from its file; the first one loads first, later ones lazily", () => {
+	const image = (src: string): RootContent => ({
+		type: "element",
+		tagName: "p",
+		properties: {},
+		children: [{
+			type: "element",
+			tagName: "img",
+			properties: { src, alt: "" },
+			children: [],
+		}],
+	});
+	const [first, second] = render("docs/src/readme.md", [
+		image("images/editor-panel.webp"),
+		image("images/editor-panel.webp"),
+	]) as Element[];
+	const props = (node: Element | undefined) =>
+		(node?.children[0] as Element | undefined)?.properties;
+	assertEquals(props(first)?.["width"], 1238);
+	assertEquals(props(first)?.["height"], 584);
+	assertEquals(props(first)?.["fetchpriority"], "high");
+	assertEquals(props(first)?.["decoding"], "async");
+	assertEquals(props(second)?.["loading"], "lazy");
+	assertEquals(props(second)?.["fetchpriority"], undefined);
+	assertEquals(imageSize(`${REPO_ROOT}docs/src/images/editor-panel.webp`), {
+		width: 1238,
+		height: 584,
+	});
 });

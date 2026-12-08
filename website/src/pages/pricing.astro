@@ -102,11 +102,16 @@ const faqs = [
 								)}
 								<span class="plan__per">/ month</span>
 								{plan.id !== "enterprise" && plan.annual !== undefined && plan.annual > 0 ? (
-									<span class="plan__yearly" data-plan-yearly>
-										{usd.format(plan.annual * 12)} billed yearly
+									<span
+										class="plan__yearly"
+										data-plan-yearly
+										data-monthly-text="Billed monthly"
+										data-annual-text={`${usd.format(plan.annual * 12)} billed yearly`}
+									>
+										Billed monthly
 									</span>
 								) : (
-									<span class="plan__yearly" aria-hidden="true">&nbsp;</span>
+									<span class="plan__yearly">{plan.id === "enterprise" ? "Priced per contract" : "No card needed"}</span>
 								)}
 							</p>
 							<p class="plan__mads code-label">
@@ -391,20 +396,15 @@ const faqs = [
 	}
 
 	/*
-	 * Annual billing's yearly charge, under the monthly figure. The line is
-	 * kept in monthly mode too (hidden), so the toggle never moves the cards,
-	 * and every card's price row is the same height on the shared subgrid.
+	 * How the price is billed, under the monthly figure: "Billed monthly", or
+	 * the yearly charge on annual billing. Every card has the line, so the
+	 * toggle never moves the cards and the price rows match on the subgrid.
 	 */
 	.plan__yearly {
 		grid-column: 1 / -1;
 		font-size: var(--t-small);
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
-		visibility: hidden;
-	}
-
-	.plan__yearly[data-shown] {
-		visibility: visible;
 	}
 
 	.plan__mads {
@@ -594,6 +594,11 @@ const faqs = [
 		.calc__range {
 			appearance: auto;
 		}
+
+		/* The result's Paint fill becomes Canvas, so give it an edge. */
+		.calc__result {
+			border: 1px solid CanvasText;
+		}
 	}
 
 	.calc__number {
@@ -773,6 +778,15 @@ const faqs = [
 	.faq__title {
 		font-size: var(--t-2);
 		letter-spacing: -0.03em;
+		align-self: start;
+	}
+
+	/* Like the calculator's intro: the label stays beside the questions. */
+	@media (min-width: 64.0625rem) {
+		.faq__title {
+			position: sticky;
+			top: var(--s-6);
+		}
 	}
 
 	.faq dl {

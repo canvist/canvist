@@ -36,6 +36,14 @@ const RIVE_MIN_PLAY_MS = 2600;
 const BLINK_LIMIT_MS = 5000;
 /** The canvas's fade out over the still lockup (Hero.astro). */
 const HANDOFF_MS = 280;
+/**
+ * The `Blink` loop in the .riv (website/rive/generate.ts): one second, with
+ * the caret shown for its first 533 ms. The handover starts 60 ms inside a
+ * shown phase, so the 280 ms fade ends while the caret is still lit and the still
+ * master (caret solid, drip landed) takes over an identical frame.
+ */
+const BLINK_PERIOD_MS = 1000;
+const HANDOFF_LEAD_MS = 60;
 
 type StageState = "waiting" | "rive" | "css" | "static";
 
@@ -87,6 +95,8 @@ export function mountHero(stage: HTMLElement): void {
 		RuntimeLoader.setWasmUrl(wasmUrl);
 		if (settled) return;
 
+		let loadedAt = 0;
+		let handoverTimer: ReturnType<typeof setTimeout> | undefined;
 		const rive = new Rive({
 			src: RIVE_SRC,
 			canvas: surface,
@@ -105,24 +115,35 @@ export function mountHero(stage: HTMLElement): void {
 				clearTimeout(deadline);
 				fitSurface();
 				setState("rive");
-				const rest = Math.max(
-					RIVE_MIN_PLAY_MS,
-					BLINK_LIMIT_MS - performance.now(),
+				loadedAt = performance.now();
+				// A fallback in case the state machine never reports `Blink`:
+				// the old fixed rest, which may land on any phase.
+				handoverTimer = setTimeout(
+					handOver,
+					Math.max(RIVE_MIN_PLAY_MS, BLINK_LIMIT_MS - loadedAt) +
+						BLINK_PERIOD_MS,
 				);
-				setTimeout(() => {
-					if (stage.dataset["state"] !== "rive") return;
-					// Only the stage changes: the fan behind the film keeps
-					// following the Rive paint it started with. The canvas fades
-					// out over the still master (Hero.astro), then goes.
-					stage.dataset["state"] = "static";
-					setTimeout(() => {
-						observer.disconnect();
-						rive.cleanup();
-					}, HANDOFF_MS);
-				}, rest);
 				stage.dataset["riveMs"] = String(
 					Math.round(performance.now() - startedAt),
 				);
+			},
+			onStateChange: (event) => {
+				const states = Array.isArray(event.data) ? event.data : [];
+				if (!states.includes("Blink")) return;
+				if (stage.dataset["state"] !== "rive") return;
+				// The paint has landed and the first shown phase starts now.
+				// Hand over on the last shown phase that starts inside the
+				// five-second limit (at least one full blink in), so the swap
+				// never catches the caret mid-blink or the drop mid-fall.
+				const blinkAt = performance.now();
+				const target = Math.max(loadedAt + RIVE_MIN_PLAY_MS, BLINK_LIMIT_MS);
+				const cycles = Math.max(
+					1,
+					Math.floor((target - blinkAt - HANDOFF_LEAD_MS) / BLINK_PERIOD_MS),
+				);
+				const at = blinkAt + cycles * BLINK_PERIOD_MS + HANDOFF_LEAD_MS;
+				clearTimeout(handoverTimer);
+				handoverTimer = setTimeout(handOver, at - performance.now());
 			},
 			onLoadError: () => {
 				if (settled) return;
@@ -131,6 +152,18 @@ export function mountHero(stage: HTMLElement): void {
 				setState("css");
 			},
 		});
+
+		// Only the stage changes: the fan behind the film keeps following the
+		// Rive paint it started with. The canvas fades out over the still
+		// master (Hero.astro), inside one shown phase of the caret, then goes.
+		function handOver(): void {
+			if (stage.dataset["state"] !== "rive") return;
+			stage.dataset["state"] = "static";
+			setTimeout(() => {
+				observer.disconnect();
+				rive.cleanup();
+			}, HANDOFF_MS);
+		}
 
 		trackVisibility(stage, (visible) => {
 			if (stage.dataset["state"] !== "rive") return;

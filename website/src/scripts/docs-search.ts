@@ -177,6 +177,17 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
+		// Frameworks without a page of their own: `@canvist/web` mounts on an element.
+		match: /^(svelte|angular|solid|astro|qwik|preact|lit\b|ember|alpine)/i,
+		hit: {
+			title: "Quick start: Web",
+			section: undefined,
+			url: "/docs/quick-start/web",
+			excerpt:
+				"@canvist/web puts a live editor on any web page: give createEditor an element, from whichever framework renders it.",
+		},
+	},
+	{
 		match: /^(undo|redo)/i,
 		hit: {
 			title: "Extensions",

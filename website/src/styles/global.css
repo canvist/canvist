@@ -171,6 +171,20 @@ pre {
 	}
 }
 
+/*
+ * On touch the press is the feedback: the pill gives a little under the
+ * finger (transform only) instead of the browser's grey tap flash.
+ */
+:where(.btn, button, [role="tab"], summary) {
+	-webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) {
+	.btn:active {
+		transform: scale(0.97);
+	}
+}
+
 .btn--ghost {
 	background: transparent;
 	color: inherit;
@@ -225,9 +239,12 @@ pre {
 	color: var(--chip-fg);
 	border-radius: var(--r-chip);
 	padding: var(--chip-pad);
-	/* Room under the rivet, so it never touches the first line on a narrow chip. */
+	/*
+	 * Room under the rivet: the same 1.5rem of air between the rivet and the
+	 * first line on a phone as on a desktop chip, so the title never crowds it.
+	 */
 	--rivet-inset: max(var(--s-3), calc(var(--chip-pad) * 0.42));
-	padding-top: max(var(--chip-pad), calc(var(--rivet-inset) + var(--rivet) + var(--s-3)));
+	padding-top: max(var(--chip-pad), calc(var(--rivet-inset) + var(--rivet) + var(--s-5)));
 }
 
 /* The rivet hole every swatch on a fan deck is punched with. */

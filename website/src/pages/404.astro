@@ -1,14 +1,34 @@
 ---
 import Base from "../layouts/Base.astro";
+import { services } from "../data/services.ts";
+import { readSummary, SUMMARY_PATH } from "../lib/docs-nav.ts";
+import { repoPath } from "../lib/paths.ts";
+import { docsRoute } from "../lib/rehype-docs-links.ts";
+
+/**
+ * Every page a mistyped address most likely meant, as `[path, title]`: the
+ * site's own pages and the book's table of contents. The script below picks
+ * the nearest one by edit distance, so `/docs/guides/colaboration` offers
+ * Collaboration and `/pricng` offers Pricing.
+ */
+const routes: [string, string][] = [
+	["/", "the home page"],
+	["/pricing", "Pricing"],
+	["/services", "Services"],
+	...services.map((service): [string, string] => [`/services/${service.id}`, service.name]),
+	["/playground", "the playground"],
+	["/changelog", "the changelog"],
+	...[...readSummary(repoPath("docs/src", SUMMARY_PATH))].map(([path, entry]): [string, string] => [docsRoute(path), entry.title]),
+];
 ---
 
 <Base title="Not found" description="This page doesn’t exist.">
 	<div class="deck lost">
-		<section class="lost__chip" aria-labelledby="lost-title">
+		<section class="lost__chip" aria-labelledby="lost-title" data-routes={JSON.stringify(routes)}>
 			<h1 id="lost-title" class="page-title lost__title">This swatch is missing from the deck.</h1>
 			<p class="lost__lede">Nothing is painted here: the page you were after has moved, or never existed (error 404).</p>
 			<div class="lost__actions">
-				<a class="btn" href="/">Back to the start</a>
+				<a class="btn" href="/" data-lost-home>Back to the start</a>
 				<a class="btn btn--ghost" href="/docs#search" data-astro-prefetch data-lost-search>Search the docs</a>
 				<a class="lost__browse" href="/docs" data-astro-prefetch>Browse the docs</a>
 			</div>
@@ -60,12 +80,52 @@ import Base from "../layouts/Base.astro";
 </style>
 
 <script>
-	// A missed docs address is most likely an old page name: search the docs for
-	// it, so the dialog opens with the words already typed.
-	const link = document.querySelector<HTMLAnchorElement>("[data-lost-search]");
-	const match = /^\/docs\/(?:.*\/)?([^/]+)\/?$/.exec(location.pathname);
-	if (link && match?.[1]) {
-		const words = decodeURIComponent(match[1]).replace(/\.html?$/, "").replace(/[-_]+/g, " ").trim();
-		if (words) link.href = `/docs#search=${encodeURIComponent(words)}`;
+	import { nearestRoute } from "../lib/nearest-route.ts";
+
+	// Recovery leads with the likeliest page: a near miss of a real address,
+	// then (for a docs address) the docs search with the old page's words.
+	const chip = document.querySelector<HTMLElement>("[data-routes]");
+	const home = document.querySelector<HTMLAnchorElement>("[data-lost-home]");
+	const search = document.querySelector<HTMLAnchorElement>("[data-lost-search]");
+	const inDocs = /^\/docs(\/|$)/.test(location.pathname);
+
+	if (chip && home && search) {
+		const routes = JSON.parse(chip.dataset["routes"] ?? "[]") as [string, string][];
+		const guess = nearestRoute(location.pathname, routes);
+
+		// A missed docs address is most likely an old page name: search the docs
+		// for it, so the dialog opens with the words already typed.
+		const slug = /^\/docs\/(?:.*\/)?([^/]+)\/?$/.exec(location.pathname)?.[1];
+		if (slug) {
+			const words = decodeURIComponent(slug).replace(/\.html?$/, "").replace(/[-_]+/g, " ").trim();
+			if (words) search.href = `/docs#search=${encodeURIComponent(words)}`;
+		}
+
+		const plain = (link: HTMLAnchorElement) => {
+			link.className = "lost__browse";
+		};
+
+		if (guess) {
+			const [path, title] = guess;
+			const suggestion = document.createElement("a");
+			suggestion.className = "btn";
+			suggestion.href = path;
+			suggestion.textContent = `Go to ${title}`;
+			search.parentElement?.prepend(suggestion);
+			const lede = document.createElement("p");
+			lede.className = "lost__lede";
+			lede.append("Did you mean ");
+			const name = document.createElement("strong");
+			name.textContent = title;
+			lede.append(name, "?");
+			chip.querySelector(".lost__lede")?.after(lede);
+			if (inDocs) search.after(home);
+			else search.remove();
+			plain(home);
+		} else if (inDocs) {
+			search.className = "btn";
+			search.parentElement?.prepend(search);
+			plain(home);
+		}
 	}
 </script>

@@ -4,7 +4,7 @@ import { services } from "../../data/services.ts";
 
 <section class="chip free" data-chip="6" id="free" aria-labelledby="free-title" data-settle>
 	<div class="chip-inner free__inner">
-		<div class="free__copy">
+		<div class="free__copy split">
 			<h2 id="free-title" class="section-title"><span class="free__lead">Free forever.</span> Pay only to run the servers.</h2>
 			<p class="lede chip-muted">
 				The editor, its server and every binding are public domain. canvist Cloud runs the servers for you, or you can run the same binary yourself.
@@ -48,9 +48,13 @@ import { services } from "../../data/services.ts";
 		gap: var(--s-7);
 	}
 
+	/*
+	 * Title and lede share the deck's 5:7 split, like the pricing promise:
+	 * the title holds the left column and the lede settles to its foot, so
+	 * the chip has no empty quadrant on wide screens.
+	 */
 	.free__copy {
-		display: grid;
-		gap: var(--s-5);
+		align-items: end;
 	}
 
 	/*
@@ -58,15 +62,25 @@ import { services } from "../../data/services.ts";
 	 * 72 px step: the promise reads as a statement, not a shout.
 	 */
 	.free__copy .section-title {
-		max-width: 18ch;
+		max-width: 11ch;
 		font-size: min(var(--t-1), 4.5rem);
 	}
 
+	@media (max-width: 64rem) {
+		.free__copy {
+			row-gap: var(--s-5);
+		}
+
+		.free__copy .section-title {
+			max-width: 18ch;
+		}
+	}
+
 	/*
-	 * On desktop "Free forever." takes its own line, so the break falls where
-	 * the meaning does. Phones keep their natural, balanced breaks.
+	 * From tablets up "Free forever." takes its own line, so the break falls
+	 * where the meaning does. Phones keep their natural, balanced breaks.
 	 */
-	@media (min-width: 48.0625rem) {
+	@media (min-width: 40.0625rem) {
 		.free__lead {
 			display: block;
 		}

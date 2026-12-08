@@ -1,5 +1,9 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
-import { enhanceDocsHtml } from "../../src/components/docs/enhance-html.ts";
+import {
+	breakAtSeparators,
+	enhanceDocsHtml,
+	LONG_KEY,
+} from "../../src/components/docs/enhance-html.ts";
 
 Deno.test("short inline code stays whole, long inline code still wraps", () => {
 	const html = enhanceDocsHtml(
@@ -83,7 +87,20 @@ Deno.test("footnote markers link to their notes, and say 'note' to screen reader
 	);
 	assertStringIncludes(
 		html,
-		'p95<sup><a class="docs-note-ref" href="#note-4"><span class="visually-hidden"> note </span>4</a></sup>',
+		'p95<sup id="ref-4"><a class="docs-note-ref" href="#note-4"><span class="visually-hidden"> note </span>4</a></sup>',
+	);
+	// A referenced note links back to its marker; one never referenced has nowhere to go.
+	assertStringIncludes(
+		html,
+		'<sup class="docs-note-num" id="note-1"><a class="docs-note-back" href="#ref-1">',
+	);
+	assertStringIncludes(
+		html,
+		'<span class="visually-hidden">, back to reference</span>',
+	);
+	assertStringIncludes(
+		html,
+		'<sup class="docs-note-num" id="note-2"><span class="visually-hidden">Note </span>2</sup>',
 	);
 	assertStringIncludes(html, 'href="#note-1"');
 	assertStringIncludes(html, 'id="note-1"');
@@ -99,4 +116,42 @@ Deno.test("a 'Custom' or dash cell doesn't stop a column of numbers aligning", (
 			"<tr><td>Scale</td><td>150,000</td></tr><tr><td>Enterprise</td><td>Custom</td></tr></tbody></table>",
 	);
 	assertStringIncludes(html, "docs-num");
+});
+
+Deno.test("long inline code may break after a slash or underscore, never before trailing punctuation", () => {
+	const html = enhanceDocsHtml(
+		"<p>See <code>packages/canvist_core/src/long_module_name.rs</code>.</p>",
+	);
+	assertStringIncludes(
+		html,
+		"<code>packages/<wbr>canvist_<wbr>core/<wbr>src/<wbr>long_<wbr>module_<wbr>name.rs</code>.",
+	);
+	// Markup inside the code is left as it is; a trailing separator gets no break.
+	assertEquals(
+		breakAtSeparators('<span class="a_b">x/y</span>/'),
+		'<span class="a_b">x/<wbr>y</span>/',
+	);
+});
+
+Deno.test("a hyphenated word in the page title never breaks at its hyphen", () => {
+	const html = enhanceDocsHtml(
+		"<h1>Quick start: Server-side rendering</h1><h2>Server-side again</h2>",
+	);
+	assertStringIncludes(
+		html,
+		'<span class="docs-nw">Server-side</span> rendering</h1>',
+	);
+	assertStringIncludes(html, "<h2>Server-side again</h2>");
+});
+
+Deno.test("a table whose first column holds long keys is marked for phones", () => {
+	const long = "x".repeat(LONG_KEY);
+	const marked = enhanceDocsHtml(
+		`<table><tbody><tr><td><code>${long}</code></td><td>A</td></tr></tbody></table>`,
+	);
+	assertStringIncludes(marked, 'class="docs-table docs-table--long-key"');
+	const plain = enhanceDocsHtml(
+		"<table><tbody><tr><td>Short</td><td>A</td></tr></tbody></table>",
+	);
+	assertEquals(plain.includes("docs-table--long-key"), false);
 });

@@ -95,6 +95,24 @@ function alignNumbers(table: string): string {
 	});
 }
 
+/**
+ * A first column this long ("Apply one keystroke in a 100,000-block
+ * document") would squeeze into a tall, narrow stack on a phone, so its
+ * table keeps the column readable and scrolls instead. Short keys ("Hobby")
+ * let the table fit.
+ */
+export const LONG_KEY = 22;
+
+/** The longest first cell of any row, in visible characters. */
+function longestKey(table: string): number {
+	let longest = 0;
+	for (const [, row] of table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
+		const first = /<t[hd](?:\s[^>]*)?>([\s\S]*?)<\/t[hd]>/.exec(row ?? "");
+		longest = Math.max(longest, cellText(first?.[1] ?? "").length);
+	}
+	return longest;
+}
+
 /** Wide tables scroll inside their own focusable region, never the page. */
 function wrapTables(html: string): string {
 	// Each region is named for the section it sits in, so a list of regions
@@ -114,7 +132,10 @@ function wrapTables(html: string): string {
 			const count = (seen.get(base) ?? 0) + 1;
 			seen.set(base, count);
 			const label = count === 1 ? base : `${base} (${count})`;
-			return `<div class="docs-table" role="region" aria-label="${label}" tabindex="0">${
+			const classes = longestKey(table) >= LONG_KEY
+				? "docs-table docs-table--long-key"
+				: "docs-table";
+			return `<div class="${classes}" role="region" aria-label="${label}" tabindex="0">${
 				alignNumbers(table)
 			}</div>`;
 		},
@@ -168,6 +189,26 @@ function frameCode(html: string): string {
 	);
 }
 
+/**
+ * A title never breaks at a hyphen ("Server-" / "side rendering"): each
+ * hyphenated word in the h1 is kept whole. (The subset fonts have no
+ * non-breaking hyphen, so the word is wrapped instead.)
+ */
+function keepTitleCompoundsWhole(html: string): string {
+	return html.replace(
+		/<h1(\s[^>]*)?>([\s\S]*?)<\/h1>/,
+		(_match, attributes: string | undefined, inner: string) => {
+			const kept = inner.split(/(<[^>]*>)/).map((part) =>
+				part.startsWith("<") ? part : part.replace(
+					/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+/gu,
+					(word) => `<span class="docs-nw">${word}</span>`,
+				)
+			).join("");
+			return `<h1${attributes ?? ""}>${kept}</h1>`;
+		},
+	);
+}
+
 /** A page's own title outranks any heading or word inside another page. */
 function weightTitle(html: string): string {
 	return html.replace(/<h1(?=[\s>])/, '<h1 data-pagefind-weight="10"');
@@ -209,10 +250,22 @@ function keepShortCodeWhole(html: string): string {
 	return html.split(/(<pre[\s\S]*?<\/pre>)/).map((part) =>
 		part.startsWith("<pre")
 			? part
-			: part.replace(/<code>([\s\S]*?)<\/code>/g, (match, inner: string) =>
+			: part.replace(/<code>([\s\S]*?)<\/code>/g, (_match, inner: string) =>
 				visibleLength(inner) <= SHORT_CODE
 					? `<code class="docs-nw">${inner}</code>`
-					: match)
+					: `<code>${breakAtSeparators(inner)}</code>`)
+	).join("");
+}
+
+/**
+ * Long inline code (a path, a long identifier) may break after a `/` or a
+ * `_`, so a phone breaks it between its parts rather than at any letter, and
+ * the last part keeps the punctuation after it ("…_bg.wasm." never leaves
+ * its full stop alone on a line). Only text is touched, never markup.
+ */
+export function breakAtSeparators(inner: string): string {
+	return inner.split(/(<[^>]*>)/).map((part) =>
+		part.startsWith("<") ? part : part.replace(/([/_])(?=[^\s/_])/g, "$1<wbr>")
 	).join("");
 }
 
@@ -280,13 +333,19 @@ function footnote(
 	isNote: boolean,
 	notes: Set<string>,
 	placed: Set<string>,
+	referenced: Set<string>,
 ): string {
 	if (isNote && !placed.has(number)) {
 		placed.add(number);
-		return `<sup class="docs-note-num" id="note-${number}"><span class="visually-hidden">Note </span>${number}</sup>`;
+		// The note's number leads back to where it was first cited.
+		return referenced.has(number)
+			? `<sup class="docs-note-num" id="note-${number}"><a class="docs-note-back" href="#ref-${number}"><span class="visually-hidden">Note </span>${number}<span aria-hidden="true">↑</span><span class="visually-hidden">, back to reference</span></a></sup>`
+			: `<sup class="docs-note-num" id="note-${number}"><span class="visually-hidden">Note </span>${number}</sup>`;
 	}
 	if (!isNote && notes.has(number)) {
-		return `<sup><a class="docs-note-ref" href="#note-${number}"><span class="visually-hidden"> note </span>${number}</a></sup>`;
+		const id = referenced.has(number) ? "" : ` id="ref-${number}"`;
+		referenced.add(number);
+		return `<sup${id}><a class="docs-note-ref" href="#note-${number}"><span class="visually-hidden"> note </span>${number}</a></sup>`;
 	}
 	return `<sup>${number}</sup>`;
 }
@@ -297,6 +356,7 @@ function typesetText(
 	inNote: boolean,
 	notes: Set<string>,
 	placed: Set<string>,
+	referenced: Set<string>,
 ): string {
 	return drawGlyphs(
 		text
@@ -309,7 +369,13 @@ function typesetText(
 					const before = whole.slice(0, offset);
 					const opensNote = inNote &&
 						(/^\s*$/.test(before) || /\.\s*$/.test(before));
-					return footnote(superscriptNumber(digits), opensNote, notes, placed);
+					return footnote(
+						superscriptNumber(digits),
+						opensNote,
+						notes,
+						placed,
+						referenced,
+					);
 				},
 			),
 	);
@@ -324,6 +390,7 @@ function typesetText(
 export function typeset(html: string): string {
 	const notes = noteNumbers(html);
 	const placed = new Set<string>();
+	const referenced = new Set<string>();
 	let block = 0;
 	let code = 0;
 	let paragraph = false;
@@ -347,7 +414,7 @@ export function typeset(html: string): string {
 			inNote = /^\s*[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(part);
 			paragraph = false;
 		}
-		return typesetText(part, inNote, notes, placed);
+		return typesetText(part, inNote, notes, placed, referenced);
 	}).join("");
 }
 
@@ -355,10 +422,11 @@ export function enhanceDocsHtml(html: string): string {
 	return frameCode(
 		wrapTables(
 			keepShortCodeWhole(
-				typeset(weightTitle(nameBrandTitle(html))).replace(
-					HEADING,
-					anchorHeading,
-				),
+				typeset(weightTitle(keepTitleCompoundsWhole(nameBrandTitle(html))))
+					.replace(
+						HEADING,
+						anchorHeading,
+					),
 			),
 		),
 	);

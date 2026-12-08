@@ -120,6 +120,18 @@ const githubMark =
 		list-style: none;
 	}
 
+	/* Every row as tall as the tallest, so the stack keeps one rhythm. */
+	@media (min-width: 56rem) {
+		.list {
+			grid-auto-rows: 1fr;
+		}
+
+		.list > li,
+		.list a {
+			height: 100%;
+		}
+	}
+
 	/*
 	 * On the shared 5:7 split, so every tagline starts on the same line as the
 	 * second column of every other page; the status and an arrow end the row.

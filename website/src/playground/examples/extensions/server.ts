@@ -33,8 +33,9 @@ Switch an extension off and its syntax arrives as **plain text**: ==highlights==
 `,
 );
 
-const commands = engine.extensions.flatMap((extension) => extension.commands);
+// The engine adds a few of its own (doc, paragraph, keymaps); these are the switchable ones.
+const commands = allExtensions.flatMap((extension) => extension.commands);
 console.log(
-	`${engine.extensions.length} extensions bring ${commands.length} commands.`,
+	`${allExtensions.length} extensions bring ${commands.length} commands.`,
 );
 console.log(doc.export("markdown").split("\n")[0]);

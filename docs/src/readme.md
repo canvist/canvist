@@ -5,7 +5,7 @@
 
 **canvist is a rich-text editor you build from plugins.** Start with plain paragraphs. Add bold, then headings, lists, links, and live collaboration. Stop wherever your app needs to stop, or keep going until you have your own Google Docs.
 
-![A canvist document with a heading, formatted text, a bullet list, a quote, a task, and a code block](images/editor-panel.png)
+![A canvist document with a heading, formatted text, a bullet list, a quote, a task, and a code block](images/editor-panel.webp)
 
 ## Why canvist
 

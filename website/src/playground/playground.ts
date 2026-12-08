@@ -171,6 +171,9 @@ export function mountPlayground(root: HTMLElement): void {
 	let preview: DocumentPreview | undefined;
 	let previewLoading: Promise<DocumentPreview> | undefined;
 	let previewEditable = false;
+	/** The last successful run's status, before the peer count. */
+	let statusBase: string | undefined;
+	let emptyPeers: HTMLElement | undefined;
 	const sandbox = new Sandbox(onEvent, { fitFrames: true });
 
 	function ensurePreview(): Promise<DocumentPreview> {
@@ -375,6 +378,8 @@ export function mountPlayground(root: HTMLElement): void {
 			element.remove();
 		}
 		peers = [];
+		emptyPeers?.remove();
+		statusBase = undefined;
 		setState("running", "Running…");
 		const started = performance.now();
 		const waits: Promise<void>[] = [];
@@ -418,10 +423,8 @@ export function mountPlayground(root: HTMLElement): void {
 					result.ports.map((port) => `localhost:${port}`).join(", ")
 				}`
 				: "";
-			const peerText = peers.length > 0
-				? ` · ${peers.length} ${peers.length === 1 ? "peer" : "peers"}`
-				: "";
-			setState("ok", `Ran in ${elapsed} ms${listening}${peerText}`);
+			statusBase = `Ran in ${elapsed} ms${listening}`;
+			setState("ok", `${statusBase}${peerSuffix()}`);
 		}
 		return snapshot();
 	}
@@ -431,6 +434,7 @@ export function mountPlayground(root: HTMLElement): void {
 		if (client === undefined) {
 			throw new Error("This example has no browser code");
 		}
+		emptyPeers?.remove();
 		const index = peers.length;
 		const label = `peer ${index + 1}`;
 		const color = PEER_COLORS[index % PEER_COLORS.length] ?? PEER_COLORS[0]!;
@@ -446,6 +450,8 @@ export function mountPlayground(root: HTMLElement): void {
 		remove.textContent = "Remove";
 		remove.setAttribute("aria-label", `Remove peer ${index + 1}`);
 		head.append(name, remove);
+		// One page with no server to share has no peers to tell apart or remove.
+		head.hidden = file("server.ts") === undefined;
 		element.append(head);
 		peersGrid.append(element);
 		const htmlFile = file("index.html");
@@ -463,8 +469,37 @@ export function mountPlayground(root: HTMLElement): void {
 			element.remove();
 			peers = peers.filter((candidate) => candidate !== entry);
 			updatePeerButton();
+			if (peers.length === 0) showEmptyPeers();
+			if (statusBase !== undefined && root.dataset["state"] === "ok") {
+				setState("ok", `${statusBase}${peerSuffix()}`);
+			}
 		});
 		return peer;
+	}
+
+	function peerSuffix(): string {
+		if (peers.length > 0) {
+			return ` · ${peers.length} ${peers.length === 1 ? "peer" : "peers"}`;
+		}
+		// Only an example with browser code can be down to none.
+		return file("client.ts") === undefined ? "" : " · no peers";
+	}
+
+	/** With every peer removed, the grid says so and offers the way back. */
+	function showEmptyPeers(): void {
+		if (emptyPeers === undefined) {
+			emptyPeers = document.createElement("div");
+			emptyPeers.className = "pg-peers-empty";
+			const text = document.createElement("p");
+			text.textContent = "No peers running. Add one, or run the example again.";
+			const again = document.createElement("button");
+			again.type = "button";
+			again.className = "pg-peers-empty__run";
+			again.textContent = "Run again";
+			again.addEventListener("click", () => void run());
+			emptyPeers.append(text, again);
+		}
+		peersGrid.append(emptyPeers);
 	}
 
 	/** Peers share what a server keeps; without one, another peer is the same page again. */

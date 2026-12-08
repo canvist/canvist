@@ -68,10 +68,12 @@ const toggles = editor.extensions
 		queries.has(`is${command.name.slice("toggle".length)}`)
 	)
 	.map((command) => {
-		const label = command.name.slice("toggle".length);
+		const name = command.name.slice("toggle".length);
+		// "BulletList" reads "Bullet list" on the button.
+		const words = name.replace(/(?<=[a-z\d])(?=[A-Z])/g, " ").toLowerCase();
 		const button = document.createElement("button");
 		button.type = "button";
-		button.textContent = label;
+		button.textContent = words.charAt(0).toUpperCase() + words.slice(1);
 		button.addEventListener("click", () => {
 			editor.run(command.name);
 			editor.focus();
@@ -79,7 +81,7 @@ const toggles = editor.extensions
 		return {
 			button,
 			command: command.name,
-			query: queries.has(`is${label}`) ? `is${label}` : undefined,
+			query: queries.has(`is${name}`) ? `is${name}` : undefined,
 			disabled: false,
 			pressed: "",
 		};

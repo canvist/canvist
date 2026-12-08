@@ -100,6 +100,22 @@ html:has(.docs) {
 
 .docs-menu {
 	display: none;
+	min-width: 0;
+}
+
+/* "Menu · Core concepts": the section, set apart and muted, trimmed if long. */
+.docs-menu__section {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-weight: 500;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.docs-menu__section::before {
+	content: "·";
+	margin-inline-end: var(--s-2);
 }
 
 /* Bar icons grow with the text beside them. */
@@ -329,6 +345,11 @@ html:not(.docs-js) .docs-search-open {
 	white-space: nowrap;
 }
 
+/* A hyphenated word in the page title ("Server-side") moves to the next line whole. */
+.docs-article h1 .docs-nw {
+	white-space: nowrap;
+}
+
 /*
  * Code, tables and live samples are wider than prose, so they scroll less;
  * they grow out of both edges by the same amount, so the column stays one
@@ -480,10 +501,24 @@ html:not(.docs-js) .docs-search-open {
 	border-radius: var(--r-2);
 }
 
-/* A picture on its own line is framed like a code block, edge for edge. */
+/*
+ * A picture on its own line is framed like a code block, edge for edge. Its
+ * width and height come from the build, so the box is held before it loads.
+ */
 .docs-article p > img:only-child {
 	width: 100%;
 	border: 1px solid var(--line);
+}
+
+/* Product shots are light; dim them a touch on a dark page, as the hero film is. */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) .docs-article p > img:only-child {
+		filter: brightness(0.92);
+	}
+}
+
+:root[data-theme="dark"] .docs-article p > img:only-child {
+	filter: brightness(0.92);
 }
 
 /*
@@ -519,11 +554,18 @@ html:not(.docs-js) .docs-search-open {
 	mask: var(--glyph) center / 100% 100% no-repeat;
 }
 
-/* High contrast forces backgrounds to Canvas; draw the shape in CanvasText. */
+/*
+ * High contrast forces backgrounds to Canvas; draw the shape in CanvasText,
+ * or LinkText inside a link, so it matches the words around it.
+ */
 @media (forced-colors: active) {
 	.docs-glyph {
 		forced-color-adjust: none;
 		background: CanvasText;
+	}
+
+	a .docs-glyph {
+		background: LinkText;
 	}
 }
 
@@ -582,23 +624,44 @@ html:not(.docs-js) .docs-search-open {
 	font-variant-numeric: tabular-nums;
 }
 
-/* A marker links to its note; the padding gives it a 24 px target. */
-.docs-note-ref {
+/*
+ * A marker links to its note. Its own line box (line-height 1) plus padding
+ * gives a 24 px tall target, and the negative margin hands that space back,
+ * so the line keeps its spacing. The numeral sits tight against its word.
+ */
+:is(.docs-note-ref, .docs-note-back) {
 	/* Holds its hidden "note" label, so a ref in a scrolling table cannot widen the page. */
 	position: relative;
 	display: inline-block;
 	min-width: 1.5em;
-	padding: 0.6em 0.15em;
-	margin: -0.6em 0;
+	padding: 0.45rem 0.15em 0.45rem 0.05em;
+	margin: -0.45rem -0.05em -0.45rem 0;
+	line-height: 1;
 	color: var(--accent);
 	font-weight: 650;
-	text-align: center;
+	text-align: start;
 	text-decoration: none;
 	border-radius: var(--r-1);
 }
 
+/* The tap target reaches 24px square around the digit, without moving a line or a word. */
+.docs-note-ref::after {
+	content: "";
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-start: 50%;
+	width: 1.5rem;
+	height: 1.5rem;
+	translate: -50% -50%;
+}
+
+/* A note's number leads back to its first citation: "4↑". */
+.docs-note-back .docs-glyph {
+	margin-inline-start: 0.1em;
+}
+
 @media (hover: hover) and (pointer: fine) {
-	.docs-note-ref:hover {
+	:is(.docs-note-ref, .docs-note-back):hover {
 		text-decoration: underline;
 	}
 }
@@ -934,12 +997,13 @@ html:not(.docs-js) .docs-search-open {
 }
 
 /*
- * On a phone a three-column table would squeeze its first column into
- * six-line cells; it keeps a readable width and the table scrolls instead,
- * as code blocks do.
+ * On a phone a table with long row names ("Apply one keystroke in a
+ * 100,000-block document") would squeeze them into six-line cells; that
+ * column keeps a readable width and the table scrolls instead, as code
+ * blocks do. Tables with short keys ("Hobby") fit as they are.
  */
 @media (max-width: 40rem) {
-	.docs-table :is(th, td):first-child {
+	.docs-table--long-key :is(th, td):first-child {
 		min-width: 12rem;
 	}
 }
@@ -1367,6 +1431,13 @@ html:not(.docs-js) .docs-search-open {
 	.docs-search__hit[aria-selected="true"] mark {
 		outline: 1px solid HighlightText;
 	}
+
+	/* A matched word: the system's opaque Mark colours, not the 18% tint. */
+	.docs-search__hit:not([aria-selected="true"]) mark {
+		forced-color-adjust: none;
+		background-color: Mark;
+		color: MarkText;
+	}
 }
 
 .docs-search__status {
@@ -1492,6 +1563,8 @@ html:not(.docs-js) .docs-search-open {
 .docs-article .brand-title img {
 	width: min(100%, 18rem);
 	height: auto;
+	/* The lockup's "c" starts 2.1% into its box; pull it onto the prose edge. */
+	translate: -2.1% 0;
 }
 
 .docs-article .brand-dark {

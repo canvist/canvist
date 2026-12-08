@@ -17,6 +17,26 @@ export function sliderToMads(position: number): number {
 	return Math.round(raw / magnitude) * magnitude;
 }
 
+/**
+ * The nearest slider position after `position`, in `direction` (1 or -1),
+ * whose rounded count differs from the count at `position`. `undefined` at
+ * either end.
+ */
+export function nextDistinctPosition(
+	position: number,
+	direction: 1 | -1,
+): number | undefined {
+	const current = sliderToMads(position);
+	for (
+		let next = position + direction;
+		next >= 0 && next <= SLIDER_MAX;
+		next += direction
+	) {
+		if (sliderToMads(next) !== current) return next;
+	}
+	return undefined;
+}
+
 export function madsToSlider(mads: number): number {
 	if (mads <= 1) return 0;
 	return Math.min(
@@ -249,13 +269,32 @@ export function mountPricing(scope: ParentNode): void {
 		for (
 			const yearly of scope.querySelectorAll<HTMLElement>("[data-plan-yearly]")
 		) {
-			yearly.toggleAttribute("data-shown", next === "annual");
+			const text = next === "annual"
+				? yearly.dataset["annualText"]
+				: yearly.dataset["monthlyText"];
+			if (text !== undefined) yearly.textContent = text;
 		}
 		render();
 	}
 
 	range.value = String(madsToSlider(mads));
 	describeRange();
+	// The slider has 1,000 steps but rounds to two significant figures, so
+	// neighbouring steps can name the same count. An arrow key moves to the
+	// next step that names a different one, so every press says something new.
+	range.addEventListener("keydown", (event) => {
+		const direction = event.key === "ArrowRight" || event.key === "ArrowUp"
+			? 1
+			: event.key === "ArrowLeft" || event.key === "ArrowDown"
+			? -1
+			: 0;
+		if (direction === 0) return;
+		const next = nextDistinctPosition(Number(range.value), direction);
+		if (next === undefined) return;
+		event.preventDefault();
+		range.value = String(next);
+		range.dispatchEvent(new Event("input", { bubbles: true }));
+	});
 	range.addEventListener("input", () => {
 		mads = sliderToMads(Number(range.value));
 		number.value = count.format(mads);
