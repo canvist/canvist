@@ -69,3 +69,14 @@ Deno.test("nextDistinctPosition skips steps that name the same count", () => {
 	assertEquals(nextDistinctPosition(1000, 1), undefined);
 	assertEquals(nextDistinctPosition(0, -1), undefined);
 });
+
+Deno.test("nearestRoute sends /docs/api to the editor's API docs, not the Cloud API", () => {
+	const docs = [
+		["/docs/cloud/api", "the canvist Cloud API reference"],
+		["/docs/reference", "API docs and changelog"],
+	] as const;
+	assertEquals(nearestRoute("/docs/api", docs)?.[0], "/docs/reference");
+	assertEquals(nearestRoute("/docs/API/", docs)?.[0], "/docs/reference");
+	// Without the editor's page, the near miss still stands.
+	assertEquals(nearestRoute("/docs/api", [docs[0]])?.[0], "/docs/cloud/api");
+});

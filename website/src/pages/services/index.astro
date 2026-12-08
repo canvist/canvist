@@ -11,7 +11,7 @@ const githubMark =
 
 <Base
 	title="Services"
-	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable with the exact binary canvist deploys."
+	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable from the same source canvist deploys."
 	preloadMono
 >
 	<div class="deck services-page">
@@ -181,8 +181,9 @@ const githubMark =
 	.list__name {
 		font-size: var(--t-2);
 		line-height: 1;
-		font-weight: 780;
-		letter-spacing: -0.035em;
+		/* Every 48px name-level heading shares one weight (tokens.css). */
+		font-weight: var(--w-heading, 750);
+		letter-spacing: -0.03em;
 	}
 
 	.list__tagline {

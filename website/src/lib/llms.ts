@@ -21,7 +21,7 @@ import { docsRoute } from "./rehype-docs-links.ts";
  */
 
 const SUMMARY_LINE =
-	"canvist is a rich-text editor you build from plugins. A Rust core paints every pixel to a canvas, the same engine runs in the browser (with React and Vue), in React Native, Flutter, iOS, Android, desktop, and Lynx apps, and on servers (TypeScript, Rust, Dart), documents collaborate through canvist's own CRDT (`canvist_crdt`) over the binary `canvist-sync` v1 protocol, and typed APIs make calling an unregistered extension a compile error.";
+	"canvist is a rich-text editor you build from extensions. A Rust core paints every pixel to a canvas, the same engine runs in the browser (with React and Vue), in React Native, Flutter, iOS, Android, desktop, and Lynx apps, and on servers (TypeScript, Rust, Dart), documents collaborate through canvist's own CRDT (`canvist_crdt`) over the binary `canvist-sync` v1 protocol, and typed APIs make calling an unregistered extension a compile error.";
 
 const NOTES = [
 	"Every canvist package is published at 0.2.2: npm (`@canvist/*`), crates.io (`canvist`, `canvist_desktop`), pub.dev (`canvist`, `canvist_flutter`), Maven Central (`io.github.ifiokjr:canvist-android`), and Swift Package Manager (`github.com/canvist/canvist-swift`). Install from the registry, as each quick start shows. Until 1.0, a minor release can change APIs.",

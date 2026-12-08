@@ -106,7 +106,7 @@ const columns = [
 		margin-bottom: var(--s-2);
 		color: var(--text);
 		font-size: var(--t-small);
-		font-weight: 650;
+		font-weight: var(--w-strong);
 		letter-spacing: 0;
 	}
 
@@ -141,6 +141,25 @@ const columns = [
 
 		.site-footer__links {
 			max-width: 32rem;
+		}
+	}
+
+	/*
+	 * The landing's beats hold two columns down to 56 rem (`.split--late`), so
+	 * its footer does too: the landing changes shape once, at the hero's point.
+	 */
+	@media (56rem < width <= 64rem) {
+		:global(main:has(.split--late) + .site-footer) .site-footer__inner {
+			grid-template-columns: var(--chip-pad) minmax(0, 5fr) var(--s-8) minmax(0, 7fr) var(--chip-pad);
+		}
+
+		:global(main:has(.split--late) + .site-footer) .site-footer__brand {
+			grid-column: 1 / 3;
+		}
+
+		:global(main:has(.split--late) + .site-footer) .site-footer__links {
+			grid-column: 4;
+			max-width: none;
 		}
 	}
 </style>

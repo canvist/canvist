@@ -39,7 +39,7 @@ export const services: Service[] = [
 			"Authenticates connections and calls your webhooks on change",
 		],
 		selfHost:
-			"Run the exact relay binary canvist runs, on your own infrastructure, with the same protocols.",
+			"Build the relay from the same source and Dockerfile canvist deploys, and run it on your own infrastructure with the same protocols.",
 		example: {
 			label: "Connect a browser editor",
 			lang: "ts",
@@ -69,7 +69,8 @@ await connection.whenSynced();`,
 			"Converts JSON, Markdown, HTML and plain text in any direction",
 			"DOCX and PDF are planned",
 		],
-		selfHost: "Run the exact conversion binary canvist runs, next to your app.",
+		selfHost:
+			"Build the same server from the same source and Dockerfile canvist deploys, and run it next to your app.",
 		example: {
 			label: "Markdown to canvist JSON",
 			lang: "bash",
@@ -93,7 +94,7 @@ await connection.whenSynced();`,
 			"Restores any version",
 		],
 		selfHost:
-			"Run the exact binary canvist runs and keep every version on your own storage.",
+			"Build the same server from the source canvist deploys and keep every version on your own storage.",
 		example: {
 			label: "Name and restore a version (provisional API)",
 			lang: "ts",

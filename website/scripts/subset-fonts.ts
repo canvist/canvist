@@ -22,10 +22,10 @@ const CHARACTERS = ASCII + EXTRA;
  * Symbols the docs show in code (the typography extension's input rules),
  * so a table of them doesn't fall back to another mono font. Like the box
  * drawing they live in their own file, which only a page that sets them in
- * code downloads (and preloads). ≠ and ℠ aren't in Geist Mono; the docs
- * draw ≠ with CSS.
+ * code downloads (and preloads). ≠ ℠ → ⌘ ⇧ ⌥ ⌃ aren't in Geist Mono; the
+ * docs draw them with CSS (see enhance-html.ts).
  */
-export const MONO_SYMBOLS = "©®™±«»½¼¾²³";
+export const MONO_SYMBOLS = "©®™±«»½¼¾²³‹›↑↓";
 /**
  * Box drawing (U+2500–257F) and the small triangles, for the docs' ASCII
  * diagrams. They live in their own file: `docs.css` declares it with a

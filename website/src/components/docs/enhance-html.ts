@@ -324,12 +324,43 @@ export const GLYPHS: Readonly<Record<string, string>> = {
 const GLYPH = new RegExp(`[${Object.keys(GLYPHS).join("")}]`, "g");
 
 /**
+ * Symbols in code blocks that Geist Mono lacks. A code block is otherwise
+ * left exactly as written, so each is drawn one mono cell wide (0.6em) and
+ * the columns of a diagram or an aligned comment stay where they were.
+ */
+export const CELL_GLYPHS: Readonly<Record<string, string>> = {
+	"→": "rarr",
+	"⌘": "cmd",
+	"⇧": "shift",
+	"⌥": "opt",
+	"⌃": "ctrl",
+};
+const CELL_GLYPH = new RegExp(`[${Object.keys(CELL_GLYPHS).join("")}]`, "g");
+
+/** Draws the symbols Geist Mono lacks inside a code block (see CELL_GLYPHS). */
+function drawCellGlyphs(text: string): string {
+	return text.replace(
+		CELL_GLYPH,
+		(glyph) =>
+			`<span class="docs-glyph docs-glyph--cell docs-glyph--${
+				CELL_GLYPHS[glyph]
+			}">${glyph}</span>`,
+	);
+}
+
+/**
  * Whether code on the page sets one of the symbols in Geist Mono's own lazy
  * file (`geist-mono-symbols.woff2`, see docs.css), which the page then
  * preloads, as `font-display: optional` needs.
  */
 export function setsMonoSymbols(html: string): boolean {
-	return /<code\b[^>]*>(?:(?!<\/code>)[\s\S])*?[©®™±«»½¼¾²³]/.test(html);
+	if (/<code\b[^>]*>(?:(?!<\/code>)[\s\S])*?[©®™±«»½¼¾²³‹]/.test(html)) {
+		return true;
+	}
+	// Inline code draws › ↑ ↓ itself (see GLYPHS); a code block sets them in the font.
+	return html.split(/(<pre\b[\s\S]*?<\/pre>)/).some((part) =>
+		part.startsWith("<pre") && /[›↑↓]/.test(part.replace(/<[^>]*>/g, ""))
+	);
 }
 
 /** Superscript digits; only ¹ ² ³ are in the fonts, so all become `<sup>`. */
@@ -452,22 +483,27 @@ function typesetRun(
 /**
  * Footnote numbers, arrows, and comparisons in prose and tables, set in the
  * site's own faces. Inline code only has its missing symbols drawn (the
- * characters stay, so a copy is exact); code blocks are left exactly as
- * they are.
+ * characters stay, so a copy is exact); code blocks are left as they are,
+ * apart from the few symbols Geist Mono lacks, drawn one cell wide.
  */
 export function typeset(html: string): string {
 	const notes = noteNumbers(html);
 	const placed = new Set<string>();
 	const referenced = new Set<string>();
 	let block = 0;
+	let pre = 0;
 	let code = 0;
 	let paragraph = false;
 	let inNote = false;
 	return html.split(/(<[^>]*>)/).map((part) => {
 		if (part.startsWith("<")) {
-			if (/^<(?:pre|script|style)[\s>]/.test(part)) block += 1;
-			else if (/^<\/(?:pre|script|style)>/.test(part)) block -= 1;
-			else if (/^<code[\s>]/.test(part)) code += 1;
+			if (/^<(?:pre|script|style)[\s>]/.test(part)) {
+				block += 1;
+				if (part.startsWith("<pre")) pre += 1;
+			} else if (/^<\/(?:pre|script|style)>/.test(part)) {
+				block -= 1;
+				if (part === "</pre>") pre -= 1;
+			} else if (/^<code[\s>]/.test(part)) code += 1;
 			else if (part === "</code>") code -= 1;
 			else if (part === "<p>") {
 				paragraph = true;
@@ -475,7 +511,10 @@ export function typeset(html: string): string {
 			} else if (part === "</p>") paragraph = inNote = false;
 			return part;
 		}
-		if (block > 0 || part === "") return part;
+		if (part === "") return part;
+		if (block > 0) {
+			return pre > 0 && block === pre ? drawCellGlyphs(part) : part;
+		}
 		if (code > 0) return drawGlyphs(part);
 		// The first text of a paragraph decides whether it is a note.
 		if (paragraph) {

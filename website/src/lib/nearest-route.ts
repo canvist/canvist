@@ -82,8 +82,21 @@ export function isShorthand(typed: string, name: string): boolean {
 }
 
 /**
+ * Addresses people type for a page whose own address says something else.
+ * `/docs/api` means the editor's API docs, not the Cloud REST API, though
+ * `/docs/cloud/api` ends in the same name.
+ */
+export const ALIASES: Readonly<Record<string, string>> = {
+	"/docs/api": "/docs/reference",
+	"/docs/apis": "/docs/reference",
+	"/docs/api-reference": "/docs/reference",
+	"/docs/reference/api": "/docs/reference",
+};
+
+/**
  * The nearest of `routes` (`[path, title]`) to `missed`, or `undefined` when
- * none is close. A docs address only matches docs pages.
+ * none is close. A docs address only matches docs pages. An alias wins when
+ * its page is among the routes.
  */
 export function nearestRoute<T extends readonly [string, string]>(
 	missed: string,
@@ -91,6 +104,11 @@ export function nearestRoute<T extends readonly [string, string]>(
 ): T | undefined {
 	const path = normalise(missed);
 	if (path === "/") return undefined;
+	const alias = ALIASES[path];
+	const aliased = alias === undefined
+		? undefined
+		: routes.find((route) => route[0].toLowerCase() === alias);
+	if (aliased) return aliased;
 	const inDocs = path === "/docs" || path.startsWith("/docs/");
 	const name = lastSegment(path);
 	const folder = parentOf(path);

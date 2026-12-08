@@ -151,7 +151,7 @@ Use `aria-pressed` for toggle buttons, so screen readers announce their state.
 
 ## Menus over the selection
 
-A toolbar can also float: `bubbleMenu` from `@canvist/web/menus` keeps an element over selected text, and `floatingMenu` beside an empty line, as TipTap's menus do. React and Vue have `BubbleMenu` and `FloatingMenu` components. See [the web quick start](../quick-start/web.md#6-menus-that-follow-the-selection).
+A toolbar can also float: `bubbleMenu` from `@canvist/web/menus` keeps an element over selected text, and `floatingMenu` beside an empty line, as TipTap's menus do. React and Vue have `BubbleMenu` and `FloatingMenu` components. See [the web quick start](../quick-start/web.md#7-menus-that-follow-the-selection).
 
 ## Dropdowns and dialogs
 

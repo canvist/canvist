@@ -105,7 +105,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	.pixel__number {
 		color: var(--accent);
 		font-size: var(--t-2);
-		font-weight: 780;
+		font-weight: var(--w-display);
 		letter-spacing: -0.03em;
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
@@ -132,9 +132,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		padding: clamp(var(--s-4), 2.4vw, var(--s-5));
 		border-radius: var(--r-2);
 		background: var(--pixel-page);
-		box-shadow:
-			0 0 0 1px var(--line),
-			0 24px 48px -32px color-mix(in oklab, var(--paint) 45%, transparent);
+		box-shadow: var(--shadow-sheet);
 		cursor: text;
 	}
 

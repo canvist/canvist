@@ -242,6 +242,49 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
+		match:
+			/^(on ?(change|update)|subscribe|events?|listen(ers?|ing)?|change (events?|listeners?)|watch (for )?changes)\b/i,
+		hit: {
+			title: "Browser API reference",
+			section: "Editor",
+			url: "/docs/reference/web-api#editor",
+			excerpt:
+				"editor.subscribe(listener) calls back after every change to the document, the selection, focus, or editable, and returns an unsubscribe function.",
+		},
+	},
+	{
+		match:
+			/^(get ?(json|html|text|markdown)|to ?(json|html|markdown)|export|serial|save|stor(e|ing) (documents?|content)|set ?content)/i,
+		hit: {
+			title: "Import and export",
+			section: "Export",
+			url: "/docs/guides/import-export#export",
+			excerpt:
+				"Read a document as ProseMirror JSON, HTML, Markdown, or text with export, and load it back with setContent.",
+		},
+	},
+	{
+		match:
+			/^((custom|create|write|build|make|new|own)( an?| your( own)?)? (extensions?|plugins?|nodes?|marks?)|extension api)\b/i,
+		hit: {
+			title: "Build your own editor",
+			section: "Add your own extension",
+			url: "/docs/extensions/build-your-own-editor#add-your-own-extension",
+			excerpt:
+				"When the catalogue doesn't have what you need, write an extension in Rust: a command, a keyboard shortcut, and a typed handle.",
+		},
+	},
+	{
+		match: /^(browsers?( support)?|safari|firefox|chrom(e|ium)|edge)\b/i,
+		hit: {
+			title: "Quick start: Web",
+			section: undefined,
+			url: "/docs/quick-start/web",
+			excerpt:
+				"@canvist/web works in Chromium, Firefox, and Safari, and its tests run in all three on every change.",
+		},
+	},
+	{
 		// Other editors people compare canvist with, and comparison searches. Last,
 		// so "ios vs android" still finds its platform first.
 		match:

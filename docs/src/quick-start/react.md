@@ -10,7 +10,7 @@ In this guide you add a canvist editor to a React app with `@canvist/react`, and
 npm install @canvist/react @canvist/web
 ```
 
-With Vite, exclude canvist from dependency pre-bundling, as [the web quick start](./web.md#3-set-up-your-bundler) shows.
+With Vite, exclude canvist from dependency pre-bundling, as [the web quick start](./web.md#2-set-up-your-bundler) shows.
 
 ## 2. Add an editor and a toolbar
 
@@ -84,7 +84,7 @@ To hydrate server-rendered HTML, pass it as `html`. The editor reads the documen
 
 ## 4. Add a bubble menu
 
-`BubbleMenu` keeps its children over selected text, and `FloatingMenu` beside the caret on an empty line. Both take the editor and the options of [`@canvist/web/menus`](./web.md#6-menus-that-follow-the-selection):
+`BubbleMenu` keeps its children over selected text, and `FloatingMenu` beside the caret on an empty line. Both take the editor and the options of [`@canvist/web/menus`](./web.md#7-menus-that-follow-the-selection):
 
 ```tsx
 import { BubbleMenu, useCanvistEditor } from "@canvist/react";
@@ -105,4 +105,46 @@ export function Notes() {
 }
 ```
 
+## 5. Save and load
+
+`editor.export` gives the document in any format, and the `content` option or `editor.setContent` loads it back. ProseMirror JSON keeps everything. `editor.subscribe` also calls back when only the selection or focus changes, so compare before you save:
+
+```tsx
+import { useCanvistEditor } from "@canvist/react";
+import { useEffect } from "react";
+
+const saved = localStorage.getItem("notes");
+
+export function Notes() {
+	const { ref, editor } = useCanvistEditor({
+		content: saved === null
+			? { format: "markdown", input: "# Notes" }
+			: { format: "json", input: saved },
+		label: "Notes",
+	});
+
+	useEffect(() => {
+		if (editor === null) return;
+		let last = editor.export("json");
+		return editor.subscribe(() => {
+			const json = editor.export("json");
+			if (json !== last) {
+				last = json;
+				localStorage.setItem("notes", json);
+			}
+		});
+	}, [editor]);
+
+	return <div ref={ref} style={{ maxWidth: 640 }} />;
+}
+```
+
+`CanvistEditor`'s `onUpdate` works the same way: it is called from `subscribe`.
+
 `examples/web/src/react.tsx` in the repository is a complete app.
+
+## Next steps
+
+- [Import and export](../guides/import-export.md) covers each format and what it keeps.
+- [Build your own editor](../extensions/build-your-own-editor.md): pick extensions and write your own.
+- [Browser API reference](../reference/web-api.md) lists every method of `Editor`.

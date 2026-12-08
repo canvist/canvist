@@ -201,3 +201,29 @@ Deno.test("≠ and ℠ are drawn, as the fonts lack them", () => {
 		'<span class="docs-glyph docs-glyph--sm">℠</span>',
 	);
 });
+
+Deno.test("‹ in code and › ↑ ↓ in a code block preload the mono symbols", () => {
+	assertEquals(setsMonoSymbols("<p><code>‹</code></p>"), true);
+	assertEquals(setsMonoSymbols("<p><code>a › b</code></p>"), false);
+	assertEquals(
+		setsMonoSymbols(
+			'<pre class="astro-code"><code><span>↑ up</span></code></pre>',
+		),
+		true,
+	);
+});
+
+Deno.test("a code block draws the symbols Geist Mono lacks one cell wide", () => {
+	const html = enhanceDocsHtml(
+		'<pre class="astro-code"><code><span>// ⌘⇧Z</span>\n<span>a → b</span></code></pre>',
+	);
+	for (const name of ["cmd", "shift", "rarr"]) {
+		assertStringIncludes(
+			html,
+			`<span class="docs-glyph docs-glyph--cell docs-glyph--${name}">`,
+		);
+	}
+	// The characters stay, so Copy gives exactly what was written.
+	assertStringIncludes(html, "⌘</span>");
+	assertEquals(html.includes("docs-glyph--larr"), false);
+});

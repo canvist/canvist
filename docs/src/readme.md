@@ -3,7 +3,7 @@
   <img class="brand-dark" src="images/brand/lockup-dark.svg" alt="canvist">
 </h1>
 
-**canvist is a rich-text editor you build from plugins.** Start with plain paragraphs. Add bold, then headings, lists, links, and live collaboration. Stop wherever your app needs to stop, or keep going until you have your own Google Docs.
+**canvist is a rich-text editor you build from extensions.** Start with plain paragraphs. Add bold, then headings, lists, links, and live collaboration. Stop wherever your app needs to stop, or keep going until you have your own Google Docs.
 
 ![A canvist document with a heading, formatted text, a bullet list, a quote, a task, and a code block](images/editor-panel.webp)
 

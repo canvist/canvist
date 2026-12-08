@@ -45,9 +45,15 @@ const ordered = <T extends { title: string }>(sections: readonly T[]) =>
 
 const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z`));
+
+/** Each release takes the next chip after the intro (1, 2, 3, then again), so no two neighbours match. */
+const chipFor = (index: number) => String(1 + (index % 3));
+
+/** Where each published package installs from (docs/src/quick-start). */
+const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Manager";
 ---
 
-<Base title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, plus the biggest editor news, newest first.">
+<Base preloadMono title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, plus the biggest editor news, newest first.">
 	<div class="deck changelog">
 		<section class="chip changelog__intro" data-chip="0" aria-labelledby="changelog-title">
 			<h1 id="changelog-title" class="page-title">What’s new</h1>
@@ -64,8 +70,8 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 				</section>
 			) : (
 				<ol class="releases">
-					{items.map((item) => item.kind === "editor" ? (
-						<li class="chip release split" data-chip="2" id={`editor-v${item.release.version}`}>
+					{items.map((item, index) => item.kind === "editor" ? (
+						<li class="chip release split" data-chip={chipFor(index)} id={`editor-v${item.release.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
 									<a href={`#editor-v${item.release.version}`}>
@@ -76,15 +82,16 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 							</header>
 							<div class="release__body">
 								<p class="release__lede">
-									canvist {item.release.version} is on npm, crates.io and pub.dev. <a href="/docs/quick-start" data-astro-prefetch>Pick your platform</a> to install it, or read <a class="nowrap" href={item.release.url}>the full release notes</a>.
+									canvist {item.release.version} is on {REGISTRIES}. <a href="/docs/quick-start" data-astro-prefetch>Pick your platform</a> to install it, or read <a class="nowrap" href={item.release.url}>the full release notes</a>.
 								</p>
 								{item.release.sections.map((section) => (
-									<section class="release__section" aria-label={`${section.title} in editor ${item.release.version}`}>
-										<p class="release__section-title">{section.title}</p>
+									<section class="release__section">
+										<h3 class="release__section-title">{section.title}</h3>
 										<ul class="entries entries--headlines">
 											{section.entries.map((entry) => (
-												<li class="entry">
-													<h3 class="entry__summary" set:html={withCode(entry)} />
+												<li class="entry entry--headline">
+													<a class="entry__summary" href={entry.url} set:html={withCode(entry.title)} />
+													{entry.migration && <span class="status entry__migration" data-status="building">Needs migration</span>}
 												</li>
 											))}
 										</ul>
@@ -93,7 +100,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 							</div>
 						</li>
 					) : (
-						<li class="chip release split" data-chip="2" id={`v${item.release.data.version}`}>
+						<li class="chip release split" data-chip={chipFor(index)} id={`v${item.release.data.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
 									<a href={`#v${item.release.data.version}`}>
@@ -104,12 +111,12 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 							</header>
 							<div class="release__body">
 								{ordered(item.release.data.sections).map((section) => (
-									<section class="release__section" aria-label={`${section.title} in ${item.release.data.version}`}>
-										<p class="release__section-title">{section.title}</p>
+									<section class="release__section">
+										<h3 class="release__section-title">{section.title}</h3>
 										<ul class="entries">
 											{section.entries.map((entry) => (
 												<li class="entry">
-													<h3 class="entry__summary">{entry.summary}</h3>
+													<h4 class="entry__summary">{entry.summary}</h4>
 													<div class="entry__details" set:html={entry.html} />
 												</li>
 											))}
@@ -143,6 +150,12 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		font-size: var(--t-3);
 		line-height: 1.42;
 		color: var(--chip-muted);
+	}
+
+	/* A link in muted copy takes the full text colour at 600 (DESIGN.md). */
+	.changelog__intro p a {
+		color: var(--chip-fg);
+		font-weight: 600;
 	}
 
 	.changelog__empty {
@@ -193,10 +206,13 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	 * The release title, "Website and Cloud 0.1.1" (monochange's `app` group
 	 * is the website and canvist Cloud), with the version as the headline.
 	 */
+	/* Its own leading: inside the h2 it would inherit the heading's line box in px. */
 	.release__product {
 		display: block;
+		margin-bottom: var(--s-1);
 		font-size: var(--t-small);
 		font-weight: 650;
+		line-height: 1.3;
 		letter-spacing: 0;
 		color: var(--chip-muted);
 	}
@@ -236,8 +252,9 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		border-top: 1px solid color-mix(in oklab, var(--chip-fg) 24%, transparent);
 	}
 
-	/* A label, not a heading: the entries under it are the release's h3s. */
+	/* Set small, like a label, but a real h3: "New", "Changed" and "Fixed" are in the outline. */
 	.release__section-title {
+		line-height: 1.3;
 		font-size: var(--t-small);
 		font-weight: 700;
 		letter-spacing: 0.01em;
@@ -272,12 +289,31 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 
 	/* Headlines only (the editor release): a list, not blocks, so it sits tighter. */
 	.entries--headlines {
-		gap: var(--s-3);
+		gap: var(--s-4);
+	}
+
+	/*
+	 * A headline-only entry (the editor release) is a link to its notes, set
+	 * like a website entry's title so the page has one kind of entry; a list
+	 * item, not a heading, since nothing follows it on this page.
+	 */
+	.entry--headline {
+		justify-items: start;
 	}
 
 	.entries--headlines .entry__summary {
-		font-size: var(--t-body);
-		font-weight: 650;
+		text-decoration-thickness: 1px;
+		text-underline-offset: 0.18em;
+		text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+		text-wrap: pretty;
+	}
+
+	.entries--headlines .entry__summary:hover {
+		text-decoration-color: currentColor;
+	}
+
+	.entry__migration {
+		font-size: var(--t-micro);
 	}
 
 	.entry__summary :global(code) {

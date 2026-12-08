@@ -101,9 +101,9 @@ const githubMark =
 
 		{service.status !== "next" && (
 		<section class="chip selfhost" data-chip="4" aria-labelledby="selfhost-title">
-			<h2 id="selfhost-title" class="selfhost__title">Self-host the exact binary we run.</h2>
+			<h2 id="selfhost-title" class="selfhost__title">Self-host the server we run.</h2>
 			<p class="selfhost__body">
-				{service.selfHost} canvist charges for operating the service, never for the code: the server is public domain like the editor, and the binary canvist deploys is the one it publishes.
+				{service.selfHost} canvist charges for operating the service, never for the code: the server is public domain like the editor, and canvist deploys it from the same public source.
 			</p>
 			<p class="selfhost__links">
 				<a href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
@@ -459,7 +459,8 @@ const githubMark =
 
 	.service__other-name {
 		font-size: var(--t-2);
-		font-weight: 800;
+		/* Every 48px name-level heading shares one weight (tokens.css). */
+		font-weight: var(--w-heading, 750);
 		letter-spacing: -0.03em;
 		line-height: 1;
 	}

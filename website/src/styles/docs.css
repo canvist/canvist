@@ -20,8 +20,8 @@
 }
 
 /*
- * The symbols the typography extension types (© ® ™ ± « » ½ ¼ ¾ ² ³), in
- * Geist Mono too, the same way: only a page that sets them in code
+ * The symbols the typography extension types (© ® ™ ± « » ½ ¼ ¾ ² ³ ‹ ›)
+ * and the arrows ↑ ↓, in Geist Mono too, the same way: only a page that sets them in code
  * downloads them, and preloads them.
  */
 @font-face {
@@ -30,7 +30,7 @@
 	font-display: optional;
 	font-weight: 400 700;
 	src: url("../fonts/geist-mono-symbols.woff2") format("woff2-variations");
-	unicode-range: U+A9, U+AB, U+AE, U+B1-B3, U+BB-BE, U+2122;
+	unicode-range: U+A9, U+AB, U+AE, U+B1-B3, U+BB-BE, U+2039-203A, U+2122, U+2191, U+2193;
 }
 
 .docs,
@@ -102,7 +102,7 @@ html:has(.docs) {
 	background: var(--raised);
 	color: var(--text);
 	font-size: var(--t-small);
-	font-weight: 560;
+	font-weight: var(--w-label);
 	cursor: pointer;
 	/* Transform too, so a press on touch eases in and out (global.css). */
 	transition:
@@ -133,7 +133,7 @@ html:has(.docs) {
 	min-width: 0;
 	overflow: hidden;
 	color: var(--text-muted);
-	font-weight: 500;
+	font-weight: var(--w-label);
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
@@ -169,7 +169,7 @@ html:has(.docs) {
 
 .docs-crumbs a {
 	text-decoration: none;
-	font-weight: 560;
+	font-weight: var(--w-label);
 	color: var(--text);
 }
 
@@ -181,7 +181,7 @@ html:has(.docs) {
 	margin-left: auto;
 	min-width: min(16rem, 100%);
 	color: var(--text-muted);
-	font-weight: 450;
+	font-weight: var(--w-text);
 }
 
 .docs-search-open__kbd {
@@ -269,7 +269,7 @@ html:not(.docs-js) .docs-search-open {
 	padding-inline: var(--s-3);
 	margin-bottom: var(--s-2);
 	font-size: var(--t-small);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	line-height: 1.35;
 	color: var(--text);
 }
@@ -350,7 +350,7 @@ html:not(.docs-js) .docs-search-open {
 .docs-nav a[aria-current="page"] {
 	background: var(--docs-tint);
 	color: var(--accent);
-	font-weight: 640;
+	font-weight: var(--w-strong);
 }
 
 /* ---------- Article ---------- */
@@ -358,6 +358,13 @@ html:not(.docs-js) .docs-search-open {
 .docs-article {
 	overflow-wrap: break-word;
 	line-height: 1.7;
+}
+
+/* About 40 characters a line on a phone: 1.7 reads loose there. */
+@media (max-width: 40rem) {
+	.docs-article {
+		line-height: 1.62;
+	}
 }
 
 /* The skip link lands here; the article itself needs no ring unless reached by keyboard. */
@@ -402,7 +409,7 @@ html:not(.docs-js) .docs-search-open {
 	font-size: clamp(2.125rem, 1.6rem + 2.2vw, 3.25rem);
 	line-height: 1.04;
 	letter-spacing: -0.035em;
-	font-weight: 780;
+	font-weight: var(--w-display);
 	margin-bottom: var(--s-6);
 }
 
@@ -417,21 +424,21 @@ html:not(.docs-js) .docs-search-open {
 	margin-top: var(--s-8);
 	font-size: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
 	letter-spacing: -0.028em;
-	font-weight: 740;
+	font-weight: var(--w-heading);
 }
 
 .docs-article h3 {
 	margin-top: var(--s-6);
 	font-size: 1.25rem;
 	letter-spacing: -0.018em;
-	font-weight: 700;
+	font-weight: var(--w-heading);
 }
 
 .docs-article h4 {
 	margin-top: var(--s-5);
 	font-size: 1.0625rem;
 	letter-spacing: -0.01em;
-	font-weight: 680;
+	font-weight: var(--w-strong);
 }
 
 .docs-article :is(h2, h3, h4) + * {
@@ -446,7 +453,7 @@ html:not(.docs-js) .docs-search-open {
 	padding-inline: 0.15em;
 	text-align: center;
 	color: var(--text-muted);
-	font-weight: 500;
+	font-weight: var(--w-label);
 	text-decoration: none;
 	opacity: 0;
 	transition: opacity var(--dur-1) var(--ease-out);
@@ -477,14 +484,15 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-article strong {
-	font-weight: 680;
+	font-weight: var(--w-strong);
 	color: var(--text);
 }
 
 .docs-article a:not(.docs-anchor) {
 	color: var(--accent);
 	text-decoration-color: color-mix(in oklab, var(--accent) 40%, transparent);
-	text-decoration-thickness: 1px;
+	/* The site's one underline weight: 0.08em, never heavier than 1.5 px. */
+	text-decoration-thickness: min(0.08em, 1.5px);
 	text-underline-offset: 0.2em;
 	transition: text-decoration-color var(--dur-1) var(--ease-out);
 }
@@ -542,6 +550,20 @@ html:not(.docs-js) .docs-search-open {
 }
 
 /*
+ * On a phone the full product shot scales its text to about 6 px, so it
+ * reads as texture. Under 40rem it crops to its top-left 4:3 (the heading,
+ * the formatting line and the list), about 1.5 times larger. The ratio is
+ * CSS, so the box is still held before the image loads, in either theme.
+ */
+@media (max-width: 40rem) {
+	.docs-article picture:only-child > img[src*="/editor-panel"] {
+		aspect-ratio: 4 / 3;
+		object-fit: cover;
+		object-position: left top;
+	}
+}
+
+/*
  * Symbols the subset fonts don't have (arrows, comparisons, ›, ▸). The
  * build wraps each in `.docs-glyph` (see enhance-html.ts); CSS paints the
  * shape in the text colour over the real character, which stays in the
@@ -560,6 +582,11 @@ html:not(.docs-js) .docs-search-open {
 	--glyph-sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 3.6c-.4-.5-1-.7-1.6-.7-.9 0-1.5.5-1.5 1.2 0 1.6 3.3.9 3.3 2.6 0 .8-.7 1.3-1.7 1.3-.7 0-1.3-.3-1.7-.8M7 8.2V3l2.4 3.4L11.8 3v5.2'/%3E%3C/svg%3E");
 	--glyph-minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 8.3h7'/%3E%3C/svg%3E");
 	--glyph-tri: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='%23000'%3E%3Cpath d='M3 4.8l5 3.5-5 3.5z'/%3E%3C/svg%3E");
+	--glyph-rarr-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M.8 8.3h8.4M5.8 4.9l3.4 3.4-3.4 3.4'/%3E%3C/svg%3E");
+	--glyph-cmd: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.4 6.2h3.2v3.2H3.4zM3.4 6.2H1.9a1.5 1.5 0 1 1 1.5-1.5zM6.6 6.2V4.7a1.5 1.5 0 1 1 1.5 1.5zM6.6 9.4h1.5a1.5 1.5 0 1 1-1.5 1.5zM3.4 9.4v1.5a1.5 1.5 0 1 1-1.5-1.5z'/%3E%3C/svg%3E");
+	--glyph-shift: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linejoin='round'%3E%3Cpath d='M5 2.8l4.4 4.8H7v4.8H3V7.6H.6z'/%3E%3C/svg%3E");
+	--glyph-opt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M.6 3.6h2.8l3.2 8.8h2.8M6 3.6h3.4'/%3E%3C/svg%3E");
+	--glyph-ctrl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.4 7.4 5 3.4l3.6 4'/%3E%3C/svg%3E");
 	--glyph-rsaquo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.2l3 3.1-3 3.1'/%3E%3C/svg%3E");
 }
 
@@ -648,6 +675,33 @@ html:not(.docs-js) .docs-search-open {
 	--glyph-width: 0.5em;
 }
 
+/* In a code block a drawn symbol takes one Geist Mono cell, so columns stay put. */
+.docs-glyph--cell {
+	--glyph-width: 0.6em;
+	-webkit-mask-size: contain;
+	mask-size: contain;
+}
+
+.docs-glyph--cell.docs-glyph--rarr {
+	--glyph: var(--glyph-rarr-cell);
+}
+
+.docs-glyph--cmd {
+	--glyph: var(--glyph-cmd);
+}
+
+.docs-glyph--shift {
+	--glyph: var(--glyph-shift);
+}
+
+.docs-glyph--opt {
+	--glyph: var(--glyph-opt);
+}
+
+.docs-glyph--ctrl {
+	--glyph: var(--glyph-ctrl);
+}
+
 /* Footnote numbers: Bricolage's own digits, raised, without opening the line. */
 .docs-article sup {
 	font-size: 0.7em;
@@ -670,7 +724,7 @@ html:not(.docs-js) .docs-search-open {
 	margin: -0.45rem -0.05em -0.45rem 0;
 	line-height: 1;
 	color: var(--accent);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	text-align: start;
 	text-decoration: none;
 	border-radius: var(--r-1);
@@ -706,7 +760,7 @@ html:not(.docs-js) .docs-search-open {
 .docs-note-num {
 	position: relative;
 	color: var(--accent);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 }
 
 /*
@@ -777,6 +831,8 @@ html:not(.docs-js) .docs-search-open {
  */
 .docs-code {
 	--docs-code-pad: var(--s-5);
+	/* The corner pills' side padding; the header's end padding is worked out from it. */
+	--docs-pill-pad: var(--s-3);
 	position: relative;
 	border: 1px solid var(--line);
 	border-radius: var(--r-2);
@@ -787,10 +843,17 @@ html:not(.docs-js) .docs-search-open {
 	display: flex;
 	align-items: center;
 	gap: var(--s-2);
-	/* Tall enough for the buttons before they arrive, so adding them moves nothing. */
-	min-height: calc(var(--docs-action) + var(--s-1) * 2);
-	/* The buttons' labels sit optically on the code's right edge. */
-	padding: var(--s-1) max(var(--s-2), calc(var(--docs-code-pad) - 0.75rem)) var(--s-1) var(--docs-code-pad);
+	/*
+	 * Tall enough for the buttons before they arrive, so adding them moves
+	 * nothing: 44 px with 6 px above and below a 32 px pill.
+	 */
+	min-height: max(2.75rem, calc(var(--docs-action) + 12px));
+	/*
+	 * The last pill's label ends as far from the panel's right edge as the
+	 * language label starts from its left edge (the code's own inset): the end
+	 * padding is that inset less the pill's padding and border.
+	 */
+	padding: 6px calc(var(--docs-code-pad) - var(--docs-pill-pad) - 1px) 6px var(--docs-code-pad);
 	border-bottom: 1px solid var(--line);
 }
 
@@ -798,7 +861,7 @@ html:not(.docs-js) .docs-search-open {
 	margin-right: auto;
 	color: var(--text-muted);
 	font-size: var(--t-micro);
-	font-weight: 550;
+	font-weight: var(--w-label);
 }
 
 .docs-article .astro-code {
@@ -859,13 +922,13 @@ html:not(.docs-js) .docs-search-open {
 
 .docs-copy {
 	min-height: var(--docs-action);
-	padding: 0 var(--s-3);
+	padding: 0 var(--docs-pill-pad, var(--s-3));
 	border: 1px solid var(--line);
 	border-radius: 999px;
 	background: var(--raised);
 	color: var(--text-muted);
 	font-size: var(--t-micro);
-	font-weight: 600;
+	font-weight: var(--w-label);
 	cursor: pointer;
 	transition: color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
 }
@@ -881,13 +944,13 @@ html:not(.docs-js) .docs-search-open {
 	align-items: center;
 	gap: var(--s-1);
 	min-height: var(--docs-action);
-	padding: 0 var(--s-3);
+	padding: 0 var(--docs-pill-pad, var(--s-3));
 	border: 1px solid var(--accent);
 	border-radius: 999px;
 	background: var(--accent);
 	color: var(--accent-text);
 	font-size: var(--t-micro);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	cursor: pointer;
 	transition: transform var(--dur-1) var(--ease-wet);
 }
@@ -991,7 +1054,7 @@ html:not(.docs-js) .docs-search-open {
 	background: transparent;
 	color: var(--text-muted);
 	font: inherit;
-	font-weight: 600;
+	font-weight: var(--w-label);
 	cursor: pointer;
 }
 
@@ -1079,7 +1142,7 @@ html:not(.docs-js) .docs-search-open {
 
 .docs-table th {
 	background: var(--surface);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	white-space: nowrap;
 }
 
@@ -1152,7 +1215,7 @@ html:not(.docs-js) .docs-search-open {
 	align-items: center;
 	gap: var(--s-1);
 	font-size: var(--t-small);
-	font-weight: 560;
+	font-weight: var(--w-label);
 	color: var(--text-muted);
 }
 
@@ -1179,7 +1242,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-pager__title {
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	line-height: 1.3;
 	color: var(--accent);
 }
@@ -1190,7 +1253,7 @@ html:not(.docs-js) .docs-search-open {
 .docs-toc-inline summary {
 	margin-bottom: var(--s-3);
 	font-size: var(--t-small);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	line-height: 1.35;
 	color: var(--text);
 }
@@ -1227,7 +1290,7 @@ html:not(.docs-js) .docs-search-open {
 .docs-toc__list a[aria-current="true"] {
 	border-left-color: var(--accent);
 	color: var(--accent);
-	font-weight: 600;
+	font-weight: var(--w-strong);
 }
 
 .docs-toc-inline {
@@ -1322,7 +1385,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-drawer__title {
-	font-weight: 700;
+	font-weight: var(--w-strong);
 	padding-left: var(--s-3);
 }
 
@@ -1405,7 +1468,7 @@ html:not(.docs-js) .docs-search-open {
 .docs-search__close-word {
 	display: none;
 	font-size: var(--t-small);
-	font-weight: 600;
+	font-weight: var(--w-label);
 }
 
 .docs-search__results {
@@ -1437,7 +1500,7 @@ html:not(.docs-js) .docs-search-open {
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0 var(--s-2);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	line-height: 1.3;
 }
 
@@ -1446,7 +1509,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-search__hit-section {
-	font-weight: 450;
+	font-weight: var(--w-text);
 	font-size: var(--t-small);
 	color: var(--text-muted);
 }
@@ -1541,7 +1604,7 @@ html:not(.docs-js) .docs-search-open {
 	background: none;
 	color: var(--accent);
 	font: inherit;
-	font-weight: 600;
+	font-weight: var(--w-label);
 	cursor: pointer;
 	transition: background-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
 }
@@ -1677,6 +1740,8 @@ html:not(.docs-js) .docs-search-open {
 
 	.docs-code {
 		--docs-code-pad: var(--s-4);
+		/* A tighter pill keeps its label on the 16 px inset without touching the screen edge. */
+		--docs-pill-pad: var(--s-2);
 		margin-inline: calc(var(--gutter) * -1);
 		border-inline: 0;
 		border-radius: 0;

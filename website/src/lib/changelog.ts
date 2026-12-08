@@ -188,12 +188,22 @@ export function compareVersionsDescending(left: string, right: string): number {
 	return b.prerelease.localeCompare(a.prerelease, "en", { numeric: true });
 }
 
+/** One headline of an editor release. */
+export interface EditorEntry {
+	/** The headline, with crate and package names in backticks. */
+	title: string;
+	/** The headline's anchor in `changelog.md` at the release tag on GitHub. */
+	url: string;
+	/** True when the change has a "Migrating" subsection: existing code needs an edit. */
+	migration: boolean;
+}
+
 /** One editor release, read from the top of the repository's `changelog.md`. */
 export interface EditorRelease {
 	version: string;
 	date: string;
 	url: string;
-	sections: { title: string; entries: string[] }[];
+	sections: { title: string; entries: EditorEntry[] }[];
 }
 
 /** monochange's category headings, in the page's own words. */
@@ -204,13 +214,40 @@ const EDITOR_SECTION_TITLES: Record<string, string> = {
 };
 
 /**
+ * GitHub's heading anchor: lower case, punctuation (backticks, `@`, `/`,
+ * `.`) dropped, spaces to hyphens, with `-1`, `-2` … on repeats.
+ */
+export function githubSlug(heading: string, seen: Map<string, number>): string {
+	const base = heading
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}\s_-]/gu, "")
+		.replace(/\s/g, "-");
+	const count = seen.get(base) ?? 0;
+	seen.set(base, count + 1);
+	return count === 0 ? base : `${base}-${count}`;
+}
+
+/** Bare crate names (`canvist_extensions`) read as code, like the package names beside them. */
+const codeCrateNames = (text: string) =>
+	text
+		.split(/(`[^`]*`)/)
+		.map((part) =>
+			part.startsWith("`")
+				? part
+				: part.replace(/\b(canvist_[a-z0-9_]+)\b/g, "`$1`")
+		)
+		.join("");
+
+/**
  * The newest release in the editor's `changelog.md`: its version, date,
  * GitHub release link and the headline of every change, grouped as the
- * page groups them. The page shows headlines only; the details stay in the
- * release notes it links to. Returns undefined when there is no release yet.
+ * page groups them. Each headline links to its own section of
+ * `changelog.md` at the release tag, and says when it needs a migration.
+ * Returns undefined when there is no release yet.
  */
 export function latestEditorRelease(
 	markdown: string,
+	repositoryUrl = "https://github.com/canvist/canvist",
 ): EditorRelease | undefined {
 	const lines = markdown.split("\n");
 	const start = lines.findIndex((line) => line.startsWith("## ["));
@@ -220,9 +257,24 @@ export function latestEditorRelease(
 	);
 	if (!head) return undefined;
 	const [, version = "", url = "", date = ""] = head;
+	const file = `${repositoryUrl}/blob/v${version}/changelog.md`;
+	// Anchors count every heading above, as GitHub does, so repeats get their suffix.
+	const seen = new Map<string, number>();
+	let inFence = false;
+	const headingText = (line: string) => /^#{1,6} (.+)$/.exec(line)?.[1]?.trim();
+	for (const line of lines.slice(0, start)) {
+		if (line.startsWith("```")) inFence = !inFence;
+		const text = inFence ? undefined : headingText(line);
+		if (text !== undefined) githubSlug(text, seen);
+	}
 	const sections: EditorRelease["sections"] = [];
-	for (const line of lines.slice(start + 1)) {
-		if (line.startsWith("## ")) break;
+	for (const line of lines.slice(start)) {
+		if (line.startsWith("```")) inFence = !inFence;
+		if (inFence) continue;
+		if (line.startsWith("## ") && line !== lines[start]) break;
+		const text = headingText(line);
+		if (text === undefined) continue;
+		const anchor = githubSlug(text, seen);
 		const category = /^### \W*(\w[\w ]*)$/.exec(line);
 		if (category) {
 			const key = (category[1] ?? "").trim().toLowerCase();
@@ -232,9 +284,17 @@ export function latestEditorRelease(
 			});
 			continue;
 		}
-		const entry = /^#### (.+)$/.exec(line);
-		if (entry && sections.length > 0) {
-			sections.at(-1)?.entries.push((entry[1] ?? "").trim());
+		if (line.startsWith("#### ") && sections.length > 0) {
+			sections.at(-1)?.entries.push({
+				title: codeCrateNames(text),
+				url: `${file}#${anchor}`,
+				migration: false,
+			});
+			continue;
+		}
+		if (/^#{5,6} Migrat/i.test(line)) {
+			const entry = sections.at(-1)?.entries.at(-1);
+			if (entry) entry.migration = true;
 		}
 	}
 	return {

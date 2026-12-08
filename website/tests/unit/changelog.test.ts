@@ -150,9 +150,50 @@ Deno.test("latestEditorRelease reads the newest release's headlines", () => {
 		date: "2026-11-25",
 		url: "https://github.com/canvist/canvist/releases/tag/v0.2.2",
 		sections: [
-			{ title: "New", entries: ["`@canvist/headless` splits into packages"] },
-			{ title: "Fixed", entries: ["Destroying an editor stops its work"] },
+			{
+				title: "New",
+				entries: [{
+					title: "`@canvist/headless` splits into packages",
+					url:
+						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#canvistheadless-splits-into-packages",
+					migration: true,
+				}],
+			},
+			{
+				title: "Fixed",
+				entries: [{
+					title: "Destroying an editor stops its work",
+					url:
+						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#destroying-an-editor-stops-its-work",
+					migration: false,
+				}],
+			},
 		],
 	});
 	assertEquals(latestEditorRelease("# Changelog\n"), undefined);
+});
+
+Deno.test("latestEditorRelease marks crate names as code and numbers repeated anchors", () => {
+	const markdown = [
+		"## [0.3.0](https://example.test/v0.3.0) (2026-12-01)",
+		"### Fixed",
+		"#### Fix it",
+		"##### Fix it",
+		"#### One crate per extension, combined by canvist_extensions",
+		"```md",
+		"#### Not a heading",
+		"```",
+		"#### Fix it",
+	].join("\n");
+	const entries = latestEditorRelease(markdown)?.sections[0]?.entries ?? [];
+	assertEquals(entries.map((entry) => entry.title), [
+		"Fix it",
+		"One crate per extension, combined by `canvist_extensions`",
+		"Fix it",
+	]);
+	assertEquals(entries.map((entry) => entry.url.split("#")[1]), [
+		"fix-it",
+		"one-crate-per-extension-combined-by-canvist_extensions",
+		"fix-it-2",
+	]);
 });

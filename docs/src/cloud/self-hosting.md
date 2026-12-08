@@ -1,6 +1,6 @@
 # Self-hosting
 
-In this guide you run canvist Cloud's server yourself: the same binary canvist Cloud runs, free, with no caps. You'll start it, create a project, configure it, and learn how it stores documents and scales.
+In this guide you run canvist Cloud's server yourself: the same server canvist Cloud runs, built from the same source and Dockerfile, free, with no caps. You'll start it, create a project, configure it, and learn how it stores documents and scales.
 
 ## 1. Start the server
 

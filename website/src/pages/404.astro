@@ -18,7 +18,11 @@ const routes: [string, string][] = [
 	...services.map((service): [string, string] => [`/services/${service.id}`, service.name]),
 	["/playground", "the playground"],
 	["/changelog", "the changelog"],
-	...[...readSummary(repoPath("docs/src", SUMMARY_PATH))].map(([path, entry]): [string, string] => [docsRoute(path), entry.title]),
+	...[...readSummary(repoPath("docs/src", SUMMARY_PATH))].map(([path, entry]): [string, string] => {
+		const route = docsRoute(path);
+		// "API reference" alone reads as the editor's API; the guess names whose it is.
+		return [route, route === "/docs/cloud/api" ? "the canvist Cloud API reference" : entry.title];
+	}),
 ];
 ---
 

@@ -152,6 +152,41 @@ Deno.test("comparison, suggestion and token searches have a best bet", () => {
 	assertEquals(url("word count"), "/docs/extensions#character-count");
 });
 
+Deno.test("change events, export, custom extensions and browsers have a best bet", () => {
+	const url = (term: string) => bestBetFor(term)?.url;
+	for (
+		const term of [
+			"on change",
+			"onChange",
+			"subscribe",
+			"events",
+			"listen for changes",
+		]
+	) {
+		assertEquals(url(term), "/docs/reference/web-api#editor", term);
+	}
+	for (const term of ["getJSON", "getHTML", "export", "save", "setContent"]) {
+		assertEquals(url(term), "/docs/guides/import-export#export", term);
+	}
+	for (
+		const term of [
+			"custom extension",
+			"create extension",
+			"write your own extension",
+		]
+	) {
+		assertEquals(
+			url(term),
+			"/docs/extensions/build-your-own-editor#add-your-own-extension",
+			term,
+		);
+	}
+	assertEquals(url("browser support"), "/docs/quick-start/web");
+	assertEquals(url("safari"), "/docs/quick-start/web");
+	assertEquals(url("extensions"), "/docs/concepts/extensions");
+	assertEquals(url("eventual consistency"), undefined);
+});
+
 Deno.test("a search with no match offers the platform picker", () => {
 	assertEquals(
 		noMatchStatus("zzqx"),

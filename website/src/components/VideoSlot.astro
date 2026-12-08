@@ -9,11 +9,14 @@
  * To ship the film, put the MP4 in `public/media/` and pass its path as
  * `src`; the 16:9 box stays the same, so nothing shifts. The still is often
  * the largest thing in the first viewport (the LCP element), so it loads
- * eagerly, at high priority.
+ * eagerly, at high priority. A dark page gets the same frame repainted in the
+ * dark palette (`film-still-dark.png`, same size): a <picture> source that
+ * follows the system theme, and a pinned theme too (Base.astro points it).
  */
 import type { ImageMetadata } from "astro";
-import { getImage, Image } from "astro:assets";
+import { getImage } from "astro:assets";
 import still from "../assets/film-still.png";
+import stillDark from "../assets/film-still-dark.png";
 
 interface Props {
 	poster: ImageMetadata;
@@ -23,6 +26,10 @@ interface Props {
 
 const { src, poster, class: className } = Astro.props;
 const posterUrl = src === undefined ? undefined : (await getImage({ src: poster, width: 1280, format: "webp" })).src;
+const widths = [480, 720, 960, 1297];
+const sizes = "(max-width: 56rem) min(calc(100vw - 6rem), 40rem), (max-width: 80rem) 32vw, 30rem";
+const light = await getImage({ src: still, widths, sizes, format: "webp" });
+const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 ---
 
 <figure class:list={["film", className]} data-video-slot>
@@ -33,16 +40,33 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 			</video>
 		) : (
 			<div class="film__frame">
-				<Image
-					src={still}
-					alt="canvist painting Markdown shortcuts: typed Markdown snaps into a heading, a list, a quote, a task and a code block."
-					widths={[480, 720, 960, 1297]}
-					sizes="(max-width: 56rem) min(calc(100vw - 6rem), 35rem), (max-width: 80rem) 32vw, 30rem"
-					format="webp"
-					loading="eager"
-					fetchpriority="high"
-					decoding="async"
-				/>
+				<picture>
+					<source media="(prefers-color-scheme: dark)" srcset={dark.srcSet.attribute} sizes={sizes} type="image/webp" data-scheme="dark" />
+					<img
+						src={light.src}
+						srcset={light.srcSet.attribute}
+						sizes={sizes}
+						width={still.width}
+						height={still.height}
+						alt="canvist painting Markdown shortcuts: typed Markdown snaps into a heading, a list, a quote, a task and a code block."
+						loading="eager"
+						fetchpriority="high"
+						decoding="async"
+					/>
+				</picture>
+				<script is:inline>
+					// The dark still follows a pinned theme, not only the system's; runs
+					// as the figure parses, before the still loads.
+					(() => {
+						const point = () => {
+							const theme = document.documentElement.dataset.theme;
+							const media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
+							for (const source of document.querySelectorAll("[data-video-slot] source[data-scheme=dark]")) source.media = media;
+						};
+						point();
+						document.addEventListener("canvist:theme", point);
+					})();
+				</script>
 			</div>
 		)
 	}
@@ -110,21 +134,11 @@ const posterUrl = src === undefined ? undefined : (await getImage({ src: poster,
 		position: relative;
 	}
 
-	.film__frame :global(img) {
+	.film__frame img {
+		display: block;
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
-	}
-
-	/* The still is a light panel; in a dark room it is dimmed a touch, never animated. */
-	@media (prefers-color-scheme: dark) {
-		:global(:root:not([data-theme="light"])) .film__frame :global(img) {
-			filter: brightness(0.92);
-		}
-	}
-
-	:global(:root[data-theme="dark"]) .film__frame :global(img) {
-		filter: brightness(0.92);
 	}
 
 	/* A caption, not a measurement: sans, small and muted, never mono. */

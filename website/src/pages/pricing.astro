@@ -36,6 +36,10 @@ const annualSaving = Math.floor(
 
 const faqs = [
 	{
+		q: "Do I need a plan to use the editor?",
+		a: "No. Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense: no&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;per-seat fees. Plans only pay for canvist running Sync, Convert and History for&nbsp;you.",
+	},
+	{
 		q: "What is a monthly active document?",
 		a: "A document with at least one sync session or API mutation in the billing month. It tracks what canvist Cloud actually spends (memory for each loaded document), and it counts the same on the web, desktop, mobile, Flutter, React Native and Lynx.",
 	},
@@ -48,12 +52,8 @@ const faqs = [
 		a: 'Each call to Convert costs $0.01 on Builder and $0.005 on Scale, on the same monthly invoice as your documents. <a href="/docs/cloud/billing">How billing works</a>.',
 	},
 	{
-		q: "Do I need a plan to use the editor?",
-		a: "No. The editor, its server and every binding are free and in the public domain. Plans only pay for canvist running Sync, Convert and History for you.",
-	},
-	{
 		q: "Can I run it all myself?",
-		a: 'Yes. canvist publishes the exact binary it runs, with <a href="/docs/cloud/self-hosting">a <span class="nowrap">self-hosting</span> guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, not a trial.',
+		a: 'Yes. canvist deploys from the same public source and Dockerfile you can build, with <a href="/docs/cloud/self-hosting">a <span class="nowrap">self-hosting</span> guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, not a&nbsp;trial.',
 	},
 	{
 		q: "Why are these prices marked preview?",
@@ -83,8 +83,7 @@ const faqs = [
 			</header>
 			<p class="preview-flag" role="note">
 				<span class="status" data-status="building">Preview</span>
-				<span class="preview-flag__long">Billed per monthly active document (MAD). During early access, billing runs in Stripe’s test mode, so nothing is charged yet.</span>
-				<span class="preview-flag__short">Nothing is charged during early access.</span>
+				<span>Billed per monthly active document (MAD). Nothing is charged during early&nbsp;access.</span>
 			</p>
 
 			<ol class="plans">
@@ -144,7 +143,7 @@ const faqs = [
 				}
 			</ol>
 			<p class="plans-footnote">
-				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it. <a class="nowrap" href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first&nbsp;year. Annual prices are per month, billed yearly. During early access, billing runs in Stripe’s test mode. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for&nbsp;it. <a class="nowrap" href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
 			</p>
 		</section>
 
@@ -183,7 +182,7 @@ const faqs = [
 					}
 				</ol>
 				<p class="calc__note">
-					Preview prices. Overage is billed per started 1,000 MADs. <a class="nowrap" href="/docs/cloud/billing" data-astro-prefetch>How billing works</a>
+					Preview prices. Overage is billed per started <span class="nowrap">1,000 MADs</span>. <a class="nowrap" href="/docs/cloud/billing" data-astro-prefetch>How billing works</a>
 				</p>
 			</div>
 			<a class="btn btn--ghost calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
@@ -239,21 +238,21 @@ const faqs = [
 
 	/*
 	 * On a phone the promise keeps one line of reason, so the first plan's
-	 * price shows in the first screen; the full sentence returns from 40rem.
+	 * price shows in the first screen; the full sentence returns from 40rem,
+	 * and its facts (Unlicense, no keys or seats) are in the first FAQ answer
+	 * at every width.
 	 */
-	.promise__short,
-	.preview-flag__short {
+	.promise__short {
 		display: none;
 	}
 
+	/* Every fact the long line drops is in the plans footnote and the first FAQ answer. */
 	@media (max-width: 40rem) {
-		.promise__long,
-		.preview-flag__long {
+		.promise__long {
 			display: none;
 		}
 
-		.promise__short,
-		.preview-flag__short {
+		.promise__short {
 			display: inline;
 		}
 	}
@@ -284,6 +283,7 @@ const faqs = [
 
 	.plans-title {
 		font-size: var(--t-2);
+		font-weight: var(--w-heading, 750);
 		letter-spacing: -0.03em;
 	}
 
@@ -375,8 +375,9 @@ const faqs = [
 		width: 0.75rem;
 		height: 0.75rem;
 		border-radius: 50%;
-		background: var(--chip-1);
-		box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--text) 14%, transparent);
+		/* A hole to the chip behind in light; in dark the page shows through, ringed by the card edge, so it reads on the lifted card. */
+		background: light-dark(var(--chip-1), var(--page));
+		box-shadow: inset 0 0 0 1.5px light-dark(color-mix(in oklab, var(--text) 14%, transparent), #4a4362);
 	}
 
 	.plan[data-highlighted] {
@@ -486,10 +487,22 @@ const faqs = [
 		background: var(--accent);
 	}
 
+	/*
+	 * The terms run under the first two cards (half the row, one card gap
+	 * split), so they read as the row's footnote rather than a stray column;
+	 * on two-up and phone grids they take the full width up to 64ch.
+	 */
 	.plans-footnote {
 		color: var(--chip-muted);
 		font-size: var(--t-small);
-		max-width: 52ch;
+		max-width: 64ch;
+		text-wrap: pretty;
+	}
+
+	@media (min-width: 72.0625rem) {
+		.plans-footnote {
+			max-width: calc(50% - var(--s-3) / 2);
+		}
 	}
 
 	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */

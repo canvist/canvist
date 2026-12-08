@@ -25,6 +25,53 @@
 	src: url("../fonts/geist-mono-subset.woff2") format("woff2-variations");
 }
 
+/*
+ * Metric-matched fallbacks. With `font-display: optional` a slow first visit
+ * keeps the system face for the whole page, so the system face is scaled to
+ * Bricolage's advance measured on the site's own copy (regular 1.021 ×
+ * Arial, bold 1.0075 × Arial Bold, the same from 13 to 92 px) and given its 930/270 ascent and
+ * descent: the same words fit each line and each line is the same height.
+ * Geist Mono's 600-unit advance matches Menlo and DejaVu Sans Mono at 0.997
+ * and Consolas at 1.091.
+ */
+@font-face {
+	font-family: "Bricolage fallback";
+	font-weight: 100 549;
+	src: local("Arial"), local("ArialMT"), local("Roboto"), local("Roboto-Regular"), local("Helvetica Neue"), local("Helvetica");
+	size-adjust: 102.1%;
+	ascent-override: 91.09%;
+	descent-override: 26.44%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Bricolage fallback";
+	font-weight: 550 1000;
+	src: local("Arial Bold"), local("Arial-BoldMT"), local("Roboto Bold"), local("Roboto-Bold"), local("Helvetica Neue Bold"), local("Helvetica Bold");
+	size-adjust: 100.75%;
+	ascent-override: 92.31%;
+	descent-override: 26.8%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Geist Mono fallback";
+	src: local("Menlo-Regular"), local("Menlo"), local("DejaVu Sans Mono"), local("DejaVuSansMono");
+	size-adjust: 99.67%;
+	ascent-override: 100.84%;
+	descent-override: 29.6%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Geist Mono fallback wide";
+	src: local("Consolas");
+	size-adjust: 109.13%;
+	ascent-override: 92.09%;
+	descent-override: 27.03%;
+	line-gap-override: 0%;
+}
+
 :root {
 	color-scheme: light dark;
 
@@ -46,6 +93,10 @@
 	--line: light-dark(#dedaf2, #2e2940);
 	/* A boundary that has to be seen (an unselected control's edge): at least 3:1 on the page and on chips 0 to 3. */
 	--line-strong: light-dark(#7a7396, #7d76a0);
+	/* A demo sheet lifted off its chip: a hairline and one soft ink shadow, the same in every demo. */
+	--shadow-sheet:
+		0 0 0 1px var(--line),
+		0 24px 48px -32px light-dark(color-mix(in oklab, var(--ink) 35%, transparent), rgb(0 0 0 / 0.55));
 	--accent: light-dark(var(--paint), var(--paint-on-dark));
 	--accent-text: light-dark(var(--paper), var(--ink));
 	--focus: light-dark(var(--paint), var(--paint-on-dark));
@@ -67,8 +118,18 @@
 	--chip-ink: light-dark(var(--ink), var(--paper));
 
 	/* Type */
-	--font-sans: "Bricolage", ui-sans-serif, system-ui, sans-serif;
-	--font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+	/*
+	 * Five weights, one per role: body text, a label (nav, captions), a strong
+	 * word or button, a heading (h1–h4, name-level 48 px titles), and a display
+	 * title (t-1 page and section titles). Same role, same weight, every page.
+	 */
+	--w-text: 400;
+	--w-label: 560;
+	--w-strong: 650;
+	--w-heading: 750;
+	--w-display: 780;
+	--font-sans: "Bricolage", "Bricolage fallback", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: "Geist Mono", "Geist Mono fallback", "Geist Mono fallback wide", ui-monospace, "SF Mono", Menlo, monospace;
 	--t-mega: clamp(3.25rem, 10.5vw, 10.5rem);
 	--t-1: clamp(2.375rem, 6.2vw, 5.75rem);
 	--t-2: clamp(1.75rem, 3.4vw, 3rem);
