@@ -62,7 +62,7 @@ const faqs = [
 <Base title="Pricing" description="canvist is free forever. canvist Cloud charges for hosted Sync, Convert and History per monthly active document. Preview pricing: Hobby $0, Builder $29, Scale $349, Enterprise." preloadMono>
 	<div class="deck pricing">
 		<section class="chip promise split split--rev" data-chip="4" aria-labelledby="promise-title">
-			<h1 id="promise-title" class="promise__title">The editor is free. Forever.</h1>
+			<h1 id="promise-title" class="page-title promise__title">The editor is free. Forever.</h1>
 			<p class="promise__body">
 				Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No licence keys, no watermarks, no per-seat fees. You only pay if canvist runs the servers for you.
 			</p>
@@ -101,6 +101,13 @@ const faqs = [
 									</span>
 								)}
 								<span class="plan__per">/ month</span>
+								{plan.id !== "enterprise" && plan.annual !== undefined && plan.annual > 0 ? (
+									<span class="plan__yearly" data-plan-yearly>
+										{usd.format(plan.annual * 12)} billed yearly
+									</span>
+								) : (
+									<span class="plan__yearly" aria-hidden="true">&nbsp;</span>
+								)}
 							</p>
 							<p class="plan__mads code-label">
 								{plan.includedMads === undefined ? "Custom MADs" : `${count.format(plan.includedMads)} MADs included`}
@@ -219,12 +226,9 @@ const faqs = [
 		padding-block-end: var(--s-6);
 	}
 
-	/* One page-title step for every interior page (`--t-1`). */
+	/* The type comes from `.page-title`; the promise only drops the measure. */
 	.promise__title {
-		font-size: var(--t-1);
-		line-height: 0.92;
-		font-weight: 780;
-		letter-spacing: -0.035em;
+		max-width: none;
 	}
 
 	.promise__body {
@@ -386,6 +390,23 @@ const faqs = [
 		white-space: nowrap;
 	}
 
+	/*
+	 * Annual billing's yearly charge, under the monthly figure. The line is
+	 * kept in monthly mode too (hidden), so the toggle never moves the cards,
+	 * and every card's price row is the same height on the shared subgrid.
+	 */
+	.plan__yearly {
+		grid-column: 1 / -1;
+		font-size: var(--t-small);
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+		visibility: hidden;
+	}
+
+	.plan__yearly[data-shown] {
+		visibility: visible;
+	}
+
 	.plan__mads {
 		color: var(--accent);
 		font-weight: 600;
@@ -507,10 +528,72 @@ const faqs = [
 		align-items: center;
 	}
 
+	/*
+	 * A drawn slider: the browser's default track is under 3:1 on the lilac
+	 * chip, so its end point vanished. The track is an outline that mixes the
+	 * chip's text into the chip (over 4.5:1 in both themes), hollow where it
+	 * is unfilled and solid accent up to the thumb, so the two halves differ
+	 * by shape, not only by colour. `--range-fill` comes from the script;
+	 * Firefox paints its own progress part.
+	 */
 	.calc__range {
+		--range-track: color-mix(in oklab, var(--chip-fg) 62%, var(--chip-bg));
+		--range-fill: 50%;
 		width: 100%;
-		accent-color: var(--accent);
 		height: 2.75rem;
+		margin: 0;
+		appearance: none;
+		background: transparent;
+		accent-color: var(--accent);
+		cursor: pointer;
+	}
+
+	.calc__range::-webkit-slider-runnable-track {
+		height: 0.5rem;
+		border-radius: 999px;
+		background: linear-gradient(to right, var(--accent) 0 var(--range-fill), transparent var(--range-fill) 100%);
+		box-shadow: inset 0 0 0 1.5px var(--range-track);
+	}
+
+	.calc__range::-webkit-slider-thumb {
+		appearance: none;
+		width: 1.375rem;
+		height: 1.375rem;
+		margin-top: -0.4375rem;
+		border: 3px solid var(--chip-bg);
+		border-radius: 50%;
+		background: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
+	}
+
+	.calc__range::-moz-range-track {
+		box-sizing: border-box;
+		height: 0.5rem;
+		border: 1.5px solid var(--range-track);
+		border-radius: 999px;
+		background: transparent;
+	}
+
+	.calc__range::-moz-range-progress {
+		height: 0.5rem;
+		border-radius: 999px;
+		background: var(--accent);
+	}
+
+	.calc__range::-moz-range-thumb {
+		width: 1rem;
+		height: 1rem;
+		border: 3px solid var(--chip-bg);
+		border-radius: 50%;
+		background: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
+	}
+
+	/* High Contrast draws the system slider, which it colours itself. */
+	@media (forced-colors: active) {
+		.calc__range {
+			appearance: auto;
+		}
 	}
 
 	.calc__number {

@@ -5,7 +5,7 @@
 
 **canvist is a rich-text editor you build from plugins.** Start with plain paragraphs. Add bold, then headings, lists, links, and live collaboration. Stop wherever your app needs to stop, or keep going until you have your own Google Docs.
 
-![A canvist document with a heading, formatted text, a bullet list, a quote, a task, and a code block](images/editor.png)
+![A canvist document with a heading, formatted text, a bullet list, a quote, a task, and a code block](images/editor-panel.png)
 
 ## Why canvist
 
@@ -39,7 +39,7 @@ On the docs site, samples like this one have a **Run** button: edit the code, an
 
 ## Where to go next
 
-- **[Quick start](./quick-start/readme.md):** install canvist on your platform and get a working document in five minutes.
+- **[Pick your platform](./quick-start/readme.md):** install canvist on your platform and get a working document in five minutes.
 - **[Core concepts](./concepts/documents.md):** documents, extensions, commands, and selections, in a few short pages.
 - **[Build your own editor](./extensions/build-your-own-editor.md):** go from a minimal editor to a Google Docs-style one, one extension at a time.
 - **[Integrate canvist with an agent](./agents/readme.md):** the steps and checklist for AI coding agents.

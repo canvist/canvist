@@ -4,6 +4,8 @@
  * server explains why there are no results instead of failing silently.
  */
 
+import { searchOnArrival } from "../components/docs/search-arrival.ts";
+
 /** The slice of Pagefind's JS API (v1) this modal uses. */
 interface PagefindSubResult {
 	title: string;
@@ -152,6 +154,26 @@ const BEST_BETS: readonly {
 			url: "/docs/guides/dictation",
 			excerpt:
 				"Let people talk into the editor: run the dictation relay, give your app tokens, and dictate from iOS and Android.",
+		},
+	},
+	{
+		match: /^(licen[cs]e|unlicense|public domain|open ?source|free)/i,
+		hit: {
+			title: "Introduction",
+			section: "Why canvist",
+			url: "/docs#why-canvist",
+			excerpt:
+				"Free forever: the code is released into the public domain under the Unlicense.",
+		},
+	},
+	{
+		match: /^(pric|cost|plans?\b|billing|mads?\b)/i,
+		hit: {
+			title: "Plans and billing",
+			section: undefined,
+			url: "/docs/cloud/billing",
+			excerpt:
+				"What canvist Cloud costs: plans, monthly active documents, overage and conversions.",
 		},
 	},
 	{
@@ -377,13 +399,16 @@ export function mountDocsSearch(): void {
 	}
 
 	for (const trigger of triggers) trigger.addEventListener("click", open);
-	// `/docs#search` or `/docs?search` (the 404 page links there) opens search on arrival.
-	if (
-		location.hash === "#search" ||
-		new URLSearchParams(location.search).has("search")
-	) {
+	// `/docs#search` or `/docs?search` (the 404 page links there) opens search
+	// on arrival; `#search=<query>` or `?search=<query>` also runs that query.
+	const arrival = searchOnArrival(location.hash, location.search);
+	if (arrival !== undefined) {
 		history.replaceState(null, "", location.pathname);
 		open();
+		if (arrival !== "") {
+			input.value = arrival;
+			void search(arrival);
+		}
 	}
 	required(dialog, "[data-docs-search-close]", HTMLButtonElement)
 		.addEventListener("click", () => dialog.close());

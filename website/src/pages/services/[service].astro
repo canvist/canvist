@@ -40,7 +40,7 @@ const githubMark =
 						{service.statusText}
 					</span>
 				</div>
-				<h1 id="service-title" class="service__title">{service.name}</h1>
+				<h1 id="service-title" class="page-title service__title">{service.name}</h1>
 			</header>
 			<div class="service__lead">
 				<p class="service__tagline">{service.tagline}</p>
@@ -166,20 +166,13 @@ const githubMark =
 		color: var(--chip-fg);
 	}
 
-	/* One page-title step for every interior page (`--t-1`). */
-	.service__title {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		font-weight: 780;
-		letter-spacing: -0.035em;
-	}
-
 	.service__tagline {
 		font-size: var(--t-3);
 		line-height: 1.3;
 		font-weight: 680;
 		letter-spacing: -0.01em;
 		max-width: 30ch;
+		text-wrap: balance;
 	}
 
 	/* Body size under the tagline, so the pitch reads as headline then detail. */
@@ -201,6 +194,22 @@ const githubMark =
 	.service__actions svg {
 		width: 1rem;
 		height: 1rem;
+	}
+
+	/* Stacked on a phone, the buttons share one width, as on the landing page. */
+	@media (max-width: 30rem) {
+		.service__actions {
+			display: grid;
+			justify-items: stretch;
+		}
+
+		.service__actions .btn {
+			justify-content: center;
+		}
+
+		.service__pricing {
+			justify-content: center;
+		}
 	}
 
 	.service__pricing {
@@ -324,11 +333,11 @@ const githubMark =
 		gap: var(--s-4);
 	}
 
+	/* A step below the page title, as the services page's closing chip is. */
 	.selfhost__title {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		letter-spacing: -0.04em;
-		max-width: 16ch;
+		font-size: var(--t-2);
+		letter-spacing: -0.03em;
+		max-width: 20ch;
 	}
 
 	.selfhost__body {

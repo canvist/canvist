@@ -23,7 +23,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	<div class="pg" data-playground data-state="loading" data-catalog={JSON.stringify(catalog)} data-default-example={DEFAULT_EXAMPLE}>
 		<section class="pg-head chip split" data-chip="1" aria-labelledby="pg-title">
 			<div class="pg-head__text">
-				<h1 id="pg-title" class="pg-head__title">Playground</h1>
+				<h1 id="pg-title" class="pg-head__title page-title">Playground</h1>
 				<p class="pg-head__lede">
 					canvist, every extension and its servers, running in this tab. Edit the code and it runs again.
 				</p>
@@ -79,7 +79,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 										<span class="pg-extension__commands" id={`pg-extension-${extension.name}`}>
 											{extension.commands.length === 0
 												? "no commands"
-												: extension.commands.map((command) => command.name).join(" · ")}
+												: extension.commands.map((command) => command.name).join("\u00a0· ")}
 										</span>
 									</li>
 								))}
@@ -160,11 +160,9 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		align-items: end;
 	}
 
+	/* Size, weight and tracking come from .page-title (global.css). */
 	.pg-head__title {
 		margin: 0;
-		font-size: var(--t-1);
-		line-height: var(--lh-tight);
-		letter-spacing: -0.045em;
 	}
 
 	.pg-head__lede {
@@ -703,25 +701,54 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		border-top: 0;
 	}
 
-	/* The console takes what is left, so Output's foot meets Code's. */
-	.pg-console {
+	/*
+	 * The browser peers take what is left, so Output's foot meets Code's and
+	 * the editor (the thing to look at) grows; the console is a short band
+	 * that scrolls.
+	 */
+	.pg-peers {
 		display: flex;
 		flex: 1 1 auto;
+		flex-direction: column;
+	}
+
+	.pg-peers__grid {
+		flex: 1 1 auto;
+	}
+
+	.pg-peers__grid :global(.pg-peer) {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.pg-peers__grid :global(.pg-peer .sandbox-frame) {
+		flex: 1 1 auto;
+	}
+
+	.pg-console {
+		display: flex;
+		flex: 0 1 auto;
 		flex-direction: column;
 		border-top: 1px solid var(--line);
 	}
 
-	.pg-console > :global(:last-child) {
-		flex: 1 1 auto;
-	}
-
 	.pg-console :global(.sandbox-console) {
-		min-height: 4rem;
-		max-height: 18rem;
+		min-height: 6rem;
+		max-height: 12rem;
 	}
 
+	/* Empty, it says what will appear there instead of being a blank box. */
 	.pg-console :global(.sandbox-console:empty) {
 		display: block;
+	}
+
+	.pg-console :global(.sandbox-console:empty::before) {
+		content: "Console output appears here.";
+		display: block;
+		padding: 0 var(--s-4);
+		color: var(--text-muted);
+		font-family: var(--font-sans);
+		font-size: var(--t-micro);
 	}
 
 	/* Laptops keep three columns: a narrower switch list beside the code. */

@@ -5,11 +5,11 @@ import Base from "../layouts/Base.astro";
 <Base title="Not found" description="This page doesn’t exist.">
 	<div class="deck lost">
 		<section class="lost__chip" aria-labelledby="lost-title">
-			<h1 id="lost-title" class="lost__title">This swatch is missing from the deck.</h1>
+			<h1 id="lost-title" class="page-title lost__title">This swatch is missing from the deck.</h1>
 			<p class="lost__lede">Nothing is painted here: the page you were after has moved, or never existed (error 404).</p>
 			<div class="lost__actions">
 				<a class="btn" href="/">Back to the start</a>
-				<a class="btn btn--ghost" href="/docs#search" data-astro-prefetch>Search the docs</a>
+				<a class="btn btn--ghost" href="/docs#search" data-astro-prefetch data-lost-search>Search the docs</a>
 				<a class="lost__browse" href="/docs" data-astro-prefetch>Browse the docs</a>
 			</div>
 		</section>
@@ -31,10 +31,8 @@ import Base from "../layouts/Base.astro";
 		align-content: center;
 	}
 
+	/* The type comes from `.page-title`; this title keeps a longer measure. */
 	.lost__title {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		letter-spacing: -0.035em;
 		max-width: 16ch;
 	}
 
@@ -60,3 +58,14 @@ import Base from "../layouts/Base.astro";
 		font-weight: 650;
 	}
 </style>
+
+<script>
+	// A missed docs address is most likely an old page name: search the docs for
+	// it, so the dialog opens with the words already typed.
+	const link = document.querySelector<HTMLAnchorElement>("[data-lost-search]");
+	const match = /^\/docs\/(?:.*\/)?([^/]+)\/?$/.exec(location.pathname);
+	if (link && match?.[1]) {
+		const words = decodeURIComponent(match[1]).replace(/\.html?$/, "").replace(/[-_]+/g, " ").trim();
+		if (words) link.href = `/docs#search=${encodeURIComponent(words)}`;
+	}
+</script>

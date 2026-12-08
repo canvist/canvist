@@ -18,7 +18,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 <Base title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, newest first.">
 	<div class="deck changelog">
 		<section class="chip changelog__intro" data-chip="0" aria-labelledby="changelog-title">
-			<h1 id="changelog-title">What’s new</h1>
+			<h1 id="changelog-title" class="page-title">What’s new</h1>
 			<p>
 				Changes you’ll notice on the canvist website and in canvist Cloud, newest first. For changes to the editor and its packages, see each package’s <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
 			</p>
@@ -36,18 +36,20 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 						<li class="chip release split" data-chip="2" id={`v${release.data.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
-									<a href={`#v${release.data.version}`}>{release.data.version}</a>
+									<a href={`#v${release.data.version}`}>
+										<span class="release__product">canvist app</span> {release.data.version}
+									</a>
 								</h2>
 								<time class="release__date" datetime={release.data.date}>{formatDate(release.data.date)}</time>
 							</header>
 							<div class="release__body">
 								{release.data.sections.map((section) => (
 									<section class="release__section" aria-label={`${section.title} in ${release.data.version}`}>
-										<h3 class="release__section-title">{section.title}</h3>
+										<p class="release__section-title">{section.title}</p>
 										<ul class="entries">
 											{section.entries.map((entry) => (
 												<li class="entry">
-													<h4 class="entry__summary">{entry.summary}</h4>
+													<h3 class="entry__summary">{entry.summary}</h3>
 													<div class="entry__details" set:html={entry.html} />
 												</li>
 											))}
@@ -74,12 +76,6 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	.changelog__intro {
 		display: grid;
 		gap: var(--s-4);
-	}
-
-	.changelog__intro h1 {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		letter-spacing: -0.035em;
 	}
 
 	.changelog__intro p {
@@ -124,6 +120,24 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		gap: var(--s-1);
 	}
 
+	/* Beside a long release, its version stays in view instead of leaving a bare column. */
+	@media (min-width: 64.0625rem) {
+		.release__head {
+			position: sticky;
+			top: var(--s-6);
+			align-self: start;
+		}
+	}
+
+	/* The app's release title, "canvist app 0.1.1", with the version as the headline. */
+	.release__product {
+		display: block;
+		font-size: var(--t-small);
+		font-weight: 650;
+		letter-spacing: 0;
+		color: var(--chip-muted);
+	}
+
 	.release__version {
 		font-size: var(--t-2);
 		letter-spacing: -0.03em;
@@ -151,11 +165,15 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		min-width: 0;
 	}
 
+	/* Each group opens under a hairline, so "Changed" and "New" read as dividers. */
 	.release__section {
 		display: grid;
-		gap: var(--s-3);
+		gap: var(--s-4);
+		padding-top: var(--s-4);
+		border-top: 1px solid color-mix(in oklab, var(--chip-fg) 24%, transparent);
 	}
 
+	/* A label, not a heading: the entries under it are the release's h3s. */
 	.release__section-title {
 		font-size: var(--t-small);
 		font-weight: 700;

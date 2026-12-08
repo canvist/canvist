@@ -33,7 +33,8 @@
 	--docs-bleed: 2rem;
 	/* A code block's corner buttons; a coarse pointer gets a full 44 px. */
 	--docs-action: 2rem;
-	--docs-max: 92rem;
+	/* The header's frame, so the docs bar and shell share its edges on wide screens. */
+	--docs-max: var(--frame-max, calc(var(--content) + 2 * var(--chip-pad) + 2 * var(--gutter)));
 	--docs-tint: color-mix(in oklab, var(--accent) 9%, transparent);
 	--docs-hover: color-mix(in oklab, var(--text) 6%, transparent);
 	border-top: 1px solid var(--line);
@@ -334,7 +335,7 @@ html:not(.docs-js) .docs-search-open {
  * straight line on each side.
  */
 @container docs-main (min-width: 41rem) {
-	.docs-article > :is(.docs-code, .docs-table) {
+	.docs-article > :is(.docs-code, .docs-table, p:has(> img:only-child), figure) {
 		margin-inline: calc(var(--docs-bleed) * -1);
 	}
 
@@ -479,6 +480,12 @@ html:not(.docs-js) .docs-search-open {
 	border-radius: var(--r-2);
 }
 
+/* A picture on its own line is framed like a code block, edge for edge. */
+.docs-article p > img:only-child {
+	width: 100%;
+	border: 1px solid var(--line);
+}
+
 /*
  * Symbols the subset fonts don't have (arrows, comparisons, ›, ▸). The
  * build wraps each in `.docs-glyph` (see enhance-html.ts); CSS paints the
@@ -575,6 +582,40 @@ html:not(.docs-js) .docs-search-open {
 	font-variant-numeric: tabular-nums;
 }
 
+/* A marker links to its note; the padding gives it a 24 px target. */
+.docs-note-ref {
+	/* Holds its hidden "note" label, so a ref in a scrolling table cannot widen the page. */
+	position: relative;
+	display: inline-block;
+	min-width: 1.5em;
+	padding: 0.6em 0.15em;
+	margin: -0.6em 0;
+	color: var(--accent);
+	font-weight: 650;
+	text-align: center;
+	text-decoration: none;
+	border-radius: var(--r-1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.docs-note-ref:hover {
+		text-decoration: underline;
+	}
+}
+
+.docs-note-num {
+	position: relative;
+	color: var(--accent);
+	font-weight: 650;
+}
+
+/* Arriving at a note marks its number. */
+.docs-note-num:target {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: 0.2em;
+}
+
 /* Inline code */
 .docs-article :not(pre) > code {
 	/* Tight enough that "(`canvist_crdt`)" doesn't read as spaced out. */
@@ -616,7 +657,8 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-2);
 	/* Tall enough for the buttons before they arrive, so adding them moves nothing. */
 	min-height: calc(var(--docs-action) + var(--s-1) * 2);
-	padding: var(--s-1) var(--s-2) var(--s-1) var(--docs-code-pad);
+	/* The buttons' labels sit optically on the code's right edge. */
+	padding: var(--s-1) max(var(--s-2), calc(var(--docs-code-pad) - 0.75rem)) var(--s-1) var(--docs-code-pad);
 	border-bottom: 1px solid var(--line);
 }
 
@@ -898,7 +940,7 @@ html:not(.docs-js) .docs-search-open {
  */
 @media (max-width: 40rem) {
 	.docs-table :is(th, td):first-child {
-		min-width: 11rem;
+		min-width: 12rem;
 	}
 }
 
@@ -1226,6 +1268,12 @@ html:not(.docs-js) .docs-search-open {
 	background: transparent;
 }
 
+.docs-search__close-word {
+	display: none;
+	font-size: var(--t-small);
+	font-weight: 600;
+}
+
 .docs-search__results {
 	overflow-y: auto;
 	overscroll-behavior: contain;
@@ -1294,6 +1342,31 @@ html:not(.docs-js) .docs-search-open {
 	color: var(--text);
 	border-radius: 0.2em;
 	padding-inline: 0.1em;
+}
+
+/*
+ * High contrast: the selected hit is Highlight (global.css), so everything in
+ * it takes HighlightText; the drawn "›" needs a system colour to show at all.
+ */
+@media (forced-colors: active) {
+	.docs-search__hit-section::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+
+	.docs-search__hit[aria-selected="true"] *,
+	.docs-search__hit[aria-selected="true"] .docs-search__hit-title {
+		color: HighlightText;
+		background-color: transparent;
+	}
+
+	.docs-search__hit[aria-selected="true"] .docs-search__hit-section::before {
+		background: HighlightText;
+	}
+
+	.docs-search__hit[aria-selected="true"] mark {
+		outline: 1px solid HighlightText;
+	}
 }
 
 .docs-search__status {
@@ -1458,6 +1531,15 @@ html:not(.docs-js) .docs-search-open {
 
 	.docs-drawer__close {
 		width: 2.75rem;
+	}
+
+	/* No Esc key on a touch screen: the close button says what it does. */
+	.docs-search__close kbd {
+		display: none;
+	}
+
+	.docs-search__close-word {
+		display: inline;
 	}
 
 	.docs-nav a,

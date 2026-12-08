@@ -60,7 +60,7 @@ function followScheme(
 
 const LOADERS: Record<BrowserModule, () => Promise<unknown>> = {
 	"@canvist/web": () => import("@canvist/web").then(followScheme),
-	"@canvist/web/collab": () => import("@canvist/web/collab"),
+	"@canvist/web/collab": () => import("@canvist/web/collab").then(followScheme),
 	"@canvist/web/full": () => import("@canvist/web/full").then(followScheme),
 	"@canvist/web/menus": () => import("@canvist/web/menus"),
 	"@canvist/headless": () => import("@canvist/headless"),

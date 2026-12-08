@@ -529,7 +529,7 @@ export function mountPlayground(root: HTMLElement): void {
 			case "listening":
 				result = { ...result, ports: [...result.ports, event.port] };
 				ports.textContent = result.ports.map((port) => `localhost:${port}`)
-					.join(" · ");
+					.join("\u00a0· ");
 				onListening?.();
 				return;
 			case "documents": {
@@ -581,30 +581,67 @@ export function mountPlayground(root: HTMLElement): void {
 		readonly list: ExtensionList;
 	}
 
-	function managedFiles(): { managed: Managed[]; reason: string } {
+	function managedFiles(): {
+		managed: Managed[];
+		reason: string;
+		unlisted: boolean;
+	} {
 		const managed: Managed[] = [];
 		let reason = "This example has no code to switch extensions in.";
+		// Whether no file has a list at all (a fixed example), rather than a
+		// list the switches can't follow (someone's edit).
+		let unlisted = true;
 		for (const open of files) {
 			if (open.name === "index.html") continue;
 			const read = readExtensionList(codeOf(open), catalog);
 			if (read.ok) managed.push({ open, list: read.list });
-			else if (managed.length === 0) reason = read.reason;
+			else {
+				if (managed.length === 0) reason = read.reason;
+				if (read.unlisted !== true) unlisted = false;
+			}
 		}
-		return { managed, reason };
+		return { managed, reason, unlisted };
+	}
+
+	/**
+	 * What an example without an extension list runs: every extension when its
+	 * code spreads `allExtensions`, otherwise the StarterKit the engine and
+	 * editor load by default.
+	 */
+	function fixedExtensions(
+		unlisted: boolean,
+	): { names: Set<string>; label: string } | undefined {
+		const all = files.some((open) =>
+			open.name !== "index.html" && /\ballExtensions\b/.test(codeOf(open))
+		);
+		if (all) {
+			return {
+				names: new Set([...catalog.starterKit, ...catalog.extras]),
+				label: "every extension",
+			};
+		}
+		return unlisted
+			? { names: new Set(catalog.starterKit), label: "the StarterKit" }
+			: undefined;
 	}
 
 	function syncExtensions(): void {
-		const { managed, reason } = managedFiles();
-		const enabled = new Set(managed[0]?.list.names ?? []);
+		const { managed, reason, unlisted } = managedFiles();
+		// A fixed example shows what it runs, checked and locked, so the list
+		// never reads as "nothing is on". A list someone's edit broke shows why.
+		const fixed = managed.length === 0 ? fixedExtensions(unlisted) : undefined;
+		const enabled = fixed?.names ?? new Set(managed[0]?.list.names ?? []);
 		for (const checkbox of checkboxes) {
 			checkbox.checked = enabled.has(checkbox.value);
 			checkbox.disabled = managed.length === 0;
 		}
-		extensionCount.textContent = managed.length === 0
+		extensionCount.textContent = managed.length === 0 && fixed === undefined
 			? ""
 			: `${enabled.size} on`;
-		extensionNote.textContent = managed.length === 0
-			? `${reason} This example uses the StarterKit.`
+		extensionNote.textContent = fixed !== undefined
+			? `This example runs ${fixed.label}, shown checked. To switch extensions, open the Editor example.`
+			: managed.length === 0
+			? reason
 			: "Switching one rewrites the extension list and the import, and runs the code again.";
 	}
 

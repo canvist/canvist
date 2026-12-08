@@ -33,6 +33,13 @@ function anchorHeading(
  */
 const MEASUREMENT = /^[<>≤≥~≈±+−-]?\s*\d/;
 
+/**
+ * Cells that stand in for a number without being one ("Custom" on an
+ * Enterprise row, a dash): they neither make a column numeric nor stop it.
+ */
+const NEUTRAL =
+	/^(?:|[—–-]|n\/a|none|custom|negotiated|unlimited|contact us)$/i;
+
 /** The text a reader sees in a cell. */
 function cellText(cell: string): string {
 	return cell.replace(/<[^>]*>/g, "")
@@ -60,10 +67,10 @@ function alignNumbers(table: string): string {
 	const numeric = new Set<number>();
 	for (let column = 1; column < columns; column++) {
 		const cells = body.map((cells) => cells[column] ?? "").filter((text) =>
-			text !== "" && text !== "—" && text !== "–" && text !== "-"
+			!NEUTRAL.test(text)
 		);
 		const numbers = cells.filter((text) => MEASUREMENT.test(text)).length;
-		if (cells.length > 0 && numbers / cells.length >= 0.8) numeric.add(column);
+		if (numbers >= 2 && numbers / cells.length >= 0.8) numeric.add(column);
 	}
 	if (numeric.size === 0) return table;
 	return table.replace(/<tr>([\s\S]*?)<\/tr>/g, (_row, inner: string) => {
@@ -241,8 +248,56 @@ function drawGlyphs(text: string): string {
 	);
 }
 
+/** The number a run of superscript digits stands for: "¹²" is 12. */
+function superscriptNumber(digits: string): string {
+	return [...digits.trim()].map((digit) => String(SUPERSCRIPTS.indexOf(digit)))
+		.join("");
+}
+
+/**
+ * Where footnotes are: a paragraph that opens with a superscript number is a
+ * note, and so is each later number in it that opens a sentence (a few notes
+ * can share one paragraph). Returns the note numbers on the page.
+ */
+function noteNumbers(html: string): Set<string> {
+	const notes = new Set<string>();
+	for (const [, body] of html.matchAll(/<p>([\s\S]*?)<\/p>/g)) {
+		const text = body ?? "";
+		if (!/^\s*[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(text)) continue;
+		for (const [, digits] of text.matchAll(/(?:^\s*|\. )([⁰¹²³⁴⁵⁶⁷⁸⁹]+) /g)) {
+			notes.add(superscriptNumber(digits ?? ""));
+		}
+	}
+	return notes;
+}
+
+/**
+ * A footnote number. In a note it is the note's anchor; elsewhere it links
+ * to its note, and screen readers hear "note 4" rather than "p954".
+ */
+function footnote(
+	number: string,
+	isNote: boolean,
+	notes: Set<string>,
+	placed: Set<string>,
+): string {
+	if (isNote && !placed.has(number)) {
+		placed.add(number);
+		return `<sup class="docs-note-num" id="note-${number}"><span class="visually-hidden">Note </span>${number}</sup>`;
+	}
+	if (!isNote && notes.has(number)) {
+		return `<sup><a class="docs-note-ref" href="#note-${number}"><span class="visually-hidden"> note </span>${number}</a></sup>`;
+	}
+	return `<sup>${number}</sup>`;
+}
+
 /** The typesetting for one run of prose. */
-function typesetText(text: string): string {
+function typesetText(
+	text: string,
+	inNote: boolean,
+	notes: Set<string>,
+	placed: Set<string>,
+): string {
 	return drawGlyphs(
 		text
 			// A comparison never ends a line apart from its number.
@@ -250,12 +305,12 @@ function typesetText(text: string): string {
 			// A footnote number hangs on its word: "blocks¹", not "blocks ¹".
 			.replace(
 				SUPERSCRIPT,
-				(digits) =>
-					`<sup>${
-						[...digits.trim()].map((digit) =>
-							String(SUPERSCRIPTS.indexOf(digit))
-						).join("")
-					}</sup>`,
+				(digits, offset: number, whole: string) => {
+					const before = whole.slice(0, offset);
+					const opensNote = inNote &&
+						(/^\s*$/.test(before) || /\.\s*$/.test(before));
+					return footnote(superscriptNumber(digits), opensNote, notes, placed);
+				},
 			),
 	);
 }
@@ -267,18 +322,32 @@ function typesetText(text: string): string {
  * they are.
  */
 export function typeset(html: string): string {
+	const notes = noteNumbers(html);
+	const placed = new Set<string>();
 	let block = 0;
 	let code = 0;
+	let paragraph = false;
+	let inNote = false;
 	return html.split(/(<[^>]*>)/).map((part) => {
 		if (part.startsWith("<")) {
 			if (/^<(?:pre|script|style)[\s>]/.test(part)) block += 1;
 			else if (/^<\/(?:pre|script|style)>/.test(part)) block -= 1;
 			else if (/^<code[\s>]/.test(part)) code += 1;
 			else if (part === "</code>") code -= 1;
+			else if (part === "<p>") {
+				paragraph = true;
+				inNote = false;
+			} else if (part === "</p>") paragraph = inNote = false;
 			return part;
 		}
 		if (block > 0 || part === "") return part;
-		return code > 0 ? drawGlyphs(part) : typesetText(part);
+		if (code > 0) return drawGlyphs(part);
+		// The first text of a paragraph decides whether it is a note.
+		if (paragraph) {
+			inNote = /^\s*[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(part);
+			paragraph = false;
+		}
+		return typesetText(part, inNote, notes, placed);
 	}).join("");
 }
 

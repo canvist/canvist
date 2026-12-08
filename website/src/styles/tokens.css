@@ -95,6 +95,8 @@
 	--section-gap: clamp(0.5rem, 1vw, 0.75rem);
 	--measure: 64ch;
 	--content: 78rem;
+	/* The frame every page shares: the header, the deck and the docs shell. */
+	--frame-max: calc(var(--content) + 2 * var(--chip-pad) + 2 * var(--gutter));
 
 	/* Shape */
 	--r-chip: clamp(1.25rem, 2.6vw, 2.25rem);

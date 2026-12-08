@@ -54,7 +54,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 				</div>
 				<p class="readout" data-pixel-readout>
 					<span class="readout__pair">
-						<span class="readout__label" data-pixel-source>Keystroke to painted frame</span>
+						<span class="readout__label readout__label--source"><span class="readout__sizer" aria-hidden="true">Your keystroke to painted frame</span><span data-pixel-source>Keystroke to painted frame</span></span>
 						<span class="readout__value" data-pixel-last>–</span>
 					</span>
 					<span class="readout__pair">
@@ -213,6 +213,23 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	.readout__label {
 		font-size: var(--t-micro);
 		color: var(--text-muted);
+	}
+
+	/*
+	 * The label grows by a word once the visitor types ("Your keystroke…").
+	 * A hidden copy of the longer label holds its width from the start, so
+	 * the change never moves the number or wraps the row.
+	 */
+	.readout__label--source {
+		display: inline-grid;
+	}
+
+	.readout__label--source > * {
+		grid-area: 1 / 1;
+	}
+
+	.readout__sizer {
+		visibility: hidden;
 	}
 
 	/* Wide enough for "123.4 ms", so new numbers never move the labels. */

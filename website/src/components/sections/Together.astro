@@ -106,6 +106,16 @@
 			order: -1;
 		}
 
+		/*
+		 * Stacked, the room keeps its wide shape and stops at 40rem, so four
+		 * lines of text never sit in a tall, mostly empty box.
+		 */
+		.room {
+			max-inline-size: 40rem;
+		}
+	}
+
+	@media (max-width: 40rem) {
 		.room__canvas {
 			aspect-ratio: 3 / 2;
 		}

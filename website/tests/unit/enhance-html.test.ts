@@ -75,3 +75,28 @@ Deno.test("a column of measurements is right-aligned, header included", () => {
 	assertStringIncludes(html, "<td>Keystroke</td>");
 	assertEquals((html.match(/<td class="docs-num docs-fig">/g) ?? []).length, 2);
 });
+
+Deno.test("footnote markers link to their notes, and say 'note' to screen readers", () => {
+	const html = enhanceDocsHtml(
+		"<table><tbody><tr><td>p95 ⁴</td><td>0.25 px¹</td></tr></tbody></table>" +
+			"<p>¹ WebKit rounds. ² Firefox ends late.</p><p>⁴ Chromium on a Mac.</p>",
+	);
+	assertStringIncludes(
+		html,
+		'p95<sup><a class="docs-note-ref" href="#note-4"><span class="visually-hidden"> note </span>4</a></sup>',
+	);
+	assertStringIncludes(html, 'href="#note-1"');
+	assertStringIncludes(html, 'id="note-1"');
+	assertStringIncludes(html, 'id="note-2"');
+	assertStringIncludes(html, 'id="note-4"');
+	assertEquals(html.match(/id="note-4"/g)?.length, 1);
+});
+
+Deno.test("a 'Custom' or dash cell doesn't stop a column of numbers aligning", () => {
+	const html = enhanceDocsHtml(
+		"<table><thead><tr><th>Plan</th><th>Included MADs</th></tr></thead><tbody>" +
+			"<tr><td>Hobby</td><td>1,000</td></tr><tr><td>Builder</td><td>10,000</td></tr>" +
+			"<tr><td>Scale</td><td>150,000</td></tr><tr><td>Enterprise</td><td>Custom</td></tr></tbody></table>",
+	);
+	assertStringIncludes(html, "docs-num");
+});

@@ -103,7 +103,7 @@ export function mountHero(stage: HTMLElement): void {
 				}
 				settled = true;
 				clearTimeout(deadline);
-				rive.resizeDrawingSurfaceToCanvas();
+				fitSurface();
 				setState("rive");
 				const rest = Math.max(
 					RIVE_MIN_PLAY_MS,
@@ -137,9 +137,21 @@ export function mountHero(stage: HTMLElement): void {
 			if (visible) rive.play();
 			else rive.pause();
 		});
-		const observer = new ResizeObserver(() =>
-			rive.resizeDrawingSurfaceToCanvas()
-		);
+		/*
+		 * Size the drawing surface to the canvas's own box, rounding up. Rive's
+		 * resizer floors the height (215.9 px becomes 215), which paints the
+		 * wordmark 0.4% narrower than the still master and makes it grow a few
+		 * pixels at the handover. Rounding both sides up keeps the two within a
+		 * fraction of a pixel.
+		 */
+		function fitSurface(): void {
+			const box = surface.getBoundingClientRect();
+			const dpr = Math.min(devicePixelRatio || 1, 3);
+			surface.width = Math.ceil(box.width * dpr);
+			surface.height = Math.ceil(box.height * dpr);
+			rive.resizeToCanvas();
+		}
+		const observer = new ResizeObserver(() => fitSurface());
 		observer.observe(surface);
 		// The painted artboard is per theme. After a switch, the static master
 		// (already themed by CSS) is the honest, instant answer.

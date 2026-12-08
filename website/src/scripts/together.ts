@@ -263,9 +263,17 @@ export function mountTogether(root: HTMLElement): void {
 		// closes as the room comes to rest and the flags are gone.
 		const fullFlagRoom = 2 * flagHeight + 7;
 		const flagRoom = fullFlagRoom * (1 - ease(rest));
-		// Centred for the open room and then fixed, so closing the flag space
-		// moves only the lines below it, never the title.
-		const top = (height - LINES.length * lineHeight - fullFlagRoom) / 2 + size;
+		// Centred on the room at rest, the frame people see longest, and then
+		// fixed: the flag space opens and closes below the title, moving only
+		// the lines under the shared one. If the open room would not fit at
+		// that position, it starts just high enough to.
+		// The painted block runs from the title's cap height (about 0.9 of the
+		// body size above the first baseline) to the last line's descenders
+		// (about 0.22 below the last baseline).
+		const span = (LINES.length - 1) * lineHeight;
+		const restTop = (height - span - 1.12 * size) / 2 - 0.1 * size;
+		const openTop = height - 0.4 * size - 1.22 * size - span - fullFlagRoom;
+		const top = Math.max(0, Math.min(restTop, openTop)) + size;
 		const lineY = (index: number) =>
 			top + index * lineHeight + (index >= SHARED_INDEX ? flagRoom : 0);
 

@@ -15,18 +15,18 @@ const githubMark =
 >
 	<div class="deck services-page">
 		<section class="chip intro" data-chip="0" aria-labelledby="services-title">
-			<h1 id="services-title" class="intro__title">The servers, run for you.</h1>
+			<h1 id="services-title" class="page-title intro__title">The servers, run for you.</h1>
 			<p class="intro__body">
 				The editor is free and runs anywhere. When it needs a server (to sync, to convert, to remember), canvist Cloud can run it for you, or you can run the exact same binary yourself.
 			</p>
 			<dl class="legend" aria-label="What the status tags mean">
 				<div>
 					<dt><span class="status" data-status="building">Early access</span></dt>
-					<dd>Live now. Projects are set up by hand, and billing runs in Stripe’s test mode, so nothing is charged yet</dd>
+					<dd>Live now. Projects are set up by hand, and billing runs in Stripe’s test mode, so nothing is charged yet.</dd>
 				</div>
 				<div>
 					<dt><span class="status" data-status="planned">Next</span></dt>
-					<dd>Designed, and next to be built</dd>
+					<dd>Designed, and next to be built.</dd>
 				</div>
 			</dl>
 		</section>
@@ -78,12 +78,8 @@ const githubMark =
 		gap: var(--s-5);
 	}
 
-	/* One page-title step for every interior page (`--t-1`). */
+	/* The type comes from `.page-title`; this title keeps a shorter measure. */
 	.intro__title {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		font-weight: 780;
-		letter-spacing: -0.035em;
 		max-width: 13ch;
 	}
 
@@ -168,11 +164,12 @@ const githubMark =
 		}
 	}
 
+	/* A step below the page title, so the h1 stays the loudest line. */
 	.list__name {
-		font-size: var(--t-1);
+		font-size: var(--t-2);
 		line-height: 1;
-		font-weight: 800;
-		letter-spacing: -0.04em;
+		font-weight: 780;
+		letter-spacing: -0.035em;
 	}
 
 	.list__tagline {

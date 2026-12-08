@@ -95,7 +95,13 @@ export function mountPricing(scope: ParentNode): void {
 
 	/** The slider is logarithmic, so it announces documents, not its position. */
 	function describeRange(): void {
-		range?.setAttribute("aria-valuetext", `${count.format(mads)} documents`);
+		if (!range) return;
+		range.setAttribute("aria-valuetext", `${count.format(mads)} documents`);
+		// WebKit has no filled-track part, so the track paints up to this point.
+		const min = Number(range.min) || 0;
+		const max = Number(range.max) || 1;
+		const share = (Number(range.value) - min) / (max - min);
+		range.style.setProperty("--range-fill", `${(share * 100).toFixed(2)}%`);
 	}
 
 	/** The calculator's next step is the picked plan card's own button. */
@@ -147,17 +153,21 @@ export function mountPricing(scope: ParentNode): void {
 				const overage = money(best.overage * factor);
 				parts.push(
 					base > 0
-						? `per month: ${
-							money(base)
-						} billed yearly + ${overage} overage billed monthly`
+						? `per month: ${money(base)}/mo (${
+							money(base * 12)
+						} billed yearly) + ${overage} overage billed monthly`
 						: `per month: ${overage} overage, billed monthly`,
 				);
-			} else {
+			} else if (billing === "annual") {
+				// Say the yearly charge itself, so "$24" never reads as $24 a year.
 				parts.push(
-					`per month, ${
-						billing === "annual" ? "billed yearly" : "billed monthly"
-					}`,
+					`per month: ${money(best.base * factor * 12)} billed yearly`,
 				);
+				if (best.overage > 0) {
+					parts.push(`includes ${money(best.overage * factor)} of overage`);
+				}
+			} else {
+				parts.push("per month, billed monthly");
 				if (best.overage > 0) {
 					parts.push(`includes ${money(best.overage * factor)} of overage`);
 				}
@@ -233,6 +243,13 @@ export function mountPricing(scope: ParentNode): void {
 					: amount.dataset["priceMonthly"],
 			);
 			amount.textContent = money(value);
+		}
+		// The yearly total under each card: its line is always reserved, so
+		// switching never moves the cards.
+		for (
+			const yearly of scope.querySelectorAll<HTMLElement>("[data-plan-yearly]")
+		) {
+			yearly.toggleAttribute("data-shown", next === "annual");
 		}
 		render();
 	}

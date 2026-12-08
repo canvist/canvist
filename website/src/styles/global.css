@@ -201,7 +201,7 @@ pre {
 .deck {
 	display: grid;
 	gap: var(--section-gap);
-	max-width: calc(var(--content) + 2 * var(--chip-pad) + 2 * var(--gutter));
+	max-width: var(--frame-max);
 	margin-inline: auto;
 	padding-inline: var(--gutter);
 	padding-bottom: var(--section-gap);
@@ -318,6 +318,15 @@ pre {
 	color: var(--text-muted);
 }
 
+/* The one title an interior page opens with: pricing, services, changelog, docs-less pages. */
+.page-title {
+	font-size: var(--t-1);
+	font-weight: 780;
+	line-height: var(--lh-tight);
+	letter-spacing: -0.035em;
+	max-width: 15ch;
+}
+
 .section-title {
 	font-size: var(--t-1);
 	line-height: 0.98;
@@ -402,6 +411,13 @@ pre {
 		background: Highlight !important;
 		color: HighlightText !important;
 		border-color: Highlight !important;
+	}
+
+	/* Inherited author colours would sit on Highlight unread: take HighlightText. */
+	:is([aria-current="page"], [aria-current="true"], [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"])
+		:not(svg, svg *) {
+		color: inherit !important;
+		background: transparent !important;
 	}
 
 	/* Dots take the text colour; rings keep their inset shadow. */
