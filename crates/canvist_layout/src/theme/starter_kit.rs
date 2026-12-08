@@ -40,7 +40,7 @@ pub enum ColorScheme {
 	/// Dark text on white, TipTap's look.
 	#[default]
 	Light,
-	/// Light text on a warm near-black.
+	/// Light text on canvist's violet-ink near-black.
 	Dark,
 }
 
@@ -91,16 +91,20 @@ const LIGHT: Palette = Palette {
 	ink_paper: Color::rgb(0xfa, 0xf9, 0xf7),
 };
 
+/// Dark neutrals follow canvist's brand Ink (`#17141F`): the page is Ink
+/// itself and the rules, bars and panels are violet-ink steps at the same
+/// luminance the warm greys had, so contrast is unchanged or higher. The
+/// accent, callouts and tints are the same as before.
 const DARK: Palette = Palette {
-	page: Color::rgb(0x1a, 0x18, 0x17),
-	ink: Color::rgb(0xe9, 0xe6, 0xe3),
+	page: Color::rgb(0x17, 0x14, 0x1f),
+	ink: Color::rgb(0xeb, 0xe8, 0xf5),
 	accent: Color::rgb(0xb8, 0x96, 0xff),
 	accent_wash: Color::rgb(0x33, 0x2a, 0x4d),
-	rule: Color::rgb(0x3d, 0x39, 0x36),
-	quote_bar: Color::rgb(0x57, 0x52, 0x4e),
+	rule: Color::rgb(0x3a, 0x34, 0x50),
+	quote_bar: Color::rgb(0x55, 0x4f, 0x6e),
 	highlight: Color::rgb(0x5c, 0x55, 0x1a),
-	code_page: Color::rgb(0x0d, 0x0c, 0x0b),
-	code_ink: Color::rgb(0xe9, 0xe6, 0xe3),
+	code_page: Color::rgb(0x0d, 0x0b, 0x13),
+	code_ink: Color::rgb(0xeb, 0xe8, 0xf5),
 	selection: Color::rgba(0xb8, 0x96, 0xff, 0x4d),
 	callouts: [
 		(Color::rgb(0x33, 0x2a, 0x4d), Color::rgb(0xb8, 0x96, 0xff)),
@@ -108,10 +112,10 @@ const DARK: Palette = Palette {
 		(Color::rgb(0x45, 0x34, 0x18), Color::rgb(0xff, 0xa9, 0x4d)),
 		(Color::rgb(0x4a, 0x21, 0x21), Color::rgb(0xff, 0x87, 0x87)),
 	],
-	table_header: Color::rgb(0x24, 0x21, 0x1f),
+	table_header: Color::rgb(0x22, 0x1e, 0x2e),
 	comment: Color::rgba(0xff, 0xa9, 0x4d, 0x2e),
 	conditional: Color::rgba(0x74, 0xc0, 0xfc, 0x2e),
-	ink_paper: Color::rgb(0x21, 0x1f, 0x1d),
+	ink_paper: Color::rgb(0x20, 0x1c, 0x2b),
 };
 
 /// What [`Theme::starter_kit_with`] varies: the colour scheme, the font
