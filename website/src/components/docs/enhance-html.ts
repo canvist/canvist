@@ -213,6 +213,18 @@ function keepCompoundsIn(inner: string): string {
 }
 
 /**
+ * Plain text (a heading's text for the "On this page" list) as HTML, with
+ * each hyphenated word kept whole, like the heading it links to.
+ */
+export function keepCompoundsInText(text: string): string {
+	const escaped = text
+		.replaceAll("&", "&amp;")
+		.replaceAll("<", "&lt;")
+		.replaceAll(">", "&gt;");
+	return keepCompoundsIn(escaped);
+}
+
+/**
  * A heading never breaks at a hyphen ("Server-" / "side rendering",
  * "TipTap-" / "compatible JSON"): each hyphenated word in an h1 to h3 is
  * kept whole, and so is each one in a link's text, which reads as one name.

@@ -37,7 +37,7 @@ const annualSaving = Math.floor(
 const faqs = [
 	{
 		q: "Do I need a plan to use the editor?",
-		a: "No. Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense: no&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;per-seat fees. Plans only pay for canvist running Sync, Convert and History for&nbsp;you.",
+		a: "No. Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense: no&nbsp;licence keys, no&nbsp;watermarks, <span class='nowrap'>no&nbsp;per-seat</span> fees. Plans only pay for canvist running Sync, Convert and History for&nbsp;you.",
 	},
 	{
 		q: "What is a monthly active document?",
@@ -67,7 +67,7 @@ const faqs = [
 		<section class="chip promise split split--rev" data-chip="4" aria-labelledby="promise-title">
 			<h1 id="promise-title" class="page-title promise__title">The editor is free. Forever.</h1>
 			<p class="promise__body">
-				<span class="promise__long">Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;per-seat fees. </span><span class="promise__short">Public domain. </span>You only pay if canvist runs the servers for you.
+				<span class="promise__long">Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No&nbsp;licence keys, no&nbsp;watermarks, <span class="nowrap">no&nbsp;per-seat</span> fees. </span><span class="promise__short">Public domain. </span>You only pay if canvist runs the servers for you.
 			</p>
 		</section>
 
@@ -323,7 +323,7 @@ const faqs = [
 		border: 0;
 		border-radius: 999px;
 		background: transparent;
-		font-weight: 620;
+		font-weight: var(--w-strong);
 		cursor: pointer;
 	}
 
@@ -334,7 +334,7 @@ const faqs = [
 
 	.billing__save {
 		font-size: var(--t-micro);
-		font-weight: 560;
+		font-weight: var(--w-label);
 		opacity: 0.85;
 	}
 
@@ -408,7 +408,7 @@ const faqs = [
 
 	.plan__amount {
 		font-size: clamp(1.75rem, 2.6vw, 2.5rem);
-		font-weight: 800;
+		font-weight: var(--w-display);
 		line-height: 1.05;
 		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
@@ -440,7 +440,7 @@ const faqs = [
 
 	.plan__mads {
 		color: var(--accent);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 	}
 
 	.plan__features {
@@ -508,7 +508,7 @@ const faqs = [
 	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */
 	.plans-footnote a {
 		color: var(--chip-fg, var(--text));
-		font-weight: 600;
+		font-weight: var(--w-strong);
 	}
 
 	/* ---------- Calculator ---------- */
@@ -593,7 +593,7 @@ const faqs = [
 
 	.calc__label {
 		font-size: var(--t-small);
-		font-weight: 650;
+		font-weight: var(--w-strong);
 	}
 
 	.calc__inputs {
@@ -771,12 +771,12 @@ const faqs = [
 
 	.calc__plan {
 		font-size: var(--t-small);
-		font-weight: 700;
+		font-weight: var(--w-strong);
 	}
 
 	.calc__total {
 		font-size: var(--t-1);
-		font-weight: 800;
+		font-weight: var(--w-display);
 		line-height: 1;
 		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
@@ -836,7 +836,7 @@ const faqs = [
 	}
 
 	.calc__bars li[data-best] .calc__bar-name {
-		font-weight: 700;
+		font-weight: var(--w-strong);
 	}
 
 	.calc__bar-value {
@@ -850,7 +850,7 @@ const faqs = [
 
 	.calc__note a {
 		color: var(--chip-fg, var(--text));
-		font-weight: 600;
+		font-weight: var(--w-strong);
 	}
 
 	/* ---------- FAQ ---------- */
@@ -885,7 +885,7 @@ const faqs = [
 
 	.faq dt {
 		font-size: var(--t-3);
-		font-weight: 700;
+		font-weight: var(--w-heading);
 		line-height: 1.25;
 		text-wrap: balance;
 		margin-bottom: var(--s-2);
@@ -901,7 +901,7 @@ const faqs = [
 	/* Global: the answers are set as HTML, so scoped styles never reached their links. */
 	.faq dd :global(a) {
 		color: var(--text);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 	}
 
 	@media (max-width: 72rem) {

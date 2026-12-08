@@ -187,6 +187,56 @@ Deno.test("change events, export, custom extensions and browsers have a best bet
 	assertEquals(url("eventual consistency"), undefined);
 });
 
+Deno.test("conversions, upgrades, uploads, web-view apps and self-hosting have a best bet", () => {
+	const url = (term: string) => bestBetFor(term)?.url;
+	for (
+		const term of [
+			"markdown to html",
+			"html to markdown",
+			"json to html",
+			"text to json",
+			"md -> html",
+		]
+	) {
+		assertEquals(url(term), "/docs/guides/import-export", term);
+	}
+	for (
+		const term of [
+			"migrate",
+			"migrating",
+			"upgrade",
+			"upgrading",
+			"breaking changes",
+			"headless split",
+			"0.2.2",
+		]
+	) {
+		assertEquals(url(term), "/docs/quick-start#upgrading-from-021", term);
+	}
+	// A migration from another editor still finds the parity page first.
+	assertEquals(url("migrate from tiptap"), "/docs/extensions/parity");
+	for (
+		const term of [
+			"image",
+			"upload image",
+			"insert image",
+			"add an image",
+			"image upload",
+			"file upload",
+		]
+	) {
+		assertEquals(url(term), "/docs/extensions#media", term);
+	}
+	assertEquals(url("electron"), "/docs/quick-start/web");
+	assertEquals(url("tauri"), "/docs/quick-start/web");
+	for (const term of ["self host", "self-host", "selfhosting"]) {
+		assertEquals(url(term), "/docs/cloud/self-hosting", term);
+	}
+	// Still the Cloud service when the search names it.
+	assertEquals(url("convert markdown to html"), "/docs/cloud/convert");
+	assertEquals(url("imagery"), undefined);
+});
+
 Deno.test("a search with no match offers the platform picker", () => {
 	assertEquals(
 		noMatchStatus("zzqx"),

@@ -411,6 +411,8 @@ console.log(doc.export("html"));
 
 Images, YouTube and Twitch videos, audio, and file attachments, each an atomic block whose attributes say what to show. The canvas reserves a slot for it, sized by its `height` attribute, and your app draws the picture, player, or file card there, the way a TipTap node view would. Each command inserts its block at the caret, as a horizontal rule is inserted.
 
+canvist stores no files. To add an uploaded image, your app uploads it to its own storage, then inserts the block with the address it got back: `doc.commands.setImage({ src: url, alt })`. Pasting or dropping copies HTML and text, not files.
+
 | Extension | Block     | Command                                                       | Attributes                                          |
 | --------- | --------- | ------------------------------------------------------------- | --------------------------------------------------- |
 | `image`   | `image`   | `setImage({ src, alt?, title?, width?, height? })`            | `src`, `alt`, `title`, `width`, `height`            |

@@ -170,6 +170,38 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
+		// Desktop apps built on a web view: their windows are web pages.
+		match: /^(electron|tauri|wails|neutralino)/i,
+		hit: {
+			title: "Quick start: Web",
+			section: undefined,
+			url: "/docs/quick-start/web",
+			excerpt:
+				"An Electron or Tauri window is a web page, so @canvist/web is its editor. For a native Rust window, see Quick start: Desktop.",
+		},
+	},
+	{
+		match: /^self[- ]?host/i,
+		hit: {
+			title: "Self-hosting",
+			section: undefined,
+			url: "/docs/cloud/self-hosting",
+			excerpt:
+				"Run canvist Cloud's server yourself, built from the same source and Dockerfile, free, with no caps.",
+		},
+	},
+	{
+		match:
+			/^(migrat(e|es|ing|ion)|upgrad(e|es|ing)|breaking( changes?)?|(headless|package) split|0\.2\.2)\b/i,
+		hit: {
+			title: "Pick your platform",
+			section: "Upgrading from 0.2.1",
+			url: "/docs/quick-start#upgrading-from-021",
+			excerpt:
+				"0.2.2 splits @canvist/headless into packages you pick from: what to import from @canvist/collab, @canvist/ssr, and @canvist/scene now.",
+		},
+	},
+	{
 		match: /^(undo|redo)/i,
 		hit: {
 			title: "Extensions",
@@ -202,7 +234,7 @@ const BEST_BETS: readonly {
 	},
 	{
 		match:
-			/^(images?|pictures?|photos?|videos?|youtube|audio|media|attachments?)$/i,
+			/^((upload(ing)?|insert(ing)?|add(ing)?|embed(ding)?)( an?)? )?(images?|pictures?|photos?|videos?|youtube|audio|media|attachments?|files?)( (uploads?|uploading))?$/i,
 		hit: {
 			title: "Extensions",
 			section: "Media",
@@ -261,6 +293,18 @@ const BEST_BETS: readonly {
 			url: "/docs/guides/import-export#export",
 			excerpt:
 				"Read a document as ProseMirror JSON, HTML, Markdown, or text with export, and load it back with setContent.",
+		},
+	},
+	{
+		// "markdown to html", "html → json": the editor converts, no service needed.
+		match:
+			/^(html|markdown|md|json|(plain )?text) ?(to|into|→|->|>) ?(html|markdown|md|json|(plain )?text)\b/i,
+		hit: {
+			title: "Import and export",
+			section: undefined,
+			url: "/docs/guides/import-export",
+			excerpt:
+				"Load HTML, Markdown, ProseMirror JSON, or text into a document and export it as any of the others, in the browser or on your server.",
 		},
 	},
 	{

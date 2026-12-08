@@ -3,6 +3,7 @@ import {
 	CHANGELOG_DIRECTORY,
 	ChangelogError,
 	compareVersionsDescending,
+	entrySummary,
 	latestEditorRelease,
 	loadReleases,
 	parseRelease,
@@ -133,11 +134,20 @@ Deno.test("latestEditorRelease reads the newest release's headlines", () => {
 		"",
 		"#### `@canvist/headless` splits into packages",
 		"",
+		"_Owner:_ [@someone](https://github.com/someone)",
+		"",
+		"It held everything. Each part now has its own **package**.",
+		"",
 		"##### Migrating",
+		"",
+		"- Import from `@canvist/collab`.",
 		"",
 		"### 🐛 Fixed",
 		"",
 		"#### Destroying an editor stops its work",
+		"",
+		"- A destroyed editor no longer calls into [WebAssembly](https://example.test).",
+		"- A second `destroy()` does nothing.",
 		"",
 		"## [0.2.1](https://github.com/canvist/canvist/releases/tag/v0.2.1) (2026-11-07)",
 		"",
@@ -156,7 +166,10 @@ Deno.test("latestEditorRelease reads the newest release's headlines", () => {
 					title: "`@canvist/headless` splits into packages",
 					url:
 						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#canvistheadless-splits-into-packages",
-					migration: true,
+					summary:
+						"Each part now has its own package. Existing code needs an edit to upgrade.",
+					migration:
+						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#migrating",
 				}],
 			},
 			{
@@ -165,7 +178,9 @@ Deno.test("latestEditorRelease reads the newest release's headlines", () => {
 					title: "Destroying an editor stops its work",
 					url:
 						"https://github.com/canvist/canvist/blob/v0.2.2/changelog.md#destroying-an-editor-stops-its-work",
-					migration: false,
+					summary:
+						"A destroyed editor no longer calls into WebAssembly. 1 more in the notes.",
+					migration: null,
 				}],
 			},
 		],
@@ -196,4 +211,38 @@ Deno.test("latestEditorRelease marks crate names as code and numbers repeated an
 		"one-crate-per-extension-combined-by-canvist_extensions",
 		"fix-it-2",
 	]);
+});
+
+Deno.test("entrySummary keeps code spans whole and ends a long sentence at its colon", () => {
+	assertEquals(
+		entrySummary([
+			"Export no longer escapes `a. b`, `` ` `` or `_` in text. Older text.",
+		]),
+		"Export no longer escapes `a. b`, `` ` `` or `_` in text.",
+	);
+	assertEquals(
+		entrySummary([
+			`Each crate is now its own package under \`crates\`: ${
+				"a, ".repeat(60)
+			}and so on.`,
+		]),
+		"Each crate is now its own package under `crates`.",
+	);
+	assertEquals(entrySummary(["| table |", "<details>"]), "");
+});
+
+Deno.test("latestEditorRelease files a collapsed Performance group as its own section", () => {
+	const markdown = [
+		"## [0.3.0](https://example.test/v0.3.0) (2026-12-01)",
+		"### Fixed",
+		"#### Fix it",
+		"<details>",
+		"<summary><strong>⚡ Performance</strong></summary>",
+		"#### Lay out faster",
+		"Layout now skips work.",
+		"</details>",
+	].join("\n");
+	const sections = latestEditorRelease(markdown)?.sections ?? [];
+	assertEquals(sections.map((section) => section.title), ["Fixed", "Faster"]);
+	assertEquals(sections[1]?.entries[0]?.summary, "Layout now skips work.");
 });

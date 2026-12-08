@@ -1,5 +1,6 @@
 ---
 import type { MarkdownHeading } from "astro";
+import { keepCompoundsInText } from "./enhance-html.ts";
 
 interface Props {
 	headings: readonly MarkdownHeading[];
@@ -20,7 +21,7 @@ const titleId = `docs-toc-title-${variant}`;
 			<ul class="docs-toc__list" data-docs-toc>
 				{headings.map((heading) => (
 					<li data-depth={heading.depth}>
-						<a href={`#${heading.slug}`}>{heading.text}</a>
+						<a href={`#${heading.slug}`} set:html={keepCompoundsInText(heading.text)} />
 					</li>
 				))}
 			</ul>
@@ -35,7 +36,7 @@ const titleId = `docs-toc-title-${variant}`;
 			<ul class="docs-toc__list" data-docs-toc>
 				{headings.map((heading) => (
 					<li data-depth={heading.depth}>
-						<a href={`#${heading.slug}`}>{heading.text}</a>
+						<a href={`#${heading.slug}`} set:html={keepCompoundsInText(heading.text)} />
 					</li>
 				))}
 			</ul>

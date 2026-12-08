@@ -10,7 +10,7 @@
 			"entries": [
 				{
 					"summary": "canvist runs in React Native and Lynx apps",
-					"details_markdown": "##### User impact\n\nApps built with [React Native](/docs/quick-start/react-native) or [Lynx](/docs/quick-start/lynx) can now add canvist’s editor. It is the same native editor as on iOS and Android, so typing, autocorrect, dictation, selection, and screen readers work as people expect, not like a web page squeezed into an app. Both are previews for now: they install from GitHub rather than npm.",
+					"details_markdown": "##### User impact\n\nApps built with [React Native](/docs/quick-start/react-native) or [Lynx](/docs/quick-start/lynx) can now add canvist’s editor. It is the same native editor as on iOS and Android, so typing, autocorrect, dictation, selection, and screen readers work as people expect, not like a web page squeezed into an app. Both are previews. At this release they installed from GitHub; since editor 0.2.2 they are on npm.",
 					"change_type": "user_feature",
 					"bump": "minor",
 					"stream": "user",

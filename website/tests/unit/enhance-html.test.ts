@@ -1,7 +1,9 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
+import { copyTarget } from "../../src/components/docs/code-name.ts";
 import {
 	breakAtSeparators,
 	enhanceDocsHtml,
+	keepCompoundsInText,
 	LONG_KEY,
 	setsMonoSymbols,
 } from "../../src/components/docs/enhance-html.ts";
@@ -226,4 +228,17 @@ Deno.test("a code block draws the symbols Geist Mono lacks one cell wide", () =>
 	// The characters stay, so Copy gives exactly what was written.
 	assertStringIncludes(html, "⌘</span>");
 	assertEquals(html.includes("docs-glyph--larr"), false);
+});
+
+Deno.test("the On this page list keeps hyphenated words whole and escapes text", () => {
+	assertEquals(
+		keepCompoundsInText("TipTap-compatible JSON <b>"),
+		'<span class="docs-nw">TipTap-compatible</span> JSON &lt;b&gt;',
+	);
+});
+
+Deno.test("a code block's Copy button names what it copies", () => {
+	assertEquals(copyTarget("TypeScript"), "TypeScript code");
+	assertEquals(copyTarget("Diagram"), "diagram");
+	assertEquals(copyTarget(" "), "code");
 });

@@ -149,9 +149,12 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 </script>
 
 <style>
+	/* As wide as the header, like the deck, so on a wide screen the chips line up with the logo. */
 	.pg {
 		display: grid;
 		gap: var(--section-gap);
+		max-width: var(--frame-max);
+		margin-inline: auto;
 		padding: 0 var(--gutter) var(--s-8);
 	}
 
@@ -228,7 +231,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	}
 
 	.pg-example__title {
-		font-weight: 700;
+		font-weight: var(--w-strong);
 	}
 
 	.pg-example__summary {
@@ -262,7 +265,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		border-radius: var(--r-1);
 		background: var(--accent);
 		color: var(--accent-text);
-		font-weight: 650;
+		font-weight: var(--w-strong);
 		text-decoration: none;
 	}
 
@@ -316,7 +319,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	.pg-panel__title {
 		margin: 0;
 		font-size: var(--t-body);
-		font-weight: 750;
+		font-weight: var(--w-heading);
 		line-height: var(--lh-snug);
 		letter-spacing: -0.01em;
 	}
@@ -401,7 +404,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 
 	.pg-extensions__group legend {
 		padding: 0 var(--s-2);
-		font-weight: 700;
+		font-weight: var(--w-strong);
 		font-size: var(--t-small);
 	}
 
@@ -409,7 +412,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		display: block;
 		text-wrap: pretty;
 		color: var(--text-muted);
-		font-weight: 400;
+		font-weight: var(--w-text);
 		font-size: var(--t-micro);
 	}
 
@@ -558,7 +561,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		background: var(--accent);
 		color: var(--accent-text);
 		font: inherit;
-		font-weight: 700;
+		font-weight: var(--w-strong);
 		font-size: var(--t-small);
 		cursor: pointer;
 		transition: transform var(--dur-1) var(--ease-wet);
@@ -637,7 +640,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		margin: 0;
 		color: var(--text-muted);
 		font-size: var(--t-micro);
-		font-weight: 600;
+		font-weight: var(--w-label);
 		letter-spacing: 0.01em;
 	}
 
@@ -649,7 +652,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		background: transparent;
 		color: var(--text-muted);
 		font-size: var(--t-micro);
-		font-weight: 550;
+		font-weight: var(--w-label);
 		cursor: pointer;
 	}
 
@@ -687,7 +690,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		justify-content: space-between;
 		padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
 		font-size: var(--t-micro);
-		font-weight: 650;
+		font-weight: var(--w-strong);
 	}
 
 	/* The peer's colour is a mark beside its name; the name stays text-coloured for contrast. */
@@ -748,7 +751,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		background: var(--surface);
 		color: var(--text);
 		font: inherit;
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		cursor: pointer;
 	}
 
@@ -853,7 +856,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 			border-radius: 999px;
 			background: var(--raised);
 			font-size: var(--t-small);
-			font-weight: 600;
+			font-weight: var(--w-strong);
 			text-decoration: none;
 		}
 

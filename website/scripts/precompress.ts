@@ -15,6 +15,11 @@
  * A copy is kept only when it saves at least 5% and 64 bytes; otherwise the
  * file is served as it is.
  *
+ * The landing page's HTML carries its critical CSS inline, so it is the one
+ * file every first visit waits on. It has a budget: the build fails if its
+ * Brotli copy grows past `LANDING_BUDGET` bytes. Raise it on purpose, with a
+ * reason in the commit, never to make a build pass.
+ *
  * @module
  */
 import { walk } from "@std/fs/walk";
@@ -30,6 +35,10 @@ const COMPRESSIBLE =
 function worthIt(raw: number, compressed: number): boolean {
 	return compressed <= raw * 0.95 && raw - compressed >= 64;
 }
+
+const LANDING_BUDGET = 17 * 1024;
+const landing = `${root.replace(/\/$/, "")}/index.html`;
+let landingBrotli = 0;
 
 let files = 0;
 let rawTotal = 0;
@@ -58,6 +67,7 @@ for await (
 	if (worthIt(source.byteLength, gzip.byteLength)) {
 		await Deno.writeFile(`${entry.path}.gz`, gzip);
 	}
+	if (entry.path === landing) landingBrotli = brotli.byteLength;
 	files++;
 	rawTotal += source.byteLength;
 	brotliTotal += Math.min(source.byteLength, brotli.byteLength);
@@ -67,4 +77,14 @@ console.log(
 	`precompressed ${files} files: ${(rawTotal / 1024).toFixed(0)} KiB → ${
 		(brotliTotal / 1024).toFixed(0)
 	} KiB with Brotli`,
+);
+
+if (landingBrotli > LANDING_BUDGET) {
+	console.error(
+		`index.html is ${landingBrotli} bytes with Brotli, over its ${LANDING_BUDGET}-byte budget (see scripts/precompress.ts)`,
+	);
+	Deno.exit(1);
+}
+console.log(
+	`index.html: ${landingBrotli} of ${LANDING_BUDGET} bytes with Brotli`,
 );

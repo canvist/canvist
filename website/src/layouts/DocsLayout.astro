@@ -105,6 +105,7 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 </Base>
 
 <script>
+	import { copyTarget } from "../components/docs/code-name.ts";
 	import { actionsOf, enhanceLiveSamples } from "../scripts/docs-live.ts";
 
 	/**
@@ -194,8 +195,17 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 		const button = document.createElement("button");
 		button.type = "button";
 		button.className = "docs-copy";
-		button.textContent = "Copy";
-		button.setAttribute("aria-label", "Copy code");
+		// "Copy" is shown; the language is read with it ("Copy TypeScript code"),
+		// so the name always starts with the visible word. The language label
+		// then goes quiet, since the button already says it.
+		const lang = frame.querySelector<HTMLElement>(".docs-code__lang");
+		const word = document.createElement("span");
+		word.textContent = "Copy";
+		const target = document.createElement("span");
+		target.className = "visually-hidden";
+		target.textContent = ` ${copyTarget(lang?.textContent ?? "")}`;
+		button.append(word, target);
+		lang?.setAttribute("aria-hidden", "true");
 		let reset: number | undefined;
 		button.addEventListener("click", async () => {
 			let result: string;
@@ -205,11 +215,11 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 			} catch {
 				result = "Copy failed";
 			}
-			button.textContent = result;
+			word.textContent = result;
 			if (announce) announce.textContent = result === "Copied" ? "Code copied to clipboard" : "Could not copy the code";
 			clearTimeout(reset);
 			reset = window.setTimeout(() => {
-				button.textContent = "Copy";
+				word.textContent = "Copy";
 			}, 1600);
 		});
 		actionsOf(frame).append(button);

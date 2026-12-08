@@ -194,8 +194,13 @@ export interface EditorEntry {
 	title: string;
 	/** The headline's anchor in `changelog.md` at the release tag on GitHub. */
 	url: string;
-	/** True when the change has a "Migrating" subsection: existing code needs an edit. */
-	migration: boolean;
+	/** One plain sentence on what changed, from the entry's notes (code spans kept in backticks). */
+	summary: string;
+	/**
+	 * The entry's "Migrating" subsection on GitHub when it has one (existing
+	 * code needs an edit), otherwise null.
+	 */
+	migration: string | null;
 }
 
 /** One editor release, read from the top of the repository's `changelog.md`. */
@@ -211,7 +216,57 @@ const EDITOR_SECTION_TITLES: Record<string, string> = {
 	feature: "New",
 	changed: "Changed",
 	fixed: "Fixed",
+	performance: "Faster",
 };
+
+/** Code spans (single or double backticks), so text inside them is never split or stripped. */
+const CODE_SPAN = /``[^`]+(?:`[^`]+)*``|`[^`]+`/g;
+
+/**
+ * One plain sentence for an entry, from the first paragraph or list item of
+ * its notes: the first sentence that says what is now true ("now", "no
+ * longer"), else the first sentence. Links become their text, emphasis is
+ * dropped, code spans stay; a long sentence ends at its first colon. A list
+ * of changes says how many more the notes hold.
+ */
+export function entrySummary(body: readonly string[]): string {
+	const lines = body.filter((line) =>
+		line.trim() !== "" && !/^_(Packages|Owner|Review):?_/.test(line.trim()) &&
+		!line.startsWith("|") && !line.startsWith("<")
+	);
+	const first = lines[0];
+	if (first === undefined) return "";
+	const isList = first.startsWith("- ");
+	// The headline's own list; bold-led items after it are separate changes.
+	const bold = first.startsWith("- **");
+	let items = 0;
+	for (const line of lines) {
+		if (!line.startsWith("- ") || line.startsWith("- **") !== bold) break;
+		items++;
+	}
+	const codes: string[] = [];
+	const masked = first
+		.replace(/^- /, "")
+		.replace(CODE_SPAN, (code) => `\u0000${codes.push(code) - 1}\u0000`)
+		.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+		.replace(/\*\*([^*]+)\*\*/g, "$1")
+		.replace(/(^|\W)_([^_]+)_(?=\W|$)/g, "$1$2")
+		.trim();
+	const sentences = masked.split(/(?<=[.!?:])\s+(?=[A-Z\u0000])/);
+	let sentence =
+		sentences.slice(0, 3).find((text) => /\b(now|no longer)\b/.test(text)) ??
+			sentences[0] ?? "";
+	if (sentence.length > 170 && sentence.includes(": ")) {
+		sentence = sentence.slice(0, sentence.indexOf(": "));
+	}
+	sentence = sentence.replace(/[:;,]$/, "").replace(/([^.!?])$/, "$1.");
+	const text = sentence.replace(
+		/\u0000(\d+)\u0000/g,
+		(_, index) => codes[Number(index)] ?? "",
+	);
+	const more = isList ? items - 1 : 0;
+	return more > 0 ? `${text} ${more} more in the notes.` : text;
+}
 
 /**
  * GitHub's heading anchor: lower case, punctuation (backticks, `@`, `/`,
@@ -268,15 +323,38 @@ export function latestEditorRelease(
 		if (text !== undefined) githubSlug(text, seen);
 	}
 	const sections: EditorRelease["sections"] = [];
+	// The notes under the current headline, for its summary.
+	let body: string[] | undefined;
+	const finish = () => {
+		const entry = sections.at(-1)?.entries.at(-1);
+		if (entry && body) entry.summary = entrySummary(body);
+		body = undefined;
+	};
 	for (const line of lines.slice(start)) {
 		if (line.startsWith("```")) inFence = !inFence;
 		if (inFence) continue;
 		if (line.startsWith("## ") && line !== lines[start]) break;
+		// Collapsed groups (Performance) open with a <summary>, not a heading.
+		const collapsed = /^<summary><strong>\W*(\w[\w ]*)<\/strong><\/summary>/
+			.exec(line);
+		if (collapsed) {
+			finish();
+			const key = (collapsed[1] ?? "").trim().toLowerCase();
+			sections.push({
+				title: EDITOR_SECTION_TITLES[key] ?? (collapsed[1] ?? "").trim(),
+				entries: [],
+			});
+			continue;
+		}
 		const text = headingText(line);
-		if (text === undefined) continue;
+		if (text === undefined) {
+			body?.push(line);
+			continue;
+		}
 		const anchor = githubSlug(text, seen);
 		const category = /^### \W*(\w[\w ]*)$/.exec(line);
 		if (category) {
+			finish();
 			const key = (category[1] ?? "").trim().toLowerCase();
 			sections.push({
 				title: EDITOR_SECTION_TITLES[key] ?? (category[1] ?? "").trim(),
@@ -285,18 +363,32 @@ export function latestEditorRelease(
 			continue;
 		}
 		if (line.startsWith("#### ") && sections.length > 0) {
+			finish();
 			sections.at(-1)?.entries.push({
 				title: codeCrateNames(text),
 				url: `${file}#${anchor}`,
-				migration: false,
+				summary: "",
+				migration: null,
 			});
+			body = [];
 			continue;
 		}
 		if (/^#{5,6} Migrat/i.test(line)) {
 			const entry = sections.at(-1)?.entries.at(-1);
-			if (entry) entry.migration = true;
+			if (entry) {
+				entry.migration = `${file}#${anchor}`;
+				if (body) entry.summary = entrySummary(body);
+				entry.summary =
+					`${entry.summary} Existing code needs an edit to upgrade.`.trim();
+				body = undefined;
+			}
 		}
+		// Any other heading ends the headline's first paragraph.
+		if (
+			body && body.some((kept) => kept.trim() !== "" && !kept.startsWith("_"))
+		) finish();
 	}
+	finish();
 	return {
 		version,
 		date,

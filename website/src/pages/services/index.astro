@@ -15,10 +15,11 @@ const githubMark =
 	preloadMono
 >
 	<div class="deck services-page">
-		<section class="chip intro" data-chip="0" aria-labelledby="services-title">
+		<section class="chip intro split" data-chip="0" aria-labelledby="services-title">
 			<h1 id="services-title" class="page-title intro__title">The servers, run for you.</h1>
+			<div class="intro__text">
 			<p class="intro__body">
-				The editor is free and runs anywhere. When it needs a server (to&nbsp;sync, to convert, to remember), canvist Cloud can run it for you, or you can run the exact same binary yourself.
+				The editor is free and runs anywhere. When it needs a server (to&nbsp;sync, to convert, to remember), canvist Cloud can run it for you, or you can build the same server from the same source and run it yourself.
 			</p>
 			<dl class="legend" aria-label="What the status tags mean">
 				<div>
@@ -30,6 +31,7 @@ const githubMark =
 					<dd>Designed, and next to be built.</dd>
 				</div>
 			</dl>
+			</div>
 		</section>
 		<ol class="list">
 			{
@@ -73,7 +75,17 @@ const githubMark =
 	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	/* The page steps down the deck: Paper, the three services, then Paint. */
+	/*
+	 * On the shared 5:7 split, like the pricing promise: the title on the
+	 * left, its reason and the status legend on the second-column line the
+	 * service rows below share. Stacked, the two sit closer.
+	 */
 	.intro {
+		align-items: end;
+		row-gap: var(--s-5);
+	}
+
+	.intro__text {
 		display: grid;
 		gap: var(--s-5);
 	}
@@ -221,7 +233,7 @@ const githubMark =
 		align-items: center;
 		min-height: 2.75rem;
 		font-size: var(--t-small);
-		font-weight: 650;
+		font-weight: var(--w-strong);
 	}
 
 	/* On Paint, the primary button is Paper, as on the landing page's last chip. */

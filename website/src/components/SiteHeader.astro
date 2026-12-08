@@ -10,7 +10,10 @@ const links = [
 	{ href: "/pricing", label: "Pricing" },
 ];
 const path = routePath(Astro.url.pathname);
-const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`);
+// The page itself is "page"; on a page inside a section (a docs page, a
+// service page) the section link is "true", so a screen reader doesn't call
+// "Docs" the current page while you read another one. Both look current.
+const current = (href: string) => path === href ? "page" : path.startsWith(`${href}/`) ? "true" : undefined;
 ---
 
 <header class="site-header">
@@ -20,7 +23,7 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 			{
 				links.map((link) => (
 					<li>
-						<a href={link.href} aria-current={isCurrent(link.href) ? "page" : undefined} data-astro-prefetch>
+						<a href={link.href} aria-current={current(link.href)} data-astro-prefetch>
 							{link.label}
 						</a>
 					</li>
@@ -106,7 +109,7 @@ const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`)
 		background: color-mix(in oklab, var(--text) 7%, transparent);
 	}
 
-	.site-header__nav a[aria-current="page"] {
+	.site-header__nav a[aria-current] {
 		background: var(--text);
 		color: var(--page);
 	}

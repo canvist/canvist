@@ -139,7 +139,7 @@ const doc = {
 		border-radius: 999px;
 		background: transparent;
 		font-size: var(--t-small);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		cursor: pointer;
 		transition:
 			background-color var(--dur-2) var(--ease-wet),
@@ -185,11 +185,11 @@ const doc = {
 
 	/*
 	 * At least 24 px tall, so the link is a comfortable target on a phone. A
-	 * link in muted copy: full text colour, 600, underlined (DESIGN.md).
+	 * link in muted copy: full text colour, strong weight, underlined (DESIGN.md).
 	 */
 	.everywhere__note a {
 		color: var(--chip-fg);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		display: inline-flex;
 		align-items: center;
 		min-block-size: 1.5rem;
@@ -207,7 +207,7 @@ const doc = {
 		background: transparent;
 		color: var(--chip-muted);
 		font-size: var(--t-small);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		cursor: pointer;
 		transition:
 			color var(--dur-1) var(--ease-out),
@@ -446,7 +446,7 @@ const doc = {
 		padding: 0.45em 0.3em;
 		border-radius: 0.6em;
 		background: color-mix(in oklab, var(--text) 6%, transparent);
-		font-weight: 700;
+		font-weight: var(--w-strong);
 		font-style: normal;
 		line-height: 1;
 	}

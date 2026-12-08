@@ -70,21 +70,28 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 	 * column's line, like the Free forever lede above.
 	 */
 	.cta__inner {
-		align-items: center;
+		align-items: start;
 	}
 
-	@media (36rem < width <= 56rem) {
-		.cta__inner {
-			grid-template-columns: auto minmax(0, 1fr);
-			gap: var(--s-5) var(--s-7);
-		}
-	}
-
-	/* The mark in mono Paper on Paint: the caret takes the single mono colour. */
+	/*
+	 * The mark in mono Paper on Paint: the caret takes the single mono colour.
+	 * Side by side, its ink top meets the title's cap line: the title's cap
+	 * sits 0.105em under its line box (0.95 leading), the mark's ink 6.8 of
+	 * its 64 units under its box. Stacked (56 rem and under, like every
+	 * landing beat), it sits above the title with no column of its own.
+	 */
 	.cta__mark {
 		--logo-ink: var(--paper);
 		--logo-paint: var(--paper);
-		width: clamp(4rem, 11vw, 8.5rem);
+		--mark-w: clamp(4rem, 11vw, 8.5rem);
+		width: var(--mark-w);
+		margin-top: calc(var(--t-1) * 0.105 - var(--mark-w) * 0.106);
+	}
+
+	@media (max-width: 56rem) {
+		.cta__mark {
+			margin-top: 0;
+		}
 	}
 
 	/*
@@ -147,7 +154,8 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		display: flex;
 		align-items: center;
 		gap: var(--s-2);
-		padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
+		/* The `$` starts as far in from the left as "Copy" ends from the right. */
+		padding: var(--s-2) var(--s-2) var(--s-2) var(--s-6);
 		border: 1px solid color-mix(in oklab, var(--chip-fg) 38%, transparent);
 		border-radius: var(--r-2);
 		font-family: var(--font-mono);
@@ -170,10 +178,9 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 
 	.install__copy {
 		flex: none;
-		min-width: 5.5rem;
 		min-height: 2.25rem;
 		margin-inline-start: var(--s-3);
-		padding: 0 var(--s-4);
+		padding: 0 var(--s-3);
 		/* At least 3:1 on Paint, like every control edge (DESIGN.md). */
 		border: 1px solid color-mix(in oklab, var(--chip-fg) 62%, transparent);
 		border-radius: 999px;
@@ -195,6 +202,7 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 
 	.install__words {
 		display: grid;
+		justify-items: center;
 	}
 
 	.install__words > span {
@@ -227,12 +235,6 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		}
 	}
 
-	@media (max-width: 36rem) {
-		.cta__inner {
-			grid-template-columns: minmax(0, 1fr);
-		}
-	}
-
 	/* Phones: the action group stacks into full-width buttons (DESIGN.md, Action groups). */
 	@media (max-width: 30rem) {
 		.cta__actions {
@@ -249,7 +251,7 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		}
 
 		.install {
-			padding-inline-start: var(--s-3);
+			padding-inline: var(--s-5) var(--s-1);
 			font-size: var(--t-micro);
 		}
 
@@ -262,9 +264,8 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		}
 
 		.install__copy {
-			min-width: 0;
 			margin-inline-start: 0;
-			padding: 0 var(--s-3);
+			padding: 0 var(--s-2);
 		}
 	}
 

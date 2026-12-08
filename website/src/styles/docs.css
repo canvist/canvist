@@ -56,6 +56,16 @@ main:has(> .docs) + .site-footer {
 
 .docs {
 	border-top: 1px solid var(--line);
+	/*
+	 * The shell's breakpoints are media queries, which read the browser's
+	 * default text size. Text-only zoom (or a larger root size) widens the
+	 * rem-sized side columns without moving them, so the container query
+	 * below also folds the rail when the article would get too narrow. Its
+	 * threshold sits under the 68.75rem media query, so at normal text sizes
+	 * it never changes anything. The drawer and search are modal dialogs in
+	 * the top layer, so this containment doesn't move them.
+	 */
+	container: docs / inline-size;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -381,7 +391,8 @@ html:not(.docs-js) .docs-search-open {
  * A hyphenated word in a heading ("Server-side") or a link ("TipTap-compatible")
  * moves to the next line whole, rather than leaving "Server-" behind.
  */
-.docs-article :is(h1, h2, h3, a) .docs-nw {
+.docs-article :is(h1, h2, h3, a) .docs-nw,
+.docs-toc__list .docs-nw {
 	white-space: nowrap;
 }
 
@@ -554,12 +565,16 @@ html:not(.docs-js) .docs-search-open {
  * reads as texture. Under 40rem it crops to its top-left 4:3 (the heading,
  * the formatting line and the list), about 1.5 times larger. The ratio is
  * CSS, so the box is still held before the image loads, in either theme.
+ * The shot's full-width code bar runs past the crop, so the right edge
+ * fades out, the way a code block that scrolls fades: it reads as more
+ * sheet beyond the screen, not as a cut.
  */
 @media (max-width: 40rem) {
 	.docs-article picture:only-child > img[src*="/editor-panel"] {
 		aspect-ratio: 4 / 3;
 		object-fit: cover;
 		object-position: left top;
+		mask-image: linear-gradient(90deg, #000 78%, transparent);
 	}
 }
 
@@ -853,7 +868,7 @@ html:not(.docs-js) .docs-search-open {
 	 * language label starts from its left edge (the code's own inset): the end
 	 * padding is that inset less the pill's padding and border.
 	 */
-	padding: 6px calc(var(--docs-code-pad) - var(--docs-pill-pad) - 1px) 6px var(--docs-code-pad);
+	padding: 6px max(12px, calc(var(--docs-code-pad) - var(--docs-pill-pad) - 1px)) 6px var(--docs-code-pad);
 	border-bottom: 1px solid var(--line);
 }
 
@@ -1664,6 +1679,20 @@ html:not(.docs-js) .docs-search-open {
 
 /* Below ~1100 px the rail folds into a collapsible list above the article. */
 @media (max-width: 68.75rem) {
+	.docs-shell {
+		grid-template-columns: var(--docs-side) minmax(0, 1fr);
+	}
+
+	.docs-toc {
+		display: none;
+	}
+
+	.docs-toc-inline {
+		display: block;
+	}
+}
+
+@container docs (width < 66rem) {
 	.docs-shell {
 		grid-template-columns: var(--docs-side) minmax(0, 1fr);
 	}

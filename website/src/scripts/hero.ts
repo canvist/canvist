@@ -93,6 +93,9 @@ export function mountHero(stage: HTMLElement): void {
 			import("@rive-app/canvas-lite/rive.wasm?url"),
 		]);
 		RuntimeLoader.setWasmUrl(wasmUrl);
+		// One yield between evaluating the runtime and starting it, so the two
+		// costs land in separate tasks rather than one long one.
+		await new Promise<void>((resolve) => setTimeout(resolve));
 		if (settled) return;
 
 		let loadedAt = 0;

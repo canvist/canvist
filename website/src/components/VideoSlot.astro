@@ -27,12 +27,13 @@ interface Props {
 const { src, poster, class: className } = Astro.props;
 const posterUrl = src === undefined ? undefined : (await getImage({ src: poster, width: 1280, format: "webp" })).src;
 const widths = [480, 720, 960, 1297];
-const sizes = "(max-width: 56rem) min(calc(100vw - 6rem), 40rem), (max-width: 80rem) 32vw, 30rem";
+// Stacked, the film is the viewport less the page gutters and the figure's padding (5.5rem), capped at 40rem.
+const sizes = "(max-width: 56rem) min(calc(100vw - 5.5rem), 40rem), (max-width: 80rem) 32vw, 30rem";
 const light = await getImage({ src: still, widths, sizes, format: "webp" });
 const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 ---
 
-<figure class:list={["film", className]} data-video-slot>
+<figure class:list={["film", className]} data-video-slot aria-labelledby={src ? undefined : "film-caption"}>
 	{
 		src ? (
 			<video controls playsinline preload="none" poster={posterUrl} aria-label="canvist launch film">
@@ -65,6 +66,23 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 						};
 						point();
 						document.addEventListener("canvist:theme", point);
+						// On the first sign of a theme switch (a pointer over the toggle,
+						// or focus on it), fetch the other still, so the swap never shows
+						// the old frame on the new page while the file arrives.
+						const warm = (event) => {
+							if (!(event.target instanceof Element) || !event.target.closest("[data-theme-toggle]")) return;
+							document.removeEventListener("pointerover", warm);
+							document.removeEventListener("focusin", warm);
+							for (const source of document.querySelectorAll("[data-video-slot] source[data-scheme=dark]")) {
+								const img = source.parentElement?.querySelector("img");
+								if (!img) continue;
+								const other = new Image();
+								other.sizes = img.sizes;
+								other.srcset = matchMedia(source.media).matches ? img.srcset : source.srcset;
+							}
+						};
+						document.addEventListener("pointerover", warm);
+						document.addEventListener("focusin", warm);
 					})();
 				</script>
 			</div>
@@ -79,7 +97,7 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 				</>
 			) : (
 				<>
-					<span>Markdown shortcuts<span class="film__by">, painted by canvist</span></span>
+					<span id="film-caption">Markdown shortcuts<span class="film__by">, painted by canvist</span></span>
 					<a class="film__link" href="/playground" data-astro-prefetch data-capture="hero: try it live">
 						Try it live<span class="visually-hidden"> in the playground</span>
 						<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12">
@@ -130,8 +148,14 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 		overflow: hidden;
 	}
 
+	/*
+	 * In dark the still's bezel is nearly the card's colour, so the screen
+	 * would read as a hole in the chip: a hairline at the strong line colour
+	 * keeps the device edge. In light the black bezel is the edge already.
+	 */
 	.film__frame {
 		position: relative;
+		box-shadow: 0 0 0 1px light-dark(transparent, var(--line-strong));
 	}
 
 	.film__frame img {
@@ -150,7 +174,7 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 		padding: 0 var(--s-1);
 		color: var(--chip-muted, var(--text-muted));
 		font-size: var(--t-micro);
-		font-weight: 500;
+		font-weight: var(--w-label);
 		letter-spacing: 0.012em;
 	}
 
@@ -179,7 +203,7 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 		gap: 0.35em;
 		min-block-size: 1.5rem;
 		color: var(--chip-fg, var(--text));
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		text-decoration: none;
 		white-space: nowrap;
 	}
