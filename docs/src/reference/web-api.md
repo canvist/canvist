@@ -65,6 +65,8 @@ From `@canvist/web`. It returns a promise of an `Editor`. `@canvist/web/collab` 
 
 `connect(editor, options)` joins an editor from this module's `createEditor` to a room, and returns a `Connection`. The connection has `status` (`"connecting"`, `"connected"`, or `"disconnected"`), `synced`, `clientId`, `subscribe(listener)`, `whenSynced()`, and `disconnect()`.
 
+This section describes `main`, where `connect` speaks `canvist-sync` v1. In `@canvist/web` 0.2.2 on npm it joins a `y-websocket` server instead, and `clientId` is a Yjs client id ([which release has native sync](../guides/collaboration.md#which-release-has-native-sync)).
+
 | Option      | Type                     | Default    | What it does                                                  |
 | ----------- | ------------------------ | ---------- | ------------------------------------------------------------- |
 | `url`       | `string`                 | (required) | The `canvist-sync` server's URL. The room is added as a path. |

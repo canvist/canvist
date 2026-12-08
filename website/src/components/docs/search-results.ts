@@ -89,13 +89,14 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
-		match: /^(yjs|y-?websocket|hocuspocus|yrs)/i,
+		match:
+			/^(native (sync|crdt)|canvist[- ]sync|yjs|y-?websocket|hocuspocus|yrs|from ?yjs|from_yjs)/i,
 		hit: {
 			title: "Collaboration",
-			section: undefined,
-			url: "/docs/guides/collaboration",
+			section: "Which release has native sync",
+			url: "/docs/guides/collaboration#which-release-has-native-sync",
 			excerpt:
-				"canvist documents use their own CRDT and the canvist-sync protocol: put editors in a room, run a sync server, or use canvist Cloud.",
+				"0.2.2 on the registries syncs through Yjs and y-websocket; canvist's own CRDT and the canvist-sync protocol ship in the next release.",
 		},
 	},
 	{
@@ -361,6 +362,24 @@ export const FALLBACK_HIT: SearchHit = {
 	excerpt:
 		"Find your platform, see what works there today, and jump to its five-minute quick start.",
 };
+
+/** What the status line says while a search waits for its results. */
+export const PENDING_STATUS = "Searching…";
+
+/**
+ * A search excerpt without relative file paths ("../../examples/react-native/…"),
+ * which readmes link and run but read as noise in a result.
+ */
+export function cleanExcerpt(excerpt: string): string {
+	return excerpt
+		.replace(
+			/(?<![\w/>])(?:\.\.?\/)+(?:[\w.@-]|<\/?mark>)+(?:\/(?:[\w.@-]|<\/?mark>)+)*\/?/g,
+			"",
+		)
+		.replace(/\(\s*\)|\[\s*\]/g, "")
+		.replace(/[ \t]{2,}/g, " ")
+		.trim();
+}
 
 /** The status line when nothing in the docs matches `term`. */
 export function noMatchStatus(term: string): string {

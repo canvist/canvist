@@ -5,8 +5,10 @@ import {
 	diagramText,
 	enhanceDocsHtml,
 	keepCompoundsInText,
+	keepLastWordsTogether,
 	LONG_KEY,
 	setsMonoSymbols,
+	tightenParens,
 } from "../../src/components/docs/enhance-html.ts";
 
 Deno.test("short inline code stays whole, long inline code still wraps", () => {
@@ -285,4 +287,46 @@ Deno.test("a box diagram is an image named by its bands, and keeps its text", ()
 		'<pre role="img" aria-label="Diagram, top to bottom. Your app: toolbar. Host: input, IME. core (Rust): model, layout." class="astro-code"',
 	);
 	assertStringIncludes(html, "│ Host     │");
+});
+
+Deno.test("a paragraph's short last word shares a line with the word before it", () => {
+	assertEquals(
+		keepLastWordsTogether(
+			"<p>The editor paints every pixel itself, so it is a real editor.</p>",
+		),
+		"<p>The editor paints every pixel itself, so it is a real\u00a0editor.</p>",
+	);
+	// Short paragraphs, long last words, and words in code or links are left alone.
+	assertEquals(
+		keepLastWordsTogether("<p>Run the server.</p>"),
+		"<p>Run the server.</p>",
+	);
+	const long =
+		"<p>One two three four five six seven eight nine extraordinarily.</p>";
+	assertEquals(keepLastWordsTogether(long), long);
+	const linked =
+		'<p>One two three four five six seven eight nine <a href="#x">see this</a></p>';
+	assertEquals(keepLastWordsTogether(linked), linked);
+	const coded =
+		"<p>One two three four five six seven eight nine <code>a b</code></p>";
+	assertEquals(keepLastWordsTogether(coded), coded);
+	const pre =
+		"<pre><code><p>one two three four five six seven eight nine ten</p></code></pre>";
+	assertEquals(keepLastWordsTogether(pre), pre);
+});
+
+Deno.test("parentheses hug the inline code they wrap", () => {
+	assertEquals(
+		tightenParens(
+			'<p>its CRDT (<code>canvist_crdt</code>) and (<a href="#x"><code>y</code></a>)</p>',
+		),
+		'<p>its CRDT <span class="docs-paren-open">(</span><code>canvist_crdt</code><span class="docs-paren-close">)</span> and <span class="docs-paren-open">(</span><a href="#x"><code>y</code></a><span class="docs-paren-close">)</span></p>',
+	);
+	const pre = "<pre><code>f(<code>x</code>)</code></pre>";
+	assertEquals(tightenParens(pre), pre);
+	// A heading's `#` follows its last word with no space a line could break at.
+	assertStringIncludes(
+		enhanceDocsHtml('<h2 id="a">Run a sync server</h2>'),
+		'server</h2><a class="docs-anchor"',
+	);
 });

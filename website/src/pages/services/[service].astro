@@ -63,8 +63,8 @@ const githubMark =
 				<div class="service__actions">
 					{
 						earlyAccess && (
-							<a class="btn" href={earlyAccess} aria-label={`Ask for early access to ${service.name} on GitHub`} data-capture={`service: ${service.id} early access`}>
-								Ask for early access
+							<a class="btn" href={earlyAccess} data-capture={`service: ${service.id} early access`}>
+								Ask for early access<span class="visually-hidden"> to {service.name} on GitHub</span>
 								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
 									<path fill="currentColor" d={githubMark} />
 								</svg>
@@ -98,7 +98,7 @@ const githubMark =
 						defaultColor={false}
 					/>
 				</figure>
-				{service.example.note && <p class="service__sample-note">{service.example.note}</p>}
+				{service.example.note && <p class="service__sample-note" set:html={service.example.note} />}
 			</div>
 		</section>
 
@@ -359,8 +359,25 @@ const githubMark =
 		text-wrap: pretty;
 	}
 
+	/* Links in muted copy: full text colour, strong, underlined, never split (DESIGN.md). */
+	.service__sample-note :global(a) {
+		color: var(--chip-fg);
+		font-weight: var(--w-strong);
+		white-space: nowrap;
+	}
+
+	/* Package names and branches read as code, as in the docs, and stay whole. */
+	.service__sample-note :global(code) {
+		font-family: var(--font-mono);
+		font-size: 0.9em;
+		white-space: nowrap;
+	}
+
 	/* The caption and the Copy pill share the bar; the code spans below. */
 	.service__example {
+		/* The docs' code-panel insets: the code's own inset, and the pill's side padding. */
+		--code-pad: var(--s-5);
+		--pill-pad: var(--s-3);
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		border: 1px solid var(--line);
@@ -377,7 +394,7 @@ const githubMark =
 		align-items: center;
 		gap: var(--s-2);
 		min-height: 2.75rem;
-		padding: 6px var(--s-5);
+		padding: 6px var(--code-pad);
 		border-bottom: 1px solid var(--line);
 		font-size: var(--t-micro);
 		font-weight: var(--w-label);
@@ -395,25 +412,45 @@ const githubMark =
 	}
 
 	.service__caption::before {
+		content: "·";
 		content: "·" / "";
 		margin-inline-end: var(--s-2);
 	}
 
-	/* The pill's label ends as far from the edge as the language starts. */
+	/*
+	 * On a phone the bar shows the language and Copy only, as the docs do: the
+	 * caption stays for screen readers, so the figure keeps its name.
+	 */
+	@media (max-width: 30rem) {
+		.service__caption {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+			white-space: nowrap;
+		}
+	}
+
+	/*
+	 * The docs' Copy pill and header: the pill's label ends as far from the
+	 * panel's edge as the language starts (the code's inset, less the pill's
+	 * padding and border).
+	 */
 	.service__tools {
 		grid-row: 1;
 		grid-column: 2;
 		display: flex;
 		align-items: center;
-		padding: 6px calc(var(--s-5) - var(--s-3)) 6px 0;
+		padding: 6px max(12px, calc(var(--code-pad) - var(--pill-pad) - 1px)) 6px 0;
 		border-bottom: 1px solid var(--line);
 	}
 
 	.service__copy {
 		min-height: 2rem;
-		min-width: 4.5rem;
-		padding: 0 var(--s-3);
-		border: 1px solid var(--line-strong);
+		padding: 0 var(--pill-pad);
+		border: 1px solid var(--line);
 		border-radius: 999px;
 		background: var(--raised);
 		color: var(--text-muted);
@@ -438,7 +475,7 @@ const githubMark =
 
 	.service__example :global(.astro-code) {
 		grid-column: 1 / -1;
-		padding: var(--s-4) var(--s-5);
+		padding: var(--s-4) var(--code-pad);
 		/* The docs' scroll shadows: a soft edge on the side with more code. */
 		--code-bg: var(--raised);
 		--code-shade: color-mix(in oklab, var(--text) 18%, transparent);
@@ -472,11 +509,11 @@ const githubMark =
 	/*
 	 * Paint in both themes, so the page never flips to a pale slab in dark
 	 * mode. On the shared 5:7 split like FreeForever and the landing CTA: the
-	 * title on the left, its reason and links on the 656 line, both ending on
-	 * one baseline. Stacked, they sit closer.
+	 * title on the left, its reason and links on the 656 line, the title's cap
+	 * level with the first line of the reason. Stacked, they sit closer.
 	 */
 	.selfhost {
-		align-items: end;
+		align-items: start;
 		row-gap: var(--s-4);
 	}
 

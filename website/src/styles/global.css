@@ -187,13 +187,13 @@ pre {
 }
 
 @media (hover: none) {
-	:where(.btn, button, [role="tab"], summary, a.chip, .card-link, .docs-pager__link, .pill-link) {
+	:where(.btn, button, [role="tab"], summary, a.chip, .card-link, .docs-pager__link, .pill-link, a.status, .pg-example) {
 		transition: transform var(--dur-1) var(--ease-out);
 	}
 
 	/*
-	 * A link drawn as a pill (the header nav, current section included)
-	 * presses like a button.
+	 * A link drawn as a pill (the header nav, current section included) and
+	 * the wordmark beside it press like a button.
 	 */
 	:where(.btn, button, [role="tab"], summary, .pill-link):active {
 		transform: scale(0.97);
@@ -203,8 +203,9 @@ pre {
 	 * A card-sized link (a service chip, a service column, a docs pager card)
 	 * is the pill: it presses like a button, by less, because a full-width card
 	 * moving 3% reads as a jump. Mark one with `.card-link` if it isn't a chip.
+	 * A status tag that links and a playground example tile press the same way.
 	 */
-	:where(a.chip, .card-link, .docs-pager__link):active {
+	:where(a.chip, .card-link, .docs-pager__link, a.status, .pg-example):active {
 		transform: scale(0.985);
 	}
 

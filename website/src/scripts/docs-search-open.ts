@@ -58,11 +58,13 @@ export function mountDocsSearchOpener(): void {
 
 	for (const trigger of triggers) {
 		trigger.addEventListener("click", () => void open());
-		// Load on intent, so the first search doesn't wait for the module.
-		trigger.addEventListener("pointerenter", () => void load(), {
-			once: true,
-		});
-		trigger.addEventListener("focus", () => void load(), { once: true });
+		// Load on intent, module and index both, so the first search doesn't
+		// wait for either.
+		const warm = () => {
+			load().then((api) => api.warm()).catch(() => undefined);
+		};
+		trigger.addEventListener("pointerenter", warm, { once: true });
+		trigger.addEventListener("focus", warm, { once: true });
 	}
 
 	// `/docs#search` or `/docs?search` (the 404 page links there) opens search

@@ -588,11 +588,75 @@ export function typeset(html: string): string {
 	}).join("");
 }
 
+/** Each part of `html` outside code blocks, changed by `change`. */
+function outsidePre(html: string, change: (part: string) => string): string {
+	return html.split(/(<pre\b[\s\S]*?<\/pre>)/).map((part) =>
+		part.startsWith("<pre") ? part : change(part)
+	).join("");
+}
+
+/**
+ * Parentheses around inline code sit closer to it: the code's own padding
+ * and tint otherwise read as a space inside "(`canvist_crdt`)".
+ */
+export function tightenParens(html: string): string {
+	return outsidePre(html, (part) =>
+		part
+			.replace(
+				/\((?=(?:<a\b[^>]*>)?<code[\s>])/g,
+				'<span class="docs-paren-open">(</span>',
+			)
+			.replace(
+				/(<\/code>(?:<\/a>)?)\)/g,
+				'$1<span class="docs-paren-close">)</span>',
+			));
+}
+
+/** A paragraph's last word, when it is short enough to be left alone on a line. */
+const LAST_TWO_WORDS = /(\S+) ([\p{L}\p{N}’'-]{1,8}[.,;:!?)\]”’"…]*)(\s*)$/u;
+
+/**
+ * A paragraph never ends on a short word alone: its last two words share a
+ * line (`text-wrap: pretty` only stops a single short word, and not always).
+ * Only plain text is joined, never words in code or a link, and only in
+ * paragraphs long enough to wrap.
+ */
+export function keepLastWordsTogether(html: string): string {
+	return outsidePre(
+		html,
+		(part) =>
+			part.replace(/<p>([\s\S]*?)<\/p>/g, (paragraph, body: string) => {
+				const text = body.replace(/<[^>]*>/g, " ");
+				if (text.trim().split(/\s+/).length <= 8) return paragraph;
+				const pieces = body.split(/(<[^>]*>)/);
+				let depth = 0;
+				let last = -1;
+				let lastDepth = 0;
+				pieces.forEach((piece, index) => {
+					if (/^<(code|a)[\s>]/.test(piece)) depth += 1;
+					else if (/^<\/(code|a)>/.test(piece)) depth -= 1;
+					else if (!piece.startsWith("<") && piece.trim() !== "") {
+						last = index;
+						lastDepth = depth;
+					}
+				});
+				if (last < 0 || lastDepth > 0) return paragraph;
+				pieces[last] = (pieces[last] ?? "").replace(
+					LAST_TWO_WORDS,
+					"$1\u00a0$2$3",
+				);
+				return `<p>${pieces.join("")}</p>`;
+			}),
+	);
+}
+
 export function enhanceDocsHtml(html: string): string {
 	return frameCode(
 		wrapTables(
 			keepShortCodeWhole(
-				typeset(weightTitle(keepCompoundsWhole(nameBrandTitle(html))))
+				keepLastWordsTogether(tightenParens(
+					typeset(weightTitle(keepCompoundsWhole(nameBrandTitle(html)))),
+				))
 					.replace(
 						HEADING,
 						anchorHeading,

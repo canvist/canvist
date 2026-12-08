@@ -515,13 +515,15 @@ html:not(.docs-js) .docs-search-open {
 	margin-top: var(--s-3);
 }
 
+/*
+ * Inline, not inline-block, and with no space before it in the markup: an
+ * inline-block opens a line break before it, which could leave the `#` alone
+ * on a line under a wrapped heading. The padding keeps the target 24px wide.
+ */
 .docs-anchor {
-	display: inline-block;
-	min-width: 1.5rem;
-	min-height: 1.5rem;
-	margin-left: 0.15em;
-	padding-inline: 0.15em;
-	text-align: center;
+	display: inline;
+	margin-left: 0.1em;
+	padding-inline: 0.35em;
 	color: var(--text-muted);
 	font-weight: var(--w-label);
 	text-decoration: none;
@@ -543,8 +545,9 @@ html:not(.docs-js) .docs-search-open {
 }
 
 @media (hover: none) {
+	/* 0.8 keeps the muted `#` at 4.5:1 beside an h3 on the light page. */
 	.docs-anchor {
-		opacity: 0.75;
+		opacity: 0.8;
 	}
 
 	/* The current page's filled pill presses like a pill: it never dims. */
@@ -892,6 +895,18 @@ html:not(.docs-js) .docs-search-open {
 	/* 14 px in body text, the size of block code. */
 	font-size: 0.8235em;
 	overflow-wrap: anywhere;
+}
+
+/*
+ * Parentheses hug inline code (see `tightenParens`): the code's padding and
+ * tint already set it apart, so "( canvist_crdt )" would read as spaced.
+ */
+.docs-article .docs-paren-open {
+	margin-inline-end: -0.12em;
+}
+
+.docs-article .docs-paren-close {
+	margin-inline-start: -0.12em;
 }
 
 /* An identifier in a table cell stays whole; the table scrolls instead. */

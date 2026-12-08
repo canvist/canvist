@@ -20,8 +20,17 @@ const releases = (await getCollection("changelog")).sort((a, b) => compareVersio
  */
 const editor = latestEditorRelease(readFileSync(repoPath("changelog.md"), "utf8"));
 const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-/** Backtick spans as code; a double-backtick span can hold a backtick (`` ` ``). */
-const withCode = (text: string) => escapeHtml(text).replace(/``\s?(.+?)\s?``|`([^`]+)`/g, (_, double, single) => `<code>${double ?? single}</code>`);
+/**
+ * Backtick spans as code (a double-backtick span can hold a backtick:
+ * `` ` ``), and hyphenated compounds kept whole outside them, so
+ * "40,000-character" never leaves its number on one line and its noun on
+ * the next.
+ */
+const withCode = (text: string) =>
+	escapeHtml(text).replace(
+		/``\s?(.+?)\s?``|`([^`]+)`|([^\s`]+-[^\s`]+)/g,
+		(_, double, single, compound) => compound ? `<span class="nowrap">${compound}</span>` : `<code>${double ?? single}</code>`,
+	);
 
 /** Website and Cloud releases and the editor release, newest first. */
 type Item =
@@ -52,11 +61,20 @@ const chipFor = (index: number) => String(1 + (index % 3));
 
 /** Where each published package installs from (docs/src/quick-start). */
 const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Manager";
+
+/**
+ * What a release can't do yet that its notes don't say, keyed by version so
+ * the line leaves the page with the next release (docs/src/guides/collaboration.md).
+ */
+const RELEASE_CAVEATS: Record<string, string> = {
+	"0.2.2":
+		'Collaboration in 0.2.2 runs on Yjs; native sync and Cloud Sync need the next release (<a class="nowrap" href="/docs/guides/collaboration#which-release-has-native-sync">which release has it</a>).',
+};
 ---
 
 <Base preloadMono title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, plus the biggest editor news, newest first.">
 	<div class="deck changelog">
-		<section class="chip changelog__intro" data-chip="0" aria-labelledby="changelog-title">
+		<section class="chip changelog__intro split split--rev" data-chip="0" aria-labelledby="changelog-title">
 			<h1 id="changelog-title" class="page-title">What’s new</h1>
 			<p>
 				Changes you’ll notice on the canvist website and in canvist Cloud, newest first, plus the headlines of the latest editor release. Every package’s own notes are in its <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
@@ -84,6 +102,7 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 							<div class="release__body">
 								<p class="release__lede">
 									canvist {item.release.version} is on {REGISTRIES}. <a href="/docs/quick-start" data-astro-prefetch>Pick your platform</a> to install it, or read <a class="nowrap" href={item.release.url}>the full release notes</a>.
+									{RELEASE_CAVEATS[item.release.version] && <Fragment set:html={` ${RELEASE_CAVEATS[item.release.version]}`} />}
 								</p>
 								{item.release.sections.map((section) => (
 									<section class="release__section">
@@ -142,9 +161,14 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 		padding: var(--chip-pad);
 	}
 
+	/*
+	 * The page head on the shared 7:5 split, like pricing and services: the
+	 * title on the wide column, its reason on the narrow one, top-aligned.
+	 * Stacked, the two sit closer.
+	 */
 	.changelog__intro {
-		display: grid;
-		gap: var(--s-4);
+		align-items: start;
+		row-gap: var(--s-4);
 	}
 
 	.changelog__intro p {
@@ -296,9 +320,9 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 
 	/*
 	 * An editor entry has the website entry's shape (an h4 title, then one
-	 * muted sentence), so the page has one kind of entry. Its title links to
-	 * the full notes; the underline is tinted at rest so a column of linked
-	 * titles doesn't read as a wall of rules.
+	 * muted sentence), so the page has one kind of entry and both releases'
+	 * titles look alike. Its title links to the full notes: like the release
+	 * version, it shows its underline on hover and focus only.
 	 */
 	.entry--headline {
 		justify-items: start;
@@ -314,7 +338,7 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 		text-decoration-line: underline;
 		text-decoration-thickness: min(0.08em, 1.5px);
 		text-underline-offset: 0.18em;
-		text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+		text-decoration-color: transparent;
 		/* Opacity too, so the touch dim (global.css) eases instead of snapping. */
 		transition:
 			text-decoration-color var(--dur-1) var(--ease-out),
@@ -355,7 +379,8 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
 		line-height: 1.4;
 	}
 
-	.release__lede a {
+	/* Global: the release caveat is set as HTML, so a scoped rule never reached its link. */
+	.release__lede :global(a) {
 		font-weight: var(--w-strong);
 	}
 

@@ -20,7 +20,13 @@ export interface Service {
 	/** What you would run yourself instead. */
 	selfHost: string;
 	/** A short example of using it, and what it needs if that isn't obvious. */
-	example: { label: string; code: string; lang: "ts" | "bash"; note?: string };
+	example: {
+		label: string;
+		code: string;
+		lang: "ts" | "bash";
+		/** Short markup under the sample (trusted, set as HTML). */
+		note?: string;
+	};
 }
 
 export const services: Service[] = [
@@ -29,7 +35,7 @@ export const services: Service[] = [
 		name: "Sync",
 		tagline: "Real-time collaboration without running a server.",
 		summary:
-			"A managed relay for canvist’s own CRDT, with persistence, auth, presence and webhooks. Editors and servers on every platform join over canvist’s binary sync protocol, which the packages ship in their next release; 0.2.2 on npm still syncs over Yjs and y-websocket.",
+			"A managed relay for canvist’s own CRDT, with persistence, auth, presence and webhooks. Editors and servers on every platform join over canvist’s binary sync protocol.",
 		status: "building",
 		statusText: "Early access",
 		does: [
@@ -55,8 +61,9 @@ const connection = connect(editor, {
   params: { token },
 });
 await connection.whenSynced();`,
+			/* Trusted markup, set as HTML: the code tokens and links are part of the note. */
 			note:
-				"In 0.2.2 this call speaks y-websocket. Cloud Sync’s native protocol comes with the next @canvist/web release; until then, build the package from main.",
+				'In 0.2.2 this call speaks <code>y-websocket</code>. Cloud Sync’s native protocol comes with the next <code>@canvist/web</code> release (<a href="/docs/guides/collaboration#which-release-has-native-sync">which release has it</a>); until then, <a href="/docs/reference/contributing#set-up">build the package from <code>main</code></a>.',
 		},
 	},
 	{

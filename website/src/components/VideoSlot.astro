@@ -242,7 +242,10 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 		border-radius: calc(var(--r-2) + var(--s-2));
 	}
 
+	/* The figure draws the ring; the link marks itself too. */
 	.film__link:focus-visible {
 		outline: none;
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
 	}
 </style>

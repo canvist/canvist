@@ -8,9 +8,11 @@
  */
 
 import {
+	cleanExcerpt,
 	FALLBACK_HIT,
 	MAX_HITS,
 	noMatchStatus,
+	PENDING_STATUS,
 	relevantHits,
 	type SearchHit,
 	statusFor,
@@ -115,7 +117,7 @@ function toHit(data: PagefindResultData): SearchHit {
 		title,
 		section,
 		url: siteUrl(best?.url ?? data.url),
-		excerpt: best?.excerpt ?? data.excerpt,
+		excerpt: cleanExcerpt(best?.excerpt ?? data.excerpt),
 	};
 }
 
@@ -135,6 +137,8 @@ function required<T extends Element>(
 export interface DocsSearch {
 	/** The dialog just opened: start fetching the index. */
 	opened(): void;
+	/** A reader showed intent to search: fetch the index ahead of the first search. */
+	warm(): void;
 	/** Run `term`, as typed into the field. */
 	run(term: string): void;
 }
@@ -151,6 +155,9 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 	let latest = "";
 	// The search whose every match is listed, after "Show all".
 	let expanded = "";
+	// Shows "Searching…" when a search takes long enough to notice (a cold
+	// index on a slow connection), never on every keystroke.
+	let pending: ReturnType<typeof setTimeout> | undefined;
 
 	function setActive(index: number): void {
 		hits[active]?.setAttribute("aria-selected", "false");
@@ -170,6 +177,7 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		results: readonly SearchHit[] = [],
 		hidden = 0,
 	): void {
+		clearTimeout(pending);
 		status.textContent = message;
 		more.hidden = hidden === 0;
 		more.textContent = `Show all ${results.length + hidden}`;
@@ -219,6 +227,10 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 			show(idleMessage);
 			return;
 		}
+		clearTimeout(pending);
+		pending = setTimeout(() => {
+			if (term === latest) status.textContent = PENDING_STATUS;
+		}, 400);
 		let api: Pagefind;
 		try {
 			api = await loadPagefind();
@@ -287,6 +299,9 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 	return {
 		opened() {
 			// Start fetching the index while the reader types; `search` reports failures.
+			loadPagefind().catch(() => undefined);
+		},
+		warm() {
 			loadPagefind().catch(() => undefined);
 		},
 		run(term) {

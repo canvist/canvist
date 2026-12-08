@@ -92,6 +92,11 @@ const UPGRADING: readonly [string, string] = [
 	"/docs/quick-start#upgrading-from-021",
 	"Upgrading from 0.2.1",
 ];
+const CLOUD: readonly [string, string] = ["/services", "canvist Cloud"];
+const CLOUD_ACCESS: readonly [string, string] = [
+	"/services",
+	"canvist Cloud early access",
+];
 export const ALIASES: Readonly<
 	Record<string, string | readonly [string, string]>
 > = {
@@ -131,8 +136,22 @@ export const ALIASES: Readonly<
 	"/docs/colab": "/docs/guides/collaboration",
 	"/docs/collab": "/docs/guides/collaboration",
 	"/docs/collaboration": "/docs/guides/collaboration",
+	"/docs/guides/collab": "/docs/guides/collaboration",
+	"/collab": "/docs/guides/collaboration",
+	"/colab": "/docs/guides/collaboration",
+	"/collaboration": "/docs/guides/collaboration",
 	// What's live and what's next is on the services page.
 	"/roadmap": "/services",
+	// canvist Cloud is the services page; its docs are titled just "Overview".
+	"/cloud": CLOUD,
+	"/services/cloud": CLOUD,
+	// There's no sign-in yet: Cloud projects are set up by hand in early access.
+	"/login": CLOUD_ACCESS,
+	"/signin": CLOUD_ACCESS,
+	"/sign-in": CLOUD_ACCESS,
+	"/signup": CLOUD_ACCESS,
+	"/sign-up": CLOUD_ACCESS,
+	"/dashboard": CLOUD_ACCESS,
 };
 
 /**

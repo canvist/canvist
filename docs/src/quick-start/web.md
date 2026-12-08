@@ -170,7 +170,7 @@ By default a bubble menu shows while the editor is editable and focused and the 
 
 ## 8. Collaborate
 
-`@canvist/web/collab` puts editors in a room on any `canvist-sync` server (such as [canvist Cloud Sync](../cloud/sync.md)), with no CRDT wiring of your own. `canvist-sync` ships in the next release; 0.2.2 on npm joins y-websocket servers instead ([Which release has native sync](../guides/collaboration.md#which-release-has-native-sync)):
+`@canvist/web/collab` puts editors in a room on any `canvist-sync` server (such as [canvist Cloud Sync](../cloud/sync.md)), with no CRDT wiring of your own. `canvist-sync` ships in the next release; 0.2.2 on npm joins `y-websocket` servers instead ([Which release has native sync](../guides/collaboration.md#which-release-has-native-sync)):
 
 ```ts no_run
 import { connect, createEditor } from "@canvist/web/collab";

@@ -53,7 +53,7 @@ const faqs = [
 	},
 	{
 		q: "Can I run it all myself?",
-		a: 'Yes. canvist deploys from the same public source and Dockerfile you can build, with <a href="/docs/cloud/self-hosting">a <span class="nowrap">self-hosting</span> guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, <span class="nowrap">not a trial.</span>',
+		a: 'Yes. canvist deploys from the same public source and Dockerfile you can build, with <a href="/docs/cloud/self-hosting">a&nbsp;<span class="nowrap">self-hosting</span> guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, <span class="nowrap">not a trial.</span>',
 	},
 	{
 		q: "Why are these prices marked preview?",
@@ -891,11 +891,15 @@ const faqs = [
 		margin-bottom: var(--s-2);
 	}
 
+	/*
+	 * Balanced, not pretty: the answers run two to six lines, and `pretty`
+	 * still leaves a last line of two words ("for you.") at a fifth of the measure.
+	 */
 	.faq dd {
 		margin: 0;
 		color: var(--text-muted);
 		max-width: 52ch;
-		text-wrap: pretty;
+		text-wrap: balance;
 	}
 
 	/* Global: the answers are set as HTML, so scoped styles never reached their links. */

@@ -30,7 +30,7 @@ const columns = [
 <footer class="site-footer">
 	<div class="site-footer__inner">
 		<div class="site-footer__brand">
-			<a href="/" class="site-footer__logo" aria-label="canvist home" set:html={lockupUse} />
+			<a href="/" class="site-footer__logo pill-link" aria-label="canvist home" set:html={lockupUse} />
 			<p>The editor, its server and every binding are free forever, released into the public domain under the Unlicense.</p>
 		</div>
 		<div class="site-footer__links">
@@ -128,8 +128,12 @@ const columns = [
 		text-decoration: underline;
 	}
 
-	/* Where `.split` stacks, so does the footer: the brand, then the links. */
-	@media (max-width: 64rem) {
+	/*
+	 * The footer stacks at one width on every page, the landing's (56 rem,
+	 * where `.split--late` and the hero stack), so it never changes shape
+	 * between pages at the same window size: the brand, then the links.
+	 */
+	@media (max-width: 56rem) {
 		.site-footer__inner {
 			grid-template-columns: minmax(0, 1fr);
 		}
@@ -141,25 +145,6 @@ const columns = [
 
 		.site-footer__links {
 			max-width: 32rem;
-		}
-	}
-
-	/*
-	 * The landing's beats hold two columns down to 56 rem (`.split--late`), so
-	 * its footer does too: the landing changes shape once, at the hero's point.
-	 */
-	@media (56rem < width <= 64rem) {
-		:global(main:has(.split--late) + .site-footer) .site-footer__inner {
-			grid-template-columns: var(--chip-pad) minmax(0, 5fr) var(--s-8) minmax(0, 7fr) var(--chip-pad);
-		}
-
-		:global(main:has(.split--late) + .site-footer) .site-footer__brand {
-			grid-column: 1 / 3;
-		}
-
-		:global(main:has(.split--late) + .site-footer) .site-footer__links {
-			grid-column: 4;
-			max-width: none;
 		}
 	}
 </style>

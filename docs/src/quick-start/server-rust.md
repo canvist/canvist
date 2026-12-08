@@ -14,10 +14,10 @@ cargo add canvist
 
 `canvist` is the one crate you need: the engine's other crates are its modules, such as `canvist::headless` and `canvist::extensions`. The default build includes the headless engine and the StarterKit (paragraphs, headings, lists, tasks, quotes, code blocks, bold, italic, underline, strike, code, links, and undo). Optional features add more:
 
-| Feature  | Adds                                                                                                |
-| -------- | --------------------------------------------------------------------------------------------------- |
-| `collab` | CRDT collaboration: join, merge updates, and serve `canvist-sync` v1 (Yjs and y-websocket in 0.2.2) |
-| `ssr`    | Server-side rendering to HTML and SVG                                                               |
+| Feature  | Adds                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------- |
+| `collab` | CRDT collaboration: join, merge updates, and serve `canvist-sync` v1 (Yjs and `y-websocket` in 0.2.2) |
+| `ssr`    | Server-side rendering to HTML and SVG                                                                 |
 
 ```sh
 cargo add canvist --features collab,ssr

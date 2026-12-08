@@ -2,6 +2,7 @@ import { assertEquals } from "@std/assert";
 import { searchOnArrival } from "../../src/components/docs/search-arrival.ts";
 import {
 	bestBetFor,
+	cleanExcerpt,
 	FALLBACK_HIT,
 	hasWordMatch,
 	MAX_HITS,
@@ -295,4 +296,43 @@ Deno.test("a short search word needs four letters in common", () => {
 	assertEquals(relevantHits("colab", [hit("A <mark>column</mark>")]), []);
 	assertEquals(relevantHits("run", [hit("<mark>Run</mark> it")]).length, 1);
 	assertEquals(relevantHits("undo", [hit("<mark>Undo</mark> it")]).length, 1);
+});
+
+Deno.test("native sync, Yjs and y-websocket searches land on the release note", () => {
+	for (
+		const term of [
+			"native sync",
+			"yjs",
+			"y-websocket",
+			"fromYjs",
+			"canvist-sync",
+			"yrs",
+		]
+	) {
+		assertEquals(
+			bestBetFor(term)?.url,
+			"/docs/guides/collaboration#which-release-has-native-sync",
+			term,
+		);
+	}
+	assertEquals(bestBetFor("collab")?.url, "/docs/guides/collaboration");
+	assertEquals(
+		bestBetFor("react native")?.url ===
+			"/docs/guides/collaboration#which-release-has-native-sync",
+		false,
+	);
+});
+
+Deno.test("excerpts drop relative file paths", () => {
+	assertEquals(
+		cleanExcerpt(
+			"the example in Release ../../examples/<mark>react</mark>-native/e2e/test.sh ios on a simulator",
+		),
+		"the example in Release ios on a simulator",
+	);
+	assertEquals(
+		cleanExcerpt("see (../../examples/react-native) for setup"),
+		"see for setup",
+	);
+	assertEquals(cleanExcerpt("a/b and 1/2 stay"), "a/b and 1/2 stay");
 });

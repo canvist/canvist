@@ -17,7 +17,7 @@ cargo add canvist canvist_desktop
 | Feature           | Adds                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------- |
 | `winit` (default) | The window host: GPU rendering, the system clipboard, IME, and the accessibility bridge |
-| `collab`          | Live collaboration with a y-websocket or Hocuspocus server                              |
+| `collab`          | Live collaboration with a `y-websocket` or Hocuspocus server                            |
 
 Without `winit`, the crate is the headless editor core, which still lays out, renders PNGs, and builds the accessibility tree, for tests and servers.
 
@@ -165,7 +165,7 @@ git clone https://github.com/canvist/canvist && cd canvist
 cargo run -p canvist_desktop_example -- notes.md
 ```
 
-To collaborate, connect two windows to the same room on [canvist Cloud Sync](../cloud/sync.md) or a self-hosted `canvist-sync` server. `canvist-sync` ships in the next release; the 0.2.2 crate speaks y-websocket instead ([details](../guides/collaboration.md#which-release-has-native-sync)):
+To collaborate, connect two windows to the same room on [canvist Cloud Sync](../cloud/sync.md) or a self-hosted `canvist-sync` server. `canvist-sync` ships in the next release; the 0.2.2 crate speaks `y-websocket` instead ([details](../guides/collaboration.md#which-release-has-native-sync)):
 
 ```sh
 cargo run -p canvist_desktop_example -- --collab ws://localhost:8080/v1/sync/notes

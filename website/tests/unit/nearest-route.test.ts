@@ -99,6 +99,21 @@ Deno.test("nearestRoute answers common addresses through the alias table", () =>
 	);
 	assertEquals(nearestRoute("/docs/guides/colab", site)?.[1], "Collaboration");
 	assertEquals(nearestRoute("/roadmap", site)?.[0], "/services");
+	for (
+		const path of ["/collab", "/colab", "/collaboration", "/docs/guides/collab"]
+	) {
+		assertEquals(nearestRoute(path, site)?.[1], "Collaboration");
+	}
+	// A page alias with its own title names what the visitor asked for.
+	for (const path of ["/cloud", "/services/cloud"]) {
+		assertEquals(nearestRoute(path, site), ["/services", "canvist Cloud"]);
+	}
+	for (const path of ["/login", "/signup", "/dashboard"]) {
+		assertEquals(nearestRoute(path, site), [
+			"/services",
+			"canvist Cloud early access",
+		]);
+	}
 	// A section target keeps its anchor and names the section.
 	for (const path of ["/docs/upgrade", "/docs/migration/"]) {
 		assertEquals(nearestRoute(path, site), [

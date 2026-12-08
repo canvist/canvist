@@ -28,6 +28,8 @@ Real-time collaboration for [canvist](https://github.com/canvist/canvist) docume
 
 Most apps add it through [`canvist`](../canvist), the crate to install, as `canvist::collab` and `canvist::crdt` behind the `collab` feature: `cargo add canvist --features collab`.
 
+> **Release status:** this page describes `main`. `canvist_collab` 0.2.2 on crates.io still syncs through `yrs` (Yjs); native `canvist_crdt` sync ships in the next release ([details](../../docs/src/guides/collaboration.md#which-release-has-native-sync)).
+
 - **Direct step mirroring:** mirrors `canvist_model::Document` and `canvist_scene::Scene` directly into `canvist_crdt::CrdtDoc` and back in native UTF-8 byte offsets without diffing or UTF-16 translation.
 - **Lossless splits & atomic moves:** Notion-style `SplitMarker` splits preserve concurrent typing, deletions, and Peritext marks in the split tail block; Kleppmann `MovableTree` moves eliminate duplicate/evicted blocks and preserve concurrent typing inside moved blocks.
 - **Robust & hardened:** updates may arrive out of order or twice (handled natively by `CrdtDoc` causal buffering), wire frames enforce `DecodeLimits`, and blocks that break the schema are hidden rather than deleted.

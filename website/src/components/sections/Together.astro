@@ -6,7 +6,7 @@
 		<div class="together__copy beat-copy">
 			<h2 id="together-title" class="section-title">Write together.</h2>
 			<p class="lede beat-muted">
-				Every editor is a peer in canvist’s own CRDT, so edits merge in any order. Everyone’s caret stays exactly where they left it, even while others type in front of it.
+				Every editor is a CRDT peer, so edits merge in any order. Everyone’s caret stays exactly where they left it, even while others type in front of it.
 			</p>
 		</div>
 
@@ -22,8 +22,8 @@
 					<span data-together-log>4 people in this document</span>
 					<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
 				</span>
-				<span>
-					Simulated here; native sync ships in the <a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>next release</a>. Run <a href="/docs/guides/collaboration#run-a-sync-server" data-astro-prefetch>a sync server</a> yourself, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access</a>.
+				<span class="room__note">
+					Simulated here with canvist’s own CRDT, which ships in the <a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>next release</a>. Run a sync server yourself, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access</a>.
 				</span>
 			</figcaption>
 		</figure>
@@ -99,6 +99,13 @@
 	.room__caption a {
 		color: var(--chip-fg, var(--text));
 		font-weight: var(--w-strong);
+		white-space: nowrap;
+	}
+
+	/* A measure for the note, balanced so no short phrase is left alone. */
+	.room__note {
+		max-inline-size: 62ch;
+		text-wrap: balance;
 	}
 
 	.room__log {

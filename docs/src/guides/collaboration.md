@@ -6,10 +6,10 @@ canvist documents use canvist's native CRDT engine (`canvist_crdt`) and binary `
 
 ## Which release has native sync
 
-The native engine and `canvist-sync` v1 are on `main` and ship in the next release. Every 0.2.2 package on npm, crates.io, pub.dev, Maven Central and Swift Package Manager still syncs through Yjs (`yrs`) and y-websocket's protocol. With 0.2.2:
+The native engine and `canvist-sync` v1 are on `main` and ship in the next release. Every 0.2.2 package on npm, crates.io, pub.dev, Maven Central and Swift Package Manager still syncs through Yjs (`yrs`) and `y-websocket`'s protocol. With 0.2.2:
 
 - Peers share, join and exchange updates with the same calls as on this page, but the updates are Yjs updates, so 0.2.2 peers can't merge with peers built from `main`. JavaScript Yjs (`Y.Doc`) peers can join a 0.2.2 room.
-- `connect` from `@canvist/web/collab` joins y-websocket servers, such as y-websocket's own server or one built on 0.2.2's `receiveSync`.
+- `connect` from `@canvist/web/collab` joins `y-websocket` servers, such as `y-websocket`'s own server or one built on 0.2.2's `receiveSync`.
 - `fromState` is still called `fromYjs` (`from_yjs` in Rust), and `joinMessage` and `joinSync` don't exist yet.
 - [canvist Cloud Sync](../cloud/sync.md) speaks `canvist-sync` v1 only, so a 0.2.2 client can't join it. To use it now, build the packages from `main` as [Contributing](../reference/contributing.md#set-up) shows.
 
