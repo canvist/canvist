@@ -4,7 +4,7 @@ import { services } from "../../data/services.ts";
 
 <section class="chip free" data-chip="6" id="free" aria-labelledby="free-title" data-settle>
 	<div class="chip-inner free__inner">
-		<div class="free__copy split">
+		<div class="free__copy split split--late">
 			<h2 id="free-title" class="section-title"><span class="free__lead">Free forever.</span> Pay only to run the servers.</h2>
 			<p class="lede chip-muted">
 				The editor, its server and every binding are public domain. canvist Cloud runs the servers for you, or you can run the same binary yourself.
@@ -15,7 +15,7 @@ import { services } from "../../data/services.ts";
 			{
 				services.map((service) => (
 					<li>
-						<a href={`/services/${service.id}`} data-astro-prefetch>
+						<a class="card-link" href={`/services/${service.id}`} data-astro-prefetch>
 							<span class="services__head">
 								<span class="services__name">{service.name}</span>
 								<svg class="services__arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
@@ -66,7 +66,7 @@ import { services } from "../../data/services.ts";
 		font-size: min(var(--t-1), 4.5rem);
 	}
 
-	@media (max-width: 64rem) {
+	@media (max-width: 56rem) {
 		.free__copy {
 			row-gap: var(--s-5);
 		}
@@ -92,7 +92,7 @@ import { services } from "../../data/services.ts";
 	 * (330-450 px), so the title scales with the viewport and keeps to three
 	 * lines instead of stacking into a tower.
 	 */
-	@media (min-width: 64.0625rem) and (max-width: 89.99rem) {
+	@media (min-width: 56.0625rem) and (max-width: 89.99rem) {
 		.free__copy .section-title {
 			font-size: min(4.5rem, 4.6vw);
 		}

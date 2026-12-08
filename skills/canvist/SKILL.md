@@ -11,26 +11,26 @@ Full docs for agents: `/llms-full.txt` on the docs site, or `docs/src` in https:
 
 ## 1. Check the platform exists
 
-canvist has not had its first release. Registry packages are placeholders until that release: install from GitHub.
+Every package is published at 0.2.2; keep all canvist packages on the same version. Until 1.0, a minor release can change APIs.
 
-| Target                   | Package                 | Install                                                                                                                                                                 |
-| ------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| React                    | `@canvist/react`        | Build `@canvist/web` (Browser editor row), then `npm ci && npm pack` in `packages/canvist-react`                                                                        |
-| React Native             | `@canvist/react-native` | Preview, from GitHub only: build both native editors (iOS and Android rows), install `packages/canvist-react-native`, add the `Canvist` pod and Maven Local             |
-| Vue                      | `@canvist/vue`          | Build `@canvist/web` (Browser editor row), then `npm ci && npm pack` in `packages/canvist-vue`                                                                          |
-| Browser editor           | `@canvist/web`          | Clone, build `packages/canvist-core` (`npm ci && npm run build`), then in `packages/canvist-web`: `npm ci && npm run build:wasm && npm pack`; install the tarball       |
-| Server-side rendering    | `@canvist/ssr`          | Build `packages/canvist-core`, then in `packages/canvist-ssr`: `npm ci && npm run build:wasm && npm pack`. `createRenderer({ theme }).html(content, { width })`         |
-| Node, Deno, Bun, Workers | `@canvist/headless`     | Clone, build `packages/canvist-core`, then in `packages/canvist-headless`: `npm ci && npm run build:wasm && npm pack`; install both tarballs                            |
-| Yjs collaboration (JS)   | `@canvist/collab`       | As `@canvist/headless`, in `packages/canvist-collab`. Same API plus `fromYjs` and the collaboration calls                                                               |
-| Canvas scenes on servers | `@canvist/scene`        | As `@canvist/headless`, in `packages/canvist-scene`. `createSceneEngine()`, `fromJson(scene)`, `exportSvg()`, `exportPng()`                                             |
-| Design canvas            | `@canvist/canvas`       | In `packages/canvist-canvas`: `npm ci && npm run build:wasm && npm pack`; `mountCanvas(canvas, { scene })`                                                              |
-| Flutter                  | `canvist_flutter`       | pubspec git dependency with `path: platforms/flutter`. `CanvistEditor` plus a `CanvistController`                                                                       |
-| Dart                     | `canvist`               | pubspec git dependency: `url: https://github.com/canvist/canvist`, `path: platforms/dart`                                                                               |
-| iOS                      | `Canvist` Swift package | `platforms/apple/build.sh`, then add `platforms/apple` as a local package. `CanvistView` (UIKit), `CanvistEditor` (SwiftUI)                                             |
-| Android                  | `canvist-android`       | `platforms/android/build.sh`, then `./gradlew :canvist:publishToMavenLocal`. `CanvistView` (Views, Compose)                                                             |
-| Desktop                  | `canvist_desktop`       | `cargo add canvist_desktop --git https://github.com/canvist/canvist`                                                                                                    |
-| Rust                     | `canvist`               | `cargo add canvist --git https://github.com/canvist/canvist`                                                                                                            |
-| Lynx                     | `@canvist/lynx`         | Preview, from GitHub only: build both native editors (iOS and Android rows), install `packages/canvist-lynx`, register `CanvistLynxModule` and `CanvistLynx.behavior()` |
+| Target                   | Package                 | Install                                                                                                                                                                                               |
+| ------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| React                    | `@canvist/react`        | `npm install @canvist/react @canvist/web`                                                                                                                                                             |
+| React Native             | `@canvist/react-native` | Preview: `npm install @canvist/react-native`; Android pulls `canvist-android` from Maven Central; on iOS build the `Canvist` pod with `platforms/apple/build.sh` from tag `v0.2.2` and add it by path |
+| Vue                      | `@canvist/vue`          | `npm install @canvist/vue @canvist/web`                                                                                                                                                               |
+| Browser editor           | `@canvist/web`          | `npm install @canvist/web`; `createEditor(element, options)`                                                                                                                                          |
+| Server-side rendering    | `@canvist/ssr`          | `npm install @canvist/ssr @canvist/web`. `createRenderer({ theme }).html(content, { width })`                                                                                                         |
+| Node, Deno, Bun, Workers | `@canvist/headless`     | `npm install @canvist/headless` (Deno: `deno add npm:@canvist/headless`)                                                                                                                              |
+| Yjs collaboration (JS)   | `@canvist/collab`       | `npm install @canvist/collab`. Same API plus `fromYjs` and the collaboration calls                                                                                                                    |
+| Canvas scenes on servers | `@canvist/scene`        | `npm install @canvist/scene`. `createSceneEngine()`, `fromJson(scene)`, `exportSvg()`, `exportPng()`                                                                                                  |
+| Design canvas            | `@canvist/canvas`       | `npm install @canvist/canvas`; `mountCanvas(canvas, { scene })`                                                                                                                                       |
+| Flutter                  | `canvist_flutter`       | `flutter pub add canvist_flutter` (needs a Rust toolchain). `CanvistEditor` plus a `CanvistController`                                                                                                |
+| Dart                     | `canvist`               | `dart pub add canvist` (needs a Rust toolchain)                                                                                                                                                       |
+| iOS                      | `Canvist` Swift package | Swift Package Manager: `https://github.com/canvist/canvist-swift`, from `0.2.2`. `CanvistView` (UIKit), `CanvistEditor` (SwiftUI)                                                                     |
+| Android                  | `canvist-android`       | `implementation("io.github.ifiokjr:canvist-android:0.2.2")` from Maven Central. `CanvistView` (Views, Compose)                                                                                        |
+| Desktop                  | `canvist_desktop`       | `cargo add canvist canvist_desktop`                                                                                                                                                                   |
+| Rust                     | `canvist`               | `cargo add canvist` (features `collab`, `ssr`)                                                                                                                                                        |
+| Lynx                     | `@canvist/lynx`         | Preview: `npm install @canvist/lynx`; Android pulls `canvist-android` from Maven Central; on iOS build the `Canvist` pod from tag `v0.2.2`; register `CanvistLynxModule` and `CanvistLynx.behavior()` |
 
 These **do not exist**: `@canvist/headless/ssr` and `@canvist/headless/scene` (use `@canvist/ssr` and `@canvist/scene`). `@canvist/headless` has no Yjs: `share`, `fromYjs`, `receiveSync`, and the other collaboration calls are only on `@canvist/collab`. `@canvist/core` exists but has no WebAssembly; it holds the types and extension descriptors the other packages share, so import `createEngine` from `@canvist/headless` or `@canvist/collab`. If asked for something else, say so and offer the closest working path.
 
@@ -104,7 +104,7 @@ If the compiler says `Property 'toggleX' does not exist on type 'Commands<…>'`
 ## 4. Checklist
 
 - [ ] The platform exists (section 1), or you told the user it doesn't.
-- [ ] Installed from GitHub.
+- [ ] Installed from the registry (section 1), every canvist package on the same version.
 - [ ] One engine, created once, with only the requested extensions.
 - [ ] Every command runs after an explicit `select`.
 - [ ] Positions are `{ path, offset }`: block path, UTF-16 offset.

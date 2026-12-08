@@ -1,4 +1,5 @@
 import { type Dialer, sandboxFetch, sandboxWebSocket } from "./client.ts";
+import { fitMirror } from "./mirror.ts";
 import {
 	BROWSER_MODULES,
 	type BrowserModule,
@@ -6,6 +7,7 @@ import {
 } from "./modules.ts";
 import type { FrameCommand, FrameMessage, RealmEvent } from "./protocol.ts";
 import { capturedConsole, runError, runFile } from "./realm.ts";
+import { yieldToMain } from "./yield.ts";
 
 /**
  * A browser realm: the page at `/sandbox/frame`, which runs one file of
@@ -42,19 +44,37 @@ let scheme: "light" | "dark" = "light";
 /**
  * Editors in a sample paint in the reader's light or dark scheme, as the
  * site around them does; a sample that passes `theme.scheme` keeps its own.
- * An app passes `theme: { scheme }` itself.
+ * An app passes `theme: { scheme }` itself. Each editor's screen-reader copy
+ * is fitted under the page's headings, as the preview's is.
  */
 function followScheme(
 	module: Record<string, unknown>,
 ): Record<string, unknown> {
 	const create = module["createEditor"];
 	if (typeof create !== "function") return module;
+	// The entry's WebAssembly loader (`load`, or `loadCollab` for collab).
+	const loader = module["load"] ?? module["loadCollab"];
 	return {
 		...module,
 		createEditor: (
 			element: HTMLElement,
-			options: { theme?: Record<string, unknown> } = {},
-		) => create(element, { ...options, theme: { scheme, ...options.theme } }),
+			options: { theme?: Record<string, unknown>; wasm?: unknown } = {},
+		) =>
+			// Each step of an editor's start is a task of its own: the sample's
+			// code up to here, the WebAssembly's instantiation, then the editor.
+			// Its screen-reader copy then nests under the page's "Browser" heading.
+			yieldToMain().then(async () => {
+				if (options.wasm === undefined && typeof loader === "function") {
+					await loader();
+					await yieldToMain();
+				}
+				const editor: unknown = await create(element, {
+					...options,
+					theme: { scheme, ...options.theme },
+				});
+				fitMirror(element);
+				return editor;
+			}),
 	};
 }
 

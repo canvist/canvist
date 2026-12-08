@@ -17,7 +17,7 @@ const doc = {
 ---
 
 <section class="chip everywhere" data-chip="2" id="everywhere" aria-labelledby="everywhere-title" data-settle>
-	<div class="chip-inner split everywhere__grid" data-everywhere>
+	<div class="chip-inner split split--late everywhere__grid" data-everywhere>
 		<div class="everywhere__copy beat-copy">
 			<h2 id="everywhere-title" class="section-title">One core. Every platform.</h2>
 			<p class="lede chip-muted">
@@ -183,8 +183,13 @@ const doc = {
 		font-size: var(--t-small);
 	}
 
-	/* At least 24 px tall, so the link is a comfortable target on a phone. */
+	/*
+	 * At least 24 px tall, so the link is a comfortable target on a phone. A
+	 * link in muted copy: full text colour, 600, underlined (DESIGN.md).
+	 */
 	.everywhere__note a {
+		color: var(--chip-fg);
+		font-weight: 600;
 		display: inline-flex;
 		align-items: center;
 		min-block-size: 1.5rem;
@@ -255,7 +260,7 @@ const doc = {
 	 * keep the measure the note was drawn for instead of a tall, half-empty
 	 * window at tablet widths.
 	 */
-	@media (max-width: 64rem) {
+	@media (max-width: 56rem) {
 		.stage {
 			max-inline-size: 40rem;
 		}

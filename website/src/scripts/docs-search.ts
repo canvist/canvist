@@ -6,8 +6,10 @@
 
 import { searchOnArrival } from "../components/docs/search-arrival.ts";
 import {
+	FALLBACK_HIT,
 	hasWordMatch,
 	MAX_HITS,
+	noMatchStatus,
 	type SearchHit,
 	statusFor,
 	withBestBet,
@@ -252,9 +254,7 @@ export function mountDocsSearch(): void {
 		const real = hasWordMatch(term, pages);
 		const found = withBestBet(term, real ? pages : [], limit);
 		if (found.length === 0) {
-			show(
-				`Nothing matches “${term}”. Try a shorter word or a different spelling.`,
-			);
+			show(noMatchStatus(term), [FALLBACK_HIT]);
 			return;
 		}
 		const matches = real ? response.results.length : 0;

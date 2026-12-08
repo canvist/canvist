@@ -57,13 +57,35 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
-		match: /^(tiptap|remirror|prosemirror)/i,
+		// Anywhere in the search, so "vs tiptap" and "tiptap alternative" land here too.
+		match: /\b(tiptap|remirror|prosemirror)/i,
 		hit: {
 			title: "Parity with TipTap and Remirror",
 			section: undefined,
 			url: "/docs/extensions/parity",
 			excerpt:
 				"Which TipTap and Remirror extensions canvist has, and what each one is called here.",
+		},
+	},
+	{
+		match:
+			/^(slash( ?commands?| ?menu)?|suggest(ion|er)s?|@ ?mentions?|autocomplete)\b/i,
+		hit: {
+			title: "Extensions",
+			section: "Mentions, hashtags, and emoji",
+			url: "/docs/extensions#mentions-hashtags-and-emoji",
+			excerpt:
+				"One suggestion system: a trigger character starts a query, and you show your own popup at the caret with the matches.",
+		},
+	},
+	{
+		match: /^(api ?keys?|tokens?|auth(entication|orization)?|jwt)\b/i,
+		hit: {
+			title: "canvist Cloud Sync",
+			section: "1. Mint a client token on your server",
+			url: "/docs/cloud/sync#1-mint-a-client-token-on-your-server",
+			excerpt:
+				"Your API key stays on your server. For each user, mint a short-lived client token that covers only the documents they may open.",
 		},
 	},
 	{
@@ -209,7 +231,44 @@ const BEST_BETS: readonly {
 				"Bidirectional text is built in: layout runs the Unicode bidi algorithm on each block, and a block's direction can be set by hand.",
 		},
 	},
+	{
+		match: /^(word|character|char) ?counts?\b/i,
+		hit: {
+			title: "Extensions",
+			section: "Character count",
+			url: "/docs/extensions#character-count",
+			excerpt:
+				"Counts characters and words, and with a limit, refuses edits that would take the document past it.",
+		},
+	},
+	{
+		// Other editors people compare canvist with, and comparison searches. Last,
+		// so "ios vs android" still finds its platform first.
+		match:
+			/\b(lexical|slate(js)?|quill(js)?|ck ?editor|editor\.?js|draft\.?js|lexxy|vs\.?|versus|alternatives?|compar(e|ed|ison))\b/i,
+		hit: {
+			title: "Introduction",
+			section: "Why canvist",
+			url: "/docs#why-canvist",
+			excerpt:
+				"How canvist differs from contenteditable editors: one Rust core paints every pixel, on every platform, with typed APIs.",
+		},
+	},
 ];
+
+/** What a search that finds nothing offers instead: the platform picker. */
+export const FALLBACK_HIT: SearchHit = {
+	title: "Pick your platform",
+	section: undefined,
+	url: "/docs/quick-start",
+	excerpt:
+		"Find your platform, see what works there today, and jump to its five-minute quick start.",
+};
+
+/** The status line when nothing in the docs matches `term`. */
+export function noMatchStatus(term: string): string {
+	return `Nothing in the docs mentions “${term}”. Start from Pick your platform, or try another word.`;
+}
 
 /** The best bet for `term`, if it has one. */
 export function bestBetFor(term: string): SearchHit | undefined {

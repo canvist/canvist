@@ -315,11 +315,22 @@ export const GLYPHS: Readonly<Record<string, string>> = {
 	"↓": "darr",
 	"≤": "le",
 	"≥": "ge",
+	"≠": "ne",
+	"℠": "sm",
 	"−": "minus",
 	"▸": "tri",
 	"›": "rsaquo",
 };
 const GLYPH = new RegExp(`[${Object.keys(GLYPHS).join("")}]`, "g");
+
+/**
+ * Whether code on the page sets one of the symbols in Geist Mono's own lazy
+ * file (`geist-mono-symbols.woff2`, see docs.css), which the page then
+ * preloads, as `font-display: optional` needs.
+ */
+export function setsMonoSymbols(html: string): boolean {
+	return /<code\b[^>]*>(?:(?!<\/code>)[\s\S])*?[©®™±«»½¼¾²³]/.test(html);
+}
 
 /** Superscript digits; only ¹ ² ³ are in the fonts, so all become `<sup>`. */
 const SUPERSCRIPTS = "⁰¹²³⁴⁵⁶⁷⁸⁹";

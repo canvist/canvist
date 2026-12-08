@@ -1,8 +1,11 @@
 import { assertEquals } from "@std/assert";
 import { searchOnArrival } from "../../src/components/docs/search-arrival.ts";
 import {
+	bestBetFor,
+	FALLBACK_HIT,
 	hasWordMatch,
 	MAX_HITS,
+	noMatchStatus,
 	statusFor,
 	withBestBet,
 } from "../../src/components/docs/search-results.ts";
@@ -56,8 +59,9 @@ Deno.test("best bets send common words to the page that answers them", () => {
 	) {
 		assertEquals(page(term), "/docs/cloud/convert", term);
 	}
-	// "word count" is about counting, not Word files; "documents" isn't .doc.
-	assertEquals(page("word count"), undefined);
+	// "word count" is about counting (Character count), not Word files;
+	// "documents" isn't .doc.
+	assertEquals(page("word count"), "/docs/extensions#character-count");
 	assertEquals(page("documents"), undefined);
 	for (
 		const term of ["image", "images", "video", "YouTube", "media", "audio"]
@@ -121,4 +125,37 @@ Deno.test("a search only reports pages that hold one of its words", () => {
 		true,
 	);
 	assertEquals(hasWordMatch("", [hit("anything")]), false);
+});
+
+Deno.test("comparison, suggestion and token searches have a best bet", () => {
+	const url = (term: string) => bestBetFor(term)?.url;
+	assertEquals(url("vs tiptap"), "/docs/extensions/parity");
+	assertEquals(url("tiptap alternative"), "/docs/extensions/parity");
+	assertEquals(url("lexical"), "/docs#why-canvist");
+	assertEquals(url("slate vs canvist"), "/docs#why-canvist");
+	assertEquals(url("quill"), "/docs#why-canvist");
+	assertEquals(url("ios vs android"), "/docs/quick-start");
+	assertEquals(
+		url("slash command"),
+		"/docs/extensions#mentions-hashtags-and-emoji",
+	);
+	assertEquals(
+		url("suggestions"),
+		"/docs/extensions#mentions-hashtags-and-emoji",
+	);
+	assertEquals(
+		url("api key"),
+		"/docs/cloud/sync#1-mint-a-client-token-on-your-server",
+	);
+	assertEquals(url("pricing"), "/docs/cloud/billing");
+	assertEquals(url("design tokens"), undefined);
+	assertEquals(url("word count"), "/docs/extensions#character-count");
+});
+
+Deno.test("a search with no match offers the platform picker", () => {
+	assertEquals(
+		noMatchStatus("zzqx"),
+		"Nothing in the docs mentions “zzqx”. Start from Pick your platform, or try another word.",
+	);
+	assertEquals(FALLBACK_HIT.url, "/docs/quick-start");
 });

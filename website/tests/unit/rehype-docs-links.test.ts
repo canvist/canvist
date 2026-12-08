@@ -1,7 +1,11 @@
 import { assertEquals } from "@std/assert";
 import type { Element, Root, RootContent, Text } from "hast";
 import { fileURLToPath } from "node:url";
-import { imageSize, rehypeDocsLinks } from "../../src/lib/rehype-docs-links.ts";
+import {
+	darkTwin,
+	imageSize,
+	rehypeDocsLinks,
+} from "../../src/lib/rehype-docs-links.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -79,8 +83,21 @@ Deno.test("a book image is sized from its file; the first one loads first, later
 		image("images/editor-panel.webp"),
 		image("images/editor-panel.webp"),
 	]) as Element[];
+	// The shot has a dark twin, so the image sits in a <picture> after its source.
+	const picture = (node: Element | undefined) =>
+		node?.children[0] as Element | undefined;
 	const props = (node: Element | undefined) =>
-		(node?.children[0] as Element | undefined)?.properties;
+		(picture(node)?.children[1] as Element | undefined)?.properties;
+	assertEquals(picture(first)?.tagName, "picture");
+	assertEquals(
+		(picture(first)?.children[0] as Element | undefined)?.properties,
+		{
+			media: "(prefers-color-scheme: dark)",
+			srcSet: "/docs/images/editor-panel-dark.webp",
+			dataScheme: "dark",
+		},
+	);
+	assertEquals(props(first)?.["src"], "/docs/images/editor-panel.webp");
 	assertEquals(props(first)?.["width"], 1312);
 	assertEquals(props(first)?.["height"], 665);
 	assertEquals(props(first)?.["fetchpriority"], "high");
@@ -91,4 +108,12 @@ Deno.test("a book image is sized from its file; the first one loads first, later
 		width: 1312,
 		height: 665,
 	});
+	assertEquals(
+		darkTwin(`${REPO_ROOT}docs/src/images/editor-panel.webp`),
+		`${REPO_ROOT}docs/src/images/editor-panel-dark.webp`,
+	);
+	assertEquals(
+		darkTwin(`${REPO_ROOT}docs/src/images/editor-panel-dark.webp`),
+		undefined,
+	);
 });

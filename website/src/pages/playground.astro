@@ -25,7 +25,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 			<div class="pg-head__text">
 				<h1 id="pg-title" class="pg-head__title page-title">Playground</h1>
 				<p class="pg-head__lede">
-					canvist, every extension and its servers, running in this tab. Edit the code and it runs again.
+					canvist, every extension and its servers, running in this tab. Edit the code and it&nbsp;runs again.
 				</p>
 			</div>
 			<fieldset class="pg-examples">
@@ -632,11 +632,13 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	}
 
 	/* Labels, not code: sans, like the site's other captions. */
+	/* A caption-size label: open tracking, not the headings' tight one. */
 	.pg-subhead h3 {
 		margin: 0;
 		color: var(--text-muted);
 		font-size: var(--t-micro);
 		font-weight: 600;
+		letter-spacing: 0.01em;
 	}
 
 	.pg-small-button {
@@ -712,6 +714,12 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 
 	.pg-peers__grid :global(.pg-peer__head[hidden]) {
 		display: none;
+	}
+
+	/* One frame with no peer to name: no peer colour, just the panel's line. */
+	.pg-peers__grid :global(.pg-peer:has(> .pg-peer__head[hidden])) {
+		border-top-width: 1px;
+		border-top-color: var(--line);
 	}
 
 	/* Every peer removed: say so where they were, with the way back. */

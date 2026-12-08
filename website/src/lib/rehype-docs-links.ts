@@ -1,5 +1,5 @@
 import type { Element, ElementContent, Root, RootContent } from "hast";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -125,6 +125,54 @@ function sizeImage(element: Element, file: string, first: boolean): void {
 	element.properties["decoding"] = "async";
 	if (first) element.properties["fetchpriority"] = "high";
 	else element.properties["loading"] = "lazy";
+	const twin = darkTwin(file);
+	const twinSize = twin === undefined ? undefined : imageSize(twin);
+	if (
+		twin !== undefined && twinSize?.width === size.width &&
+		twinSize.height === size.height
+	) {
+		darkTwins.set(element, `/docs/${relative(DOCS_SOURCE, twin)}`);
+	}
+}
+
+/** Pictures whose dark twin was found, and the twin's served path. */
+const darkTwins = new WeakMap<Element, string>();
+
+/**
+ * The dark twin of a product shot: `name-dark.webp` beside `name.webp`, the
+ * same size. `undefined` when there is none (or the picture is a twin).
+ */
+export function darkTwin(file: string): string | undefined {
+	if (/-dark\.[a-z]+$/i.test(file)) return undefined;
+	const twin = file.replace(/(\.[a-z]+)$/i, "-dark$1");
+	return existsSync(twin) ? twin : undefined;
+}
+
+/**
+ * A picture with a dark twin becomes a <picture>: the dark shot when the
+ * system is dark. DocsLayout points the source at the pinned theme, if any.
+ */
+function withDarkTwin(img: Element): Element {
+	const twin = darkTwins.get(img);
+	if (twin === undefined) return img;
+	return {
+		type: "element",
+		tagName: "picture",
+		properties: {},
+		children: [
+			{
+				type: "element",
+				tagName: "source",
+				properties: {
+					media: "(prefers-color-scheme: dark)",
+					srcSet: twin,
+					dataScheme: "dark",
+				},
+				children: [],
+			},
+			img,
+		],
+	};
 }
 
 /** Inline HTML in markdown (mdBook pages use it for images) stays a `raw` string node. */
@@ -181,9 +229,16 @@ function visit(
 	sourceFile: string,
 ): void {
 	if (!("children" in node)) return;
-	for (const child of node.children) {
+	for (const [index, child] of node.children.entries()) {
 		if (isRaw(child)) rewriteRaw(child, sourceFile);
-		else if (child.type === "element") rewriteElement(child, sourceFile);
+		else if (child.type === "element") {
+			rewriteElement(child, sourceFile);
+			const picture = withDarkTwin(child);
+			if (picture !== child) {
+				node.children[index] = picture;
+				continue;
+			}
+		}
 		visit(child, sourceFile);
 	}
 }

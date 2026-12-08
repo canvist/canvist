@@ -1,35 +1,29 @@
 # Quick start: Lynx
 
-In this guide you add a canvist editor to a [Lynx](https://lynxjs.org) app, give it a toolbar that follows the selection, and save what people write. It takes about fifteen minutes, most of it building the native editors and wiring them into your host apps.
+In this guide you add a canvist editor to a [Lynx](https://lynxjs.org) app, give it a toolbar that follows the selection, and save what people write. It takes about fifteen minutes, most of it building the iOS editor and wiring canvist into your host apps.
 
-**Status: preview.** `@canvist/lynx` works and its tests run on every change, but it won't be on npm in canvist's first release, because the native editors it builds on aren't on CocoaPods or Maven Central yet. Install it from GitHub, as below. It shows the native iOS and Android editors as a `<canvist-editor>` element, not a web view. Typing goes through each platform's own text input, and the Rust engine lays out and paints every line. Commands and queries are typed from the extensions you register, with the same API as [`@canvist/react-native`](./react-native.md) and [`@canvist/web`](./web.md), and they answer synchronously.
+**Status: preview.** `@canvist/lynx` is on npm and its tests run on every change, and its Android editor comes from Maven Central. On iOS, the `Canvist` pod it builds on isn't on CocoaPods yet, so you build that one piece from the repository. It shows the native iOS and Android editors as a `<canvist-editor>` element, not a web view. Typing goes through each platform's own text input, and the Rust engine lays out and paints every line. Commands and queries are typed from the extensions you register, with the same API as [`@canvist/react-native`](./react-native.md) and [`@canvist/web`](./web.md), and they answer synchronously.
 
 ## 1. Install
 
-You need ReactLynx, Lynx 4.1, iOS 17, Android 7 (API 24), and a [Rust toolchain](https://rustup.rs). The native editors aren't on a registry yet, so build them from the repository:
+You need ReactLynx, Lynx 4.1, iOS 17, and Android 7 (API 24). Add the package to your Lynx app:
 
 ```sh
-git clone https://github.com/canvist/canvist
-canvist/platforms/apple/build.sh                                         # the iOS engine
-canvist/platforms/android/build.sh                                       # the Android engine
-(cd canvist/platforms/android && ./gradlew :canvist:publishToMavenLocal) # canvist-android, to Maven Local
-(cd canvist/packages/canvist-core && npm ci && npm run build)
-(cd canvist/packages/canvist-lynx && npm ci && npm run build)
+npm install @canvist/lynx
 ```
 
-Add the package to your Lynx app:
+Then register canvist in each host app. **iOS:** build the `Canvist` pod once from the release tag (you need a [Rust toolchain](https://rustup.rs)), add both pods, and register the native module on your `LynxConfig`. The element registers itself as `<canvist-editor>`.
 
 ```sh
-npm install path/to/canvist/packages/canvist-lynx path/to/canvist/packages/canvist-core
+git clone --branch v0.2.2 --depth 1 https://github.com/canvist/canvist
+canvist/platforms/apple/build.sh
 ```
-
-Then register canvist in each host app. **iOS:** add the pods, and register the native module on your `LynxConfig`. The element registers itself as `<canvist-editor>`.
 
 ```ruby
 # Podfile: canvist's iOS editor needs iOS 17.
 platform :ios, '17.0'
 pod 'Canvist', :path => 'path/to/canvist/platforms/apple'
-pod 'CanvistLynx', :path => 'path/to/canvist/packages/canvist-lynx'
+pod 'CanvistLynx', :path => 'path/to/node_modules/@canvist/lynx'
 ```
 
 ```swift
@@ -38,12 +32,12 @@ config.register(CanvistLynxModule.self)
 builder.config = config
 ```
 
-**Android:** include `packages/canvist-lynx/android` as a Gradle project with Maven Local in your repositories, register the module once, and add the element's behavior to each `LynxViewBuilder`:
+**Android:** include the package's `android` folder as a Gradle project (it pulls `io.github.ifiokjr:canvist-android` from Maven Central), register the module once, and add the element's behavior to each `LynxViewBuilder`:
 
 ```kotlin
 // settings.gradle.kts
 include(":canvist-lynx")
-project(":canvist-lynx").projectDir = file("path/to/canvist/packages/canvist-lynx/android")
+project(":canvist-lynx").projectDir = file("path/to/node_modules/@canvist/lynx/android")
 ```
 
 ```kotlin

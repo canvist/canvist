@@ -2,7 +2,7 @@
 ---
 
 <section class="beat together" id="together" aria-labelledby="together-title">
-	<div class="chip-inner split split--rev together__grid">
+	<div class="chip-inner split split--rev split--late together__grid">
 		<figure class="room" data-together>
 			<canvas
 				class="room__canvas"
@@ -80,13 +80,10 @@
 		color: var(--text-muted);
 	}
 
+	/* Links in muted copy: full text colour, 600, a solid underline (DESIGN.md). */
 	.room__caption a {
-		color: var(--text);
-		text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
-	}
-
-	.room__caption a:hover {
-		text-decoration-color: currentColor;
+		color: var(--chip-fg, var(--text));
+		font-weight: 600;
 	}
 
 	.room__log {
@@ -101,7 +98,7 @@
 		visibility: hidden;
 	}
 
-	@media (max-width: 64rem) {
+	@media (max-width: 56rem) {
 		.together__copy {
 			order: -1;
 		}

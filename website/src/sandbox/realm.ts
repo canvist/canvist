@@ -2,6 +2,7 @@ import { compile, errorLine, evaluate } from "./compile.ts";
 import { formatArgs } from "./inspect.ts";
 import { importsOf } from "./modules.ts";
 import type { LogLevel, RealmEvent, RunError } from "./protocol.ts";
+import { yieldToMain } from "./yield.ts";
 
 /**
  * What the server realm and browser realms share: a `console` that reports
@@ -118,6 +119,8 @@ export async function runFile(options: RunOptions): Promise<void> {
 			});
 		}),
 	);
+	// The modules' own start-up and the sample's run are separate tasks.
+	await yieldToMain();
 	await evaluate(compiled, options.file, {
 		console: options.console,
 		require: (specifier) => {

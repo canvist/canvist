@@ -187,3 +187,60 @@ export function compareVersionsDescending(left: string, right: string): number {
 	if (b.prerelease === undefined) return 1;
 	return b.prerelease.localeCompare(a.prerelease, "en", { numeric: true });
 }
+
+/** One editor release, read from the top of the repository's `changelog.md`. */
+export interface EditorRelease {
+	version: string;
+	date: string;
+	url: string;
+	sections: { title: string; entries: string[] }[];
+}
+
+/** monochange's category headings, in the page's own words. */
+const EDITOR_SECTION_TITLES: Record<string, string> = {
+	feature: "New",
+	changed: "Changed",
+	fixed: "Fixed",
+};
+
+/**
+ * The newest release in the editor's `changelog.md`: its version, date,
+ * GitHub release link and the headline of every change, grouped as the
+ * page groups them. The page shows headlines only; the details stay in the
+ * release notes it links to. Returns undefined when there is no release yet.
+ */
+export function latestEditorRelease(
+	markdown: string,
+): EditorRelease | undefined {
+	const lines = markdown.split("\n");
+	const start = lines.findIndex((line) => line.startsWith("## ["));
+	if (start === -1) return undefined;
+	const head = /^## \[([^\]]+)\]\(([^)]+)\) \((\d{4}-\d{2}-\d{2})\)/.exec(
+		lines[start] ?? "",
+	);
+	if (!head) return undefined;
+	const [, version = "", url = "", date = ""] = head;
+	const sections: EditorRelease["sections"] = [];
+	for (const line of lines.slice(start + 1)) {
+		if (line.startsWith("## ")) break;
+		const category = /^### \W*(\w[\w ]*)$/.exec(line);
+		if (category) {
+			const key = (category[1] ?? "").trim().toLowerCase();
+			sections.push({
+				title: EDITOR_SECTION_TITLES[key] ?? (category[1] ?? "").trim(),
+				entries: [],
+			});
+			continue;
+		}
+		const entry = /^#### (.+)$/.exec(line);
+		if (entry && sections.length > 0) {
+			sections.at(-1)?.entries.push((entry[1] ?? "").trim());
+		}
+	}
+	return {
+		version,
+		date,
+		url,
+		sections: sections.filter((section) => section.entries.length > 0),
+	};
+}

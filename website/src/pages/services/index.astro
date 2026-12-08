@@ -12,12 +12,13 @@ const githubMark =
 <Base
 	title="Services"
 	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable with the exact binary canvist deploys."
+	preloadMono
 >
 	<div class="deck services-page">
 		<section class="chip intro" data-chip="0" aria-labelledby="services-title">
 			<h1 id="services-title" class="page-title intro__title">The servers, run for you.</h1>
 			<p class="intro__body">
-				The editor is free and runs anywhere. When it needs a server (to sync, to convert, to remember), canvist Cloud can run it for you, or you can run the exact same binary yourself.
+				The editor is free and runs anywhere. When it needs a server (to&nbsp;sync, to convert, to remember), canvist Cloud can run it for you, or you can run the exact same binary yourself.
 			</p>
 			<dl class="legend" aria-label="What the status tags mean">
 				<div>
@@ -37,16 +38,15 @@ const githubMark =
 						<a class="chip split" data-chip={index + 1} href={`/services/${service.id}`} data-astro-prefetch>
 							<h2 class="list__name">{service.name}</h2>
 							<span class="list__body">
-								<span class="list__tagline">{service.tagline}</span>
-								<span class="list__end">
-									<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
-										<span class="visually-hidden">Status:</span>
-										{service.statusText}
-									</span>
-									<svg class="list__arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-										<path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-									</svg>
+								{/* Heard in the order a phone shows it: name, status, tagline. */}
+								<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
+									<span class="visually-hidden">Status:</span>
+									{service.statusText}
 								</span>
+								<span class="list__tagline">{service.tagline}</span>
+								<svg class="list__arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+									<path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+								</svg>
 							</span>
 						</a>
 					</li>
@@ -141,21 +141,23 @@ const githubMark =
 		padding: var(--s-6) var(--chip-pad);
 		row-gap: var(--s-3);
 		text-decoration: none;
-		transition: transform var(--dur-2) var(--ease-out);
 	}
 
+	/* Drawn as tagline, then status and arrow at the row's end. */
 	.list__body {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: var(--s-4) var(--s-6);
+		gap: var(--s-4);
 	}
 
-	.list__end {
-		display: flex;
+	.list__tagline {
+		order: -1;
+		margin-inline-end: auto;
+		padding-inline-end: var(--s-2);
+	}
+
+	.list__body .status {
 		flex: none;
-		align-items: center;
-		gap: var(--s-4);
 	}
 
 	.list__arrow {
@@ -165,12 +167,11 @@ const githubMark =
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	/* Hover moves only where a pointer hovers, so a tap never leaves a row shifted. */
+	/*
+	 * Only the arrow moves on hover, so the chip's edge stays on the deck line;
+	 * hover is for a fine pointer, so a tap never leaves an arrow shifted.
+	 */
 	@media (hover: hover) and (pointer: fine) {
-		.list a:hover {
-			transform: translateX(0.5rem);
-		}
-
 		.list a:hover .list__arrow {
 			transform: translateX(0.25rem);
 		}
@@ -240,8 +241,7 @@ const githubMark =
 			align-items: center;
 		}
 
-		.list__body,
-		.list__end {
+		.list__body {
 			display: contents;
 		}
 
@@ -260,6 +260,8 @@ const githubMark =
 
 		.list__tagline {
 			grid-area: tagline;
+			margin: 0;
+			padding: 0;
 		}
 
 		.next__actions {

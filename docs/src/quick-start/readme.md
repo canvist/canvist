@@ -23,7 +23,7 @@ Every platform runs the same Rust core, so documents, extensions, and commands b
 | Server: Rust                     | `canvist`                                                 | Available | [Rust](./server-rust.md)             |
 | Lynx                             | `@canvist/lynx`                                           | Preview   | [Lynx](./lynx.md)                    |
 
-**Available** means the package works and its tests run on every change. canvist hasn't had its first release yet, so every quick start shows how to install from GitHub, and the registry command for after the release. **Preview** means the same, except the package stays on GitHub after the first release: React Native and Lynx build on the iOS and Android editors, which aren't on CocoaPods or Maven Central yet.
+**Available** means the package is on its registry at 0.2.2 and its tests run on every change. **Preview** means the same, with one manual step: React Native and Lynx are on npm and pull the Android editor from Maven Central, but on iOS you build the `Canvist` pod from the repository, because it isn't on CocoaPods yet. Until 1.0, a minor release can change APIs; the [changelog](https://github.com/canvist/canvist/blob/main/changelog.md) says how to migrate.
 
 ## Which one do I need?
 

@@ -19,6 +19,14 @@ const ASCII = Array.from(
 const EXTRA = "–—‘’“”…·•µ×éè";
 const CHARACTERS = ASCII + EXTRA;
 /**
+ * Symbols the docs show in code (the typography extension's input rules),
+ * so a table of them doesn't fall back to another mono font. Like the box
+ * drawing they live in their own file, which only a page that sets them in
+ * code downloads (and preloads). ≠ and ℠ aren't in Geist Mono; the docs
+ * draw ≠ with CSS.
+ */
+export const MONO_SYMBOLS = "©®™±«»½¼¾²³";
+/**
  * Box drawing (U+2500–257F) and the small triangles, for the docs' ASCII
  * diagrams. They live in their own file: `docs.css` declares it with a
  * `unicode-range`, so only a page that draws a box downloads it.
@@ -44,6 +52,13 @@ const FONTS = [
 		to: "src/fonts/geist-mono-subset.woff2",
 		characters: CHARACTERS,
 		// Code and measurements use 400 to 650.
+		axes: { wght: { min: 400, max: 700 } },
+	},
+	{
+		from:
+			"node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2",
+		to: "src/fonts/geist-mono-symbols.woff2",
+		characters: MONO_SYMBOLS,
 		axes: { wght: { min: 400, max: 700 } },
 	},
 	{

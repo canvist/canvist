@@ -1,8 +1,10 @@
 ---
+import { readFileSync } from "node:fs";
 import { getCollection } from "astro:content";
 import Base from "../layouts/Base.astro";
 import { GITHUB_URL } from "../lib/brand.ts";
-import { compareVersionsDescending } from "../lib/changelog.ts";
+import { compareVersionsDescending, latestEditorRelease } from "../lib/changelog.ts";
+import { repoPath } from "../lib/paths.ts";
 
 /**
  * What changed for people using canvist's website and Cloud, newest first.
@@ -10,6 +12,24 @@ import { compareVersionsDescending } from "../lib/changelog.ts";
  * only (see `content.config.ts`); developer notes never reach this page.
  */
 const releases = (await getCollection("changelog")).sort((a, b) => compareVersionsDescending(a.data.version, b.data.version));
+
+/**
+ * The biggest editor news: the newest editor release's headlines, read from
+ * the repository's `changelog.md` at build time, so the page never falls
+ * behind a package release. The details stay in the GitHub release it links.
+ */
+const editor = latestEditorRelease(readFileSync(repoPath("changelog.md"), "utf8"));
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const withCode = (text: string) => escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+
+/** Website and Cloud releases and the editor release, newest first. */
+type Item =
+	| { kind: "app"; date: string; release: (typeof releases)[number] }
+	| { kind: "editor"; date: string; release: NonNullable<typeof editor> };
+const items: Item[] = [
+	...releases.map((release) => ({ kind: "app" as const, date: release.data.date, release })),
+	...(editor ? [{ kind: "editor" as const, date: editor.date, release: editor }] : []),
+].sort((a, b) => b.date.localeCompare(a.date));
 
 /**
  * What people can now do leads, then what changed, then fixes; monochange
@@ -32,31 +52,59 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		<section class="chip changelog__intro" data-chip="0" aria-labelledby="changelog-title">
 			<h1 id="changelog-title" class="page-title">What’s new</h1>
 			<p>
-				Changes you’ll notice on the canvist website and in canvist Cloud, newest first, plus the biggest editor news. Every package’s own notes are in its <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
+				Changes you’ll notice on the canvist website and in canvist Cloud, newest first, plus the headlines of the latest editor release. Every package’s own notes are in its <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
 			</p>
 		</section>
 
 		{
-			releases.length === 0 ? (
+			items.length === 0 ? (
 				<section class="changelog__empty" aria-label="No releases yet">
 					<p class="changelog__empty-title">Nothing to report yet.</p>
 					<p>The first release notes appear here as soon as they ship.</p>
 				</section>
 			) : (
 				<ol class="releases">
-					{releases.map((release) => (
-						<li class="chip release split" data-chip="2" id={`v${release.data.version}`}>
+					{items.map((item) => item.kind === "editor" ? (
+						<li class="chip release split" data-chip="2" id={`editor-v${item.release.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
-									<a href={`#v${release.data.version}`}>
-										<span class="release__product">Website and Cloud</span> {release.data.version}
+									<a href={`#editor-v${item.release.version}`}>
+										<span class="release__product">Editor</span> {item.release.version}
 									</a>
 								</h2>
-								<time class="release__date" datetime={release.data.date}>{formatDate(release.data.date)}</time>
+								<time class="release__date" datetime={item.release.date}>{formatDate(item.release.date)}</time>
 							</header>
 							<div class="release__body">
-								{ordered(release.data.sections).map((section) => (
-									<section class="release__section" aria-label={`${section.title} in ${release.data.version}`}>
+								<p class="release__lede">
+									canvist {item.release.version} is on npm, crates.io and pub.dev. <a href="/docs/quick-start" data-astro-prefetch>Pick your platform</a> to install it, or read <a class="nowrap" href={item.release.url}>the full release notes</a>.
+								</p>
+								{item.release.sections.map((section) => (
+									<section class="release__section" aria-label={`${section.title} in editor ${item.release.version}`}>
+										<p class="release__section-title">{section.title}</p>
+										<ul class="entries entries--headlines">
+											{section.entries.map((entry) => (
+												<li class="entry">
+													<h3 class="entry__summary" set:html={withCode(entry)} />
+												</li>
+											))}
+										</ul>
+									</section>
+								))}
+							</div>
+						</li>
+					) : (
+						<li class="chip release split" data-chip="2" id={`v${item.release.data.version}`}>
+							<header class="release__head">
+								<h2 class="release__version">
+									<a href={`#v${item.release.data.version}`}>
+										<span class="release__product">Website and Cloud</span> {item.release.data.version}
+									</a>
+								</h2>
+								<time class="release__date" datetime={item.release.data.date}>{formatDate(item.release.data.date)}</time>
+							</header>
+							<div class="release__body">
+								{ordered(item.release.data.sections).map((section) => (
+									<section class="release__section" aria-label={`${section.title} in ${item.release.data.version}`}>
 										<p class="release__section-title">{section.title}</p>
 										<ul class="entries">
 											{section.entries.map((entry) => (
@@ -220,6 +268,30 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 
 	.entry__details {
 		color: var(--chip-muted);
+	}
+
+	/* Headlines only (the editor release): a list, not blocks, so it sits tighter. */
+	.entries--headlines {
+		gap: var(--s-3);
+	}
+
+	.entries--headlines .entry__summary {
+		font-size: var(--t-body);
+		font-weight: 650;
+	}
+
+	.entry__summary :global(code) {
+		font-size: 0.88em;
+	}
+
+	.release__lede {
+		max-width: 54ch;
+		font-size: var(--t-3);
+		line-height: 1.4;
+	}
+
+	.release__lede a {
+		font-weight: 600;
 	}
 
 	.entry__details :global(p + p) {

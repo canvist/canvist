@@ -11,9 +11,45 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 				<a class="btn cta__primary" href="/docs/quick-start" data-astro-prefetch data-capture="cta: get started">Start building</a>
 				<a class="btn btn--ghost" href={GITHUB_URL} data-capture="cta: star on github">Star on GitHub</a>
 			</div>
+			<!--
+				The one-line install, for anyone who already knows. The button is in
+				the layout from the first paint (nothing moves when the script runs);
+				without a clipboard it selects the command instead.
+			-->
+			<div class="install">
+				<span class="install__prompt" aria-hidden="true">$</span>
+				<code class="install__cmd" data-install-cmd>npm install @canvist/web</code>
+				<button type="button" class="install__copy" data-install-copy aria-label="Copy the install command">Copy</button>
+				<span class="visually-hidden" role="status" data-install-status></span>
+			</div>
 		</div>
 	</div>
 </section>
+
+<script>
+	const button = document.querySelector<HTMLButtonElement>("[data-install-copy]");
+	const command = document.querySelector<HTMLElement>("[data-install-cmd]");
+	const status = document.querySelector<HTMLElement>("[data-install-status]");
+	let reset: number | undefined;
+	button?.addEventListener("click", async () => {
+		if (!command || !status) return;
+		let copied = false;
+		try {
+			await navigator.clipboard.writeText(command.textContent ?? "");
+			copied = true;
+		} catch {
+			// No clipboard (an insecure origin or a refused permission): select it for a manual copy.
+			getSelection()?.selectAllChildren(command);
+		}
+		button.textContent = copied ? "Copied" : "Selected";
+		status.textContent = copied ? "Install command copied" : "Install command selected, ready to copy";
+		clearTimeout(reset);
+		reset = window.setTimeout(() => {
+			button.textContent = "Copy";
+			status.textContent = "";
+		}, 1600);
+	});
+</script>
 
 <style>
 	.cta__inner {
@@ -42,6 +78,7 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 
 	.cta__copy {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-5);
 	}
 
@@ -67,9 +104,112 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		color: var(--paper);
 	}
 
+	/*
+	 * The install line, set like a docs code header: Geist Mono on a hairline
+	 * frame, Copy as a quiet pill on the right. Its width is fixed by its
+	 * content, so "Copied" never resizes the row (the pill has a min width).
+	 */
+	.install {
+		display: flex;
+		align-items: center;
+		gap: var(--s-2);
+		justify-self: start;
+		max-inline-size: 100%;
+		padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
+		border: 1px solid color-mix(in oklab, var(--chip-fg) 38%, transparent);
+		border-radius: var(--r-2);
+		font-family: var(--font-mono);
+		font-size: var(--t-small);
+	}
+
+	.install__prompt {
+		color: var(--chip-muted);
+	}
+
+	.install__cmd {
+		min-width: 0;
+		overflow-x: auto;
+		white-space: nowrap;
+		font-size: inherit;
+		background: none;
+		padding: 0;
+		color: var(--chip-fg);
+		scrollbar-width: none;
+	}
+
+	.install__copy {
+		flex: none;
+		min-width: 5.5rem;
+		min-height: 2.25rem;
+		margin-inline-start: var(--s-3);
+		padding: 0 var(--s-4);
+		border: 1px solid color-mix(in oklab, var(--chip-fg) 50%, transparent);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--chip-fg);
+		font-family: var(--font-sans);
+		font-size: var(--t-micro);
+		font-weight: 650;
+		cursor: pointer;
+		transition:
+			background-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.install__copy:hover {
+			background: color-mix(in oklab, var(--chip-fg) 14%, transparent);
+		}
+	}
+
+	@media (pointer: coarse) {
+		.install__copy {
+			min-height: 2.75rem;
+		}
+	}
+
+	@media (forced-colors: active) {
+		.install,
+		.install__copy {
+			border-color: CanvasText;
+		}
+	}
+
 	@media (max-width: 36rem) {
 		.cta__inner {
 			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	/* Phones: the action group stacks into full-width buttons (DESIGN.md, Action groups). */
+	@media (max-width: 30rem) {
+		.cta__actions {
+			display: grid;
+		}
+
+		.cta__actions .btn {
+			justify-content: center;
+		}
+
+		/* The whole command stays readable at 390: no prompt, the caption size. */
+		.install {
+			justify-self: stretch;
+			padding-inline-start: var(--s-3);
+			font-size: var(--t-micro);
+		}
+
+		.install__prompt {
+			display: none;
+		}
+
+		.install__cmd {
+			flex: 1;
+		}
+
+		.install__copy {
+			min-width: 4.75rem;
+			margin-inline-start: 0;
+			padding: 0 var(--s-3);
 		}
 	}
 </style>

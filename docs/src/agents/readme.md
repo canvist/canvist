@@ -6,26 +6,26 @@ Machine-readable versions of these docs live at [`/llms.txt`](/llms.txt) (an ind
 
 ## 1. Check what exists before you write code
 
-canvist hasn't had its first release, so nothing is on a package registry yet. Don't guess package names. Use this table:
+Every package below is published at 0.2.2. Don't guess package names. Use this table:
 
-| Target                         | Install                                                                                                | Exists today? |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------- |
-| React                          | `@canvist/react` over `@canvist/web` ([how](../quick-start/react.md))                                  | Yes           |
-| React Native                   | `@canvist/react-native`: `CanvistEditor` ([how](../quick-start/react-native.md))                       | Yes, preview  |
-| Vue                            | `@canvist/vue` over `@canvist/web` ([how](../quick-start/vue.md))                                      | Yes           |
-| Browser editor                 | Build `packages/canvist-web` and install the tarball ([how](../quick-start/web.md)): `createEditor`    | Yes           |
-| Server-side rendering          | `@canvist/ssr` ([how](../quick-start/ssr.md))                                                          | Yes           |
-| Node, Deno, Bun, Workers       | Build `packages/canvist-headless` and install the tarball ([how](../quick-start/server-typescript.md)) | Yes           |
-| CRDT collaboration on a server | `@canvist/collab` ([how](../guides/collaboration.md))                                                  | Yes           |
-| Canvas scenes on a server      | `@canvist/scene` ([how](../quick-start/canvas.md))                                                     | Yes           |
-| Design canvas                  | `@canvist/canvas` ([how](../quick-start/canvas.md))                                                    | Yes           |
-| Flutter                        | Git dependency on `platforms/flutter`: `CanvistEditor` ([how](../quick-start/flutter.md))              | Yes           |
-| Dart                           | Git dependency on `platforms/dart` ([how](../quick-start/server-dart.md))                              | Yes           |
-| iOS                            | `Canvist` Swift package: `CanvistView` ([how](../quick-start/ios.md))                                  | Yes           |
-| Android                        | `canvist-android`: `CanvistView` ([how](../quick-start/android.md))                                    | Yes           |
-| Desktop: macOS, Windows, Linux | `canvist_desktop` ([how](../quick-start/desktop.md))                                                   | Yes           |
-| Rust                           | `cargo add canvist --git https://github.com/canvist/canvist`                                           | Yes           |
-| Lynx                           | `@canvist/lynx`: `<canvist-editor>` ([how](../quick-start/lynx.md))                                    | Yes, preview  |
+| Target                         | Install                                                                                                                        | Registry              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------- |
+| React                          | `npm install @canvist/react @canvist/web` ([how](../quick-start/react.md))                                                     | npm                   |
+| React Native                   | `npm install @canvist/react-native`, plus the `Canvist` pod built from the repo on iOS ([how](../quick-start/react-native.md)) | npm, preview          |
+| Vue                            | `npm install @canvist/vue @canvist/web` ([how](../quick-start/vue.md))                                                         | npm                   |
+| Browser editor                 | `npm install @canvist/web`: `createEditor` ([how](../quick-start/web.md))                                                      | npm                   |
+| Server-side rendering          | `npm install @canvist/ssr @canvist/web` ([how](../quick-start/ssr.md))                                                         | npm                   |
+| Node, Deno, Bun, Workers       | `npm install @canvist/headless` ([how](../quick-start/server-typescript.md))                                                   | npm                   |
+| CRDT collaboration on a server | `npm install @canvist/collab` ([how](../guides/collaboration.md))                                                              | npm                   |
+| Canvas scenes on a server      | `npm install @canvist/scene` ([how](../quick-start/canvas.md))                                                                 | npm                   |
+| Design canvas                  | `npm install @canvist/canvas` ([how](../quick-start/canvas.md))                                                                | npm                   |
+| Flutter                        | `flutter pub add canvist_flutter`: `CanvistEditor` ([how](../quick-start/flutter.md))                                          | pub.dev               |
+| Dart                           | `dart pub add canvist` ([how](../quick-start/server-dart.md))                                                                  | pub.dev               |
+| iOS                            | `Canvist` from `github.com/canvist/canvist-swift`: `CanvistView` ([how](../quick-start/ios.md))                                | Swift Package Manager |
+| Android                        | `io.github.ifiokjr:canvist-android`: `CanvistView` ([how](../quick-start/android.md))                                          | Maven Central         |
+| Desktop: macOS, Windows, Linux | `cargo add canvist canvist_desktop` ([how](../quick-start/desktop.md))                                                         | crates.io             |
+| Rust                           | `cargo add canvist` ([how](../quick-start/server-rust.md))                                                                     | crates.io             |
+| Lynx                           | `npm install @canvist/lynx`, plus the `Canvist` pod built from the repo on iOS ([how](../quick-start/lynx.md))                 | npm, preview          |
 
 Don't invent packages beyond this table. `@canvist/core` exists too, but it has no WebAssembly: it holds the types and extension descriptors the packages above share, so on its own it can't create a document.
 
@@ -214,7 +214,7 @@ Give the model the document as Markdown or JSON, and the positions it needs, so 
 ## 5. Checklist
 
 - [ ] The platform exists today (section 1). If not, you told the user and chose the closest working path.
-- [ ] Installed from GitHub, not a registry, until the first release.
+- [ ] Installed from the registry in section 1, with every canvist package on the same version.
 - [ ] One engine per process, created at startup and shared.
 - [ ] Only the extensions the user asked for are registered.
 - [ ] Every command runs after an explicit `select`.

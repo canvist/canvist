@@ -6,14 +6,13 @@ In this guide you add a canvist editor to an iOS app, give it a formatting toolb
 
 ## 1. Install
 
-You need Xcode 16 or newer, iOS 17 or newer, and a [Rust toolchain](https://rustup.rs). The package isn't on a registry yet, so build it from the repository:
+You need Xcode 16 or newer and iOS 17 or newer. The `Canvist` Swift package comes from [canvist-swift](https://github.com/canvist/canvist-swift), with the engine as a prebuilt, checksum-verified XCFramework, so no Rust toolchain is needed. In Xcode, choose **File › Add Package Dependencies…**, enter `https://github.com/canvist/canvist-swift`, and add the `Canvist` library to your app target. In a `Package.swift`:
 
-```sh
-git clone https://github.com/canvist/canvist
-canvist/platforms/apple/build.sh
+```swift
+.package(url: "https://github.com/canvist/canvist-swift.git", from: "0.2.2")
 ```
 
-`build.sh` compiles the engine into `Frameworks/CanvistFFI.xcframework` and generates its Swift bindings. In Xcode, choose **File › Add Package Dependencies › Add Local…**, pick `canvist/platforms/apple`, and add the `Canvist` library to your app target.
+The XCFramework has device and Apple-silicon simulator slices, not Intel simulators.
 
 ## 2. Show an editor
 

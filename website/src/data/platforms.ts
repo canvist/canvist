@@ -17,7 +17,7 @@ export interface Platform {
 	name: string;
 	/** How the host draws, in one line. */
 	how: string;
-	/** `preview` works but stays on GitHub after the first release. */
+	/** `preview` is published, but one native piece (the iOS pod) still builds from source. */
 	status: "live" | "preview" | "planned";
 	statusText: string;
 }
@@ -63,13 +63,13 @@ export const platforms: Platform[] = [
 		name: "React Native",
 		how: "a Fabric component over the iOS and Android views",
 		status: "preview",
-		statusText: "preview · iOS, Android, from GitHub",
+		statusText: "preview · npm, iOS pod from source",
 	},
 	{
 		id: "lynx",
 		name: "Lynx",
 		how: "a custom native element over the iOS and Android views",
 		status: "preview",
-		statusText: "preview · iOS, Android, from GitHub",
+		statusText: "preview · npm, iOS pod from source",
 	},
 ];

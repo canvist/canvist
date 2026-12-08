@@ -6,32 +6,16 @@ In this guide you add a canvist editor to an Android app, give it a formatting t
 
 ## 1. Install
 
-You need Android Studio with an NDK, `minSdk` 24 or newer, and a [Rust toolchain](https://rustup.rs) with [cargo-ndk](https://github.com/bbqsrc/cargo-ndk). The library isn't on Maven Central yet, so build it from the repository and publish it to your local Maven repository:
-
-```sh
-git clone https://github.com/canvist/canvist
-cd canvist/platforms/android
-./build.sh
-./gradlew :canvist:publishToMavenLocal
-```
-
-`build.sh` compiles the engine for `arm64-v8a` and `x86_64` and generates its Kotlin bindings. Then add the library to your app:
+You need `minSdk` 24 or newer. The library is on Maven Central with the engine prebuilt for `arm64-v8a` and `x86_64`, so no Rust toolchain or NDK is needed:
 
 ```kotlin
-// settings.gradle.kts
-dependencyResolutionManagement {
-    repositories {
-        mavenLocal()
-        google()
-        mavenCentral()
-    }
-}
-
 // app/build.gradle.kts
 dependencies {
-    implementation("io.github.ifiokjr:canvist-android:0.1.0")
+    implementation("io.github.ifiokjr:canvist-android:0.2.2")
 }
 ```
+
+Make sure `mavenCentral()` is in your repositories, as it is in new Android Studio projects.
 
 ## 2. Show an editor
 

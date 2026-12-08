@@ -19,6 +19,7 @@ import type {
 	RealmEvent,
 	RunError,
 } from "../sandbox/protocol.ts";
+import { yieldToMain } from "../sandbox/yield.ts";
 import {
 	EXAMPLES,
 	isSyncServer,
@@ -221,7 +222,9 @@ export function mountPlayground(root: HTMLElement): void {
 		token: number,
 	): Promise<CodeEditor | undefined> {
 		if (open.editor) return Promise.resolve(open.editor);
-		return loadEditorModule().then(({ createCodeEditor }) => {
+		return loadEditorModule().then(async ({ createCodeEditor }) => {
+			// CodeMirror's evaluation and its first mount are separate tasks.
+			await yieldToMain();
 			if (token !== loadToken) return undefined;
 			if (open.editor) return open.editor;
 			const editor = createCodeEditor(open.panel, {

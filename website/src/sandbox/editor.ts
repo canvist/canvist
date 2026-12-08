@@ -30,6 +30,7 @@ import {
 	lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { yieldToMain } from "./yield.ts";
 
 /**
  * The code editor the live samples and the playground share: CodeMirror,
@@ -203,9 +204,10 @@ export function createCodeEditor(
 		syntaxHighlighting(highlight),
 		theme,
 		errorLine,
-		language.of(
-			options.language === "ts" ? javascript({ typescript: true }) : [],
-		),
+		// The language (its parse and highlighting) joins on a task of its own,
+		// below, so mounting the editor and parsing the code don't make one long
+		// task on a slow phone. The editor stays hidden until both are done.
+		language.of([]),
 		keymap.of([
 			{
 				key: "Mod-Enter",
@@ -245,12 +247,13 @@ export function createCodeEditor(
 		write: () => requestAnimationFrame(show),
 	});
 	setTimeout(show, 1000);
-	if (options.language === "html") {
-		void import("@codemirror/lang-html").then(({ html }) => {
-			if (destroyed) return;
-			view.dispatch({ effects: language.reconfigure(html()) });
-		});
-	}
+	const parse = options.language === "ts"
+		? yieldToMain().then(() => javascript({ typescript: true }))
+		: import("@codemirror/lang-html").then(({ html }) => html());
+	void parse.then((support) => {
+		if (destroyed) return;
+		view.dispatch({ effects: language.reconfigure(support) });
+	});
 	return {
 		view,
 		get value() {

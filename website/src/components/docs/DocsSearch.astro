@@ -42,7 +42,7 @@
 				<span class="visually-hidden">close search</span>
 			</button>
 		</div>
-		<div id="docs-search-results" class="docs-search__results" role="listbox" aria-label="Search results"></div>
+		<div id="docs-search-results" class="docs-search__results" role="listbox" aria-label="Search results" tabindex="-1"></div>
 		<div class="docs-search__foot">
 			<p class="docs-search__status" role="status" data-docs-search-status>
 				Search page titles, headings and text across the docs.
@@ -56,6 +56,15 @@
 		</p>
 	</div>
 </dialog>
+
+<style>
+	/* A full touch target for Show all, like the dialog's Close button. */
+	@media (pointer: coarse) {
+		.docs-search__more {
+			min-height: 44px;
+		}
+	}
+</style>
 
 <script>
 	import { mountDocsSearch } from "../../scripts/docs-search.ts";

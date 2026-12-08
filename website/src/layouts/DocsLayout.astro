@@ -2,6 +2,7 @@
 import type { MarkdownHeading } from "astro";
 import "../styles/docs.css";
 import geistBox from "../fonts/geist-mono-box.woff2?url";
+import geistSymbols from "../fonts/geist-mono-symbols.woff2?url";
 import DocsPager from "../components/docs/DocsPager.astro";
 import DocsSearch from "../components/docs/DocsSearch.astro";
 import DocsSidebar from "../components/docs/DocsSidebar.astro";
@@ -20,9 +21,11 @@ interface Props {
 	editUrl: string;
 	/** The page draws a box diagram, so its box-drawing glyphs load with the page. */
 	preloadBox?: boolean;
+	/** The page sets © ® ™ ± « » ½ ¼ ¾ ² ³ in code, so their glyphs load with the page. */
+	preloadSymbols?: boolean;
 }
 
-const { title, description, nav, current, headings, prev, next, editUrl, preloadBox = false } = Astro.props;
+const { title, description, nav, current, headings, prev, next, editUrl, preloadBox = false, preloadSymbols = false } = Astro.props;
 ---
 
 <Base title={title} description={description} preloadMono skipTarget="#content">
@@ -32,6 +35,7 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 			document.documentElement.classList.add("docs-js");
 		</script>
 		{preloadBox && <link rel="preload" href={geistBox} as="font" type="font/woff2" crossorigin />}
+		{preloadSymbols && <link rel="preload" href={geistSymbols} as="font" type="font/woff2" crossorigin />}
 	</Fragment>
 
 	<div class="docs">
@@ -65,6 +69,19 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 				<article class="docs-article" id="content" tabindex="-1" data-pagefind-body>
 					<slot />
 				</article>
+				<script is:inline>
+					// A product shot's dark twin follows a pinned theme, not only the
+					// system's; runs as the article parses, before the shots load.
+					(() => {
+						const point = () => {
+							const theme = document.documentElement.dataset.theme;
+							const media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
+							for (const source of document.querySelectorAll("#content source[data-scheme=dark]")) source.media = media;
+						};
+						point();
+						document.addEventListener("canvist:theme", point);
+					})();
+				</script>
 				<DocsPager prev={prev} next={next} editUrl={editUrl} />
 			</div>
 

@@ -11,12 +11,16 @@ const swatches = [7, 4, 3, 2, 1] as const;
 
 /**
  * The CSS fallback paints the stroke by sliding a chip-coloured cover off the
- * ink (transform only). It sits between the ink and the caret, over the ink's
- * bounding box (x 5.92, width 214.2 in the 240.1 × 64 view box).
+ * ink (transform only). It sits between the ink and the caret. In the
+ * 240.1 × 64 view box the ink ends at x 220.12 and the caret's left edge rests
+ * at 227.1, 6.98 to its right. The caret sweeps in from -92.9% (223.05), so the
+ * cover starts 6.98 left of the caret's start (x -2.93) and is 223.05 wide:
+ * both travel the same distance on the same curve, and the caret leads the
+ * paint by its resting gap on every frame.
  */
 const heroLockup = lockup.replace(
 	/<path(?=[^>]*class="logo-caret")/,
-	'<rect class="logo-cover" x="5.92" y="0" width="214.2" height="64"/><path',
+	'<rect class="logo-cover" x="-2.93" y="0" width="223.05" height="64"/><path',
 );
 ---
 

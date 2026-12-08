@@ -233,11 +233,18 @@ export function mountPricing(scope: ParentNode): void {
 				"--fill",
 				quote ? String(Math.max(0.015, quote.total / max)) : "0",
 			);
-			value.textContent = quote
-				? money(quote.total)
-				: plan.id === "enterprise"
-				? "custom"
-				: `over ${count.format(plan.includedMads ?? 0)}`;
+			if (quote || plan.id === "enterprise") {
+				value.textContent = quote ? money(quote.total) : "custom";
+			} else {
+				// Heard out of the bar's context, "over 1,000" needs its unit.
+				const context = document.createElement("span");
+				context.className = "visually-hidden";
+				context.textContent = " monthly active documents, past this plan’s cap";
+				value.replaceChildren(
+					`over ${count.format(plan.includedMads ?? 0)}`,
+					context,
+				);
+			}
 			row.toggleAttribute(
 				"data-best",
 				!result.contract && result.best?.plan.id === plan.id,

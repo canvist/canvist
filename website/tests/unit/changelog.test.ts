@@ -3,6 +3,7 @@ import {
 	CHANGELOG_DIRECTORY,
 	ChangelogError,
 	compareVersionsDescending,
+	latestEditorRelease,
 	loadReleases,
 	parseRelease,
 	USER_CHANGE_TYPES,
@@ -120,4 +121,38 @@ Deno.test("releases sort newest first, with a release above its prereleases", ()
 		"0.1.10",
 		"0.1.9",
 	]);
+});
+
+Deno.test("latestEditorRelease reads the newest release's headlines", () => {
+	const markdown = [
+		"# Changelog",
+		"",
+		"## [0.2.2](https://github.com/canvist/canvist/releases/tag/v0.2.2) (2026-11-25)",
+		"",
+		"### 🚀 Feature",
+		"",
+		"#### `@canvist/headless` splits into packages",
+		"",
+		"##### Migrating",
+		"",
+		"### 🐛 Fixed",
+		"",
+		"#### Destroying an editor stops its work",
+		"",
+		"## [0.2.1](https://github.com/canvist/canvist/releases/tag/v0.2.1) (2026-11-07)",
+		"",
+		"### 🚀 Feature",
+		"",
+		"#### Older",
+	].join("\n");
+	assertEquals(latestEditorRelease(markdown), {
+		version: "0.2.2",
+		date: "2026-11-25",
+		url: "https://github.com/canvist/canvist/releases/tag/v0.2.2",
+		sections: [
+			{ title: "New", entries: ["`@canvist/headless` splits into packages"] },
+			{ title: "Fixed", entries: ["Destroying an editor stops its work"] },
+		],
+	});
+	assertEquals(latestEditorRelease("# Changelog\n"), undefined);
 });

@@ -3,6 +3,7 @@ import {
 	breakAtSeparators,
 	enhanceDocsHtml,
 	LONG_KEY,
+	setsMonoSymbols,
 } from "../../src/components/docs/enhance-html.ts";
 
 Deno.test("short inline code stays whole, long inline code still wraps", () => {
@@ -178,4 +179,25 @@ Deno.test("a table whose first column holds long keys is marked for phones", () 
 		"<table><tbody><tr><td>Short</td><td>A</td></tr></tbody></table>",
 	);
 	assertEquals(plain.includes("docs-table--long-key"), false);
+});
+
+Deno.test("a page preloads the mono symbols only when its code sets one", () => {
+	assertEquals(
+		setsMonoSymbols("<td><code>(c)</code></td><td><code>©</code></td>"),
+		true,
+	);
+	assertEquals(setsMonoSymbols('<code class="x">x<span>²</span></code>'), true);
+	assertEquals(setsMonoSymbols("<p>© 2026 canvist</p><code>(c)</code>"), false);
+});
+
+Deno.test("≠ and ℠ are drawn, as the fonts lack them", () => {
+	const html = enhanceDocsHtml("<p><code>≠</code>, <code>℠</code></p>");
+	assertStringIncludes(
+		html,
+		'<span class="docs-glyph docs-glyph--ne">≠</span>',
+	);
+	assertStringIncludes(
+		html,
+		'<span class="docs-glyph docs-glyph--sm">℠</span>',
+	);
 });

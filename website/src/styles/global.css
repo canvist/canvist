@@ -46,12 +46,18 @@ select {
 	color: inherit;
 }
 
+/*
+ * Heading leading tightens as the size grows: 1.12 up to 24 px, then the
+ * extra space stays near 0.3 rem, so a two-line h2 at the 48 px --t-2 step
+ * sets at about 1.02 wherever it appears (pricing, services, changelog), and
+ * no component needs its own value.
+ */
 h1,
 h2,
 h3,
 h4 {
 	font-weight: 750;
-	line-height: var(--lh-snug);
+	line-height: min(var(--lh-snug) * 1em, 0.92em + 0.3rem);
 	text-wrap: balance;
 	letter-spacing: -0.02em;
 }
@@ -180,7 +186,7 @@ pre {
 }
 
 @media (hover: none) {
-	:where(.btn, button, [role="tab"], summary) {
+	:where(.btn, button, [role="tab"], summary, a.chip, .card-link, .docs-pager__link) {
 		transition: transform var(--dur-1) var(--ease-out);
 	}
 
@@ -189,10 +195,23 @@ pre {
 	}
 
 	/*
-	 * Links have no pill to press, so they dim (opacity only) under the finger.
-	 * A link styled as a button presses like a button and keeps its fill.
+	 * A card-sized link (a service chip, a service column, a docs pager card)
+	 * is the pill: it presses like a button, by less, because a full-width card
+	 * moving 3% reads as a jump. Mark one with `.card-link` if it isn't a chip.
 	 */
-	:where(a:not(.btn)):active {
+	:where(a.chip, .card-link, .docs-pager__link):active {
+		transform: scale(0.985);
+	}
+
+	/*
+	 * Plain links have no pill to press, so they dim (opacity only) under the
+	 * finger and ease back on release.
+	 */
+	:where(a:not(.btn, .chip, .card-link, .docs-pager__link)) {
+		transition: opacity var(--dur-1) var(--ease-out);
+	}
+
+	:where(a:not(.btn, .chip, .card-link, .docs-pager__link)):active {
 		opacity: 0.6;
 	}
 }
@@ -319,7 +338,9 @@ pre {
 
 /*
  * The shared two-column split: 5:7, or 7:5 reversed, with one gap, so a
- * second column starts on the same line on every page. Stacks below 64 rem.
+ * second column starts on the same line on every page. Stacks below 64 rem;
+ * `.split--late` (the landing beats) holds two columns down to 56 rem, the
+ * hero's stacking point, so the landing changes shape once, not twice.
  */
 .split {
 	display: grid;
@@ -332,8 +353,13 @@ pre {
 }
 
 @media (max-width: 64rem) {
-	.split,
-	.split--rev {
+	.split:not(.split--late) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 56rem) {
+	.split--late {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }

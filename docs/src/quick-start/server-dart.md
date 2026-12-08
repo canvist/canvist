@@ -2,26 +2,14 @@
 
 In this guide you add canvist to a Dart project, then load, edit, and export a document with typed commands. It takes about five minutes. The package is pure Dart, with no Flutter, so it runs under `dart run`, `dart test`, and in compiled server binaries.
 
-**Status: available.** The `canvist` package works today. It isn't on pub.dev yet, so install it from GitHub.
+**Status: available.** The `canvist` package is on pub.dev.
 
 ## 1. Install
 
 You need Dart 3.13 or newer and a [Rust toolchain](https://rustup.rs). canvist's engine is written in Rust, and a Dart build hook compiles it the first time you run your app.
 
-Add canvist to `pubspec.yaml`:
-
-```yaml
-dependencies:
-  canvist:
-    git:
-      url: https://github.com/canvist/canvist
-      path: platforms/dart
-```
-
-Then fetch it:
-
 ```sh
-dart pub get
+dart pub add canvist
 ```
 
 ## 2. Load, edit, and export a document

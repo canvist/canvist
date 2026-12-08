@@ -1,6 +1,7 @@
 import { core, starterKit } from "@canvist/headless/extensions";
 import type { Editor, Extensions } from "@canvist/web";
 import { pageScheme } from "./host.ts";
+import { fitMirror } from "./mirror.ts";
 import type { DocSnapshot } from "./protocol.ts";
 
 /**
@@ -314,48 +315,6 @@ export class DocumentPreview {
 		};
 		fitMirror(host);
 	}
-}
-
-/**
- * The editor's screen-reader copy of the document sits under this page's own
- * headings (the preview is under an h3), and its task checkboxes carry no
- * name. Until the engine's mirror does both itself, the preview nests the
- * copy's headings three levels down and names each checkbox by its task's
- * text, again whenever the copy changes.
- */
-function fitMirror(host: HTMLElement): void {
-	const apply = () => {
-		for (
-			const heading of host.querySelectorAll(
-				".cv-mirror :is(h1, h2, h3, h4, h5, h6)",
-			)
-		) {
-			const level = Math.min(6, Number(heading.tagName.slice(1)) + 3);
-			if (heading.getAttribute("aria-level") !== String(level)) {
-				heading.setAttribute("aria-level", String(level));
-			}
-		}
-		for (
-			const check of host.querySelectorAll<HTMLInputElement>(
-				".cv-mirror .cv-check",
-			)
-		) {
-			const item = check.closest("li");
-			const text =
-				(item?.querySelector(":scope > p") ?? item)?.textContent?.trim() ?? "";
-			const name = text === "" ? "Task" : text;
-			if (check.getAttribute("aria-label") !== name) {
-				check.setAttribute("aria-label", name);
-			}
-		}
-	};
-	apply();
-	// Child and text changes only: the attributes set here don't wake it again.
-	new MutationObserver(apply).observe(host, {
-		childList: true,
-		subtree: true,
-		characterData: true,
-	});
 }
 
 const STARTER_KIT_NAMES: ReadonlySet<string> = new Set(

@@ -67,7 +67,7 @@ const faqs = [
 		<section class="chip promise split split--rev" data-chip="4" aria-labelledby="promise-title">
 			<h1 id="promise-title" class="page-title promise__title">The editor is free. Forever.</h1>
 			<p class="promise__body">
-				Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No licence keys, no watermarks, no per-seat fees. You only pay if canvist runs the servers for you.
+				<span class="promise__long">Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;per-seat fees. </span><span class="promise__short">Public domain. </span>You only pay if canvist runs the servers for you.
 			</p>
 		</section>
 
@@ -83,7 +83,8 @@ const faqs = [
 			</header>
 			<p class="preview-flag" role="note">
 				<span class="status" data-status="building">Preview</span>
-				<span>Billed per monthly active document (MAD). During early access, billing runs in Stripe’s test mode, so nothing is charged yet.</span>
+				<span class="preview-flag__long">Billed per monthly active document (MAD). During early access, billing runs in Stripe’s test mode, so nothing is charged yet.</span>
+				<span class="preview-flag__short">Nothing is charged during early access.</span>
 			</p>
 
 			<ol class="plans">
@@ -143,7 +144,7 @@ const faqs = [
 				}
 			</ol>
 			<p class="plans-footnote">
-				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it. <a href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for it. <a class="nowrap" href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
 			</p>
 		</section>
 
@@ -168,12 +169,6 @@ const faqs = [
 					<span class="calc__detail" data-calc-detail>per month</span>
 				</output>
 				<p class="visually-hidden" aria-live="polite" data-calc-announce></p>
-				<a class="btn btn--ghost calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
-					<span data-calc-cta-label>{nextStep.scale.label} to Scale</span>
-					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
-						<path fill="currentColor" d={githubMark} />
-					</svg>
-				</a>
 			</div>
 			<div class="calc__compare">
 				<ol class="calc__bars" aria-label="Every plan at this usage" data-calc-bars>
@@ -188,9 +183,15 @@ const faqs = [
 					}
 				</ol>
 				<p class="calc__note">
-					Preview prices. Overage is billed per started 1,000 MADs. <a href="/docs/cloud/billing" data-astro-prefetch>How billing works</a>
+					Preview prices. Overage is billed per started 1,000 MADs. <a class="nowrap" href="/docs/cloud/billing" data-astro-prefetch>How billing works</a>
 				</p>
 			</div>
+			<a class="btn btn--ghost calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
+				<span data-calc-cta-label>{nextStep.scale.label} to Scale</span>
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
+					<path fill="currentColor" d={githubMark} />
+				</svg>
+			</a>
 		</section>
 
 		<section class="beat faq split" aria-labelledby="faq-title">
@@ -234,6 +235,27 @@ const faqs = [
 	/* The type comes from `.page-title`; the promise only drops the measure. */
 	.promise__title {
 		max-width: none;
+	}
+
+	/*
+	 * On a phone the promise keeps one line of reason, so the first plan's
+	 * price shows in the first screen; the full sentence returns from 40rem.
+	 */
+	.promise__short,
+	.preview-flag__short {
+		display: none;
+	}
+
+	@media (max-width: 40rem) {
+		.promise__long,
+		.preview-flag__long {
+			display: none;
+		}
+
+		.promise__short,
+		.preview-flag__short {
+			display: inline;
+		}
 	}
 
 	.promise__body {
@@ -370,6 +392,8 @@ const faqs = [
 		color: var(--text-muted);
 		line-height: 1.4;
 		font-size: var(--t-small);
+		/* Even lines, so a pitch never ends on "your app." alone. */
+		text-wrap: balance;
 	}
 
 	/* The amount and "/ month" never part; Enterprise's "From" sits above them. */
@@ -498,13 +522,29 @@ const faqs = [
 	 * Side by side, the left column reads as explanation then comparison, the
 	 * right as input, result and next step, so both columns end near one line
 	 * instead of the question floating over empty lilac. Stacked, the
-	 * comparison follows the result it explains.
+	 * comparison follows the result it explains. The source order is intro,
+	 * input and result, comparison, then the next step, so tab and reading
+	 * order end on the button in both layouts.
 	 */
+	.calc {
+		row-gap: var(--s-6);
+	}
+
+	@media (max-width: 64rem) {
+		.calc__cta {
+			margin-top: calc(var(--s-4) - var(--s-6));
+		}
+	}
+
 	@media (min-width: 64.0625rem) {
 		.calc {
-			grid-template-areas: "intro panel" "compare panel";
-			grid-template-rows: auto 1fr;
-			row-gap: var(--s-6);
+			grid-template-areas: "intro panel" "compare panel" "compare cta";
+			grid-template-rows: auto 1fr auto;
+			row-gap: var(--s-4);
+		}
+
+		.calc__cta {
+			grid-area: cta;
 		}
 
 		.calc__intro {
@@ -530,7 +570,6 @@ const faqs = [
 	.calc__title {
 		font-size: var(--t-2);
 		max-width: 10ch;
-		line-height: 1;
 		letter-spacing: -0.03em;
 	}
 
@@ -891,6 +930,14 @@ const faqs = [
 		.calc__bars li {
 			grid-template-columns: 5rem minmax(0, 1fr) 6rem;
 			gap: var(--s-2);
+		}
+	}
+
+	/* Phones: the calculator's next step fills the width like every other phone action. */
+	@media (max-width: 30rem) {
+		.calc__cta {
+			justify-self: stretch;
+			justify-content: center;
 		}
 	}
 </style>

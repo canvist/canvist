@@ -32,7 +32,7 @@ const plan = (id: string) => plans.find((entry) => entry.id === id);
 const [hobby, builder, scale] = [plan("hobby"), plan("builder"), plan("scale")];
 const priceLine: Record<string, string | undefined> = {
 	sync: hobby?.includedMads && builder?.monthly
-		? `Free up to ${count.format(hobby.includedMads)} monthly active documents, then Builder at ${usd.format(builder.monthly)} a month.`
+		? `Free up to ${count.format(hobby.includedMads)} monthly active documents, then Builder at ${usd.format(builder.monthly)}\u00a0a\u00a0month.`
 		: undefined,
 	convert: builder?.conversionEach && scale?.conversionEach
 		? `${usd.format(builder.conversionEach)} a conversion on Builder, ${usd.format(scale.conversionEach)} on Scale.`
@@ -49,14 +49,13 @@ const githubMark =
 	<div class="deck service">
 		<section class="chip service__hero split" data-chip={index + 1} aria-labelledby="service-title">
 			<header class="service__head">
-				<div class="service__crumb-row">
-					<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
-					<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
-						<span class="visually-hidden">Status:</span>
-						{service.statusText}
-					</span>
-				</div>
+				<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
 				<h1 id="service-title" class="page-title service__title">{service.name}</h1>
+				{/* After the name in reading order; drawn beside the breadcrumb. */}
+				<span class="status service__status" data-status={service.status === "next" ? "planned" : "building"}>
+					<span class="visually-hidden">Status:</span>
+					{service.statusText}
+				</span>
 			</header>
 			<div class="service__lead">
 				<p class="service__tagline">{service.tagline}</p>
@@ -81,7 +80,7 @@ const githubMark =
 
 			<figure class="service__example">
 				<figcaption>
-					<span class="service__lang">{language}</span>
+					<span class="service__lang" aria-hidden="true">{language}</span>
 					<span class="service__caption">{service.example.label}</span>
 				</figcaption>
 				<Code
@@ -108,7 +107,7 @@ const githubMark =
 			</p>
 			<p class="selfhost__links">
 				<a href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
-				<a href={GITHUB_URL}>Source on GitHub</a>
+				<a href={`${GITHUB_URL}/tree/main/services/cloud`}>Source on GitHub</a>
 			</p>
 		</section>
 		)}
@@ -150,10 +149,30 @@ const githubMark =
 		align-items: start;
 	}
 
+	/*
+	 * The breadcrumb and status share the first row, the name the second; the
+	 * status comes after the name in the source, so it's heard after it.
+	 */
 	.service__head {
 		grid-column: 1 / -1;
 		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-areas: "crumb status" "title title";
+		align-items: center;
 		gap: var(--s-4);
+	}
+
+	.service__crumb {
+		grid-area: crumb;
+	}
+
+	.service__title {
+		grid-area: title;
+	}
+
+	.service__status {
+		grid-area: status;
+		justify-self: start;
 	}
 
 	.service__lead {
@@ -164,13 +183,6 @@ const githubMark =
 
 	.service__actions {
 		margin-top: var(--s-2);
-	}
-
-	.service__crumb-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--s-2) var(--s-4);
 	}
 
 	.service__crumb {
@@ -248,6 +260,7 @@ const githubMark =
 	.service__price a {
 		color: var(--chip-fg);
 		font-weight: 600;
+		white-space: nowrap;
 	}
 
 	.service__body {

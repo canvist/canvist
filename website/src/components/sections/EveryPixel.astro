@@ -19,7 +19,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 ---
 
 <section class="beat pixel" id="every-pixel" aria-labelledby="pixel-title">
-	<div class="chip-inner split pixel__grid">
+	<div class="chip-inner split split--late pixel__grid">
 		<div class="pixel__copy beat-copy">
 			<h2 id="pixel-title" class="section-title">Type into the real engine.</h2>
 			<p class="lede beat-muted">
@@ -259,7 +259,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	 * Stacked, the sheet and its readout stop at 40rem, like the platform
 	 * stage and the Together room, so the three demos share one right edge.
 	 */
-	@media (max-width: 64rem) {
+	@media (max-width: 56rem) {
 		.sheet {
 			max-inline-size: 40rem;
 		}

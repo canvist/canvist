@@ -12,16 +12,6 @@ You need Flutter 3.47 or newer and a [Rust toolchain](https://rustup.rs). The en
 flutter pub add canvist_flutter
 ```
 
-Before the first release reaches pub.dev, install it from GitHub instead:
-
-```yaml
-dependencies:
-  canvist_flutter:
-    git:
-      url: https://github.com/canvist/canvist
-      path: platforms/flutter
-```
-
 ## 2. Show an editor with a toolbar
 
 Load the engine once, before `runApp`. Building it with `CanvistController.keyPlatform` makes shortcuts such as `Mod-b` use Cmd on Apple devices and Ctrl elsewhere. A `CanvistController` holds the document. Toolbar buttons run typed commands from the engine's handles and light up from typed queries:
