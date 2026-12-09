@@ -1,0 +1,68 @@
+{
+	"title": "0.1.4 (2026-12-09)",
+	"summary": [
+		"Grouped release for `app`."
+	],
+	"sections": [
+		{
+			"title": "Changed",
+			"collapsed": false,
+			"entries": [
+				{
+					"summary": "Polish the website's design, accessibility and copy",
+					"details_markdown": "The website was reviewed by a council of design, typography, accessibility, UX and brand reviewers and refined round by round.\n\n##### User impact\n\n- **Landing page:** the hero buttons fit in the first screen on laptops, the swatch fan opens once the wordmark has painted, dark mode shows a dark product still, nothing keeps moving for more than a few seconds, and the closing section has a copyable `npm install @canvist/web` line.\n- **Pricing:** a price shows in the first screen on phones, every plan has a next step, plan cards line up, the open-source waiver is stated, and the calculator reads clearly in dark mode and forced colours.\n- **Services and changelog:** statuses are explained, self-hosting copy says what is actually published, each page ends with a next step, and the changelog shows the latest editor release with links to its notes.\n- **Docs:** install steps use the published 0.2.2 packages, the collaboration guide says which release has native sync, code uses canvist's own colours, search answers common questions and loads only when you open it, and screen readers hear each heading once.\n- **Playground:** the default example runs again, editors follow the light or dark theme, and start-up blocks the page for less time.",
+					"change_type": "user_change",
+					"bump": "minor",
+					"stream": "user",
+					"style": "expanded",
+					"provenance": {
+						"source_path": ".changeset/website-design-council.md",
+						"changeset_path": ".changeset/website-design-council.md",
+						"change_owner": {
+							"label": "@ifiokjr",
+							"url": "https://github.com/ifiokjr"
+						},
+						"review_request": {
+							"label": "PR #308",
+							"url": "https://github.com/canvist/canvist/pull/308"
+						},
+						"introduced_commit": {
+							"label": "93ebd0e",
+							"url": "https://github.com/canvist/canvist/commit/93ebd0eee76c1574933314e67c317e155edab746"
+						}
+					}
+				}
+			]
+		},
+		{
+			"title": "New",
+			"collapsed": false,
+			"entries": [
+				{
+					"summary": "Enter a promotion code when you subscribe",
+					"details_markdown": "##### User impact\n\nWhen you subscribe to a monthly Builder or Scale plan, Checkout now has a field for a promotion code. canvist can give you a code for a discount, a free trial, or a plan that is free for your project. If your project already pays, a code made for it is applied to your subscription straight away.",
+					"change_type": "user_feature",
+					"bump": "minor",
+					"stream": "user",
+					"style": "expanded",
+					"provenance": {
+						"source_path": ".changeset/promotion-codes-at-checkout.md",
+						"changeset_path": ".changeset/promotion-codes-at-checkout.md",
+						"change_owner": {
+							"label": "@ifiokjr",
+							"url": "https://github.com/ifiokjr"
+						},
+						"review_request": {
+							"label": "PR #274",
+							"url": "https://github.com/canvist/canvist/pull/274"
+						},
+						"introduced_commit": {
+							"label": "2d616ce",
+							"url": "https://github.com/canvist/canvist/commit/2d616cedeb69327b74716c51940fb5e66b30a49e"
+						}
+					}
+				}
+			]
+		}
+	]
+}
