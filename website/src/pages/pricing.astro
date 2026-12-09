@@ -37,7 +37,7 @@ const annualSaving = Math.floor(
 const faqs = [
 	{
 		q: "Do I need a plan to use the editor?",
-		a: "No. Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense: no&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;<span class='nowrap'>per-seat</span> fees. Plans only pay for canvist running Sync, Convert and History for&nbsp;you.",
+		a: "No. Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense: no&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;<span class='nowrap'>per-seat</span> fees. Plans only pay for canvist running Sync, Convert and History&nbsp;for&nbsp;you.",
 	},
 	{
 		q: "What is a monthly active document?",
@@ -45,15 +45,15 @@ const faqs = [
 	},
 	{
 		q: "What happens when I go over?",
-		a: "Hobby has a hard cap. Past 1,000 documents in a month, sessions on new documents wait: people keep editing locally, and their work syncs once you upgrade or the month turns. Documents already active keep syncing, and the editor never goes read-only. Paid plans warn you and bill the overage per started 1,000. Nobody is moved to a bigger plan automatically.",
+		a: "Hobby has a hard cap. Past 1,000 documents in a month, sessions on new documents wait: people keep editing locally, and their work syncs once you upgrade or the month turns. Documents already active keep syncing, and the editor never goes <span class='nowrap'>read-only</span>. Paid plans warn you and bill the overage per started 1,000. Nobody is moved to a bigger plan automatically.",
 	},
 	{
 		q: "How are conversions billed?",
-		a: 'Each call to Convert costs $0.01 on Builder and $0.005 on Scale, on the same monthly invoice as your documents. <a href="/docs/cloud/billing">How billing works</a>.',
+		a: 'Each call to Convert costs $0.01 on Builder and $0.005 on Scale, on the same monthly invoice as your documents. Hobby conversions aren’t billed. <a class="nowrap" href="/docs/cloud/billing">How billing works</a>.',
 	},
 	{
 		q: "Can I run it all myself?",
-		a: 'Yes. canvist deploys from the same public source and Dockerfile you can build, with <a href="/docs/cloud/self-hosting">a&nbsp;<span class="nowrap">self-hosting</span> guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, <span class="nowrap">not a trial.</span>',
+		a: 'Yes. canvist deploys from the same public source and Dockerfile you can build, with <a class="nowrap" href="/docs/cloud/self-hosting">a self-hosting guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, <span class="nowrap">not a trial.</span>',
 	},
 	{
 		q: "Why are these prices marked preview?",
@@ -225,7 +225,8 @@ const faqs = [
 	 * the promise and its reason sit side by side, with a shorter chip.
 	 */
 	.promise {
-		align-items: end;
+		/* Top-aligned, as on /services and /changelog: the title's cap meets the reason's first line. */
+		align-items: start;
 		/* The shared 7:5 split sets the columns; stacked, the two sit closer. */
 		row-gap: var(--s-4);
 		padding-block-end: var(--s-6);
@@ -892,14 +893,14 @@ const faqs = [
 	}
 
 	/*
-	 * Balanced, not pretty: the answers run two to six lines, and `pretty`
-	 * still leaves a last line of two words ("for you.") at a fifth of the measure.
+	 * Pretty, not balanced, so every answer keeps one right edge; the short
+	 * endings that `pretty` alone leaves are held by no-break spaces in the copy.
 	 */
 	.faq dd {
 		margin: 0;
 		color: var(--text-muted);
 		max-width: 52ch;
-		text-wrap: balance;
+		text-wrap: pretty;
 	}
 
 	/* Global: the answers are set as HTML, so scoped styles never reached their links. */

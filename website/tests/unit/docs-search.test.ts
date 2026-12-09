@@ -234,6 +234,8 @@ Deno.test("conversions, upgrades, uploads, web-view apps and self-hosting have a
 	for (const term of ["self host", "self-host", "selfhosting"]) {
 		assertEquals(url(term), "/docs/cloud/self-hosting", term);
 	}
+	assertEquals(url("overview"), "/docs/cloud");
+	assertEquals(url("Cloud overview"), "/docs/cloud");
 	// Still the Cloud service when the search names it.
 	assertEquals(url("convert markdown to html"), "/docs/cloud/convert");
 	assertEquals(url("imagery"), undefined);

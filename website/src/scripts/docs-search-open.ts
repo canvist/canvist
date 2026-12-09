@@ -79,6 +79,13 @@ export function mountDocsSearchOpener(): void {
 		}
 	}
 
+	// One Escape closes: a search field's own Escape would only clear it first.
+	input?.addEventListener("keydown", (event) => {
+		if (event.key !== "Escape") return;
+		event.preventDefault();
+		dialog.close();
+	});
+
 	dialog.querySelector("[data-docs-search-close]")?.addEventListener(
 		"click",
 		() => dialog.close(),

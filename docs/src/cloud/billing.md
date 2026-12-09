@@ -15,7 +15,7 @@ You pay per **monthly active document** (MAD): a document that someone opened in
 | Scale      | $349/month ($299 annual)  | 150,000       | $1.50 per 1,000 |
 | Enterprise | From $2,000/month, annual | Custom        | Negotiated      |
 
-Conversions cost $0.01 each on Builder and $0.005 on Scale. Open-source projects get Builder free, overage included, and companies with fewer than five people get 50% off for the first year. The two discounts never stack.
+Conversions cost $0.01 each on Builder and $0.005 on Scale, and aren't billed on Hobby. Open-source projects get Builder free, overage included, and companies with fewer than five people get 50% off for the first year. The two discounts never stack.
 
 ## Going over
 

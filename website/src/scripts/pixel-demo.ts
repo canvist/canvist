@@ -201,7 +201,12 @@ export function mountPixelDemo(root: HTMLElement): void {
 			throw error;
 		}
 		editor = live;
+		// Ready hides the Load button; if it had keyboard focus (the visitor
+		// tabbed to it and the editor loaded itself), focus moves to the
+		// editor instead of falling to the page.
+		const hadFocus = document.activeElement === start;
 		root.dataset["state"] = "ready";
+		if (hadFocus) live.focus();
 		root.dataset["loadMs"] = String(Math.round(performance.now() - loaded));
 		listenForKeys();
 		onColorSchemeChange(() => void live.setScheme(colorScheme()));

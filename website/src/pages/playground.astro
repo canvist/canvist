@@ -69,6 +69,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 										<label>
 											<input
 												type="checkbox"
+												class="check"
 												name="extension"
 												value={extension.name}
 												aria-describedby={`pg-extension-${extension.name}`}
@@ -450,9 +451,9 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		background: none;
 	}
 
-	.pg-extension input {
-		margin: 0;
-		accent-color: var(--accent);
+	/* The shared drawn checkbox (global.css), a step smaller in this dense list. */
+	.pg-extension {
+		--check-size: 1rem;
 	}
 
 	.pg-extension__name {
@@ -462,7 +463,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 
 	/* Every command stays readable: the list wraps rather than trailing off. */
 	.pg-extension__commands {
-		padding-left: calc(13px + var(--s-2));
+		padding-left: calc(var(--check-size) + var(--s-2));
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);

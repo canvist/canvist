@@ -101,13 +101,13 @@ A count still catches real regressions: an extra allocation, a worse algorithm, 
 
 The report lists what regressed or improved first, then every benchmark:
 
-| Column    | Meaning                                                               |
-| --------- | --------------------------------------------------------------------- |
-| Base      | the median time on the commit the pull request merges into            |
-| Head      | the median time with the pull request                                 |
-| Change    | head over base: `+12.0%` is 12% slower                                |
-| Threshold | the slowdown this benchmark may show before it fails                  |
-| Verdict   | ❌ regressed, 🚀 improved, `new` or `removed`, or empty for no change |
+| Column    | Meaning                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| Base      | the median time on the commit the pull request merges into                                                   |
+| Head      | the median time with the pull request                                                                        |
+| Change    | head over base: `+12.0%` is 12% slower                                                                       |
+| Threshold | the slowdown this benchmark may show before it fails                                                         |
+| Verdict   | regressed (marked with a cross), improved (marked with a rocket), `new` or `removed`, or empty for no change |
 
 A `counts` row shows callgrind instruction counts (`965.3 M`) where the others show times, and "slower" there means "more instructions".
 

@@ -213,6 +213,14 @@ export function mountTogether(root: HTMLElement): void {
 		if (!scope) return;
 		ink = resolveColor(scope, "var(--text)");
 		muted = resolveColor(scope, "var(--text-muted)");
+		// "You" is the brand's own caret, so it follows the theme: Paint
+		// in light, the lighter Paint in dark (Paint itself is under 3:1
+		// on the dark sheet).
+		const you = ACTORS[0];
+		if (you) {
+			you.color = resolveColor(scope, "var(--accent)") || you.color;
+			you.label = resolveColor(scope, "var(--accent-text)") || you.label;
+		}
 	}
 
 	/** The largest size at which every line, title included, fits the canvas. */

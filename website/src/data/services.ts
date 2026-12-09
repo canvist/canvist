@@ -35,7 +35,7 @@ export const services: Service[] = [
 		name: "Sync",
 		tagline: "Real-time collaboration without running a server.",
 		summary:
-			"A managed relay for canvist’s own CRDT, with persistence, auth, presence and webhooks. Editors and servers on every platform join over canvist’s binary sync protocol.",
+			"A managed relay for canvist’s own CRDT, with persistence, auth, presence and webhooks. Editors and servers on every platform join over canvist’s binary\u00a0sync\u00a0protocol.",
 		status: "building",
 		statusText: "Early access",
 		does: [
@@ -63,20 +63,21 @@ const connection = connect(editor, {
 await connection.whenSynced();`,
 			/* Trusted markup, set as HTML: the code tokens and links are part of the note. */
 			note:
-				'In 0.2.2 this call speaks <code>y-websocket</code>. Cloud Sync’s native protocol comes with the next <code>@canvist/web</code> release (<a href="/docs/guides/collaboration#which-release-has-native-sync">which release has it</a>); until then, <a href="/docs/reference/contributing#set-up">build the package from <code>main</code></a>.',
+				'In 0.2.2 this call speaks <code>y-websocket</code>. Cloud\u00a0Sync’s native protocol comes with the next <code>@canvist/web</code> release (<a href="/docs/guides/collaboration#which-release-has-native-sync">which release has it</a>); until\u00a0then, <a href="/docs/reference/contributing#set-up">build the package from <code>main</code></a>.',
 		},
 	},
 	{
 		id: "convert",
 		name: "Convert",
-		tagline: "JSON, Markdown, HTML and text, one HTTP call away.",
+		tagline: "JSON, Markdown, HTML and text, one HTTP\u00a0call\u00a0away.",
 		summary:
-			"A REST API that converts between ProseMirror and TipTap JSON, Markdown, HTML and plain text, with the schema the editor uses. DOCX and PDF come later.",
+			"A REST API that converts between ProseMirror and TipTap JSON, Markdown, HTML and plain text, using the editor’s StarterKit schema.",
 		status: "building",
 		statusText: "Early access",
 		does: [
 			"Converts JSON, Markdown, HTML and plain text in any direction",
-			"DOCX and PDF are planned",
+			"Uses the StarterKit schema: paragraphs, headings, quotes, code blocks, lists and task lists, rules and line breaks, links and inline marks",
+			"Tables, maths and other extensions come later, then DOCX and PDF",
 		],
 		selfHost:
 			"Build the same server from the same source and Dockerfile canvist deploys, and run it next to your app.",

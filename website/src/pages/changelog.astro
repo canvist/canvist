@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { getCollection } from "astro:content";
 import Base from "../layouts/Base.astro";
 import { GITHUB_URL } from "../lib/brand.ts";
-import { compareVersionsDescending, latestEditorRelease } from "../lib/changelog.ts";
+import { compareVersionsDescending, latestEditorRelease, nowrapShortLinks } from "../lib/changelog.ts";
 import { repoPath } from "../lib/paths.ts";
 
 /**
@@ -68,16 +68,16 @@ const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Man
  */
 const RELEASE_CAVEATS: Record<string, string> = {
 	"0.2.2":
-		'Collaboration in 0.2.2 runs on Yjs; native sync and Cloud Sync need the next release (<a class="nowrap" href="/docs/guides/collaboration#which-release-has-native-sync">which release has it</a>).',
+		'Collaboration in 0.2.2 runs on Yjs; native sync and Cloud Sync need <a class="nowrap" href="/docs/guides/collaboration#which-release-has-native-sync">the next release</a>.',
 };
 ---
 
 <Base preloadMono title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, plus the biggest editor news, newest first.">
 	<div class="deck changelog">
-		<section class="chip changelog__intro split split--rev" data-chip="0" aria-labelledby="changelog-title">
+		<section class="chip changelog__intro split" data-chip="0" aria-labelledby="changelog-title">
 			<h1 id="changelog-title" class="page-title">What’s new</h1>
 			<p>
-				Changes you’ll notice on the canvist website and in canvist Cloud, newest first, plus the headlines of the latest editor release. Every package’s own notes are in its <a href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
+				Changes you’ll notice on the canvist website and in canvist Cloud, newest first, plus the headlines of the latest editor release. Every package’s own notes are in its <a class="nowrap" href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
 			</p>
 		</section>
 
@@ -101,7 +101,7 @@ const RELEASE_CAVEATS: Record<string, string> = {
 							</header>
 							<div class="release__body">
 								<p class="release__lede">
-									canvist {item.release.version} is on {REGISTRIES}. <a href="/docs/quick-start" data-astro-prefetch>Pick your platform</a> to install it, or read <a class="nowrap" href={item.release.url}>the full release notes</a>.
+									canvist {item.release.version} is on {REGISTRIES}. <a class="nowrap" href="/docs/quick-start" data-astro-prefetch>Pick your platform</a> to install it, or read <a class="nowrap" href={item.release.url}>the full release notes</a>.
 									{RELEASE_CAVEATS[item.release.version] && <Fragment set:html={` ${RELEASE_CAVEATS[item.release.version]}`} />}
 								</p>
 								{item.release.sections.map((section) => (
@@ -138,7 +138,7 @@ const RELEASE_CAVEATS: Record<string, string> = {
 											{section.entries.map((entry) => (
 												<li class="entry">
 													<h4 class="entry__summary">{entry.summary}</h4>
-													<div class="entry__details" set:html={entry.html} />
+													<div class="entry__details" set:html={nowrapShortLinks(entry.html)} />
 												</li>
 											))}
 										</ul>
@@ -162,9 +162,9 @@ const RELEASE_CAVEATS: Record<string, string> = {
 	}
 
 	/*
-	 * The page head on the shared 7:5 split, like pricing and services: the
-	 * title on the wide column, its reason on the narrow one, top-aligned.
-	 * Stacked, the two sit closer.
+	 * The page head on the shared 5:7 split, top-aligned: its reason starts on
+	 * the line every release below starts on, so the two chips read as one
+	 * column. Stacked, the two sit closer.
 	 */
 	.changelog__intro {
 		align-items: start;
@@ -276,6 +276,12 @@ const RELEASE_CAVEATS: Record<string, string> = {
 		gap: var(--s-4);
 		padding-top: var(--s-4);
 		border-top: 1px solid color-mix(in oklab, var(--chip-fg) 24%, transparent);
+	}
+
+	/* A release with no lede opens on its first group's title, not a hairline at the chip's top. */
+	.release__body > .release__section:first-child {
+		padding-top: 0;
+		border-top: 0;
 	}
 
 	/* Set small, like a label, but a real h3: "New", "Changed" and "Fixed" are in the outline. */

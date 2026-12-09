@@ -136,6 +136,13 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		cursor: text;
 	}
 
+	/* Forced colours drop the shadow, so the sheet keeps an edge. */
+	@media (forced-colors: active) {
+		.sheet__paper {
+			border: 1px solid CanvasText;
+		}
+	}
+
 	/* Focus shows on the whole sheet, not as a heavy bar round the canvas line. */
 	.sheet__paper :global(.cv-canvas:focus-visible) {
 		outline: 0;
@@ -204,6 +211,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		gap: var(--s-1) var(--s-5);
 		font-family: var(--font-mono);
 		font-variant-numeric: tabular-nums;
+		letter-spacing: 0;
 	}
 
 	/* Numbers only once there is something to measure. */

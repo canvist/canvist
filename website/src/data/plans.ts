@@ -35,6 +35,7 @@ export const plans: Plan[] = [
 		features: [
 			"Hard cap: past 1,000, new documents wait for next month or an upgrade",
 			"Documents already active keep syncing; the editor never goes read-only",
+			"Conversions aren’t billed",
 		],
 	},
 	{

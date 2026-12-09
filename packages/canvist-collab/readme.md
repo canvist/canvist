@@ -24,7 +24,7 @@
 
 canvist documents as native `canvist_crdt` peers, for Node, Deno, Bun, and Workers: join shared state, merge updates from other peers, and serve the `canvist-sync` v1 binary sync protocol, with the same typed commands as [`@canvist/headless`](../canvist-headless). Browser editors in the same room join with `@canvist/web/collab`.
 
-> **Release status:** native `canvist_crdt` sync ships in the next release. `@canvist/collab` 0.2.2 on npm still makes Yjs peers (`fromYjs`) and serves `y-websocket`; this page describes `main` ([details](../../docs/src/guides/collaboration.md#which-release-has-native-sync)).
+> **Release status:** native `canvist_crdt` sync ships in the next release. `@canvist/collab` 0.2.2 on npm still makes Yjs peers (`fromYjs`) and serves `y-websocket`; this page describes `main` ([which release has native sync](../../docs/src/guides/collaboration.md#which-release-has-native-sync)).
 
 ```sh
 npm install @canvist/collab

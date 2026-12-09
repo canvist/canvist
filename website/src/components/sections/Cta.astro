@@ -164,6 +164,7 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		border-radius: var(--r-2);
 		font-family: var(--font-mono);
 		font-size: var(--t-small);
+		letter-spacing: 0;
 	}
 
 	.install__prompt {
@@ -254,8 +255,9 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 			justify-self: stretch;
 		}
 
+		/* Copy sits as far from the right edge as from the top and bottom. */
 		.install {
-			padding-inline: var(--s-5) var(--s-1);
+			padding: var(--s-2) var(--s-2) var(--s-2) var(--s-5);
 			font-size: var(--t-micro);
 		}
 
@@ -275,18 +277,21 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 
 	/* Narrowest phones and 400% zoom: the command wraps and Copy goes under it, never clipped. */
 	@media (max-width: 24rem) {
+		/* Wrapped, the pill is inset evenly on every side. */
 		.install {
 			flex-wrap: wrap;
 			row-gap: var(--s-2);
+			padding: var(--s-2);
 		}
 
 		.install__cmd {
 			flex-basis: 100%;
 			white-space: normal;
+			padding: var(--s-2) var(--s-3) 0;
 		}
 
 		.install__copy {
-			flex: 1;
+			flex: 1 1 100%;
 		}
 	}
 </style>

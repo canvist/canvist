@@ -140,6 +140,12 @@ export const ALIASES: Readonly<
 	"/collab": "/docs/guides/collaboration",
 	"/colab": "/docs/guides/collaboration",
 	"/collaboration": "/docs/guides/collaboration",
+	// Pricing in the docs is the billing guide.
+	"/docs/pricing": "/docs/cloud/billing",
+	"/docs/billing": "/docs/cloud/billing",
+	"/docs/cloud/pricing": "/docs/cloud/billing",
+	"/docs/cloud/plans": "/docs/cloud/billing",
+	"/docs/cloud/price": "/docs/cloud/billing",
 	// What's live and what's next is on the services page.
 	"/roadmap": "/services",
 	// canvist Cloud is the services page; its docs are titled just "Overview".
@@ -162,9 +168,12 @@ export const ALIASES: Readonly<
 export function nearestRoute<T extends readonly [string, string]>(
 	missed: string,
 	routes: readonly T[],
+	extensions: readonly (readonly [string, string])[] = [],
 ): T | readonly [string, string] | undefined {
 	const path = normalise(missed);
 	if (path === "/") return undefined;
+	const extension = extensionSection(path, extensions);
+	if (extension) return extension;
 	const alias = ALIASES[path];
 	if (alias !== undefined) {
 		const [target, title] = typeof alias === "string"
@@ -201,4 +210,35 @@ export function nearestRoute<T extends readonly [string, string]>(
 		}
 	}
 	return best?.route;
+}
+
+/**
+ * `/docs/extensions/table` is how TipTap's docs address an extension; the
+ * catalogue is one page with a section each. `extensions` lists those
+ * sections as `[anchor, title]`. A name that matches a section (as written,
+ * without an `extension-` prefix, or without a plural "s") goes to it; any
+ * other name under `/docs/extensions/` goes to the catalogue's top.
+ */
+export function extensionSection(
+	path: string,
+	extensions: readonly (readonly [string, string])[],
+): readonly [string, string] | undefined {
+	const match = /^\/docs\/extensions\/([^/]+)$/.exec(path);
+	if (!match?.[1]) return undefined;
+	const name = match[1].replace(/^(?:extension|canvist)[-_]/, "").replace(
+		/_/g,
+		"-",
+	);
+	const wanted = [
+		name,
+		name.replace(/s$/, ""),
+		name.replace(/-extension$/, ""),
+	];
+	const section = extensions.find(([anchor]) => wanted.includes(anchor));
+	if (section) {
+		return [`/docs/extensions#${section[0]}`, `the ${section[1]} extension`];
+	}
+	return extensions.length > 0
+		? ["/docs/extensions", "the extension catalogue"]
+		: undefined;
 }

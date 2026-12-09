@@ -6,6 +6,7 @@ import {
 	entrySummary,
 	latestEditorRelease,
 	loadReleases,
+	nowrapShortLinks,
 	parseRelease,
 	USER_CHANGE_TYPES,
 } from "../../src/lib/changelog.ts";
@@ -273,4 +274,19 @@ Deno.test("latestEditorRelease files a collapsed Performance group as its own se
 	const sections = latestEditorRelease(markdown)?.sections ?? [];
 	assertEquals(sections.map((section) => section.title), ["Fixed", "Faster"]);
 	assertEquals(sections[1]?.entries[0]?.summary, "Layout now skips work.");
+});
+
+Deno.test("short links in an entry's notes never break across lines", () => {
+	assertEquals(
+		nowrapShortLinks('See the <a href="/pricing">pricing page</a>.'),
+		'See the <a href="/pricing" class="nowrap">pricing page</a>.',
+	);
+	assertEquals(
+		nowrapShortLinks('<a class="x" href="/a">one two three</a>'),
+		'<a class="nowrap x" href="/a">one two three</a>',
+	);
+	// Four words may wrap, and a link with markup inside is left alone.
+	const long =
+		'<a href="/a">one two three four</a> <a href="/b"><code>x</code></a>';
+	assertEquals(nowrapShortLinks(long), long);
 });

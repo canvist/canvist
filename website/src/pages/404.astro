@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import { services } from "../data/services.ts";
 import { readSummary, SUMMARY_PATH } from "../lib/docs-nav.ts";
+import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/paths.ts";
 import { docsRoute } from "../lib/rehype-docs-links.ts";
 
@@ -24,11 +25,20 @@ const routes: [string, string][] = [
 		return [route, route === "/docs/cloud/api" ? "the canvist Cloud API reference" : entry.title];
 	}),
 ];
+
+/**
+ * The extension catalogue's sections, as `[anchor, title]`, so a TipTap-style
+ * `/docs/extensions/table` lands on its section. Anchors follow the docs'
+ * heading ids: lower case, punctuation dropped, spaces as hyphens.
+ */
+const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/extensions/readme.md"), "utf8").matchAll(/^### (.+)$/gm)]
+	.map((match) => (match[1] ?? "").trim())
+	.map((title): [string, string] => [title.toLowerCase().replace(/[^a-z0-9 -]/g, "").trim().replace(/\s+/g, "-"), title]);
 ---
 
 <Base title="Not found" description="This page doesn’t exist.">
 	<div class="deck lost">
-		<section class="lost__chip" aria-labelledby="lost-title" data-routes={JSON.stringify(routes)}>
+		<section class="lost__chip" aria-labelledby="lost-title" data-routes={JSON.stringify(routes)} data-extensions={JSON.stringify(extensions)}>
 			<h1 id="lost-title" class="page-title lost__title">This swatch is missing from the deck.</h1>
 			<p class="lost__lede">Nothing is painted here: the page you were after has moved, or never existed (error 404).</p>
 			<div class="lost__actions">
@@ -118,7 +128,8 @@ const routes: [string, string][] = [
 
 	if (chip && home && search) {
 		const routes = JSON.parse(chip.dataset["routes"] ?? "[]") as [string, string][];
-		const guess = nearestRoute(location.pathname, routes);
+		const extensions = JSON.parse(chip.dataset["extensions"] ?? "[]") as [string, string][];
+		const guess = nearestRoute(location.pathname, routes, extensions);
 
 		// A missed docs address is most likely an old page name: search the docs
 		// for it, so the dialog opens with the words already typed.
@@ -149,7 +160,9 @@ const routes: [string, string][] = [
 			// The search opens on the guessed page's name, and the guess and
 			// that search are the whole recovery: no third way into the docs.
 			const words = title.replace(/^the /, "");
-			if (path !== "/") search.href = `/docs#search=${encodeURIComponent(words)}`;
+			// A guess of a whole page for a name it doesn't have keeps the search on that name.
+			const broad = path === "/docs/extensions" && slug;
+			if (path !== "/" && !broad) search.href = `/docs#search=${encodeURIComponent(words)}`;
 			browse?.remove();
 			search.after(home);
 			plain(home);

@@ -17,7 +17,9 @@ function siteUrl(): string {
 	if (explicit) return explicit;
 	const railway = process.env["RAILWAY_PUBLIC_DOMAIN"];
 	if (railway) return `https://${railway}`;
-	return "http://localhost:4321";
+	// A build without either (local, CI) still points canonical URLs, Open
+	// Graph images and llms.txt at the real site rather than a dev server.
+	return "https://canvist.dev";
 }
 
 export default defineConfig({

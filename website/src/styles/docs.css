@@ -223,6 +223,7 @@ kbd {
 	font-family: var(--font-mono);
 	font-size: 0.75rem;
 	line-height: 1.5;
+	letter-spacing: 0;
 }
 
 html:not(.docs-js) .docs-search-open {
@@ -332,6 +333,8 @@ html:not(.docs-js) .docs-search-open {
 	font-size: var(--t-micro);
 	font-weight: 400;
 	font-variant-numeric: tabular-nums;
+	/* Mono is tracked at zero, whatever the label around it uses. */
+	letter-spacing: 0;
 }
 
 .docs-nav ul {
@@ -1019,7 +1022,8 @@ html:not(.docs-js) .docs-search-open {
 .docs-copy {
 	min-height: var(--docs-action);
 	padding: 0 var(--docs-pill-pad, var(--s-3));
-	border: 1px solid var(--line);
+	/* On the dark code bar a plain hairline disappears; the strong line keeps the pill a pill. */
+	border: 1px solid light-dark(var(--line), var(--line-strong));
 	border-radius: 999px;
 	background: var(--raised);
 	color: var(--text-muted);
@@ -1101,6 +1105,7 @@ html:not(.docs-js) .docs-search-open {
 	color: var(--text-muted);
 	font-family: var(--font-mono);
 	font-size: 0.75rem;
+	letter-spacing: 0;
 }
 
 .docs-live__hint {
@@ -1204,9 +1209,10 @@ html:not(.docs-js) .docs-search-open {
 	vertical-align: top;
 }
 
-/* Figures line up digit over digit. */
+/* Figures line up digit over digit, and a cell doesn't end on one short word. */
 .docs-table td {
 	font-variant-numeric: tabular-nums;
+	text-wrap: pretty;
 }
 
 /* A column of measurements (set at build time) aligns on its units. */

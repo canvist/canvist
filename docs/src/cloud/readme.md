@@ -2,15 +2,15 @@
 
 Read this page to decide whether canvist Cloud is for you, and what it costs. canvist Cloud runs canvist's server-side features so you don't have to: real-time sync, format conversion, and, next, version history.
 
-**Status: early access.** The services are live, and billing runs in Stripe's test mode, so nothing is charged yet. Projects are set up by hand during early access: [open an issue](https://github.com/canvist/canvist/issues) to ask for one.
+**Status: early access.** The services are live, and billing runs in Stripe's test mode, so nothing is charged yet. Projects are set up by hand during early access: [open an issue](https://github.com/canvist/canvist/issues/new?title=Early%20access%3A%20canvist%20Cloud) to ask for one.
 
 ## What's included
 
-| Service                 | What it does                                                                                                   | Status    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- | --------- |
-| [Sync](./sync.md)       | A hosted `canvist-sync` relay (single-doc and multiplexed): persistence, client tokens, presence, and webhooks | Available |
-| [Convert](./convert.md) | An HTTP API that converts between JSON, HTML, Markdown, and text                                               | Available |
-| History                 | Snapshots, named versions, and restore                                                                         | Next      |
+| Service                 | What it does                                                                                                   | Status       |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- | ------------ |
+| [Sync](./sync.md)       | A hosted `canvist-sync` relay (single-doc and multiplexed): persistence, client tokens, presence, and webhooks | Early access |
+| [Convert](./convert.md) | An HTTP API that converts between JSON, HTML, Markdown, and text                                               | Early access |
+| History                 | Snapshots, named versions, and restore                                                                         | Next         |
 
 ## The code is free; you pay for running it
 
@@ -20,6 +20,6 @@ You pay per **monthly active document**: a document that someone opened in a syn
 
 ## Get started
 
-1. Get a project and its API keys.
+1. [Ask for a project](https://github.com/canvist/canvist/issues/new?title=Early%20access%3A%20canvist%20Cloud) and its API keys.
 2. On your server, [mint a client token](./api.md#tokens) for each user.
-3. Point your canvist collaboration client at Sync with that token. See [Sync](./sync.md).
+3. Point your canvist collaboration client at Sync with that token. See [Sync](./sync.md). Sync speaks the native `canvist-sync` protocol, which ships in the next release: 0.2.2 clients sync through Yjs and can't join it yet, so build the client from `main` until then ([which release has it](../guides/collaboration.md#which-release-has-native-sync)).

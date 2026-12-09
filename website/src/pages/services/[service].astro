@@ -71,11 +71,11 @@ const githubMark =
 							</a>
 						)
 					}
-					<a class:list={["btn", { "btn--ghost": earlyAccess }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
+					<a class:list={["btn", { "btn--ghost": earlyAccess }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "See where it stands"}</a>
 					{!price && <a class="service__pricing" href="/pricing" data-astro-prefetch>Preview pricing</a>}
 				</div>
 				{price && <p class="service__price">{price} <a href="/pricing" data-astro-prefetch>See preview pricing</a></p>}
-				{!docs.published && <p class="service__note">{service.name}’s own docs come when it ships; the Cloud overview says where it stands.</p>}
+				{!docs.published && <p class="service__note">{service.name}’s own docs come when it ships.</p>}
 			</div>
 
 			<div class="service__sample">
@@ -186,6 +186,20 @@ const githubMark =
 	 */
 	.service__hero {
 		align-items: start;
+	}
+
+	/*
+	 * Stacked, the name sits close over its tagline, as on /services; the
+	 * sample below keeps the split's full gap.
+	 */
+	@media (max-width: 64rem) {
+		.service__hero {
+			row-gap: var(--s-4);
+		}
+
+		.service__sample {
+			margin-top: calc(var(--s-7) - var(--s-4));
+		}
 	}
 
 	/*
@@ -450,7 +464,8 @@ const githubMark =
 	.service__copy {
 		min-height: 2rem;
 		padding: 0 var(--pill-pad);
-		border: 1px solid var(--line);
+		/* Edge as the docs pill's: the hairline in light, one step up in dark. */
+		border: 1px solid light-dark(var(--line), var(--line-strong));
 		border-radius: 999px;
 		background: var(--raised);
 		color: var(--text-muted);

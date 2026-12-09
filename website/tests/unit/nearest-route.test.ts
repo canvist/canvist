@@ -124,3 +124,50 @@ Deno.test("nearestRoute answers common addresses through the alias table", () =>
 	// Without the page it points into, an alias offers nothing it can't keep.
 	assertEquals(nearestRoute("/docs/upgrade", [site[0]]), undefined);
 });
+
+Deno.test("a TipTap-style extension address lands on its catalogue section", () => {
+	const extensions = [
+		["table", "Table"],
+		["task-list", "Task list"],
+		["mathematics", "Mathematics"],
+	] as const;
+	assertEquals(nearestRoute("/docs/extensions/table", routes, extensions), [
+		"/docs/extensions#table",
+		"the Table extension",
+	]);
+	for (
+		const path of [
+			"/docs/extensions/tables",
+			"/docs/extensions/extension-table",
+		]
+	) {
+		assertEquals(
+			nearestRoute(path, routes, extensions)?.[0],
+			"/docs/extensions#table",
+		);
+	}
+	assertEquals(
+		nearestRoute("/docs/extensions/task_list", routes, extensions)?.[0],
+		"/docs/extensions#task-list",
+	);
+	// A name the catalogue doesn't have still lands on the catalogue.
+	assertEquals(
+		nearestRoute("/docs/extensions/collaboration-cursor", routes, extensions),
+		[
+			"/docs/extensions",
+			"the extension catalogue",
+		],
+	);
+});
+
+Deno.test("pricing in the docs goes to the billing guide", () => {
+	const docs = [...routes, [
+		"/docs/cloud/billing",
+		"Plans and billing",
+	]] as const;
+	for (
+		const path of ["/docs/cloud/pricing", "/docs/pricing", "/docs/billing"]
+	) {
+		assertEquals(nearestRoute(path, docs)?.[0], "/docs/cloud/billing");
+	}
+});

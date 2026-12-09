@@ -434,3 +434,22 @@ export function latestEditorRelease(
 		sections: sections.filter((section) => section.entries.length > 0),
 	};
 }
+
+/**
+ * Short links in an entry's notes (three words or fewer, with no markup
+ * inside) never break across lines, as DESIGN.md asks of links in muted
+ * copy: "pricing page" stays one target, not "pricing / page".
+ */
+export function nowrapShortLinks(html: string): string {
+	return html.replace(
+		/<a\b([^>]*)>([^<]*)<\/a>/g,
+		(link, attributes: string, text: string) => {
+			const words = text.trim().split(/\s+/).filter(Boolean);
+			if (words.length === 0 || words.length > 3) return link;
+			const withClass = /\bclass\s*=\s*"/.test(attributes)
+				? attributes.replace(/\bclass\s*=\s*"/, 'class="nowrap ')
+				: `${attributes} class="nowrap"`;
+			return `<a${withClass}>${text}</a>`;
+		},
+	);
+}

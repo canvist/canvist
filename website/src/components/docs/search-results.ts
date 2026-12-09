@@ -192,6 +192,16 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
+		match: /^(cloud )?overview$/i,
+		hit: {
+			title: "canvist Cloud",
+			section: undefined,
+			url: "/docs/cloud",
+			excerpt:
+				"The overview of canvist Cloud: Sync, Convert and History, their status, and how to get a project.",
+		},
+	},
+	{
 		match: /^self[- ]?host/i,
 		hit: {
 			title: "Self-hosting",

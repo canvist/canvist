@@ -23,7 +23,7 @@
 					<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
 				</span>
 				<span class="room__note">
-					Simulated here with canvist’s own CRDT, which ships in the <a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>next release</a>. Run a sync server yourself, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access</a>.
+					Simulated here with canvist’s own CRDT, which ships in the <a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>next release<span class="visually-hidden"> of canvist with native sync</span></a>. <a href="/docs/guides/collaboration#run-a-sync-server" data-astro-prefetch>Run a sync server yourself</a>, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access<span class="visually-hidden"> to canvist Sync</span></a>.
 				</span>
 			</figcaption>
 		</figure>
@@ -105,11 +105,19 @@
 	/* A measure for the note, balanced so no short phrase is left alone. */
 	.room__note {
 		max-inline-size: 62ch;
+		font-size: var(--t-small);
 		text-wrap: balance;
 	}
 
 	.room__log {
 		display: grid;
+	}
+
+	/* Forced colours drop the shadow, so the sheet keeps an edge. */
+	@media (forced-colors: active) {
+		.room__canvas {
+			border: 1px solid CanvasText;
+		}
 	}
 
 	.room__log > * {
