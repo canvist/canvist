@@ -150,7 +150,7 @@ npm run dev   # http://localhost:5180/ssr.html and /ssr-react.html
 The same renderer is in the `canvist` crate behind the `ssr` feature:
 
 ```sh
-cargo add canvist --git https://github.com/canvist/canvist --features ssr
+cargo add canvist --features ssr
 ```
 
 ```rust

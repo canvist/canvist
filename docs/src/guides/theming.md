@@ -62,7 +62,7 @@ fn main() -> Result<(), canvist::headless::HeadlessError> {
 Themes are in `canvist::layout`, which the `ssr` feature includes:
 
 ```sh
-cargo add canvist --git https://github.com/canvist/canvist --features ssr
+cargo add canvist --features ssr
 ```
 
 ## Dark mode, fonts, and size

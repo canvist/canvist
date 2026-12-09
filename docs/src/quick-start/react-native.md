@@ -1,25 +1,24 @@
 # Quick start: React Native
 
-In this guide you add a canvist editor to a React Native app, give it a toolbar that follows the selection, and save what people write. It takes about ten minutes, most of it building the native editors once.
+In this guide you add a canvist editor to a React Native app, give it a toolbar that follows the selection, and save what people write. It takes about ten minutes, most of it building the iOS editor once.
 
-**Status: preview.** `@canvist/react-native` works and its tests run on every change, but it won't be on npm in canvist's first release, because the native editors it builds on aren't on CocoaPods or Maven Central yet. Install it from GitHub, as below. It shows the native iOS and Android editors as a Fabric component, not a WebView. Typing goes through each platform's own text input, so the keyboard, input methods, autocorrect, dictation, selection handles, VoiceOver, and TalkBack all work as they do in a native text view. Commands and queries are typed from the extensions you register, with the same API as [`@canvist/web`](./web.md), and they answer synchronously.
+**Status: preview.** `@canvist/react-native` is on npm and its tests run on every change, and its Android editor comes from Maven Central. On iOS, the `Canvist` pod it builds on isn't on CocoaPods yet, so you build that one piece from the repository. It shows the native iOS and Android editors as a Fabric component, not a WebView. Typing goes through each platform's own text input, so the keyboard, input methods, autocorrect, dictation, selection handles, VoiceOver, and TalkBack all work as they do in a native text view. Commands and queries are typed from the extensions you register, with the same API as [`@canvist/web`](./web.md), and they answer synchronously.
 
 ## 1. Install
 
-You need React Native 0.80 or newer with the New Architecture (the default), Xcode 16 or newer, iOS 17, Android 7 (API 24), and a [Rust toolchain](https://rustup.rs). The native editors aren't on a registry yet, so build them from the repository:
+You need React Native 0.80 or newer with the New Architecture (the default), Xcode 16 or newer, iOS 17, and Android 7 (API 24).
 
 ```sh
-git clone https://github.com/canvist/canvist
-canvist/platforms/apple/build.sh                                         # the iOS engine
-canvist/platforms/android/build.sh                                       # the Android engine
-(cd canvist/platforms/android && ./gradlew :canvist:publishToMavenLocal) # canvist-android, to Maven Local
-(cd canvist/packages/canvist-core && npm ci && npm run build)
+npm install @canvist/react-native
 ```
 
-Then add the package, and point your app at the native editors:
+**Android.** The package depends on `io.github.ifiokjr:canvist-android` from Maven Central, which React Native projects already list, so there's nothing more to add. canvist's engine is built for `arm64-v8a` and `x86_64`, so build your app for those (`reactNativeArchitectures=arm64-v8a,x86_64` in `gradle.properties`).
+
+**iOS.** Build the `Canvist` pod once from the release tag. You need a [Rust toolchain](https://rustup.rs):
 
 ```sh
-npm install path/to/canvist/packages/canvist-react-native path/to/canvist/packages/canvist-core
+git clone --branch v0.2.2 --depth 1 https://github.com/canvist/canvist
+canvist/platforms/apple/build.sh
 ```
 
 ```ruby
@@ -28,16 +27,7 @@ platform :ios, '17.0'
 pod 'Canvist', :path => 'path/to/canvist/platforms/apple'
 ```
 
-```groovy
-// android/build.gradle
-allprojects {
-    repositories {
-        mavenLocal { content { includeGroup("io.github.ifiokjr") } }
-    }
-}
-```
-
-canvist's engine is built for `arm64-v8a` and `x86_64` on Android, so build your app for those (`reactNativeArchitectures=arm64-v8a,x86_64` in `gradle.properties`). Run `pod install`, then build the app as usual.
+Run `pod install`, then build the app as usual.
 
 ## 2. Show an editor
 

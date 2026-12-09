@@ -2,7 +2,7 @@
 
 In this guide you open a native canvist editor window on macOS, Windows, or Linux, run typed commands from your own code, and embed the editor in a winit app with its own toolbar. It takes about five minutes.
 
-**Status: available.** `canvist_desktop` works on macOS, Windows, and Linux, and its tests run on all three on every change. It goes to crates.io with the first release; until then, install it from GitHub.
+**Status: available.** `canvist_desktop` works on macOS, Windows, and Linux, and its tests run on all three on every change. It's on crates.io.
 
 The editor is a Rust component on [winit](https://github.com/rust-windowing/winit), painted with [vello](https://github.com/linebender/vello) on the GPU and laid out by the same engine as canvist's server-side renderer, so a document wraps identically in the window, in a PNG, and in server-rendered HTML. It types, selects, copies, and pastes like a native text view, takes input methods (with the candidate window under the text), uses Cmd shortcuts on macOS and Ctrl elsewhere, and exposes its text to screen readers through [AccessKit](https://accesskit.dev).
 
@@ -11,13 +11,13 @@ The editor is a Rust component on [winit](https://github.com/rust-windowing/wini
 You need Rust 1.95 or newer. On Linux, a desktop with X11 or Wayland and Vulkan or OpenGL drivers.
 
 ```sh
-cargo add canvist canvist_desktop --git https://github.com/canvist/canvist
+cargo add canvist canvist_desktop
 ```
 
 | Feature           | Adds                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------- |
 | `winit` (default) | The window host: GPU rendering, the system clipboard, IME, and the accessibility bridge |
-| `collab`          | Live collaboration with a y-websocket or Hocuspocus server                              |
+| `collab`          | Live collaboration with a `y-websocket` or Hocuspocus server                            |
 
 Without `winit`, the crate is the headless editor core, which still lays out, renders PNGs, and builds the accessibility tree, for tests and servers.
 
@@ -165,7 +165,7 @@ git clone https://github.com/canvist/canvist && cd canvist
 cargo run -p canvist_desktop_example -- notes.md
 ```
 
-To collaborate, connect two windows to the same room on [canvist Cloud Sync](../cloud/sync.md) or a self-hosted `canvist-sync` server:
+To collaborate, connect two windows to the same room on [canvist Cloud Sync](../cloud/sync.md) or a self-hosted `canvist-sync` server. `canvist-sync` ships in the next release; [the 0.2.2 crate speaks `y-websocket`](../guides/collaboration.md#which-release-has-native-sync) instead:
 
 ```sh
 cargo run -p canvist_desktop_example -- --collab ws://localhost:8080/v1/sync/notes

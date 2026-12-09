@@ -1,6 +1,7 @@
 import { core, starterKit } from "@canvist/headless/extensions";
 import type { Editor, Extensions } from "@canvist/web";
 import { pageScheme } from "./host.ts";
+import { fitMirror } from "./mirror.ts";
 import type { DocSnapshot } from "./protocol.ts";
 
 /**
@@ -312,6 +313,7 @@ export class DocumentPreview {
 			key,
 			snapshot,
 		};
+		fitMirror(host);
 	}
 }
 

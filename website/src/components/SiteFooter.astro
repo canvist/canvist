@@ -30,23 +30,25 @@ const columns = [
 <footer class="site-footer">
 	<div class="site-footer__inner">
 		<div class="site-footer__brand">
-			<a href="/" class="site-footer__logo" aria-label="canvist home" set:html={lockupUse} />
+			<a href="/" class="site-footer__logo pill-link" aria-label="canvist home" set:html={lockupUse} />
 			<p>The editor, its server and every binding are free forever, released into the public domain under the Unlicense.</p>
 		</div>
-		{
-			columns.map((column) => (
-				<nav aria-label={column.title}>
-					<h2 class="code-label">{column.title}</h2>
-					<ul>
-						{column.links.map((link) => (
-							<li>
-								<a href={link.href}>{link.label}</a>
-							</li>
-						))}
-					</ul>
-				</nav>
-			))
-		}
+		<div class="site-footer__links">
+			{
+				columns.map((column) => (
+					<nav aria-label={column.title}>
+						<h2>{column.title}</h2>
+						<ul>
+							{column.links.map((link) => (
+								<li>
+									<a href={link.href}>{link.label}</a>
+								</li>
+							))}
+						</ul>
+					</nav>
+				))
+			}
+		</div>
 	</div>
 </footer>
 
@@ -57,12 +59,29 @@ const columns = [
 		font-size: var(--t-small);
 	}
 
+	/*
+	 * On the deck's grid: the brand starts at the chip's outer edge (where the
+	 * header logo sits), and the links start on the shared 5:7 split line, the
+	 * same line every two-column chip above uses. The middle tracks are the
+	 * ones `.split` makes inside a chip's padding.
+	 */
 	.site-footer__inner {
 		display: grid;
-		grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
-		gap: var(--s-7) var(--s-6);
+		grid-template-columns: var(--chip-pad) minmax(0, 5fr) var(--s-8) minmax(0, 7fr) var(--chip-pad);
+		row-gap: var(--s-7);
 		max-width: calc(var(--content) + 2 * var(--chip-pad));
 		margin-inline: auto;
+	}
+
+	.site-footer__brand {
+		grid-column: 1 / 3;
+	}
+
+	.site-footer__links {
+		grid-column: 4;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--s-7) var(--s-6);
 	}
 
 	.site-footer__logo {
@@ -72,9 +91,11 @@ const columns = [
 		border-radius: var(--r-1);
 	}
 
+	/* As in the header: the "c" meets the frame edge, not the lockup's box. */
 	.site-footer__logo :global(svg) {
 		width: 100%;
 		height: auto;
+		translate: -2.1% 0;
 	}
 
 	.site-footer__brand p {
@@ -82,10 +103,11 @@ const columns = [
 	}
 
 	h2 {
-		margin-bottom: var(--s-3);
+		margin-bottom: var(--s-2);
 		color: var(--text);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
+		letter-spacing: 0;
 	}
 
 	ul {
@@ -106,13 +128,23 @@ const columns = [
 		text-decoration: underline;
 	}
 
-	@media (max-width: 40rem) {
+	/*
+	 * The footer stacks at one width on every page, the landing's (56 rem,
+	 * where `.split--late` and the hero stack), so it never changes shape
+	 * between pages at the same window size: the brand, then the links.
+	 */
+	@media (max-width: 56rem) {
 		.site-footer__inner {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+			grid-template-columns: minmax(0, 1fr);
 		}
 
-		.site-footer__brand {
-			grid-column: 1 / -1;
+		.site-footer__brand,
+		.site-footer__links {
+			grid-column: 1;
+		}
+
+		.site-footer__links {
+			max-width: 32rem;
 		}
 	}
 </style>

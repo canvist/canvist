@@ -46,24 +46,48 @@ select {
 	color: inherit;
 }
 
+/*
+ * Heading leading tightens as the size grows: 1.12 up to 24 px, then the
+ * extra space stays near 0.3 rem, so a two-line h2 at the 48 px --t-2 step
+ * sets at about 1.02 wherever it appears (pricing, services, changelog), and
+ * no component needs its own value.
+ */
 h1,
 h2,
 h3,
 h4 {
-	font-weight: 750;
-	line-height: var(--lh-snug);
+	font-weight: var(--w-heading);
+	line-height: min(var(--lh-snug) * 1em, 0.92em + 0.3rem);
 	text-wrap: balance;
 	letter-spacing: -0.02em;
 }
 
 p,
-li {
+li,
+dd,
+figcaption {
 	text-wrap: pretty;
+}
+
+/*
+ * The Bricolage subset is cut at its display optical size (opsz 36), which
+ * sets tight at text sizes; a hair of tracking opens running text back up.
+ * Set on the text elements themselves, so the em resolves at each one's own
+ * size, and at zero specificity, so any component's tracking wins.
+ */
+:where(p, li, dd, dt, td, th, figcaption, label, summary, blockquote) {
+	letter-spacing: 0.006em;
+}
+
+/* Mono never inherits the text tracking: box-drawing and code must join. */
+:where(pre, code, kbd, samp) {
+	letter-spacing: 0;
 }
 
 a {
 	color: inherit;
-	text-decoration-thickness: 0.08em;
+	/* Thin at every size: 0.08em, never heavier than 1.5px (a 24px lede link). */
+	text-decoration-thickness: min(0.08em, 1.5px);
 	text-underline-offset: 0.18em;
 }
 
@@ -97,6 +121,11 @@ pre {
 	border: 0;
 }
 
+/* Keeps a hyphenated compound ("cross-platform") on one line. */
+.nowrap {
+	white-space: nowrap;
+}
+
 .skip-link {
 	position: absolute;
 	left: var(--gutter);
@@ -106,7 +135,7 @@ pre {
 	background: var(--accent);
 	color: var(--accent-text);
 	border-radius: var(--r-1);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	text-decoration: none;
 }
 
@@ -128,7 +157,7 @@ pre {
 	border-radius: 999px;
 	background: var(--btn-bg);
 	color: var(--btn-fg);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	font-size: var(--t-small);
 	letter-spacing: 0.005em;
 	text-decoration: none;
@@ -138,12 +167,70 @@ pre {
 		background-color var(--dur-2) var(--ease-out);
 }
 
-.btn:hover {
-	transform: translateY(-2px);
+/* The lift is for a pointer that hovers; on touch a tap would leave it stuck up. */
+@media (hover: hover) and (pointer: fine) {
+	.btn:hover {
+		transform: translateY(-2px);
+	}
+
+	.btn:active {
+		transform: translateY(0);
+	}
 }
 
-.btn:active {
-	transform: translateY(0);
+/*
+ * On touch the press is the feedback: the pill gives a little under the
+ * finger (transform only) instead of the browser's grey tap flash.
+ */
+:where(a, .btn, button, [role="tab"], summary) {
+	-webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) {
+	:where(.btn, button, [role="tab"], summary, a.chip, .card-link, .docs-pager__link, .pill-link, a.status, .pg-example) {
+		transition: transform var(--dur-1) var(--ease-out);
+	}
+
+	/*
+	 * A link drawn as a pill (the header nav, current section included) and
+	 * the wordmark beside it press like a button.
+	 */
+	:where(.btn, button, [role="tab"], summary, .pill-link):active {
+		transform: scale(0.97);
+	}
+
+	/*
+	 * A card-sized link (a service chip, a service column, a docs pager card)
+	 * is the pill: it presses like a button, by less, because a full-width card
+	 * moving 3% reads as a jump. Mark one with `.card-link` if it isn't a chip.
+	 * A status tag that links and a playground example tile press the same way.
+	 */
+	:where(a.chip, .card-link, .docs-pager__link, a.status, .pg-example):active {
+		transform: scale(0.985);
+	}
+
+	/*
+	 * Plain links have no pill to press, so they dim (opacity only) under the
+	 * finger and ease back on release. Components give links their own
+	 * transition lists (colour, underline), which would drop opacity and make
+	 * the dim snap, so on touch this one list wins (`!important`). It names
+	 * every property a link here eases; reduced motion still zeroes it.
+	 */
+	:where(a:not(.btn, .chip, .card-link, .docs-pager__link, .pill-link, .status)) {
+		transition:
+			opacity var(--dur-1) var(--ease-out),
+			color var(--dur-1) var(--ease-out),
+			background-color var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			text-decoration-color var(--dur-1) var(--ease-out),
+			box-shadow var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out),
+			translate var(--dur-1) var(--ease-out) !important;
+	}
+
+	:where(a:not(.btn, .chip, .card-link, .docs-pager__link, .pill-link, .status)):active {
+		opacity: 0.6;
+	}
 }
 
 .btn--ghost {
@@ -163,15 +250,21 @@ pre {
 .code-label {
 	font-family: var(--font-mono);
 	font-size: var(--t-micro);
-	letter-spacing: 0.02em;
+	letter-spacing: 0;
 	font-variant-numeric: tabular-nums;
 }
 
 /* ---------- The deck: swatch chips on a white table ---------- */
 
+/*
+ * The deck is as wide as the header, so on a wide screen the chips' left
+ * edges line up with the logo instead of running to the window's edge.
+ */
 .deck {
 	display: grid;
 	gap: var(--section-gap);
+	max-width: var(--frame-max);
+	margin-inline: auto;
 	padding-inline: var(--gutter);
 	padding-bottom: var(--section-gap);
 }
@@ -187,19 +280,27 @@ pre {
 	--chip-caret: var(--accent);
 	/* Secondary text on a chip: the most a muted tone can fade and still pass AA. */
 	--chip-muted: color-mix(in oklab, var(--chip-fg) 86%, var(--chip-bg));
+	/* The focus ring takes the chip's caret colour, so it clears 3:1 on every chip. */
+	--focus: var(--chip-caret);
 	position: relative;
 	background: var(--chip-bg);
 	color: var(--chip-fg);
 	border-radius: var(--r-chip);
 	padding: var(--chip-pad);
+	/*
+	 * Room under the rivet: the same 1.5rem of air between the rivet and the
+	 * first line on a phone as on a desktop chip, so the title never crowds it.
+	 */
+	--rivet-inset: max(var(--s-3), calc(var(--chip-pad) * 0.42));
+	padding-top: max(var(--chip-pad), calc(var(--rivet-inset) + var(--rivet) + var(--s-5)));
 }
 
 /* The rivet hole every swatch on a fan deck is punched with. */
 .chip::before {
 	content: "";
 	position: absolute;
-	top: calc(var(--chip-pad) * 0.42);
-	left: calc(var(--chip-pad) * 0.42);
+	top: var(--rivet-inset);
+	left: var(--rivet-inset);
 	width: var(--rivet);
 	height: var(--rivet);
 	border-radius: 50%;
@@ -225,6 +326,18 @@ pre {
 	--chip-caret: var(--paper);
 }
 
+.chip[data-chip="5"] {
+	--chip-bg: var(--chip-5);
+	--chip-fg: light-dark(var(--paper), var(--ink));
+	--chip-caret: light-dark(var(--paper), var(--ink));
+}
+
+.chip[data-chip="6"] {
+	--chip-bg: var(--chip-6);
+	--chip-fg: light-dark(var(--paper), var(--ink));
+	--chip-caret: light-dark(var(--paint-on-dark), var(--paint));
+}
+
 .chip[data-chip="7"] {
 	--chip-bg: var(--chip-7);
 	--chip-fg: light-dark(var(--paper), var(--ink));
@@ -240,6 +353,34 @@ pre {
 	margin-inline: auto;
 }
 
+/*
+ * The shared two-column split: 5:7, or 7:5 reversed, with one gap, so a
+ * second column starts on the same line on every page. Stacks below 64 rem;
+ * `.split--late` (the landing beats) holds two columns down to 56 rem, the
+ * hero's stacking point, so the landing changes shape once, not twice.
+ */
+.split {
+	display: grid;
+	grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+	gap: var(--s-7) var(--s-8);
+}
+
+.split--rev {
+	grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+@media (max-width: 64rem) {
+	.split:not(.split--late) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 56rem) {
+	.split--late {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 /* An open beat: no chip, just the page, so chips stay the exception. */
 .beat {
 	padding: var(--s-9) var(--chip-pad);
@@ -249,12 +390,33 @@ pre {
 	color: var(--text-muted);
 }
 
+/* The one title an interior page opens with: pricing, services, changelog, docs-less pages. */
+.page-title {
+	font-size: var(--t-1);
+	font-weight: var(--w-display);
+	line-height: var(--lh-tight);
+	letter-spacing: -0.035em;
+	max-width: 15ch;
+}
+
 .section-title {
 	font-size: var(--t-1);
 	line-height: 0.98;
 	letter-spacing: -0.035em;
-	font-weight: 780;
+	font-weight: var(--w-display);
 	max-width: 15ch;
+}
+
+/*
+ * In a two-column beat the title sizes to its own column, so it breaks in
+ * two lines instead of leaving one word alone on the middle line.
+ */
+.beat-copy {
+	container-type: inline-size;
+}
+
+.beat-copy > .section-title {
+	font-size: clamp(2.375rem, min(12.5cqi, 6.2vw), 5.75rem);
 }
 
 .lede {
@@ -275,8 +437,8 @@ pre {
 
 .chip.is-settling {
 	transition:
-		opacity 600ms var(--ease-wet),
-		transform 900ms var(--ease-wet);
+		opacity var(--dur-3) var(--ease-wet),
+		transform var(--dur-4) var(--ease-wet);
 }
 
 /* Status tags: what exists today versus what is being built. */
@@ -290,6 +452,8 @@ pre {
 	font-family: var(--font-mono);
 	font-size: var(--t-micro);
 	line-height: 1.5;
+	/* Mono is tracked at zero, whatever text it sits in (DESIGN.md). */
+	letter-spacing: 0;
 	white-space: nowrap;
 }
 
@@ -306,6 +470,54 @@ pre {
 	box-shadow: inset 0 0 0 1.5px currentColor;
 }
 
+/*
+ * Forced colours (Windows High Contrast) drop backgrounds, so every state
+ * the site shows with a fill (the current page, a selected tab or radio, a
+ * status dot) is given back with system colours.
+ */
+@media (forced-colors: active) {
+	[aria-current="page"],
+	[aria-current="true"],
+	[aria-selected="true"],
+	[aria-checked="true"],
+	[aria-pressed="true"] {
+		forced-color-adjust: none;
+		background: Highlight !important;
+		color: HighlightText !important;
+		border-color: Highlight !important;
+	}
+
+	/* Inherited author colours would sit on Highlight unread: take HighlightText. */
+	:is([aria-current="page"], [aria-current="true"], [aria-selected="true"], [aria-checked="true"], [aria-pressed="true"])
+		:not(svg, svg *) {
+		color: inherit !important;
+		background: transparent !important;
+	}
+
+	/* Dots take the text colour; rings keep their inset shadow. */
+	.status::before,
+	.dot,
+	[data-live]::before,
+	[role="tab"]::before {
+		forced-color-adjust: none;
+	}
+
+	.status::before,
+	.dot--live,
+	[data-live]::before {
+		background: currentColor !important;
+	}
+
+	.status[data-status="planned"]::before {
+		background: transparent !important;
+		box-shadow: inset 0 0 0 1.5px currentColor;
+	}
+
+	.chip {
+		border: 1px solid CanvasText;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,
@@ -314,5 +526,68 @@ pre {
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
+	}
+}
+
+/*
+ * One drawn checkbox for every page (the pricing calculator's look): the
+ * browser's grey box is under 3:1 on chips and sits off the violet panels in
+ * dark. A text-coloured edge, an accent fill and a drawn tick. Size it with
+ * --check-size; the label around it carries the 24px target.
+ */
+.check {
+	appearance: none;
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	width: var(--check-size, 1.25rem);
+	height: var(--check-size, 1.25rem);
+	margin: 0;
+	border: 2px solid var(--chip-fg, var(--text));
+	/* The corner keeps its proportion at every size (a 6px corner on a 16px
+	 * box reads almost round, like a radio). */
+	border-radius: calc(var(--check-size, 1.25rem) * 0.3);
+	background: var(--raised);
+	cursor: pointer;
+	transition:
+		background-color var(--dur-1) var(--ease-out),
+		border-color var(--dur-1) var(--ease-out);
+}
+
+.check::after {
+	content: "";
+	width: 52%;
+	height: 28%;
+	margin-top: -12%;
+	border: solid var(--accent-text);
+	border-width: 0 0 2px 2px;
+	transform: rotate(-45deg);
+	opacity: 0;
+	transition: opacity var(--dur-1) var(--ease-out);
+}
+
+.check:checked {
+	border-color: var(--accent);
+	background: var(--accent);
+}
+
+.check:checked::after {
+	opacity: 1;
+}
+
+.check:disabled {
+	border-color: var(--line-strong);
+	cursor: default;
+}
+
+.check:focus-visible {
+	outline: 3px solid var(--focus, var(--accent));
+	outline-offset: 2px;
+}
+
+/* High Contrast draws the system checkbox, which it colours itself. */
+@media (forced-colors: active) {
+	.check {
+		appearance: auto;
 	}
 }

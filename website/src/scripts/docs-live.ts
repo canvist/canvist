@@ -41,19 +41,22 @@ export function enhanceLiveSamples(): void {
 				run.textContent = "Retry";
 			}
 		});
-		actionsOf(frame).prepend(run);
+		// After Copy, so Run keeps the header's end.
+		actionsOf(frame).append(run);
 	}
 }
 
-/** The row of buttons in a code block's corner, made on first use. */
+/** The row of buttons in a code block's header, made on first use. */
 export function actionsOf(frame: HTMLElement): HTMLElement {
-	let actions = frame.querySelector<HTMLElement>(
+	const head = frame.querySelector<HTMLElement>(":scope > .docs-code__head") ??
+		frame;
+	let actions = head.querySelector<HTMLElement>(
 		":scope > .docs-code__actions",
 	);
 	if (actions === null) {
 		actions = document.createElement("div");
 		actions.className = "docs-code__actions";
-		frame.append(actions);
+		head.append(actions);
 	}
 	return actions;
 }
@@ -69,7 +72,9 @@ function markupBefore(frame: HTMLElement): string | undefined {
 		node !== null;
 		node = node.previousElementSibling
 	) {
-		if (/^H[1-4]$/.test(node.tagName)) return undefined;
+		if (/^H[1-4]$/.test(node.tagName) || node.matches(".docs-h")) {
+			return undefined;
+		}
 		const html = node.matches(".docs-code")
 			? node.querySelector<HTMLElement>('pre[data-language="html"]')
 			: null;

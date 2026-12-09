@@ -19,7 +19,13 @@ import type {
 	RealmEvent,
 	RunError,
 } from "../sandbox/protocol.ts";
-import { EXAMPLES, type PlaygroundExample } from "./examples.ts";
+import { yieldToMain } from "../sandbox/yield.ts";
+import {
+	EXAMPLES,
+	isSyncServer,
+	type PlaygroundExample,
+	SWITCH_NOTE,
+} from "./examples.ts";
 
 /**
  * The playground page: an example's files in editors, the extension
@@ -127,7 +133,7 @@ interface OpenFile {
 	readonly panel: HTMLElement;
 	code: string;
 	editor?: CodeEditor;
-	markedLine?: number;
+	markedLine?: number | undefined;
 }
 
 interface Peer {
@@ -171,6 +177,9 @@ export function mountPlayground(root: HTMLElement): void {
 	let preview: DocumentPreview | undefined;
 	let previewLoading: Promise<DocumentPreview> | undefined;
 	let previewEditable = false;
+	/** The last successful run's status, before the peer count. */
+	let statusBase: string | undefined;
+	let emptyPeers: HTMLElement | undefined;
 	const sandbox = new Sandbox(onEvent, { fitFrames: true });
 
 	function ensurePreview(): Promise<DocumentPreview> {
@@ -184,6 +193,7 @@ export function mountPlayground(root: HTMLElement): void {
 		return previewLoading;
 	}
 
+	let firstRun = true;
 	let example: PlaygroundExample = EXAMPLES[0]!;
 	let files: OpenFile[] = [];
 	let loadToken = 0;
@@ -212,13 +222,19 @@ export function mountPlayground(root: HTMLElement): void {
 		token: number,
 	): Promise<CodeEditor | undefined> {
 		if (open.editor) return Promise.resolve(open.editor);
-		return loadEditorModule().then(({ createCodeEditor }) => {
+		return loadEditorModule().then(async ({ createCodeEditor }) => {
+			// CodeMirror's evaluation and its first mount are separate tasks.
+			await yieldToMain();
 			if (token !== loadToken) return undefined;
 			if (open.editor) return open.editor;
 			const editor = createCodeEditor(open.panel, {
 				doc: open.code,
 				language: open.language,
 				label: `${open.name}, editable`,
+				describedBy: "pg-code-hint",
+				// The code column is narrow; its comments explain the example, so
+				// they wrap rather than run off the edge.
+				wrap: true,
 				onRun: () => void run(),
 				onChange: (value) => {
 					open.code = value;
@@ -299,10 +315,12 @@ export function mountPlayground(root: HTMLElement): void {
 		);
 		if (radio) radio.checked = true;
 		syncExtensions();
-		// Start the sandbox first so the browser frame and canvist WASM begin
-		// fetching immediately, then mount only the visible tab's CodeMirror
-		// on the next task so it doesn't delay the frame or stack onto load TBT.
-		const running = run();
+		// Mount only the visible tab's CodeMirror on the next task. The page's
+		// first run waits for an idle moment after first paint, so the editor,
+		// the frame and canvist's WASM don't start up in one long task on a slow
+		// phone; every later run starts at once.
+		const running = firstRun ? whenIdle().then(run) : run();
+		firstRun = false;
 		const active = file(initial);
 		if (active) {
 			setTimeout(() => void mountEditor(active, token), 0);
@@ -371,6 +389,8 @@ export function mountPlayground(root: HTMLElement): void {
 			element.remove();
 		}
 		peers = [];
+		emptyPeers?.remove();
+		statusBase = undefined;
 		setState("running", "Running…");
 		const started = performance.now();
 		const waits: Promise<void>[] = [];
@@ -414,10 +434,8 @@ export function mountPlayground(root: HTMLElement): void {
 					result.ports.map((port) => `localhost:${port}`).join(", ")
 				}`
 				: "";
-			const peerText = peers.length > 0
-				? ` · ${peers.length} ${peers.length === 1 ? "peer" : "peers"}`
-				: "";
-			setState("ok", `Ran in ${elapsed} ms${listening}${peerText}`);
+			statusBase = `Ran in ${elapsed} ms${listening}`;
+			setState("ok", `${statusBase}${peerSuffix()}`);
 		}
 		return snapshot();
 	}
@@ -427,9 +445,11 @@ export function mountPlayground(root: HTMLElement): void {
 		if (client === undefined) {
 			throw new Error("This example has no browser code");
 		}
+		emptyPeers?.remove();
 		const index = peers.length;
 		const label = `peer ${index + 1}`;
 		const color = PEER_COLORS[index % PEER_COLORS.length] ?? PEER_COLORS[0]!;
+		const shared = syncs();
 		const element = document.createElement("div");
 		element.className = "pg-peer";
 		element.style.setProperty("--peer", color);
@@ -442,6 +462,8 @@ export function mountPlayground(root: HTMLElement): void {
 		remove.textContent = "Remove";
 		remove.setAttribute("aria-label", `Remove peer ${index + 1}`);
 		head.append(name, remove);
+		// A page with no sync server to share has no peers to tell apart or remove.
+		head.hidden = !shared;
 		element.append(head);
 		peersGrid.append(element);
 		const htmlFile = file("index.html");
@@ -449,23 +471,89 @@ export function mountPlayground(root: HTMLElement): void {
 			file: "client.ts",
 			source: codeOf(client),
 			html: htmlFile ? codeOf(htmlFile) : "",
-			title: `Peer ${index + 1}: client.ts running`,
+			title: shared
+				? `Peer ${index + 1}: client.ts running`
+				: "The page: client.ts running",
 			params: { name: `Peer ${index + 1}`, color },
 		});
 		const entry: Peer = { peer, element, label };
 		peers.push(entry);
 		remove.addEventListener("click", () => {
+			const at = peers.indexOf(entry);
 			peer.remove();
 			element.remove();
 			peers = peers.filter((candidate) => candidate !== entry);
 			updatePeerButton();
+			if (peers.length === 0) showEmptyPeers();
+			focusAfterRemove(at);
+			recountPeers();
 		});
 		return peer;
 	}
 
-	/** Peers share what a server keeps; without one, another peer is the same page again. */
+	/**
+	 * Whether the browser pages are peers: they share a sync server, so one
+	 * more is worth adding and each can be removed. A page that only calls a
+	 * server (the Node example) is one page, not a peer.
+	 */
+	function syncs(): boolean {
+		const server = file("server.ts");
+		return server !== undefined && file("client.ts") !== undefined &&
+			isSyncServer(codeOf(server));
+	}
+
+	/** After a run, the status line keeps count as peers come and go. */
+	function recountPeers(): void {
+		if (statusBase !== undefined && root.dataset["state"] === "ok") {
+			setState("ok", `${statusBase}${peerSuffix()}`);
+		}
+	}
+
+	function peerSuffix(): string {
+		// Peers are only counted where they are peers.
+		if (!syncs()) return "";
+		if (peers.length > 0) {
+			return ` · ${peers.length} ${peers.length === 1 ? "peer" : "peers"}`;
+		}
+		return " · no peers";
+	}
+
+	/**
+	 * A removed peer took the focus with it: hand it to the next peer's
+	 * Remove, else the one before, else Add a peer, else Run again.
+	 */
+	function focusAfterRemove(at: number): void {
+		const removeAt = (index: number) =>
+			peers[index]?.element.querySelector<HTMLButtonElement>(
+				".pg-peer__head:not([hidden]) button",
+			);
+		const target = removeAt(at) ?? removeAt(at - 1) ??
+			(!addPeerButton.hidden && !addPeerButton.disabled
+				? addPeerButton
+				: emptyPeers?.querySelector<HTMLButtonElement>("button"));
+		target?.focus();
+	}
+
+	/** With every peer removed, the grid says so and offers the way back. */
+	function showEmptyPeers(): void {
+		if (emptyPeers === undefined) {
+			emptyPeers = document.createElement("div");
+			emptyPeers.className = "pg-peers-empty";
+			const text = document.createElement("p");
+			text.textContent = "No peers running. Add one, or run the example again.";
+			const again = document.createElement("button");
+			again.type = "button";
+			again.className = "pg-peers-empty__run";
+			again.textContent = "Run again";
+			again.addEventListener("click", () => void run());
+			emptyPeers.append(text, again);
+		}
+		peersGrid.append(emptyPeers);
+	}
+
+	/** Peers share what a sync server keeps; without one, another peer is the same page again. */
 	function updatePeerButton(): void {
-		addPeerButton.hidden = file("server.ts") === undefined;
+		addPeerButton.hidden = !syncs();
 		addPeerButton.disabled = file("client.ts") === undefined ||
 			peers.length >= MAX_PEERS;
 	}
@@ -478,6 +566,7 @@ export function mountPlayground(root: HTMLElement): void {
 			});
 		}
 		updatePeerButton();
+		recountPeers();
 	});
 	find<HTMLButtonElement>("[data-run]").addEventListener(
 		"click",
@@ -525,7 +614,7 @@ export function mountPlayground(root: HTMLElement): void {
 			case "listening":
 				result = { ...result, ports: [...result.ports, event.port] };
 				ports.textContent = result.ports.map((port) => `localhost:${port}`)
-					.join(" · ");
+					.join("\u00a0· ");
 				onListening?.();
 				return;
 			case "documents": {
@@ -577,31 +666,68 @@ export function mountPlayground(root: HTMLElement): void {
 		readonly list: ExtensionList;
 	}
 
-	function managedFiles(): { managed: Managed[]; reason: string } {
+	function managedFiles(): {
+		managed: Managed[];
+		reason: string;
+		unlisted: boolean;
+	} {
 		const managed: Managed[] = [];
 		let reason = "This example has no code to switch extensions in.";
+		// Whether no file has a list at all (a fixed example), rather than a
+		// list the switches can't follow (someone's edit).
+		let unlisted = true;
 		for (const open of files) {
 			if (open.name === "index.html") continue;
 			const read = readExtensionList(codeOf(open), catalog);
 			if (read.ok) managed.push({ open, list: read.list });
-			else if (managed.length === 0) reason = read.reason;
+			else {
+				if (managed.length === 0) reason = read.reason;
+				if (read.unlisted !== true) unlisted = false;
+			}
 		}
-		return { managed, reason };
+		return { managed, reason, unlisted };
+	}
+
+	/**
+	 * What an example without an extension list runs: every extension when its
+	 * code spreads `allExtensions`, otherwise the StarterKit the engine and
+	 * editor load by default.
+	 */
+	function fixedExtensions(
+		unlisted: boolean,
+	): { names: Set<string>; label: string } | undefined {
+		const all = files.some((open) =>
+			open.name !== "index.html" && /\ballExtensions\b/.test(codeOf(open))
+		);
+		if (all) {
+			return {
+				names: new Set([...catalog.starterKit, ...catalog.extras]),
+				label: "every extension",
+			};
+		}
+		return unlisted
+			? { names: new Set(catalog.starterKit), label: "the StarterKit" }
+			: undefined;
 	}
 
 	function syncExtensions(): void {
-		const { managed, reason } = managedFiles();
-		const enabled = new Set(managed[0]?.list.names ?? []);
+		const { managed, reason, unlisted } = managedFiles();
+		// A fixed example shows what it runs, checked and locked, so the list
+		// never reads as "nothing is on". A list someone's edit broke shows why.
+		const fixed = managed.length === 0 ? fixedExtensions(unlisted) : undefined;
+		const enabled = fixed?.names ?? new Set(managed[0]?.list.names ?? []);
 		for (const checkbox of checkboxes) {
 			checkbox.checked = enabled.has(checkbox.value);
 			checkbox.disabled = managed.length === 0;
 		}
-		extensionCount.textContent = managed.length === 0
+		extensionCount.textContent = managed.length === 0 && fixed === undefined
 			? ""
 			: `${enabled.size} on`;
-		extensionNote.textContent = managed.length === 0
-			? `${reason} This example uses the StarterKit.`
-			: "Switching one rewrites the extension list and the import, and runs the code again.";
+		extensionNote.textContent = fixed !== undefined
+			? `This example runs ${fixed.label}, shown checked. To switch extensions, open the Editor example.`
+			: managed.length === 0
+			? reason
+			: SWITCH_NOTE;
 	}
 
 	function setExtensions(names: readonly string[]): boolean {
@@ -690,6 +816,7 @@ export function mountPlayground(root: HTMLElement): void {
 			}
 			await startPeer().settled;
 			updatePeerButton();
+			recountPeers();
 		},
 		fetch: sandbox.fetch,
 		logs: () => result.logs,
@@ -749,4 +876,15 @@ function emptyResult(): Omit<RunResult, "ok"> {
 
 function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Resolves at the browser's next idle moment, or after a second at most. */
+function whenIdle(): Promise<void> {
+	return new Promise((resolve) => {
+		if ("requestIdleCallback" in window) {
+			requestIdleCallback(() => resolve(), { timeout: 1000 });
+		} else {
+			setTimeout(resolve, 200);
+		}
+	});
 }

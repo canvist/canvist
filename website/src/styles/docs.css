@@ -5,15 +5,67 @@
  * headings at display optical size, Geist Mono for code.
  */
 
-.docs {
+/*
+ * Box drawing for the ASCII diagrams, as part of Geist Mono. The
+ * `unicode-range` means only a page that draws a box downloads it (and that
+ * page preloads it, so `optional` still gets it on first paint).
+ */
+@font-face {
+	font-family: "Geist Mono";
+	font-style: normal;
+	font-display: optional;
+	font-weight: 400 700;
+	src: url("../fonts/geist-mono-box.woff2") format("woff2-variations");
+	unicode-range: U+2500-257F, U+25B2, U+25B6, U+25B8, U+25BA, U+25BC, U+25C0, U+25C2, U+25C4;
+}
+
+/*
+ * The symbols the typography extension types (© ® ™ ± « » ½ ¼ ¾ ² ³ ‹ ›)
+ * and the arrows ↑ ↓, in Geist Mono too, the same way: only a page that sets them in code
+ * downloads them, and preloads them.
+ */
+@font-face {
+	font-family: "Geist Mono";
+	font-style: normal;
+	font-display: optional;
+	font-weight: 400 700;
+	src: url("../fonts/geist-mono-symbols.woff2") format("woff2-variations");
+	unicode-range: U+A9, U+AB, U+AE, U+B1-B3, U+BB-BE, U+2039-203A, U+2122, U+2191, U+2193;
+}
+
+.docs,
+main:has(> .docs) + .site-footer {
 	--docs-bar: 3.5rem;
 	--docs-side: 15.5rem;
 	--docs-rail: 13.5rem;
-	--docs-measure: 41rem;
-	--docs-max: 92rem;
+	/*
+	 * The column: 66 to 72 characters a line in Bricolage at 17 px. Prose,
+	 * headings, the contents and the pager share its edges; code and tables
+	 * bleed past both edges equally where there is room.
+	 */
+	--docs-measure: 37rem;
+	--docs-prose: var(--docs-measure);
+	--docs-bleed: 2rem;
+	/* A code block's corner buttons; a coarse pointer gets a full 44 px. */
+	--docs-action: 2rem;
+	/* The header's frame, so the docs bar and shell share its edges on wide screens. */
+	--docs-max: var(--frame-max, calc(var(--content) + 2 * var(--chip-pad) + 2 * var(--gutter)));
 	--docs-tint: color-mix(in oklab, var(--accent) 9%, transparent);
 	--docs-hover: color-mix(in oklab, var(--text) 6%, transparent);
+}
+
+.docs {
 	border-top: 1px solid var(--line);
+	/*
+	 * The shell's breakpoints are media queries, which read the browser's
+	 * default text size. Text-only zoom (or a larger root size) widens the
+	 * rem-sized side columns without moving them, so the container query
+	 * below also folds the rail when the article would get too narrow. Its
+	 * threshold sits under the 68.75rem media query, so at normal text sizes
+	 * it never changes anything. The drawer and search are modal dialogs in
+	 * the top layer, so this containment doesn't move them.
+	 */
+	container: docs / inline-size;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -60,11 +112,13 @@ html:has(.docs) {
 	background: var(--raised);
 	color: var(--text);
 	font-size: var(--t-small);
-	font-weight: 560;
+	font-weight: var(--w-label);
 	cursor: pointer;
+	/* Transform too, so a press on touch eases in and out (global.css). */
 	transition:
 		border-color var(--dur-1) var(--ease-out),
-		background-color var(--dur-1) var(--ease-out);
+		background-color var(--dur-1) var(--ease-out),
+		transform var(--dur-1) var(--ease-out);
 }
 
 .docs-menu:hover,
@@ -76,6 +130,35 @@ html:has(.docs) {
 
 .docs-menu {
 	display: none;
+	min-width: 0;
+}
+
+/* "Menu" itself never shrinks; only the section beside it is trimmed. */
+.docs-menu__label {
+	flex: none;
+}
+
+/* "Menu · Core concepts": the section, set apart and muted, trimmed if long. */
+.docs-menu__section {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-weight: var(--w-label);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.docs-menu__section::before {
+	content: "·";
+	content: "·" / "";
+	margin-inline-end: var(--s-2);
+}
+
+/* Bar icons grow with the text beside them. */
+.docs-icon {
+	width: 1.15em;
+	height: 1.15em;
+	flex: none;
 }
 
 .docs-crumbs ol {
@@ -91,13 +174,14 @@ html:has(.docs) {
 
 .docs-crumbs li + li::before {
 	content: "/";
+	content: "/" / "";
 	margin-right: var(--s-2);
 	color: color-mix(in oklab, var(--text-muted) 60%, transparent);
 }
 
 .docs-crumbs a {
 	text-decoration: none;
-	font-weight: 560;
+	font-weight: var(--w-label);
 	color: var(--text);
 }
 
@@ -109,21 +193,21 @@ html:has(.docs) {
 	margin-left: auto;
 	min-width: min(16rem, 100%);
 	color: var(--text-muted);
-	font-weight: 450;
+	font-weight: var(--w-text);
 }
 
 .docs-search-open__kbd {
 	margin-left: auto;
 	/*
-	 * A fixed box: the script swaps "Ctrl K" for "⌘K" on Apple platforms, and
-	 * "⌘" comes from a fallback font with different metrics. Neither may move
-	 * the layout.
+	 * A fixed box: the script swaps "Ctrl K" for "Cmd K" on Apple platforms,
+	 * and neither may move the layout.
 	 */
 	box-sizing: border-box;
-	width: 4.5em;
+	width: 5.25em;
 	height: 1.75em;
 	line-height: 1;
 	text-align: center;
+	white-space: nowrap;
 }
 
 kbd {
@@ -139,6 +223,7 @@ kbd {
 	font-family: var(--font-mono);
 	font-size: 0.75rem;
 	line-height: 1.5;
+	letter-spacing: 0;
 }
 
 html:not(.docs-js) .docs-search-open {
@@ -175,6 +260,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-main {
+	container: docs-main / inline-size;
 	min-width: 0;
 	padding-block: var(--s-7) var(--s-9);
 }
@@ -191,15 +277,64 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-6);
 }
 
+/* Group labels are plain sentence-case words, like the headings they lead to. */
 .docs-nav__title {
 	padding-inline: var(--s-3);
 	margin-bottom: var(--s-2);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
-	font-weight: 500;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
+	font-size: var(--t-small);
+	font-weight: var(--w-strong);
+	line-height: 1.35;
+	color: var(--text);
+}
+
+/* Long reference groups fold away until they hold the page you're on. */
+.docs-nav__fold > summary {
+	display: flex;
+	align-items: center;
+	min-height: 2rem;
+	margin-bottom: 0;
+	border-radius: var(--r-1);
+	cursor: pointer;
+	list-style: none;
+}
+
+.docs-nav__fold > summary::-webkit-details-marker {
+	display: none;
+}
+
+.docs-nav__fold > summary:hover {
+	background: var(--docs-hover);
+}
+
+.docs-nav__fold > summary::after {
+	content: "";
+	width: 0.4rem;
+	height: 0.4rem;
+	margin-left: auto;
+	margin-right: var(--s-1);
+	border-right: 1.5px solid var(--text-muted);
+	border-bottom: 1.5px solid var(--text-muted);
+	rotate: -45deg;
+	transition: rotate var(--dur-1) var(--ease-out);
+}
+
+.docs-nav__fold[open] > summary {
+	margin-bottom: var(--s-2);
+}
+
+.docs-nav__fold[open] > summary::after {
+	rotate: 45deg;
+}
+
+.docs-nav__count {
+	margin-left: var(--s-2);
 	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: var(--t-micro);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+	/* Mono is tracked at zero, whatever the label around it uses. */
+	letter-spacing: 0;
 }
 
 .docs-nav ul {
@@ -217,9 +352,11 @@ html:not(.docs-js) .docs-search-open {
 	line-height: 1.35;
 	color: var(--text-muted);
 	text-decoration: none;
+	/* Opacity too, so the touch press dim (global.css) eases in and out. */
 	transition:
 		background-color var(--dur-1) var(--ease-out),
-		color var(--dur-1) var(--ease-out);
+		color var(--dur-1) var(--ease-out),
+		opacity var(--dur-1) var(--ease-out);
 }
 
 .docs-nav a:hover {
@@ -230,24 +367,91 @@ html:not(.docs-js) .docs-search-open {
 .docs-nav a[aria-current="page"] {
 	background: var(--docs-tint);
 	color: var(--accent);
-	font-weight: 640;
+	font-weight: var(--w-strong);
 }
 
 /* ---------- Article ---------- */
-
-.docs-kicker {
-	margin-bottom: var(--s-3);
-	font-family: var(--font-mono);
-	font-size: var(--t-micro);
-	letter-spacing: 0.04em;
-	text-transform: uppercase;
-	color: var(--accent);
-}
 
 .docs-article {
 	overflow-wrap: break-word;
 	line-height: 1.7;
 }
+
+/* About 40 characters a line on a phone: 1.7 reads loose there. */
+@media (max-width: 40rem) {
+	.docs-article {
+		line-height: 1.62;
+	}
+}
+
+/* The skip link lands here; the article itself needs no ring unless reached by keyboard. */
+.docs-article:focus:not(:focus-visible) {
+	outline: none;
+}
+
+/* Short inline code (an identifier, a key, a flag) stays on one line; long code still wraps. */
+.docs-article code.docs-nw {
+	white-space: nowrap;
+}
+
+/*
+ * A hyphenated word in a heading ("Server-side"), a link ("TipTap-compatible")
+ * or body text (up to 18 characters) moves to the next line whole, rather than
+ * leaving "Server-" behind, and a short link (three words or fewer) never
+ * splits across lines.
+ */
+.docs-article span.docs-nw,
+.docs-article a.docs-link-nw,
+.docs-toc__list .docs-nw {
+	white-space: nowrap;
+}
+
+/*
+ * Code, tables and live samples are wider than prose, so they scroll less;
+ * they grow out of both edges by the same amount, so the column stays one
+ * straight line on each side.
+ */
+@container docs-main (min-width: 41rem) {
+	.docs-article > :is(.docs-code, .docs-table, p:has(> :is(img, picture):only-child), figure) {
+		margin-inline: calc(var(--docs-bleed-now) * -1);
+	}
+
+	/* Bled code starts its text (and its header label) on the prose edge. */
+	.docs-article > .docs-code {
+		--docs-code-pad: calc(var(--docs-bleed-now) - 1px);
+	}
+}
+
+.docs-article {
+	--docs-bleed-now: var(--docs-bleed);
+}
+
+/*
+ * Beside the sidebar (from 960 px), and most of all with the rail showing
+ * (about 1100 to 1290 px), the column can be narrower than the full bleed
+ * needs, so frames grow only as far as the space beside the prose plus half
+ * the gap to the next column: code text still starts on the prose edge, and
+ * nothing crowds the sidebar or the rail.
+ */
+@media (min-width: 60rem) {
+	@container docs-main (min-width: 30rem) {
+		.docs-article {
+			--docs-bleed-now: min(
+				var(--docs-bleed),
+				max(0px, (100cqi - var(--docs-measure)) / 2) + clamp(1.5rem, 3.5vw, 4rem) / 2
+			);
+		}
+
+		.docs-article > :is(.docs-code, .docs-table, p:has(> :is(img, picture):only-child), figure) {
+			margin-inline: calc(var(--docs-bleed-now) * -1);
+		}
+
+		.docs-article > .docs-code {
+			--docs-code-pad: calc(var(--docs-bleed-now) - 1px);
+		}
+	}
+}
+
 
 .docs-article > * + * {
 	margin-top: var(--s-4);
@@ -257,47 +461,77 @@ html:not(.docs-js) .docs-search-open {
 	font-size: clamp(2.125rem, 1.6rem + 2.2vw, 3.25rem);
 	line-height: 1.04;
 	letter-spacing: -0.035em;
-	font-weight: 780;
+	font-weight: var(--w-display);
 	margin-bottom: var(--s-6);
 }
 
 .docs-article h2,
 .docs-article h3,
-.docs-article h4 {
+.docs-article h4,
+.docs-article .docs-h {
 	position: relative;
 	overflow-wrap: anywhere;
 }
 
-.docs-article h2 {
+/*
+ * A section heading and its `#` link sit in one wrapper (the link is beside
+ * the heading, not inside it, so the heading's name is its title once). The
+ * wrapper takes the heading's type and spacing, and the heading flows inline
+ * in it, so the `#` still follows the last word.
+ */
+.docs-article .docs-h {
+	line-height: min(var(--lh-snug) * 1em, 0.92em + 0.3rem);
+	text-wrap: balance;
+}
+
+.docs-article .docs-h > :is(h2, h3, h4) {
+	display: inline;
+	margin: 0;
+	font: inherit;
+	letter-spacing: inherit;
+}
+
+/* The `#` follows the heading on its line, so the after-heading gap skips it. */
+.docs-article .docs-h > .docs-anchor {
+	margin-top: 0;
+}
+
+.docs-article :is(h2, .docs-h--2) {
 	margin-top: var(--s-8);
 	font-size: clamp(1.5rem, 1.3rem + 0.8vw, 1.875rem);
 	letter-spacing: -0.028em;
-	font-weight: 740;
+	font-weight: var(--w-heading);
 }
 
-.docs-article h3 {
+.docs-article :is(h3, .docs-h--3) {
 	margin-top: var(--s-6);
 	font-size: 1.25rem;
 	letter-spacing: -0.018em;
-	font-weight: 700;
+	font-weight: var(--w-heading);
 }
 
-.docs-article h4 {
+.docs-article :is(h4, .docs-h--4) {
 	margin-top: var(--s-5);
 	font-size: 1.0625rem;
 	letter-spacing: -0.01em;
-	font-weight: 680;
+	font-weight: var(--w-strong);
 }
 
-.docs-article :is(h2, h3, h4) + * {
+.docs-article :is(h2, h3, h4, .docs-h) + * {
 	margin-top: var(--s-3);
 }
 
+/*
+ * Inline, not inline-block, and with no space before it in the markup: an
+ * inline-block opens a line break before it, which could leave the `#` alone
+ * on a line under a wrapped heading. The padding keeps the target 24px wide.
+ */
 .docs-anchor {
-	margin-left: 0.3em;
-	padding-inline: 0.15em;
+	display: inline;
+	margin-left: 0.1em;
+	padding-inline: 0.35em;
 	color: var(--text-muted);
-	font-weight: 500;
+	font-weight: var(--w-label);
 	text-decoration: none;
 	opacity: 0;
 	transition: opacity var(--dur-1) var(--ease-out);
@@ -307,7 +541,7 @@ html:not(.docs-js) .docs-search-open {
 	content: "#";
 }
 
-:is(h2, h3, h4):hover > .docs-anchor,
+:is(h2, h3, h4, .docs-h):hover > .docs-anchor,
 .docs-anchor:focus-visible {
 	opacity: 1;
 }
@@ -317,8 +551,14 @@ html:not(.docs-js) .docs-search-open {
 }
 
 @media (hover: none) {
+	/* 0.8 keeps the muted `#` at 4.5:1 beside an h3 on the light page. */
 	.docs-anchor {
-		opacity: 0.45;
+		opacity: 0.8;
+	}
+
+	/* The current page's filled pill presses like a pill: it never dims. */
+	.docs-nav a[aria-current="page"]:active {
+		opacity: 1;
 	}
 }
 
@@ -328,16 +568,19 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-article strong {
-	font-weight: 680;
+	font-weight: var(--w-strong);
 	color: var(--text);
 }
 
 .docs-article a:not(.docs-anchor) {
 	color: var(--accent);
 	text-decoration-color: color-mix(in oklab, var(--accent) 40%, transparent);
-	text-decoration-thickness: 1px;
+	/* The site's one underline weight: 0.08em, never heavier than 1.5 px. */
+	text-decoration-thickness: min(0.08em, 1.5px);
 	text-underline-offset: 0.2em;
-	transition: text-decoration-color var(--dur-1) var(--ease-out);
+	transition:
+		text-decoration-color var(--dur-1) var(--ease-out),
+		opacity var(--dur-1) var(--ease-out);
 }
 
 .docs-article a:not(.docs-anchor):hover {
@@ -380,13 +623,309 @@ html:not(.docs-js) .docs-search-open {
 	border-radius: var(--r-2);
 }
 
+/*
+ * A picture on its own line is framed like a code block, edge for edge. Its
+ * width and height come from the build, so the box is held before it loads.
+ * A product shot with a dark twin (`name-dark.webp` beside it) is built into
+ * a <picture>, so a dark page shows the dark shot, never a dimmed light one.
+ */
+.docs-article p > img:only-child,
+.docs-article p > picture:only-child > img {
+	width: 100%;
+	border: 1px solid var(--line);
+}
+
+/*
+ * On a phone the full product shot scales its text to about 6 px, so it
+ * reads as texture. Under 40rem it crops to its top-left 4:3 (the heading,
+ * the formatting line and the list), about 1.5 times larger. The ratio is
+ * CSS, so the box is still held before the image loads, in either theme.
+ * The shot's full-width code bar runs past the crop, so the right edge
+ * fades out, the way a code block that scrolls fades: it reads as more
+ * sheet beyond the screen, not as a cut.
+ */
+@media (max-width: 40rem) {
+	.docs-article picture:only-child > img[src*="/editor-panel"] {
+		aspect-ratio: 4 / 3;
+		object-fit: cover;
+		object-position: left top;
+		mask-image: linear-gradient(90deg, #000 78%, transparent);
+	}
+}
+
+/*
+ * Symbols the subset fonts don't have (arrows, comparisons, ›, ▸). The
+ * build wraps each in `.docs-glyph` (see enhance-html.ts); CSS paints the
+ * shape in the text colour over the real character, which stays in the
+ * page for copying, search and screen readers but is never seen, so no
+ * fallback font shows. Shapes are on a 16-unit em with the baseline at 12.8.
+ */
+:root {
+	--glyph-rarr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 8.3h10.5M9.4 4.7l3.6 3.6-3.6 3.6'/%3E%3C/svg%3E");
+	--glyph-larr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.5 8.3H3M6.6 4.7 3 8.3l3.6 3.6'/%3E%3C/svg%3E");
+	--glyph-harr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 8.3h11M5.6 5.2 2.5 8.3l3.1 3.1M10.4 5.2l3.1 3.1-3.1 3.1'/%3E%3C/svg%3E");
+	--glyph-uarr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.6V2.4M1.6 5.8 5 2.4l3.4 3.4'/%3E%3C/svg%3E");
+	--glyph-darr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.4v10.2M1.6 9.2 5 12.6l3.4-3.4'/%3E%3C/svg%3E");
+	--glyph-le: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3.6 2 7l7 3.4M2 12.6h7'/%3E%3C/svg%3E");
+	--glyph-ge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 3.6 9 7l-7 3.4M2 12.6h7'/%3E%3C/svg%3E");
+	--glyph-ne: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6.6h7M2 10h7M7.4 3.6 3.6 13'/%3E%3C/svg%3E");
+	--glyph-sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 3.6c-.4-.5-1-.7-1.6-.7-.9 0-1.5.5-1.5 1.2 0 1.6 3.3.9 3.3 2.6 0 .8-.7 1.3-1.7 1.3-.7 0-1.3-.3-1.7-.8M7 8.2V3l2.4 3.4L11.8 3v5.2'/%3E%3C/svg%3E");
+	--glyph-minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 8.3h7'/%3E%3C/svg%3E");
+	--glyph-tri: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='%23000'%3E%3Cpath d='M3 4.8l5 3.5-5 3.5z'/%3E%3C/svg%3E");
+	--glyph-rarr-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M.8 8.3h8.4M5.8 4.9l3.4 3.4-3.4 3.4'/%3E%3C/svg%3E");
+	--glyph-cmd: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.4 6.2h3.2v3.2H3.4zM3.4 6.2H1.9a1.5 1.5 0 1 1 1.5-1.5zM6.6 6.2V4.7a1.5 1.5 0 1 1 1.5 1.5zM6.6 9.4h1.5a1.5 1.5 0 1 1-1.5 1.5zM3.4 9.4v1.5a1.5 1.5 0 1 1-1.5-1.5z'/%3E%3C/svg%3E");
+	--glyph-shift: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linejoin='round'%3E%3Cpath d='M5 2.8l4.4 4.8H7v4.8H3V7.6H.6z'/%3E%3C/svg%3E");
+	--glyph-opt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M.6 3.6h2.8l3.2 8.8h2.8M6 3.6h3.4'/%3E%3C/svg%3E");
+	--glyph-ctrl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.4 7.4 5 3.4l3.6 4'/%3E%3C/svg%3E");
+	--glyph-rsaquo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.2l3 3.1-3 3.1'/%3E%3C/svg%3E");
+}
+
+.docs-glyph {
+	display: inline-block;
+	width: var(--glyph-width, 1em);
+	height: 1em;
+	/*
+	 * The hidden character's line box matches the 1em box, so nothing is
+	 * clipped at any text size (the mask is sized to the box, not the line).
+	 * Overflow stays hidden: it puts the box's baseline on its bottom edge,
+	 * which the vertical-align below counts from.
+	 */
+	line-height: 1;
+	overflow: hidden;
+	vertical-align: -0.2em;
+	white-space: nowrap;
+	-webkit-text-fill-color: transparent;
+	background: currentColor;
+	-webkit-mask: var(--glyph) center / 100% 100% no-repeat;
+	mask: var(--glyph) center / 100% 100% no-repeat;
+}
+
+/*
+ * High contrast forces backgrounds to Canvas; draw the shape in CanvasText,
+ * or LinkText inside a link, so it matches the words around it.
+ */
+@media (forced-colors: active) {
+	.docs-glyph {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+
+	a .docs-glyph {
+		background: LinkText;
+	}
+}
+
+.docs-glyph--rarr {
+	--glyph: var(--glyph-rarr);
+}
+
+.docs-glyph--larr {
+	--glyph: var(--glyph-larr);
+}
+
+.docs-glyph--harr {
+	--glyph: var(--glyph-harr);
+}
+
+.docs-glyph--uarr {
+	--glyph: var(--glyph-uarr);
+	--glyph-width: 0.625em;
+}
+
+.docs-glyph--darr {
+	--glyph: var(--glyph-darr);
+	--glyph-width: 0.625em;
+}
+
+.docs-glyph--le {
+	--glyph: var(--glyph-le);
+	--glyph-width: 0.6875em;
+}
+
+.docs-glyph--ge {
+	--glyph: var(--glyph-ge);
+	--glyph-width: 0.6875em;
+}
+
+.docs-glyph--ne {
+	--glyph: var(--glyph-ne);
+	--glyph-width: 0.6875em;
+}
+
+.docs-glyph--sm {
+	--glyph: var(--glyph-sm);
+	--glyph-width: 0.8125em;
+}
+
+.docs-glyph--minus {
+	--glyph: var(--glyph-minus);
+	--glyph-width: 0.6875em;
+}
+
+.docs-glyph--tri {
+	--glyph: var(--glyph-tri);
+	--glyph-width: 0.625em;
+}
+
+.docs-glyph--rsaquo {
+	--glyph: var(--glyph-rsaquo);
+	--glyph-width: 0.5em;
+}
+
+/* In a code block a drawn symbol takes one Geist Mono cell, so columns stay put. */
+.docs-glyph--cell {
+	--glyph-width: 0.6em;
+	-webkit-mask-size: contain;
+	mask-size: contain;
+}
+
+.docs-glyph--cell.docs-glyph--rarr {
+	--glyph: var(--glyph-rarr-cell);
+}
+
+.docs-glyph--cmd {
+	--glyph: var(--glyph-cmd);
+}
+
+.docs-glyph--shift {
+	--glyph: var(--glyph-shift);
+}
+
+.docs-glyph--opt {
+	--glyph: var(--glyph-opt);
+}
+
+.docs-glyph--ctrl {
+	--glyph: var(--glyph-ctrl);
+}
+
+/* Footnote numbers: Bricolage's own digits, raised, without opening the line. */
+.docs-article sup {
+	font-size: 0.7em;
+	line-height: 0;
+	vertical-align: 0.5em;
+	font-variant-numeric: tabular-nums;
+}
+
+/*
+ * A marker links to its note. Its own line box (line-height 1) plus padding
+ * gives a 24 px tall target, and the negative margin hands that space back,
+ * so the line keeps its spacing. The numeral sits tight against its word.
+ */
+:is(.docs-note-ref, .docs-note-back) {
+	/* Holds its hidden "note" label, so a ref in a scrolling table cannot widen the page. */
+	position: relative;
+	display: inline-block;
+	min-width: 1.5em;
+	padding: 0.45rem 0.15em 0.45rem 0.05em;
+	margin: -0.45rem -0.05em -0.45rem 0;
+	line-height: 1;
+	color: var(--accent);
+	font-weight: var(--w-strong);
+	text-align: start;
+	text-decoration: none;
+	border-radius: var(--r-1);
+}
+
+/* The tap target reaches 24px square around the digit, without moving a line or a word. */
+.docs-note-ref::after {
+	content: "";
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-start: 50%;
+	width: 1.5rem;
+	height: 1.5rem;
+	translate: -50% -50%;
+}
+
+/* A marker never starts a line apart from its word (enhance-html.ts). */
+.docs-nobr {
+	white-space: nowrap;
+}
+
+/* A note's number leads back to its first citation: "4↑". */
+.docs-note-back .docs-glyph {
+	margin-inline-start: 0.1em;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:is(.docs-note-ref, .docs-note-back):hover {
+		text-decoration: underline;
+	}
+}
+
+.docs-note-num {
+	position: relative;
+	color: var(--accent);
+	font-weight: var(--w-strong);
+}
+
+/*
+ * A note hangs its number in the margin, so its lines start flush with each
+ * other and the numbers read down one edge. Out of the flow, the number
+ * leaves the space after it at the start of the line, where it collapses.
+ */
+.docs-article p:has(> .docs-note-num:first-child) {
+	position: relative;
+	padding-inline-start: 1.75em;
+	/* Notes are subordinate to the prose they annotate: smaller and muted. */
+	font-size: var(--t-small);
+	line-height: 1.6;
+	color: var(--text-muted);
+}
+
+/* The first note in a run sits under a hairline, apart from the prose. */
+.docs-article :not(p:has(> .docs-note-num:first-child)) + p:has(> .docs-note-num:first-child) {
+	margin-top: var(--s-6);
+	padding-top: var(--s-4);
+	border-top: 1px solid var(--line);
+}
+
+.docs-article p:has(> .docs-note-num:first-child) + p:has(> .docs-note-num:first-child) {
+	margin-top: var(--s-3);
+}
+
+.docs-article p > .docs-note-num:first-child {
+	position: absolute;
+	inset-inline-start: 0;
+	/* Raised as an inline note number is: its top on the first line's cap height. */
+	line-height: 1.6;
+}
+
+/* Arriving at a note marks its number. */
+.docs-note-num:target {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+	border-radius: 0.2em;
+}
+
 /* Inline code */
 .docs-article :not(pre) > code {
-	padding: 0.1em 0.35em;
+	/* Tight enough that "(`canvist_crdt`)" doesn't read as spaced out. */
+	padding: 0.1em 0.25em;
 	border-radius: 0.3em;
 	background: color-mix(in oklab, var(--text) 7%, transparent);
-	font-size: 0.86em;
+	/* 14 px in body text, the size of block code. */
+	font-size: 0.8235em;
 	overflow-wrap: anywhere;
+}
+
+/*
+ * Parentheses hug inline code (see `tightenParens`): the code's padding and
+ * tint already set it apart, so "( canvist_crdt )" would read as spaced.
+ */
+.docs-article .docs-paren-open {
+	margin-inline-end: -0.12em;
+}
+
+.docs-article .docs-paren-close {
+	margin-inline-start: -0.12em;
+}
+
+/* An identifier in a table cell stays whole; the table scrolls instead. */
+.docs-article .docs-table code {
+	overflow-wrap: normal;
+	white-space: nowrap;
 }
 
 .docs-article a > code {
@@ -395,18 +934,64 @@ html:not(.docs-js) .docs-search-open {
 
 /* ---------- Code blocks ---------- */
 
+/*
+ * A code block is one bordered panel: a header row (language, then Copy and
+ * Run) over the code, split by a hairline, with even padding around the code.
+ */
 .docs-code {
+	--docs-code-pad: var(--s-5);
+	/* The corner pills' side padding; the header's end padding is worked out from it. */
+	--docs-pill-pad: var(--s-3);
 	position: relative;
-}
-
-.docs-article .astro-code {
-	padding: var(--s-4) var(--s-5);
 	border: 1px solid var(--line);
 	border-radius: var(--r-2);
 	background: var(--raised);
+}
+
+.docs-code__head {
+	display: flex;
+	align-items: center;
+	gap: var(--s-2);
+	/*
+	 * Tall enough for the buttons before they arrive, so adding them moves
+	 * nothing: 44 px with 6 px above and below a 32 px pill.
+	 */
+	min-height: max(2.75rem, calc(var(--docs-action) + 12px));
+	/*
+	 * The last pill's label ends as far from the panel's right edge as the
+	 * language label starts from its left edge (the code's own inset): the end
+	 * padding is that inset less the pill's padding and border.
+	 */
+	padding: 6px max(12px, calc(var(--docs-code-pad) - var(--docs-pill-pad) - 1px)) 6px var(--docs-code-pad);
+	border-bottom: 1px solid var(--line);
+}
+
+.docs-code__lang {
+	margin-right: auto;
+	color: var(--text-muted);
+	font-size: var(--t-micro);
+	font-weight: var(--w-label);
+}
+
+.docs-article .astro-code {
+	padding: var(--s-4) var(--docs-code-pad);
+	border-radius: 0 0 calc(var(--r-2) - 1px) calc(var(--r-2) - 1px);
+	/*
+	 * Scroll shadows: a soft edge appears on the side that has more code, and
+	 * the covers (attached to the content) hide it once the end is reached.
+	 */
+	--docs-code-bg: var(--raised);
+	--docs-code-shade: color-mix(in oklab, var(--text) 18%, transparent);
+	background:
+		linear-gradient(to right, var(--docs-code-bg) 30%, transparent) left / 2.5rem 100% no-repeat local,
+		linear-gradient(to left, var(--docs-code-bg) 30%, transparent) right / 2.5rem 100% no-repeat local,
+		radial-gradient(farthest-side at 0 50%, var(--docs-code-shade), transparent) left / 0.75rem 100% no-repeat scroll,
+		radial-gradient(farthest-side at 100% 50%, var(--docs-code-shade), transparent) right / 0.75rem 100% no-repeat scroll,
+		var(--docs-code-bg);
 	color: light-dark(var(--shiki-light), var(--shiki-dark));
-	font-size: 0.8125rem;
-	line-height: 1.7;
+	/* One code size across the site: docs blocks, inline code, the playground. */
+	font-size: 0.875rem;
+	line-height: 1.6;
 	tab-size: 2;
 	scrollbar-width: thin;
 	scrollbar-color: var(--line) transparent;
@@ -416,56 +1001,50 @@ html:not(.docs-js) .docs-search-open {
 	color: light-dark(var(--shiki-light), var(--shiki-dark));
 }
 
-/*
- * Both GitHub themes colour comments #6A737D, which is under 4.5:1 on the
- * dark code background. Lift comments in dark mode only.
- */
-.docs-article .astro-code span[style*="--shiki-dark:#6A737D"] {
-	color: light-dark(var(--shiki-light), #a1a9b3);
-}
-
 .docs-article .astro-code code {
 	font-size: inherit;
 }
 
+/*
+ * Box-drawing diagrams: the strokes of one row meet the next only when the
+ * lines are as tall as the glyphs. The build marks a block that draws boxes.
+ * Geist Mono advances 0.6em, so 8px / 0.6 puts every column on a whole pixel
+ * (8px). The box glyphs' vertical strokes run 1.31em tall (17.5px at this
+ * size), so 17px is the most open whole-pixel row that still joins them, and
+ * two-line labels inside a box get air. On a phone a diagram keeps this size
+ * and scrolls, its edge shadow saying so.
+ */
+.docs-article .docs-code--diagram .astro-code {
+	font-size: calc(0.5rem / 0.6);
+	line-height: 17px;
+}
+
 .docs-code__actions {
-	position: absolute;
-	z-index: 1;
-	top: var(--s-2);
-	right: var(--s-2);
 	display: flex;
 	gap: var(--s-1);
 }
 
+/* The header's padding holds the focus ring, so the panel never clips it. */
+.docs-code__actions :focus-visible {
+	outline-offset: 1px;
+}
+
 .docs-copy {
-	min-height: 2rem;
-	padding: 0 var(--s-3);
-	border: 1px solid var(--line);
+	min-height: var(--docs-action);
+	padding: 0 var(--docs-pill-pad, var(--s-3));
+	/* On the dark code bar a plain hairline disappears; the strong line keeps the pill a pill. */
+	border: 1px solid light-dark(var(--line), var(--line-strong));
 	border-radius: 999px;
 	background: var(--raised);
 	color: var(--text-muted);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
+	font-weight: var(--w-label);
 	cursor: pointer;
-	opacity: 0;
-	transition:
-		opacity var(--dur-1) var(--ease-out),
-		color var(--dur-1) var(--ease-out);
-}
-
-.docs-code:hover .docs-copy,
-.docs-copy:focus-visible {
-	opacity: 1;
+	transition: color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
 }
 
 .docs-copy:hover {
 	color: var(--accent);
-}
-
-@media (hover: none) {
-	.docs-copy {
-		opacity: 1;
-	}
 }
 
 /* ---------- Live samples: edit and run on the page ---------- */
@@ -474,14 +1053,14 @@ html:not(.docs-js) .docs-search-open {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s-1);
-	min-height: 2rem;
-	padding: 0 var(--s-3);
+	min-height: var(--docs-action);
+	padding: 0 var(--docs-pill-pad, var(--s-3));
 	border: 1px solid var(--accent);
 	border-radius: 999px;
 	background: var(--accent);
 	color: var(--accent-text);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
+	font-weight: var(--w-strong);
 	cursor: pointer;
 	transition: transform var(--dur-1) var(--ease-wet);
 }
@@ -494,8 +1073,11 @@ html:not(.docs-js) .docs-search-open {
 	border-left: 0.5em solid currentColor;
 }
 
-.docs-run:hover {
-	transform: translateY(-1px);
+/* A real pointer only: on touch the lift would stick after a tap. */
+@media (hover: hover) and (pointer: fine) {
+	.docs-run:hover {
+		transform: translateY(-1px);
+	}
 }
 
 .docs-run:disabled {
@@ -504,11 +1086,9 @@ html:not(.docs-js) .docs-search-open {
 	transform: none;
 }
 
+/* A live sample keeps its block's panel and header; the editor replaces the code. */
 .docs-live {
 	overflow: hidden;
-	border: 1px solid var(--line);
-	border-radius: var(--r-2);
-	background: var(--raised);
 }
 
 .docs-live__editor .cm-editor {
@@ -522,10 +1102,10 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-2);
 	padding: var(--s-2) var(--s-3);
 	border-top: 1px solid var(--line);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
 }
 
+/* The status is a readout (times, counts), so it alone is mono. */
 .docs-live__status {
 	display: flex;
 	flex: 1 1 14rem;
@@ -533,6 +1113,15 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-2);
 	margin: 0;
 	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: 0.75rem;
+	letter-spacing: 0;
+}
+
+.docs-live__hint {
+	margin: 0;
+	color: var(--text-muted);
+	line-height: 1.9;
 }
 
 .docs-live__status::before {
@@ -576,6 +1165,7 @@ html:not(.docs-js) .docs-search-open {
 	background: transparent;
 	color: var(--text-muted);
 	font: inherit;
+	font-weight: var(--w-label);
 	cursor: pointer;
 }
 
@@ -624,13 +1214,47 @@ html:not(.docs-js) .docs-search-open {
 	min-width: 8rem;
 	padding: 0.6rem 0.9rem;
 	border-bottom: 1px solid var(--line);
-	text-align: left;
+	/* `start`, not `left`, so a column's own alignment still applies. */
+	text-align: start;
 	vertical-align: top;
+}
+
+/* Figures line up digit over digit, and a cell doesn't end on one short word. */
+.docs-table td {
+	font-variant-numeric: tabular-nums;
+	text-wrap: pretty;
+}
+
+/* A column of measurements (set at build time) aligns on its units. */
+.docs-table .docs-num {
+	text-align: end;
+}
+
+/* A figure keeps its number, unit and comparison together. */
+.docs-table .docs-fig {
+	white-space: nowrap;
+}
+
+/*
+ * On a phone a table with long row names ("Apply one keystroke in a
+ * 100,000-block document") would squeeze them into six-line cells; that
+ * column keeps a readable width and the table scrolls instead, as code
+ * blocks do. Short keys ("Hobby") take a narrower column, leaving the
+ * values room.
+ */
+@media (max-width: 40rem) {
+	.docs-table :is(th, td):first-child {
+		min-width: 6rem;
+	}
+
+	.docs-table--long-key :is(th, td):first-child {
+		min-width: 12rem;
+	}
 }
 
 .docs-table th {
 	background: var(--surface);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	white-space: nowrap;
 }
 
@@ -656,6 +1280,7 @@ html:not(.docs-js) .docs-search-open {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s-2);
+	min-height: 1.5rem;
 	justify-self: start;
 	font-size: var(--t-small);
 	color: var(--text-muted);
@@ -683,7 +1308,8 @@ html:not(.docs-js) .docs-search-open {
 	text-decoration: none;
 	transition:
 		border-color var(--dur-1) var(--ease-out),
-		background-color var(--dur-1) var(--ease-out);
+		background-color var(--dur-1) var(--ease-out),
+		transform var(--dur-1) var(--ease-out);
 }
 
 .docs-pager__link:hover {
@@ -697,13 +1323,38 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-pager__dir {
-	font-family: var(--font-mono);
-	font-size: var(--t-micro);
+	display: inline-flex;
+	align-items: center;
+	gap: var(--s-1);
+	font-size: var(--t-small);
+	font-weight: var(--w-label);
 	color: var(--text-muted);
 }
 
+.docs-pager__link--next .docs-pager__dir {
+	justify-content: flex-end;
+}
+
+/* Drawn, not typed: neither face has arrows, and a fallback glyph sits low. */
+.docs-pager__arrow {
+	width: 0.75rem;
+	height: 0.75rem;
+	flex: none;
+	transition: transform var(--dur-1) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.docs-pager__link:hover .docs-pager__arrow {
+		transform: translateX(-2px);
+	}
+
+	.docs-pager__link--next:hover .docs-pager__arrow {
+		transform: translateX(2px);
+	}
+}
+
 .docs-pager__title {
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	line-height: 1.3;
 	color: var(--accent);
 }
@@ -713,11 +1364,10 @@ html:not(.docs-js) .docs-search-open {
 .docs-toc__title,
 .docs-toc-inline summary {
 	margin-bottom: var(--s-3);
-	font-family: var(--font-mono);
-	font-size: 0.75rem;
-	letter-spacing: 0.06em;
-	text-transform: uppercase;
-	color: var(--text-muted);
+	font-size: var(--t-small);
+	font-weight: var(--w-strong);
+	line-height: 1.35;
+	color: var(--text);
 }
 
 .docs-toc__list {
@@ -738,7 +1388,8 @@ html:not(.docs-js) .docs-search-open {
 	text-decoration: none;
 	transition:
 		color var(--dur-1) var(--ease-out),
-		border-color var(--dur-1) var(--ease-out);
+		border-color var(--dur-1) var(--ease-out),
+		opacity var(--dur-1) var(--ease-out);
 }
 
 .docs-toc__list [data-depth="3"] a {
@@ -752,7 +1403,35 @@ html:not(.docs-js) .docs-search-open {
 .docs-toc__list a[aria-current="true"] {
 	border-left-color: var(--accent);
 	color: var(--accent);
-	font-weight: 600;
+	font-weight: var(--w-strong);
+}
+
+/*
+ * The folded list sits inside the article, after the title and lede, so the
+ * article's prose rules for lists, items and links are undone for it here.
+ */
+.docs-article .docs-toc-inline :is(ul, li) {
+	margin: 0;
+	padding: 0;
+	color: inherit;
+}
+
+.docs-article .docs-toc-inline li::marker {
+	content: none;
+}
+
+.docs-article .docs-toc-inline .docs-toc__list a {
+	color: var(--text-muted);
+	text-decoration: none;
+}
+
+.docs-article .docs-toc-inline .docs-toc__list a:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+
+.docs-article .docs-toc-inline .docs-toc__list a[aria-current="true"] {
+	color: var(--accent);
 }
 
 .docs-toc-inline {
@@ -847,7 +1526,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-drawer__title {
-	font-weight: 700;
+	font-weight: var(--w-strong);
 	padding-left: var(--s-3);
 }
 
@@ -927,6 +1606,12 @@ html:not(.docs-js) .docs-search-open {
 	background: transparent;
 }
 
+.docs-search__close-word {
+	display: none;
+	font-size: var(--t-small);
+	font-weight: var(--w-label);
+}
+
 .docs-search__results {
 	overflow-y: auto;
 	overscroll-behavior: contain;
@@ -956,7 +1641,7 @@ html:not(.docs-js) .docs-search-open {
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0 var(--s-2);
-	font-weight: 650;
+	font-weight: var(--w-strong);
 	line-height: 1.3;
 }
 
@@ -965,14 +1650,22 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-search__hit-section {
-	font-weight: 450;
+	font-weight: var(--w-text);
 	font-size: var(--t-small);
 	color: var(--text-muted);
 }
 
 .docs-search__hit-section::before {
-	content: "›";
+	/* Drawn, like the article's symbols: the subset has no "›". */
+	content: "";
+	display: inline-block;
+	width: 0.5em;
+	height: 1em;
 	margin-right: var(--s-2);
+	vertical-align: -0.2em;
+	background: currentColor;
+	-webkit-mask: var(--glyph-rsaquo) center / 100% 100% no-repeat;
+	mask: var(--glyph-rsaquo) center / 100% 100% no-repeat;
 }
 
 .docs-search__hit-excerpt {
@@ -989,18 +1682,80 @@ html:not(.docs-js) .docs-search-open {
 	padding-inline: 0.1em;
 }
 
-.docs-search__status {
+/*
+ * High contrast: the selected hit is Highlight (global.css), so everything in
+ * it takes HighlightText; the drawn "›" needs a system colour to show at all.
+ */
+@media (forced-colors: active) {
+	.docs-search__hit-section::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+
+	.docs-search__hit[aria-selected="true"] *,
+	.docs-search__hit[aria-selected="true"] .docs-search__hit-title {
+		color: HighlightText;
+		background-color: transparent;
+	}
+
+	.docs-search__hit[aria-selected="true"] .docs-search__hit-section::before {
+		background: HighlightText;
+	}
+
+	.docs-search__hit[aria-selected="true"] mark {
+		outline: 1px solid HighlightText;
+	}
+
+	/* A matched word: the system's opaque Mark colours, not the 18% tint. */
+	.docs-search__hit:not([aria-selected="true"]) mark {
+		forced-color-adjust: none;
+		background-color: Mark;
+		color: MarkText;
+	}
+}
+
+.docs-search__foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: center;
+	column-gap: var(--s-3);
 	padding: var(--s-5);
 	font-size: var(--t-small);
 	color: var(--text-muted);
 	text-align: center;
+}
+
+.docs-search__status {
 	text-wrap: pretty;
 }
 
-.docs-search__results:not(:empty) + .docs-search__status {
+.docs-search__results:not(:empty) + .docs-search__foot {
 	padding-block: var(--s-2);
 	border-top: 1px solid var(--line);
 	font-size: var(--t-micro);
+}
+
+/* Past the first eight: the rest of the matches, on the status line. */
+.docs-search__more {
+	padding: var(--s-1) var(--s-2);
+	margin-block: calc(var(--s-1) * -1);
+	border: 0;
+	border-radius: var(--r-1);
+	background: none;
+	color: var(--accent);
+	font: inherit;
+	font-weight: var(--w-label);
+	cursor: pointer;
+	transition: background-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+}
+
+.docs-search__more:hover {
+	background: var(--docs-hover);
+}
+
+.docs-search__more[hidden] {
+	display: none;
 }
 
 .docs-search__keys {
@@ -1018,10 +1773,52 @@ html:not(.docs-js) .docs-search-open {
 	margin-left: 2px;
 }
 
+.docs-search__keys kbd svg {
+	display: inline-block;
+	vertical-align: -0.05em;
+}
+
 /* ---------- Breakpoints ---------- */
+
+/*
+ * Under a docs page the footer sits on the docs grid, not the marketing 5:7
+ * split: the brand over the sidebar and both link columns in the prose
+ * column, the first on its left edge, so they read as one group on the
+ * page's own lines.
+ */
+@media (min-width: 68.8rem) {
+	main:has(> .docs) + .site-footer .site-footer__inner {
+		grid-template-columns: var(--docs-side) minmax(0, 1fr) var(--docs-rail);
+		column-gap: clamp(1.5rem, 3.5vw, 4rem);
+	}
+
+	main:has(> .docs) + .site-footer .site-footer__brand {
+		grid-column: 1;
+	}
+
+	main:has(> .docs) + .site-footer .site-footer__links {
+		grid-column: 2;
+		justify-self: center;
+		width: min(100%, var(--docs-measure));
+	}
+}
 
 /* Below ~1100 px the rail folds into a collapsible list above the article. */
 @media (max-width: 68.75rem) {
+	.docs-shell {
+		grid-template-columns: var(--docs-side) minmax(0, 1fr);
+	}
+
+	.docs-toc {
+		display: none;
+	}
+
+	.docs-toc-inline {
+		display: block;
+	}
+}
+
+@container docs (width < 66rem) {
 	.docs-shell {
 		grid-template-columns: var(--docs-side) minmax(0, 1fr);
 	}
@@ -1066,6 +1863,13 @@ html:not(.docs-js) .docs-search-open {
 	}
 }
 
+/* On the narrowest phones the bar keeps "Menu" and search; the section name goes. */
+@media (max-width: 22rem) {
+	.docs-menu__section {
+		display: none;
+	}
+}
+
 @media (max-width: 30rem) {
 	.docs-search-open {
 		min-width: 0;
@@ -1086,7 +1890,13 @@ html:not(.docs-js) .docs-search-open {
 	}
 
 	.docs-article .astro-code {
-		padding-inline: var(--s-4);
+		border-radius: 0;
+	}
+
+	.docs-code {
+		--docs-code-pad: var(--s-4);
+		/* A tighter pill keeps its label on the 16 px inset without touching the screen edge. */
+		--docs-pill-pad: var(--s-2);
 		margin-inline: calc(var(--gutter) * -1);
 		border-inline: 0;
 		border-radius: 0;
@@ -1097,32 +1907,64 @@ html:not(.docs-js) .docs-search-open {
 		border-inline: 0;
 		border-radius: 0;
 	}
+
+	/* A picture bleeds like code and tables: edge to edge, square. */
+	.docs-article > :is(p:has(> :is(img, picture):only-child), figure) {
+		margin-inline: calc(var(--gutter) * -1);
+	}
+
+	.docs-article p > img:only-child,
+	.docs-article p > picture:only-child > img {
+		border-inline: 0;
+		border-radius: 0;
+	}
 }
 
-/* The book's readme shows a light and a dark lockup; show the one for the theme. */
-.docs-article .brand-title img {
+/*
+ * The book's title is the header's own lockup, drawn again from the same
+ * symbol: no extra request, and its ink follows the theme.
+ */
+.docs-article .brand-title__mark {
+	display: block;
 	width: min(100%, 18rem);
 	height: auto;
+	aspect-ratio: 240.1 / 64;
+	/* The lockup's "c" starts 2.1% into its box; pull it onto the prose edge. */
+	translate: -2.1% 0;
 }
 
-.docs-article .brand-dark {
-	display: none;
-}
+/* A finger needs 44 px: the corner buttons, nav and contents links grow on touch screens. */
+@media (pointer: coarse) {
+	.docs {
+		--docs-action: 2.75rem;
+	}
 
-@media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) .docs-article .brand-light {
+	.docs-menu,
+	.docs-search-open,
+	.docs-drawer__close,
+	.docs-search__close {
+		min-height: 2.75rem;
+	}
+
+	.docs-drawer__close {
+		width: 2.75rem;
+	}
+
+	/* No Esc key on a touch screen: the close button says what it does. */
+	.docs-search__close kbd {
 		display: none;
 	}
 
-	:root:not([data-theme="light"]) .docs-article .brand-dark {
-		display: block;
+	.docs-search__close-word {
+		display: inline;
 	}
-}
 
-:root[data-theme="dark"] .docs-article .brand-light {
-	display: none;
-}
-
-:root[data-theme="dark"] .docs-article .brand-dark {
-	display: block;
+	.docs-nav a,
+	.docs-nav__fold > summary,
+	.docs-toc-inline summary,
+	.docs-toc__list a {
+		display: flex;
+		align-items: center;
+		min-height: 2.75rem;
+	}
 }

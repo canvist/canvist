@@ -2,22 +2,12 @@
 
 In this guide you put canvist's design canvas on a web page with `@canvist/canvas`: shapes, frames, images, vector paths, and text frames edited with the real canvist text editor, with collaboration between tabs. It takes about five minutes.
 
-**Status: available.** `@canvist/canvas` renders with vello on WebGPU and falls back to a CPU rasteriser where WebGPU is missing. Its tests run in Chromium, on both renderers, on every change to the canvas. It ships to npm with the SDK once its package name is set up there; until then, build it from source.
+**Status: available.** `@canvist/canvas` renders with vello on WebGPU and falls back to a CPU rasteriser where WebGPU is missing. Its tests run in Chromium, on both renderers, on every change to the canvas.
 
 ## 1. Install
 
-After it's on npm:
-
 ```sh
 npm install @canvist/canvas
-```
-
-Until then, build it once and install the tarball. You need Node 22 or newer, Rust, and [wasm-pack](https://rustwasm.github.io/wasm-pack/):
-
-```sh
-git clone https://github.com/canvist/canvist
-cd canvist/packages/canvist-core && npm ci && npm run build
-cd ../canvist-canvas && npm ci && npm run build:wasm && npm pack
 ```
 
 ## 2. Mount a canvas

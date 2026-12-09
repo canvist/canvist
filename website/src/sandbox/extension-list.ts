@@ -30,7 +30,15 @@ export interface ExtensionList {
 
 export type ReadResult =
 	| { readonly ok: true; readonly list: ExtensionList }
-	| { readonly ok: false; readonly reason: string };
+	| {
+		readonly ok: false;
+		readonly reason: string;
+		/**
+		 * True when the code has no list to switch at all (no factory import,
+		 * or no `extensions: [...]`), as opposed to a list it can't follow.
+		 */
+		readonly unlisted?: boolean;
+	};
 
 /**
  * Where the factory and the extensions come from in the same import.
@@ -53,6 +61,7 @@ export function readExtensionList(code: string, catalog: Catalog): ReadResult {
 	if (factory === undefined) {
 		return {
 			ok: false,
+			unlisted: true,
 			reason:
 				"The switches edit code that imports createEngine from @canvist/headless or @canvist/collab, or createEditor from @canvist/web.",
 		};
@@ -64,6 +73,7 @@ export function readExtensionList(code: string, catalog: Catalog): ReadResult {
 	if (opening === null) {
 		return {
 			ok: false,
+			unlisted: true,
 			reason:
 				"Add an `extensions: [...]` list, or pass one to createEngine, to switch extensions.",
 		};

@@ -1,6 +1,6 @@
 # canvist Cloud Sync
 
-In this guide you connect clients to canvist Cloud Sync, so people can edit documents together without you running a sync server. Sync speaks the binary `canvist-sync` v1 protocol over single-document (`/v1/sync`) and multiplexed multi-document (`/v1/hocuspocus`) WebSockets.
+In this guide you connect clients to canvist Cloud Sync, so people can edit documents together without you running a sync server. Sync speaks the binary `canvist-sync` v1 protocol over single-document (`/v1/sync`) and multiplexed multi-document (`/v1/hocuspocus`) WebSockets. Clients need `canvist-sync` v1, which ships in the next release: the 0.2.2 packages on the registries speak `y-websocket` and can't join Sync yet, so [build them from `main`](../guides/collaboration.md#use-the-next-release-before-it-ships) for now ([which release has it](../guides/collaboration.md#which-release-has-native-sync)).
 
 ## 1. Mint a client token on your server
 
@@ -36,7 +36,7 @@ async function clientToken(userId: string): Promise<string> {
 
 The relay closes a token-backed connection with WebSocket code `1008` when its token expires, including a five-second clock-skew allowance. This also applies to connections paused by the free-plan document limit. A multiplexed socket carrying several documents closes when the earliest document token expires; reconnect all its documents with fresh tokens. Multiplexed clients can also refresh an open or paused document by sending a new `AuthToken` frame before expiry. Each refresh validates the token and replaces its scope, user, and expiry; the project and environment must still match that document's existing grant. API-key connections have no token expiry.
 
-## 2. Connect with `@canvist/web/collab` or `SyncSession`
+## 2. Connect a client
 
 In the browser, `@canvist/web/collab` connects a live editor directly to `/v1/sync`:
 
@@ -55,7 +55,7 @@ const connection = connect(editor, {
 await connection.whenSynced();
 ```
 
-In Rust, connect to either `/v1/sync/<doc>` with `Framing::Direct` or multiplex many documents over one `/v1/hocuspocus` socket with `Framing::Multiplexed { document, token }`:
+In Rust, a `SyncSession` connects to either `/v1/sync/<doc>` with `Framing::Direct`, or multiplexes many documents over one `/v1/hocuspocus` socket with `Framing::Multiplexed { document, token }`:
 
 ```rust,ignore
 use canvist::collab::{Binding, Framing, Presence, SyncSession};

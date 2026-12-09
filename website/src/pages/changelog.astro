@@ -1,7 +1,10 @@
 ---
+import { readFileSync } from "node:fs";
 import { getCollection } from "astro:content";
 import Base from "../layouts/Base.astro";
-import { compareVersionsDescending } from "../lib/changelog.ts";
+import { GITHUB_URL } from "../lib/brand.ts";
+import { compareVersionsDescending, latestEditorRelease, nowrapShortLinks } from "../lib/changelog.ts";
+import { repoPath } from "../lib/paths.ts";
 
 /**
  * What changed for people using canvist's website and Cloud, newest first.
@@ -10,42 +13,132 @@ import { compareVersionsDescending } from "../lib/changelog.ts";
  */
 const releases = (await getCollection("changelog")).sort((a, b) => compareVersionsDescending(a.data.version, b.data.version));
 
+/**
+ * The biggest editor news: the newest editor release's headlines, read from
+ * the repository's `changelog.md` at build time, so the page never falls
+ * behind a package release. The details stay in the GitHub release it links.
+ */
+const editor = latestEditorRelease(readFileSync(repoPath("changelog.md"), "utf8"));
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/**
+ * Backtick spans as code (a double-backtick span can hold a backtick:
+ * `` ` ``), and hyphenated compounds kept whole outside them, so
+ * "40,000-character" never leaves its number on one line and its noun on
+ * the next.
+ */
+const withCode = (text: string) =>
+	escapeHtml(text).replace(
+		/``\s?(.+?)\s?``|`([^`]+)`|([^\s`]+-[^\s`]+)/g,
+		(_, double, single, compound) => compound ? `<span class="nowrap">${compound}</span>` : `<code>${double ?? single}</code>`,
+	);
+
+/** Website and Cloud releases and the editor release, newest first. */
+type Item =
+	| { kind: "app"; date: string; release: (typeof releases)[number] }
+	| { kind: "editor"; date: string; release: NonNullable<typeof editor> };
+const items: Item[] = [
+	...releases.map((release) => ({ kind: "app" as const, date: release.data.date, release })),
+	...(editor ? [{ kind: "editor" as const, date: editor.date, release: editor }] : []),
+].sort((a, b) => b.date.localeCompare(a.date));
+
+/**
+ * What people can now do leads, then what changed, then fixes; monochange
+ * orders sections by its own priority, which puts "Changed" first.
+ */
+const SECTION_ORDER = ["New", "Plans and pricing", "Changed", "Fixed"];
+const sectionRank = (title: string) => {
+	const rank = SECTION_ORDER.indexOf(title);
+	return rank === -1 ? SECTION_ORDER.length : rank;
+};
+const ordered = <T extends { title: string }>(sections: readonly T[]) =>
+	[...sections].sort((a, b) => sectionRank(a.title) - sectionRank(b.title));
+
 const longDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z`));
+
+/** Each release takes the next chip after the intro (1, 2, 3, then again), so no two neighbours match. */
+const chipFor = (index: number) => String(1 + (index % 3));
+
+/** Where each published package installs from (docs/src/quick-start). */
+const REGISTRIES = "npm, crates.io, pub.dev, Maven Central and Swift Package Manager";
+
+/**
+ * What a release can't do yet that its notes don't say, keyed by version so
+ * the line leaves the page with the next release (docs/src/guides/collaboration.md).
+ */
+const RELEASE_CAVEATS: Record<string, string> = {
+	"0.2.2":
+		'Collaboration in 0.2.2 runs on Yjs; native sync and Cloud Sync need <a class="nowrap" href="/docs/guides/collaboration#which-release-has-native-sync">the next release</a>.',
+};
 ---
 
-<Base title="Changelog" description="What's new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, newest first.">
-	<div class="changelog">
-		<section class="changelog__intro" aria-labelledby="changelog-title">
-			<h1 id="changelog-title">What's new</h1>
-			<p>Changes you'll notice on the canvist website and in canvist Cloud, newest first. For changes to the editor and its packages, see each package's release notes on GitHub.</p>
+<Base preloadMono title="Changelog" description="What’s new in canvist: new features, fixes and pricing changes on the website and canvist Cloud, plus the biggest editor news, newest first.">
+	<div class="deck changelog">
+		<section class="chip changelog__intro split" data-chip="0" aria-labelledby="changelog-title">
+			<h1 id="changelog-title" class="page-title">What’s new</h1>
+			<p>
+				Changes you’ll notice on the canvist website and in canvist Cloud, newest first, plus the headlines of the latest editor release. Every package’s own notes are in its <a class="nowrap" href={`${GITHUB_URL}/releases`}>release notes on GitHub</a>.
+			</p>
 		</section>
 
 		{
-			releases.length === 0 ? (
+			items.length === 0 ? (
 				<section class="changelog__empty" aria-label="No releases yet">
 					<p class="changelog__empty-title">Nothing to report yet.</p>
 					<p>The first release notes appear here as soon as they ship.</p>
 				</section>
 			) : (
 				<ol class="releases">
-					{releases.map((release) => (
-						<li class="release" id={`v${release.data.version}`}>
+					{items.map((item, index) => item.kind === "editor" ? (
+						<li class="chip release split" data-chip={chipFor(index)} id={`editor-v${item.release.version}`}>
 							<header class="release__head">
 								<h2 class="release__version">
-									<a href={`#v${release.data.version}`}>{release.data.version}</a>
+									<a href={`#editor-v${item.release.version}`}>
+										<span class="release__product">Editor</span> {item.release.version}
+									</a>
 								</h2>
-								<time class="release__date" datetime={release.data.date}>{formatDate(release.data.date)}</time>
+								<time class="release__date" datetime={item.release.date}>{formatDate(item.release.date)}</time>
 							</header>
 							<div class="release__body">
-								{release.data.sections.map((section) => (
-									<section class="release__section" aria-label={`${section.title} in ${release.data.version}`}>
+								<p class="release__lede">
+									canvist {item.release.version} is on {REGISTRIES}. <a class="nowrap" href="/docs/quick-start" data-astro-prefetch>Pick your platform</a> to install it, or read <a class="nowrap" href={item.release.url}>the full release notes</a>.
+									{RELEASE_CAVEATS[item.release.version] && <Fragment set:html={` ${RELEASE_CAVEATS[item.release.version]}`} />}
+								</p>
+								{item.release.sections.map((section) => (
+									<section class="release__section">
+										<h3 class="release__section-title">{section.title}</h3>
+										<ul class="entries entries--headlines">
+											{section.entries.map((entry) => (
+												<li class="entry entry--headline">
+													<h4 class="entry__summary"><a href={entry.url} set:html={withCode(entry.title)} /></h4>
+													{entry.migration && <a class="status entry__migration" data-status="building" href={entry.migration}>Needs migration<span class="visually-hidden">: how to upgrade</span></a>}
+													{entry.summary && <p class="entry__details" set:html={withCode(entry.summary)} />}
+												</li>
+											))}
+										</ul>
+									</section>
+								))}
+							</div>
+						</li>
+					) : (
+						<li class="chip release split" data-chip={chipFor(index)} id={`v${item.release.data.version}`}>
+							<header class="release__head">
+								<h2 class="release__version">
+									<a href={`#v${item.release.data.version}`}>
+										<span class="release__product">Website and Cloud</span> {item.release.data.version}
+									</a>
+								</h2>
+								<time class="release__date" datetime={item.release.data.date}>{formatDate(item.release.data.date)}</time>
+							</header>
+							<div class="release__body">
+								{ordered(item.release.data.sections).map((section) => (
+									<section class="release__section">
 										<h3 class="release__section-title">{section.title}</h3>
 										<ul class="entries">
 											{section.entries.map((entry) => (
 												<li class="entry">
-													<p class="entry__summary">{entry.summary}</p>
-													<div class="entry__details" set:html={entry.html} />
+													<h4 class="entry__summary">{entry.summary}</h4>
+													<div class="entry__details" set:html={nowrapShortLinks(entry.html)} />
 												</li>
 											))}
 										</ul>
@@ -61,37 +154,34 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 </Base>
 
 <style>
-	.changelog {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
-	.changelog__intro,
-	.changelog__empty,
-	.release {
+	.changelog__empty {
 		border-radius: var(--r-chip);
 		padding: var(--chip-pad);
 	}
 
+	/*
+	 * The page head on the shared 5:7 split, top-aligned: its reason starts on
+	 * the line every release below starts on, so the two chips read as one
+	 * column. Stacked, the two sit closer.
+	 */
 	.changelog__intro {
-		display: grid;
-		gap: var(--s-4);
-		background: var(--chip-1);
-		color: var(--chip-ink);
-	}
-
-	.changelog__intro h1 {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		letter-spacing: -0.035em;
+		align-items: start;
+		row-gap: var(--s-4);
 	}
 
 	.changelog__intro p {
 		max-width: 52ch;
 		font-size: var(--t-3);
 		line-height: 1.42;
-		color: color-mix(in oklab, var(--chip-ink) 86%, var(--chip-1));
+		color: var(--chip-muted);
+	}
+
+	/* A link in muted copy takes the full text colour at 600 (DESIGN.md). */
+	.changelog__intro p a {
+		color: var(--chip-fg);
+		font-weight: var(--w-strong);
 	}
 
 	.changelog__empty {
@@ -103,7 +193,7 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 
 	.changelog__empty-title {
 		font-size: var(--t-3);
-		font-weight: 700;
+		font-weight: var(--w-heading);
 		color: var(--text);
 	}
 
@@ -115,18 +205,42 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 		list-style: none;
 	}
 
-	/* A release: its version on the left like a swatch label, its changes on the right. */
+	/*
+	 * A release on the shared 5:7 split: its version on the left like a swatch
+	 * label, its changes starting on the same line as every page's second column.
+	 */
 	.release {
-		display: grid;
-		grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-		gap: var(--s-5) var(--s-8);
-		background: var(--chip-0);
+		row-gap: var(--s-5);
 	}
 
 	.release__head {
 		display: grid;
 		align-content: start;
 		gap: var(--s-1);
+	}
+
+	/* Beside a long release, its version stays in view instead of leaving a bare column. */
+	@media (min-width: 64.0625rem) {
+		.release__head {
+			position: sticky;
+			top: var(--s-6);
+			align-self: start;
+		}
+	}
+
+	/*
+	 * The release title, "Website and Cloud 0.1.1" (monochange's `app` group
+	 * is the website and canvist Cloud), with the version as the headline.
+	 */
+	/* Its own leading: inside the h2 it would inherit the heading's line box in px. */
+	.release__product {
+		display: block;
+		margin-bottom: var(--s-1);
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
+		line-height: 1.3;
+		letter-spacing: 0;
+		color: var(--chip-muted);
 	}
 
 	.release__version {
@@ -145,31 +259,44 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	}
 
 	.release__date {
-		font-family: var(--font-mono);
-		font-size: var(--t-micro);
-		color: var(--text-muted);
+		font-size: var(--t-small);
+		font-weight: var(--w-label);
+		color: var(--chip-muted);
 	}
 
 	.release__body {
 		display: grid;
-		gap: var(--s-6);
+		gap: var(--s-7);
 		min-width: 0;
 	}
 
+	/* Each group opens under a hairline, so "Changed" and "New" read as dividers. */
 	.release__section {
 		display: grid;
-		gap: var(--s-3);
+		gap: var(--s-4);
+		padding-top: var(--s-4);
+		border-top: 1px solid color-mix(in oklab, var(--chip-fg) 24%, transparent);
 	}
 
+	/* A release with no lede opens on its first group's title, not a hairline at the chip's top. */
+	.release__body > .release__section:first-child {
+		padding-top: 0;
+		border-top: 0;
+	}
+
+	/* Set small, like a label, but a real h3: "New", "Changed" and "Fixed" are in the outline. */
 	.release__section-title {
+		line-height: 1.3;
 		font-size: var(--t-small);
-		font-weight: 700;
-		color: var(--accent);
+		font-weight: var(--w-strong);
+		letter-spacing: 0.01em;
+		color: var(--chip-fg);
 	}
 
+	/* More than a body line between entries, so each reads as its own block. */
 	.entries {
 		display: grid;
-		gap: var(--s-4);
+		gap: var(--s-6);
 		padding: 0;
 		margin: 0;
 		list-style: none;
@@ -177,18 +304,89 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 
 	.entry {
 		display: grid;
-		gap: var(--s-1);
-		max-width: 68ch;
+		gap: var(--s-2);
+		max-width: 54ch;
 	}
 
+	/* The global heading leading and tracking (DESIGN.md: components don't set their own). */
 	.entry__summary {
 		font-size: var(--t-3);
-		font-weight: 680;
-		line-height: 1.3;
+		font-weight: var(--w-heading);
 	}
 
 	.entry__details {
-		color: var(--text-muted);
+		color: var(--chip-muted);
+	}
+
+	/* Editor entries carry one sentence, so they sit a step tighter than website entries. */
+	.entries--headlines {
+		gap: var(--s-5);
+	}
+
+	/*
+	 * An editor entry has the website entry's shape (an h4 title, then one
+	 * muted sentence), so the page has one kind of entry and both releases'
+	 * titles look alike. Its title links to the full notes: like the release
+	 * version, it shows its underline on hover and focus only.
+	 */
+	.entry--headline {
+		justify-items: start;
+	}
+
+	/* Balanced, so a 24px title never leaves two words on its last line. */
+	.entries--headlines .entry__summary {
+		text-wrap: balance;
+	}
+
+	.entries--headlines .entry__summary a {
+		color: inherit;
+		text-decoration-line: underline;
+		text-decoration-thickness: min(0.08em, 1.5px);
+		text-underline-offset: 0.18em;
+		text-decoration-color: transparent;
+		/* Opacity too, so the touch dim (global.css) eases instead of snapping. */
+		transition:
+			text-decoration-color var(--dur-1) var(--ease-out),
+			opacity var(--dur-1) var(--ease-out);
+	}
+
+	.entries--headlines .entry__summary a:hover,
+	.entries--headlines .entry__summary a:focus-visible {
+		text-decoration-color: currentColor;
+	}
+
+	.entry__details :global(code) {
+		font-size: 0.9em;
+	}
+
+	/* The tag links to the release's "Migrating" steps. */
+	.entry__migration {
+		min-height: 1.5rem;
+		color: var(--chip-fg);
+		text-decoration: none;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.entry__migration:hover {
+			background: color-mix(in oklab, var(--chip-fg) 10%, transparent);
+		}
+	}
+
+	/* Mono at strong sits with the 750 sans around it; label weight read as a lighter word. */
+	.entry__summary :global(code) {
+		font-size: 0.84em;
+		font-weight: var(--w-strong);
+	}
+
+	.release__lede {
+		max-width: 54ch;
+		font-size: var(--t-3);
+		line-height: 1.4;
+	}
+
+	/* Global: the release caveat is set as HTML, so a scoped rule never reached its link. */
+	.release__lede :global(a) {
+		font-weight: var(--w-strong);
 	}
 
 	.entry__details :global(p + p) {
@@ -196,12 +394,8 @@ const formatDate = (date: string) => longDate.format(new Date(`${date}T00:00:00Z
 	}
 
 	.entry__details :global(a) {
-		color: var(--accent);
+		color: var(--chip-fg);
+		font-weight: var(--w-strong);
 	}
 
-	@media (max-width: 48rem) {
-		.release {
-			grid-template-columns: minmax(0, 1fr);
-		}
-	}
 </style>

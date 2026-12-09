@@ -27,7 +27,8 @@ const { prev, next, editUrl } = Astro.props;
 				{prev && (
 					<a class="docs-pager__link" href={prev.route} rel="prev" data-astro-prefetch>
 						<span class="docs-pager__dir">
-							<span aria-hidden="true">←</span> Previous
+							<svg class="docs-pager__arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+							Previous
 						</span>
 						<span class="docs-pager__title">{prev.title}</span>
 					</a>
@@ -35,7 +36,8 @@ const { prev, next, editUrl } = Astro.props;
 				{next && (
 					<a class="docs-pager__link docs-pager__link--next" href={next.route} rel="next" data-astro-prefetch>
 						<span class="docs-pager__dir">
-							Next <span aria-hidden="true">→</span>
+							Next
+							<svg class="docs-pager__arrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
 						</span>
 						<span class="docs-pager__title">{next.title}</span>
 					</a>

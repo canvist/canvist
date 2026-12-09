@@ -10,7 +10,7 @@ In this guide you add a canvist editor to a Vue app with `@canvist/vue`, and bui
 npm install @canvist/vue @canvist/web
 ```
 
-With Vite, exclude canvist from dependency pre-bundling, as [the web quick start](./web.md#3-set-up-your-bundler) shows.
+With Vite, exclude canvist from dependency pre-bundling, as [the web quick start](./web.md#2-set-up-your-bundler) shows.
 
 ## 2. Add an editor and a toolbar
 
@@ -65,7 +65,7 @@ To hydrate server-rendered HTML, pass it as `html`. The editor reads the documen
 
 ## 4. Add a bubble menu
 
-`BubbleMenu` keeps its slot over selected text, and `FloatingMenu` beside the caret on an empty line. Both take the editor and the options of [`@canvist/web/menus`](./web.md#6-menus-that-follow-the-selection):
+`BubbleMenu` keeps its slot over selected text, and `FloatingMenu` beside the caret on an empty line. Both take the editor and the options of [`@canvist/web/menus`](./web.md#7-menus-that-follow-the-selection):
 
 ```vue
 <script setup lang="ts">
@@ -82,4 +82,45 @@ const { element, editor } = useCanvistEditor({ placeholder: "Write…" });
 </template>
 ```
 
+## 5. Save and load
+
+`editor.export` gives the document in any format, and the `content` option or `editor.setContent` loads it back. ProseMirror JSON keeps everything. `editor.subscribe` also calls back when only the selection or focus changes, so compare before you save:
+
+```vue
+<script setup lang="ts">
+import { watch } from "vue";
+import { useCanvistEditor } from "@canvist/vue";
+
+const saved = localStorage.getItem("notes");
+const { element, editor } = useCanvistEditor({
+	content: saved === null
+		? { format: "markdown", input: "# Notes" }
+		: { format: "json", input: saved },
+	label: "Notes",
+});
+
+watch(editor, (current, _previous, onCleanup) => {
+	if (current === null) return;
+	let last = current.export("json");
+	onCleanup(current.subscribe(() => {
+		const json = current.export("json");
+		if (json !== last) {
+			last = json;
+			localStorage.setItem("notes", json);
+		}
+	}));
+});
+</script>
+
+<template>
+	<div ref="element" style="max-width: 640px" />
+</template>
+```
+
 `examples/web/src/App.vue` in the repository is a complete app.
+
+## Next steps
+
+- [Import and export](../guides/import-export.md) covers each format and what it keeps.
+- [Build your own editor](../extensions/build-your-own-editor.md): pick extensions and write your own.
+- [Browser API reference](../reference/web-api.md) lists every method of `Editor`.

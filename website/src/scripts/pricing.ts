@@ -1,4 +1,9 @@
-import { type Billing, estimate, plans } from "../data/plans.ts";
+import {
+	type Billing,
+	estimate,
+	plans,
+	SMALL_TEAM_DISCOUNT,
+} from "../data/plans.ts";
 
 /** The slider is logarithmic: position 0 is zero, 1000 is one million MADs. */
 const SLIDER_MAX = 1000;
@@ -12,6 +17,26 @@ export function sliderToMads(position: number): number {
 	return Math.round(raw / magnitude) * magnitude;
 }
 
+/**
+ * The nearest slider position after `position`, in `direction` (1 or -1),
+ * whose rounded count differs from the count at `position`. `undefined` at
+ * either end.
+ */
+export function nextDistinctPosition(
+	position: number,
+	direction: 1 | -1,
+): number | undefined {
+	const current = sliderToMads(position);
+	for (
+		let next = position + direction;
+		next >= 0 && next <= SLIDER_MAX;
+		next += direction
+	) {
+		if (sliderToMads(next) !== current) return next;
+	}
+	return undefined;
+}
+
 export function madsToSlider(mads: number): number {
 	if (mads <= 1) return 0;
 	return Math.min(
@@ -20,13 +45,33 @@ export function madsToSlider(mads: number): number {
 	);
 }
 
-const usd = new Intl.NumberFormat("en-US", {
+const whole = new Intl.NumberFormat("en-US", {
 	style: "currency",
 	currency: "USD",
-	maximumFractionDigits: 2,
-	minimumFractionDigits: 0,
+	maximumFractionDigits: 0,
 });
+const cents = new Intl.NumberFormat("en-US", {
+	style: "currency",
+	currency: "USD",
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+});
+
+/** Whole dollars as "$29"; anything with cents always shows two places, "$300.50". */
+export function money(value: number): string {
+	return Number.isInteger(value) ? whole.format(value) : cents.format(value);
+}
 const count = new Intl.NumberFormat("en-US");
+
+/** The most the number field accepts; past this an estimate means nothing. */
+const MADS_LIMIT = 10_000_000;
+
+/** Reads "25,000", "25000" or "25 000" as 25000; anything without digits is `undefined`. */
+export function parseMads(text: string): number | undefined {
+	const digits = text.replace(/[^0-9]/g, "");
+	if (digits === "") return undefined;
+	return Math.min(MADS_LIMIT, Number(digits));
+}
 
 export function mountPricing(scope: ParentNode): void {
 	const range = scope.querySelector<HTMLInputElement>("[data-mads-range]");
@@ -36,6 +81,10 @@ export function mountPricing(scope: ParentNode): void {
 	const planOut = scope.querySelector<HTMLElement>("[data-calc-plan]");
 	const totalOut = scope.querySelector<HTMLElement>("[data-calc-total]");
 	const detailOut = scope.querySelector<HTMLElement>("[data-calc-detail]");
+	const cta = scope.querySelector<HTMLAnchorElement>("[data-calc-cta]");
+	const ctaLabel = scope.querySelector<HTMLElement>("[data-calc-cta-label]");
+	const ctaGithub = scope.querySelector<SVGElement>("[data-calc-cta-github]");
+	const announcer = scope.querySelector<HTMLElement>("[data-calc-announce]");
 	const billingButtons = [
 		...scope.querySelectorAll<HTMLButtonElement>("[data-billing-option]"),
 	];
@@ -46,34 +95,123 @@ export function mountPricing(scope: ParentNode): void {
 	}
 
 	let billing: Billing = "monthly";
-	let mads = Number(number.value);
+	let mads = parseMads(number.value) ?? 0;
 
-	function render(): void {
+	/**
+	 * The result updates on every slider step, but screen readers hear it only
+	 * once the value settles, so dragging never queues a stream of prices.
+	 */
+	let announceTimer: ReturnType<typeof setTimeout> | undefined;
+	function announce(): void {
+		clearTimeout(announceTimer);
+		announceTimer = setTimeout(() => {
+			if (!announcer || !planOut || !totalOut || !detailOut) return;
+			announcer.textContent = [planOut, totalOut, detailOut]
+				.map((element) => element.textContent?.trim())
+				.filter(Boolean)
+				.join(", ");
+		}, 400);
+	}
+
+	/** The slider is logarithmic, so it announces documents, not its position. */
+	function describeRange(): void {
+		if (!range) return;
+		range.setAttribute("aria-valuetext", `${count.format(mads)} documents`);
+		// WebKit has no filled-track part, so the track paints up to this point.
+		const min = Number(range.min) || 0;
+		const max = Number(range.max) || 1;
+		const share = (Number(range.value) - min) / (max - min);
+		range.style.setProperty("--range-fill", `${(share * 100).toFixed(2)}%`);
+	}
+
+	/** The calculator's next step is the picked plan card's own button. */
+	function syncCta(planId: string): void {
+		const source = scope.querySelector<HTMLAnchorElement>(
+			`[data-plan="${planId}"] .plan__cta`,
+		);
+		if (!cta || !ctaLabel || !source) return;
+		cta.href = source.href;
+		cta.setAttribute("aria-label", source.getAttribute("aria-label") ?? "");
+		const onGithub = source.querySelector("svg") !== null;
+		const name = source.closest("[data-plan]")?.querySelector(".plan__name")
+			?.textContent?.trim();
+		const label = source.textContent?.trim() ?? "";
+		// "Early access" alone is vague away from its card, so name the plan.
+		ctaLabel.textContent = onGithub && name ? `${label} to ${name}` : label;
+		ctaGithub?.toggleAttribute("hidden", !onGithub);
+	}
+
+	function render(speak = true): void {
 		if (!planOut || !totalOut || !detailOut || !osi || !small) return;
+		if (speak) announce();
 		const discounts = { openSource: osi.checked, smallTeam: small.checked };
 		const result = estimate(mads, billing, discounts);
+		syncCta(
+			result.contract || !result.best ? "enterprise" : result.best.plan.id,
+		);
 
 		if (result.contract || !result.best) {
 			planOut.textContent = "Enterprise";
-			totalOut.textContent = "Let's talk";
+			totalOut.textContent = "Let’s talk";
 			detailOut.textContent = `At ${
 				count.format(mads)
 			} MADs a contract with custom limits costs less than self-serve overage.`;
 		} else {
 			const { best } = result;
 			planOut.textContent = best.plan.name;
-			totalOut.textContent = usd.format(best.total);
-			const parts = [
-				`per month, ${
-					billing === "annual" ? "billed annually" : "billed monthly"
-				}`,
-			];
-			if (best.overage > 0) {
-				parts.push(`includes ${usd.format(best.overage)} of overage`);
+			// Nothing to pay has no billing period: it is simply free.
+			const free = best.total === 0;
+			totalOut.textContent = free ? "Free" : money(best.total);
+			// An annual plan bills its base fee yearly and its overage every
+			// month (docs/src/cloud/billing.md), so say which part is which.
+			// One coupon per subscription: the small-team half never stacks
+			// on the open-source waiver.
+			const factor = discounts.smallTeam && !best.waived
+				? 1 - SMALL_TEAM_DISCOUNT
+				: 1;
+			const parts: string[] = [];
+			if (free) {
+				// Nothing to add: the total already says "Free".
+			} else if (billing === "annual" && best.overage > 0) {
+				const base = best.base * factor;
+				const overage = money(best.overage * factor);
+				parts.push(
+					base > 0
+						? `per month: ${money(base)}/mo (${
+							money(base * 12)
+						} billed yearly) + ${overage} overage billed monthly`
+						: `per month: ${overage} overage, billed monthly`,
+				);
+			} else if (billing === "annual") {
+				// Say the yearly charge itself, so "$24" never reads as $24 a year.
+				parts.push(
+					`per month: ${money(best.base * factor * 12)} billed yearly`,
+				);
+				if (best.overage > 0) {
+					parts.push(`includes ${money(best.overage * factor)} of overage`);
+				}
+			} else {
+				parts.push("per month, billed monthly");
+				if (best.overage > 0) {
+					parts.push(`includes ${money(best.overage * factor)} of overage`);
+				}
 			}
-			if (discounts.smallTeam) parts.push("50% off for the first year");
-			if (discounts.openSource && best.plan.id === "builder") {
-				parts.push("Builder is free for open source");
+			if (free && best.plan.id === "hobby") {
+				parts.push(
+					`up to ${count.format(best.plan.includedMads ?? 0)} MADs, no card`,
+				);
+			}
+			if (best.waived) {
+				parts.push(
+					best.overage > 0
+						? "Builder is free for open source, usage included"
+						: "Builder is free for open source",
+				);
+				if (discounts.smallTeam) {
+					parts.push("the open-source waiver applies instead of 50% off");
+				}
+			} else if (discounts.smallTeam && !free) {
+				parts.push("50% off for the first year");
 			}
 			detailOut.textContent = parts.join(" · ");
 		}
@@ -95,11 +233,18 @@ export function mountPricing(scope: ParentNode): void {
 				"--fill",
 				quote ? String(Math.max(0.015, quote.total / max)) : "0",
 			);
-			value.textContent = quote
-				? usd.format(quote.total)
-				: plan.id === "enterprise"
-				? "custom"
-				: `over ${count.format(plan.includedMads ?? 0)}`;
+			if (quote || plan.id === "enterprise") {
+				value.textContent = quote ? money(quote.total) : "custom";
+			} else {
+				// Heard out of the bar's context, "over 1,000" needs its unit.
+				const context = document.createElement("span");
+				context.className = "visually-hidden";
+				context.textContent = " monthly active documents, past this plan’s cap";
+				value.replaceChildren(
+					`over ${count.format(plan.includedMads ?? 0)}`,
+					context,
+				);
+			}
 			row.toggleAttribute(
 				"data-best",
 				!result.contract && result.best?.plan.id === plan.id,
@@ -134,26 +279,60 @@ export function mountPricing(scope: ParentNode): void {
 					? amount.dataset["priceAnnual"]
 					: amount.dataset["priceMonthly"],
 			);
-			amount.textContent = usd.format(value);
+			amount.textContent = money(value);
+		}
+		// The yearly total under each card: its line is always reserved, so
+		// switching never moves the cards.
+		for (
+			const yearly of scope.querySelectorAll<HTMLElement>("[data-plan-yearly]")
+		) {
+			const text = next === "annual"
+				? yearly.dataset["annualText"]
+				: yearly.dataset["monthlyText"];
+			if (text !== undefined) yearly.textContent = text;
 		}
 		render();
 	}
 
 	range.value = String(madsToSlider(mads));
+	describeRange();
+	// The slider has 1,000 steps but rounds to two significant figures, so
+	// neighbouring steps can name the same count. An arrow key moves to the
+	// next step that names a different one, so every press says something new.
+	range.addEventListener("keydown", (event) => {
+		const direction = event.key === "ArrowRight" || event.key === "ArrowUp"
+			? 1
+			: event.key === "ArrowLeft" || event.key === "ArrowDown"
+			? -1
+			: 0;
+		if (direction === 0) return;
+		const next = nextDistinctPosition(Number(range.value), direction);
+		if (next === undefined) return;
+		event.preventDefault();
+		range.value = String(next);
+		range.dispatchEvent(new Event("input", { bubbles: true }));
+	});
 	range.addEventListener("input", () => {
 		mads = sliderToMads(Number(range.value));
-		number.value = String(mads);
+		number.value = count.format(mads);
+		describeRange();
 		render();
 	});
+	// Typing leaves the field alone (reformatting would move the caret); the
+	// digits are grouped once the visitor leaves it.
 	number.addEventListener("input", () => {
-		const value = Math.max(0, Math.floor(Number(number.value)));
-		if (!Number.isFinite(value)) return;
+		const value = parseMads(number.value);
+		if (value === undefined) return;
 		mads = value;
 		range.value = String(madsToSlider(mads));
+		describeRange();
 		render();
 	});
-	osi.addEventListener("change", render);
-	small.addEventListener("change", render);
+	number.addEventListener("change", () => {
+		number.value = count.format(mads);
+	});
+	osi.addEventListener("change", () => render());
+	small.addEventListener("change", () => render());
 	for (const button of billingButtons) {
 		button.addEventListener(
 			"click",
@@ -171,5 +350,6 @@ export function mountPricing(scope: ParentNode): void {
 				?.focus();
 		});
 	}
-	render();
+	// The first render fills in the page; it isn't news.
+	render(false);
 }

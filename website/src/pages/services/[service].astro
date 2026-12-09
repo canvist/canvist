@@ -1,9 +1,12 @@
 ---
 import type { GetStaticPaths } from "astro";
+import { Code } from "astro:components";
+import { plans } from "../../data/plans.ts";
 import { type Service, services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
 import { GITHUB_URL } from "../../lib/brand.ts";
 import { cloudDocsFor } from "../../lib/cloud-docs.ts";
+import { canvistDark, canvistLight } from "../../lib/code-theme.ts";
 
 export const getStaticPaths = (() =>
 	services.map((service) => ({ params: { service: service.id }, props: { service } }))) satisfies GetStaticPaths;
@@ -16,54 +19,148 @@ const { service } = Astro.props;
 const docs = cloudDocsFor(service.id);
 const others = services.filter((entry) => entry.id !== service.id);
 const index = services.indexOf(service);
+/** Live services are set up by hand during early access, from an issue already titled (docs/src/cloud/readme.md). */
+const earlyAccess = service.status === "building"
+	? `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${service.name}`)}`
+	: undefined;
+/** A service that comes next asks for interest the same way, so the first button always opens an issue. */
+const interest = service.status === "next"
+	? `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Interest: ${service.name}`)}`
+	: undefined;
+/** A provisional sample has no Copy pill: its API doesn't exist yet. */
+const provisional = /provisional/i.test(service.example.label);
+const language = { ts: "TypeScript", bash: "Shell" }[service.example.lang];
+
+/** One line of price under the actions, from the plan data, so it never drifts from /pricing. */
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 3 });
+const count = new Intl.NumberFormat("en-US");
+const plan = (id: string) => plans.find((entry) => entry.id === id);
+const [hobby, builder, scale] = [plan("hobby"), plan("builder"), plan("scale")];
+const priceLine: Record<string, string | undefined> = {
+	sync: hobby?.includedMads && builder?.monthly
+		? `Free up to ${count.format(hobby.includedMads)} monthly active documents, then Builder at ${usd.format(builder.monthly)}\u00a0a\u00a0month.`
+		: undefined,
+	convert: builder?.conversionEach && scale?.conversionEach
+		? `${usd.format(builder.conversionEach)} a conversion on Builder, ${usd.format(scale.conversionEach)} on Scale.`
+		: undefined,
+};
+const price = service.status === "next" ? undefined : priceLine[service.id];
+
+/** The GitHub mark (as in the site header): the button says where it goes. */
+const githubMark =
+	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
 ---
 
 <Base title={`canvist ${service.name}`} description={`canvist ${service.name}: ${service.summary}`} preloadMono>
-	<div class="service" style={`--sw: var(--chip-${index + 1});`}>
-		<section class="service__hero" aria-labelledby="service-title">
-			<p class="service__crumb code-label"><a href="/services">Services</a> / {service.name}</p>
-			<div class="service__title-row">
-				<h1 id="service-title" class="service__title">{service.name}</h1>
-				<span class="status" data-status={service.status === "next" ? "planned" : "building"}>{service.statusText}</span>
+	<div class="deck service">
+		<section class="chip service__hero split" data-chip={index + 1} aria-labelledby="service-title">
+			<header class="service__head">
+				<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
+				<h1 id="service-title" class="page-title service__title">{service.name}</h1>
+				{/* After the name in reading order; drawn beside the breadcrumb. */}
+				<span class="status service__status" data-status={service.status === "next" ? "planned" : "building"}>
+					<span class="visually-hidden">Status:</span>
+					{service.statusText}
+				</span>
+			</header>
+			<div class="service__lead">
+				<p class="service__tagline">{service.tagline}</p>
+				<p class="service__summary">{service.summary}</p>
+				<div class="service__actions">
+					{
+						earlyAccess && (
+							<a class="btn" href={earlyAccess} data-capture={`service: ${service.id} early access`}>
+								Ask for early access<span class="visually-hidden"> to {service.name} on GitHub</span>
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+									<path fill="currentColor" d={githubMark} />
+								</svg>
+							</a>
+						)
+					}
+					{
+						interest && (
+							<a class="btn" href={interest} data-capture={`service: ${service.id} interest`}>
+								Tell us you need it<span class="visually-hidden"> on GitHub</span>
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+									<path fill="currentColor" d={githubMark} />
+								</svg>
+							</a>
+						)
+					}
+					<a class:list={["btn", { "btn--ghost": earlyAccess || interest }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "See where it stands"}</a>
+					{!price && <a class="service__pricing" href="/services/sync" data-astro-prefetch>Use Sync today</a>}
+				</div>
+				{price && <p class="service__price">{price} <a href="/pricing" data-astro-prefetch>See preview pricing</a></p>}
+				{!docs.published && <p class="service__note">{service.name}’s own docs come when it ships.</p>}
 			</div>
-			<p class="service__tagline">{service.tagline}</p>
-			<p class="service__summary">{service.summary}</p>
-			<div class="service__actions">
-				<a class="btn" href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "Follow the roadmap"}</a>
-				<a class="btn btn--ghost" href="/pricing" data-astro-prefetch>Preview pricing</a>
+
+			<div class="service__sample">
+				<figure class="service__example">
+					<figcaption>
+						<span class="service__lang" aria-hidden="true">{language}</span>
+						<span class="service__caption">{service.example.label}</span>
+					</figcaption>
+					{/* Outside the caption, so the figure's name stays the sample's label; shown once the clipboard is reachable. */}
+					{
+						!provisional && (
+							<span class="service__tools">
+								<button type="button" class="service__copy" data-service-copy hidden>
+									<span data-word>Copy</span><span class="visually-hidden"> {language} code</span>
+								</button>
+								<span class="visually-hidden" role="status" data-copy-status></span>
+							</span>
+						)
+					}
+					<Code
+						code={service.example.code}
+						lang={service.example.lang}
+						themes={{ light: canvistLight, dark: canvistDark }}
+						defaultColor={false}
+					/>
+				</figure>
+				{service.example.note && <p class="service__sample-note" set:html={service.example.note} />}
 			</div>
-			{!docs.published && <p class="service__note code-label">The canvist Cloud docs are being written alongside the service.</p>}
 		</section>
 
-		<section class="service__body" aria-label={`What ${service.name} does`}>
-			<div class="service__does">
-				<h2 class="service__h2">What it does</h2>
-				<ul>
-					{service.does.map((line) => <li>{line}</li>)}
-				</ul>
-			</div>
-			<figure class="service__example">
-				<figcaption class="code-label">{service.example.label}</figcaption>
-				<pre tabindex="0"><code>{service.example.code}</code></pre>
-			</figure>
+		<section class="beat service__body split" aria-labelledby="does-title">
+			<h2 id="does-title" class="service__h2">What it does</h2>
+			<ul class="service__does">
+				{service.does.map((line) => <li>{line}</li>)}
+			</ul>
 		</section>
 
-		<section class="selfhost" aria-labelledby="selfhost-title">
-			<p class="code-label selfhost__kicker">Same binary, your servers</p>
-			<h2 id="selfhost-title" class="selfhost__title">Self-host the exact binary we run.</h2>
-			<p class="selfhost__body">
-				{service.selfHost} canvist charges for operating the service, never for the code: the server is public domain like the editor, and the binary canvist deploys is the one it publishes.
-			</p>
-			<a class="selfhost__link" href={GITHUB_URL}>Source on GitHub</a>
+		{service.status !== "next" && (
+		<section class="chip selfhost split" data-chip="4" aria-labelledby="selfhost-title">
+			<h2 id="selfhost-title" class="selfhost__title">Self-host the server we run.</h2>
+			<div class="selfhost__text">
+				<p class="selfhost__body">
+					{service.selfHost} canvist charges for operating the service, never for the code: the server is public domain like the editor.
+				</p>
+				<p class="selfhost__links">
+					<a href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
+					<a href={`${GITHUB_URL}/tree/main/services/cloud`}>Source on GitHub</a>
+				</p>
+			</div>
 		</section>
+		)}
 
 		<nav class="service__others" aria-label="Other services">
 			{
 				others.map((other) => (
-					<a href={`/services/${other.id}`} data-astro-prefetch>
-						<span class="code-label">canvist</span>
-						<span class="service__other-name">{other.name}</span>
-						<span>{other.tagline}</span>
+					<a class="chip" data-chip={services.indexOf(other) + 1} href={`/services/${other.id}`} data-astro-prefetch>
+						<span class="service__other-head">
+							<span class="service__other-name">{other.name}</span>
+							<svg class="service__other-arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+								<path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+							</svg>
+						</span>
+						<span class="service__other-status">
+							<span class="status" data-status={other.status === "next" ? "planned" : "building"}>
+								<span class="visually-hidden">Status:</span>
+								{other.statusText}
+							</span>
+						</span>
+						<span class="service__other-line chip-muted">{other.tagline}</span>
 					</a>
 				))
 			}
@@ -71,81 +168,185 @@ const index = services.indexOf(service);
 	</div>
 </Base>
 
+<script is:inline>
+	// The sample's Copy pill, as in the docs: "Copy" is shown, the language is read with it.
+	for (const button of document.querySelectorAll("[data-service-copy]")) {
+		if (!navigator.clipboard) continue;
+		const word = button.querySelector("[data-word]");
+		const status = button.parentElement.querySelector("[data-copy-status]");
+		const pre = button.closest("figure").querySelector("pre");
+		let reset;
+		button.hidden = false;
+		button.addEventListener("click", async () => {
+			let copied = true;
+			try {
+				await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
+			} catch {
+				copied = false;
+			}
+			word.textContent = copied ? "Copied" : "Copy failed";
+			status.textContent = copied ? "Code copied to clipboard" : "Could not copy the code";
+			clearTimeout(reset);
+			reset = setTimeout(() => {
+				word.textContent = "Copy";
+				status.textContent = "";
+			}, 1600);
+		});
+	}
+</script>
+
 <style>
-	.service {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
-	.service > * {
-		border-radius: var(--r-chip);
-		padding: var(--chip-pad);
-	}
-
+	/* The shared 5:7 split: the pitch on the left, the code it takes on the right. */
+	/*
+	 * The breadcrumb and the name span the chip; below them the pitch and the
+	 * code it takes start on one row, so the primary button sits in the first
+	 * screen on a laptop and the right column has no empty quadrant.
+	 */
 	.service__hero {
+		align-items: start;
+	}
+
+	/*
+	 * Stacked, the name sits close over its tagline, as on /services; the
+	 * sample below keeps the split's full gap.
+	 */
+	@media (max-width: 64rem) {
+		.service__hero {
+			row-gap: var(--s-4);
+		}
+
+		.service__sample {
+			margin-top: calc(var(--s-7) - var(--s-4));
+		}
+	}
+
+	/*
+	 * The breadcrumb and status share the first row, the name the second; the
+	 * status comes after the name in the source, so it's heard after it.
+	 */
+	.service__head {
+		grid-column: 1 / -1;
 		display: grid;
-		gap: var(--s-5);
-		background: var(--sw);
-		color: var(--chip-ink);
-	}
-
-	.service__crumb a {
-		color: inherit;
-	}
-
-	.service__title-row {
-		display: flex;
-		flex-wrap: wrap;
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-areas: "crumb status" "title title";
 		align-items: center;
 		gap: var(--s-4);
 	}
 
+	.service__crumb {
+		grid-area: crumb;
+	}
+
 	.service__title {
-		font-size: var(--t-mega);
-		line-height: 0.85;
-		font-weight: 800;
-		letter-spacing: -0.05em;
+		grid-area: title;
+	}
+
+	.service__status {
+		grid-area: status;
+		justify-self: start;
+	}
+
+	.service__lead {
+		display: grid;
+		align-content: start;
+		gap: var(--s-4);
+	}
+
+	.service__actions {
+		margin-top: var(--s-2);
+	}
+
+	.service__crumb {
+		font-size: var(--t-small);
+		font-weight: var(--w-label);
+		color: var(--chip-muted);
+	}
+
+	.service__crumb a {
+		color: var(--chip-fg);
 	}
 
 	.service__tagline {
-		font-size: var(--t-2);
-		line-height: 1.1;
-		font-weight: 680;
-		letter-spacing: -0.02em;
-		max-width: 22ch;
+		font-size: var(--t-3);
+		line-height: 1.3;
+		font-weight: var(--w-strong);
+		letter-spacing: -0.01em;
+		max-width: 30ch;
+		text-wrap: balance;
 	}
 
+	/* Body size under the tagline, so the pitch reads as headline then detail. */
 	.service__summary {
-		font-size: var(--t-3);
-		line-height: 1.4;
-		max-width: 52ch;
+		font-size: var(--t-body);
+		line-height: var(--lh-body);
+		max-width: 38em;
+		color: var(--chip-muted);
+		text-wrap: balance;
 	}
 
 	.service__actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--s-3);
+		align-items: center;
+		gap: var(--s-3) var(--s-4);
 	}
 
-	.service__note {
-		color: color-mix(in oklab, var(--chip-ink) 75%, var(--sw));
+	.service__actions svg {
+		width: 1rem;
+		height: 1rem;
+	}
+
+	/* Stacked on a phone, the buttons share one width, as on the landing page. */
+	@media (max-width: 30rem) {
+		.service__actions {
+			display: grid;
+			justify-items: stretch;
+		}
+
+		.service__actions .btn {
+			justify-content: center;
+		}
+
+		.service__pricing {
+			justify-content: center;
+		}
+	}
+
+	.service__pricing {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
+		color: var(--chip-fg);
+	}
+
+	.service__note,
+	.service__price {
+		font-size: var(--t-small);
+		color: var(--chip-muted);
+	}
+
+	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */
+	.service__price a {
+		color: var(--chip-fg);
+		font-weight: var(--w-strong);
+		white-space: nowrap;
 	}
 
 	.service__body {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-		gap: var(--s-7) var(--s-8);
-		background: var(--chip-0);
+		align-items: start;
+		row-gap: var(--s-5);
 	}
 
 	.service__h2 {
 		font-size: var(--t-2);
 		letter-spacing: -0.03em;
-		margin-bottom: var(--s-4);
 	}
 
-	.service__does ul {
+	.service__does {
 		display: grid;
 		gap: var(--s-3);
 		padding: 0;
@@ -158,96 +359,291 @@ const index = services.indexOf(service);
 		gap: var(--s-2);
 		font-size: var(--t-3);
 		line-height: 1.35;
+		/* Even lines at 24px, so none ends on a stub. */
+		text-wrap: balance;
 	}
 
+	/* The marker runs the full height of its item, however many lines it takes. */
 	.service__does li::before {
 		content: "";
 		width: 3px;
-		height: 1.15em;
-		margin-top: 0.15em;
+		height: auto;
+		align-self: stretch;
+		margin-block: 0.2em;
 		border-radius: 2px;
 		background: var(--accent);
 	}
 
-	.service__example {
+	/*
+	 * Framed like a docs code block: one raised panel with a hairline edge, a
+	 * header bar (what it does on the left, the language on the right), then
+	 * the code on the docs' system: the brand theme, 0.875rem on 1.6.
+	 */
+	.service__sample {
 		display: grid;
-		gap: var(--s-3);
 		align-content: start;
+		gap: var(--s-3);
 	}
 
+	.service__sample-note {
+		font-size: var(--t-small);
+		line-height: 1.5;
+		color: var(--chip-muted);
+		max-width: 52ch;
+		text-wrap: pretty;
+	}
+
+	/* Links in muted copy: full text colour, strong, underlined, never split (DESIGN.md). */
+	.service__sample-note :global(a) {
+		color: var(--chip-fg);
+		font-weight: var(--w-strong);
+		white-space: nowrap;
+	}
+
+	/* Package names and branches read as code, as in the docs, and stay whole. */
+	.service__sample-note :global(code) {
+		font-family: var(--font-mono);
+		font-size: 0.9em;
+		white-space: nowrap;
+	}
+
+	/* The caption and the Copy pill share the bar; the code spans below. */
+	.service__example {
+		/* The docs' code-panel insets: the code's own inset, and the pill's side padding. */
+		--code-pad: var(--s-5);
+		--pill-pad: var(--s-3);
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		border: 1px solid var(--line);
+		border-radius: var(--r-2);
+		background: var(--raised);
+		color: var(--text);
+		overflow: hidden;
+	}
+
+	/* As in the docs: the language leads the bar, then what the sample does. */
 	.service__example figcaption {
+		grid-row: 1;
+		display: flex;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 2.75rem;
+		padding: 6px var(--code-pad);
+		border-bottom: 1px solid var(--line);
+		font-size: var(--t-micro);
+		font-weight: var(--w-label);
 		color: var(--text-muted);
 	}
 
-	.service__example pre {
-		padding: var(--s-5);
-		border-radius: var(--r-2);
-		background: #121019;
-		color: #e6e3f5;
-		overflow-x: auto;
-		font-size: var(--t-small);
-		line-height: 1.7;
+	.service__lang {
+		flex: none;
+		font-weight: var(--w-label);
 	}
 
+	.service__caption {
+		min-width: 0;
+		font-weight: var(--w-text);
+	}
+
+	.service__caption::before {
+		content: "·";
+		content: "·" / "";
+		margin-inline-end: var(--s-2);
+	}
+
+	/*
+	 * On a phone the bar shows the language and Copy only, as the docs do: the
+	 * caption stays for screen readers, so the figure keeps its name.
+	 */
+	@media (max-width: 30rem) {
+		.service__caption {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+			white-space: nowrap;
+		}
+	}
+
+	/*
+	 * The docs' Copy pill and header: the pill's label ends as far from the
+	 * panel's edge as the language starts (the code's inset, less the pill's
+	 * padding and border).
+	 */
+	.service__tools {
+		grid-row: 1;
+		grid-column: 2;
+		display: flex;
+		align-items: center;
+		padding: 6px max(12px, calc(var(--code-pad) - var(--pill-pad) - 1px)) 6px 0;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.service__copy {
+		min-height: 2rem;
+		padding: 0 var(--pill-pad);
+		/* Edge as the docs pill's: the hairline in light, one step up in dark. */
+		border: 1px solid light-dark(var(--line), var(--line-strong));
+		border-radius: 999px;
+		background: var(--raised);
+		color: var(--text-muted);
+		font: inherit;
+		font-size: var(--t-micro);
+		font-weight: var(--w-label);
+		cursor: pointer;
+		transition: color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.service__copy:hover {
+			color: var(--accent);
+		}
+	}
+
+	@media (pointer: coarse) {
+		.service__copy {
+			min-height: 2.75rem;
+		}
+	}
+
+	.service__example :global(.astro-code) {
+		grid-column: 1 / -1;
+		padding: var(--s-4) var(--code-pad);
+		/* The docs' scroll shadows: a soft edge on the side with more code. */
+		--code-bg: var(--raised);
+		--code-shade: color-mix(in oklab, var(--text) 18%, transparent);
+		background:
+			linear-gradient(to right, var(--code-bg) 30%, transparent) left / 2.5rem 100% no-repeat local,
+			linear-gradient(to left, var(--code-bg) 30%, transparent) right / 2.5rem 100% no-repeat local,
+			radial-gradient(farthest-side at 0 50%, var(--code-shade), transparent) left / 0.75rem 100% no-repeat scroll,
+			radial-gradient(farthest-side at 100% 50%, var(--code-shade), transparent) right / 0.75rem 100% no-repeat scroll,
+			var(--code-bg);
+		color: light-dark(var(--shiki-light), var(--shiki-dark));
+		overflow-x: auto;
+		font-size: 0.875rem;
+		line-height: 1.6;
+		tab-size: 2;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+
+	.service__example :global(.astro-code span[style*="--shiki-light"]) {
+		color: light-dark(var(--shiki-light), var(--shiki-dark));
+	}
+
+	.service__example :global(.astro-code span[style*="--shiki-light-font-style:italic"]) {
+		font-style: italic;
+	}
+
+	.service__example :global(.astro-code code) {
+		font-size: inherit;
+	}
+
+	/*
+	 * Paint in both themes, so the page never flips to a pale slab in dark
+	 * mode. On the shared 5:7 split like FreeForever and the landing CTA: the
+	 * title on the left, its reason and links on the 656 line, the title's cap
+	 * level with the first line of the reason. Stacked, they sit closer.
+	 */
 	.selfhost {
+		align-items: start;
+		row-gap: var(--s-4);
+	}
+
+	.selfhost__text {
 		display: grid;
 		gap: var(--s-4);
-		background: var(--chip-7);
-		color: light-dark(var(--paper), var(--ink));
 	}
 
-	.selfhost__kicker {
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-	}
-
+	/* A step below the page title, as the services page's closing chip is. */
 	.selfhost__title {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		letter-spacing: -0.04em;
-		max-width: 16ch;
+		font-size: var(--t-2);
+		letter-spacing: -0.03em;
+		max-width: 12ch;
+		text-wrap: balance;
 	}
 
+	/* About 50 characters a line, like the other display-size ledes. */
 	.selfhost__body {
 		font-size: var(--t-3);
 		line-height: 1.4;
-		max-width: 52ch;
+		max-width: 42ch;
 	}
 
-	.selfhost__link {
-		font-weight: 680;
-		width: fit-content;
+	.selfhost__links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s-2) var(--s-6);
+		font-weight: var(--w-strong);
 	}
 
-	.service > .service__others {
+	.service__others {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: var(--s-3);
-		padding: 0;
+		grid-template-rows: repeat(3, auto);
+		gap: var(--section-gap);
 	}
 
+	/*
+	 * The other services, each a chip from the deck, rivet and all. Each card
+	 * reads like a landing-page service row: name and arrow, status, tagline,
+	 * on three shared tracks so the two cards line up whatever wraps.
+	 */
 	.service__others a {
 		display: grid;
-		gap: var(--s-2);
-		padding: var(--s-6) var(--s-5);
-		border-radius: var(--r-2);
-		background: var(--chip-1);
+		grid-row: span 3;
+		grid-template-rows: subgrid;
+		row-gap: var(--s-2);
+		align-content: start;
 		text-decoration: none;
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	.service__others a:hover {
-		transform: translateY(-4px);
+	.service__other-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-3);
+	}
+
+	.service__other-status {
+		display: flex;
+		align-items: start;
+	}
+
+	.service__other-line {
+		text-wrap: pretty;
+	}
+
+	.service__other-arrow {
+		width: 1.25rem;
+		height: 1.25rem;
+		flex: none;
+		transition: transform var(--dur-2) var(--ease-out);
+	}
+
+	/* Hover lifts only where a pointer hovers, so a tap never leaves a card raised. */
+	@media (hover: hover) and (pointer: fine) {
+		.service__others a:hover {
+			transform: translateY(-4px);
+		}
+
+		.service__others a:hover .service__other-arrow {
+			transform: translateX(0.25rem);
+		}
 	}
 
 	.service__other-name {
 		font-size: var(--t-2);
-		font-weight: 800;
+		/* Every 48px name-level heading shares one weight (tokens.css). */
+		font-weight: var(--w-heading, 750);
 		letter-spacing: -0.03em;
+		line-height: 1;
 	}
 
 	@media (max-width: 56rem) {
-		.service__body,
 		.service__others {
 			grid-template-columns: minmax(0, 1fr);
 		}

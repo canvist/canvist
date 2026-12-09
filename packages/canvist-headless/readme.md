@@ -81,7 +81,7 @@ A typed command costs about 0.7 µs in Node, at 10,000 paragraphs. `node bench/o
 
 This package leaves out what most servers don't need, so its StarterKit module is about 267 KB gzipped. Each of these has its own module:
 
-- **Collaboration:** [`@canvist/collab`](../canvist-collab) has the same API, and its documents are Yjs peers and y-websocket-compatible server endpoints (`share`, `syncStart`, `receiveSync`). Its [`examples/server`](../canvist-collab/examples/server) serves `POST /convert` and a `/sync/:room` WebSocket in a few lines.
+- **Collaboration:** [`@canvist/collab`](../canvist-collab) has the same API, and its documents are native `canvist_crdt` peers and `canvist-sync` v1 server endpoints (`share`, `syncStart`, `receiveSync`). The 0.2.2 release on npm still uses Yjs and y-websocket's protocol; native sync ships in the next release. Its [`examples/server`](../canvist-collab/examples/server) serves `POST /convert` and a `/sync/:room` WebSocket in a few lines.
 - **Server-side rendering:** [`@canvist/ssr`](../canvist-ssr) renders a document as HTML and CSS laid out exactly as `@canvist/web` paints it, so the live editor hydrates from it without moving a pixel, and as SVG for previews. See [Server-side rendering](../../docs/src/quick-start/ssr.md).
 - **Canvas scenes:** [`@canvist/scene`](../canvist-scene) loads canvist canvas scenes and exports SVG and PNG, for thumbnails, social cards, and designs an agent writes.
 

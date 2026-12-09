@@ -59,6 +59,7 @@ WORKDIR /repo
 # crate and package readmes (for /docs), and the packages built above, over
 # their sources. The context is trimmed by Dockerfile.dockerignore.
 COPY docs/src docs/src
+COPY changelog.md changelog.md
 COPY assets/brand assets/brand
 COPY crates crates
 COPY packages packages

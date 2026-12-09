@@ -5,13 +5,13 @@
  */
 ---
 
-<button class="docs-search-open" type="button" aria-haspopup="dialog" aria-controls="docs-search" data-docs-search-open>
-	<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+<button class="docs-search-open" type="button" aria-haspopup="dialog" aria-controls="docs-search" aria-keyshortcuts="Control+K Meta+K" data-docs-search-open>
+	<svg class="docs-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
 		<circle cx="8.5" cy="8.5" r="5.75" fill="none" stroke="currentColor" stroke-width="1.75"></circle>
 		<path d="m13 13 4.25 4.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
 	</svg>
 	<span class="docs-search-open__label">Search<span class="docs-search-open__more"> docs</span></span>
-	<kbd class="docs-search-open__kbd" data-docs-kbd>Ctrl K</kbd>
+	<kbd class="docs-search-open__kbd" aria-hidden="true" data-docs-kbd>Ctrl K</kbd>
 </button>
 
 <dialog id="docs-search" class="docs-search" aria-labelledby="docs-search-label">
@@ -36,24 +36,38 @@
 				placeholder="Search the docs"
 			/>
 			<button class="docs-search__close" type="button" data-docs-search-close>
-				<kbd aria-hidden="true">Esc</kbd>
-				<span class="visually-hidden">Close search</span>
+				<!-- The name holds what is seen: "Esc close search" with a keyboard, "close search" on touch. -->
+				<kbd>Esc</kbd>
+				<span class="docs-search__close-word" aria-hidden="true">Close</span>
+				<span class="visually-hidden">close search</span>
 			</button>
 		</div>
-		<div id="docs-search-results" class="docs-search__results" role="listbox" aria-label="Search results"></div>
-		<p class="docs-search__status" role="status" data-docs-search-status>
-			Search page titles, headings and text across the docs.
-		</p>
+		<div id="docs-search-results" class="docs-search__results" role="listbox" aria-label="Search results" tabindex="-1"></div>
+		<div class="docs-search__foot">
+			<p class="docs-search__status" role="status" data-docs-search-status>
+				Search page titles, headings and text across the docs.
+			</p>
+			<button class="docs-search__more" type="button" hidden data-docs-search-more>Show all</button>
+		</div>
 		<p class="docs-search__keys" aria-hidden="true">
-			<span><kbd>↑</kbd><kbd>↓</kbd> move</span>
-			<span><kbd>↵</kbd> open</span>
+			<span><kbd><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></kbd><kbd><svg viewBox="0 0 12 12" width="10" height="10"><path d="M6 2v8M2.5 6.5 6 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></kbd> move</span>
+			<span><kbd><svg viewBox="0 0 12 12" width="10" height="10"><path d="M10 2.5v4H2.5M5 4 2.5 6.5 5 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg></kbd> open</span>
 			<span><kbd>Esc</kbd> close</span>
 		</p>
 	</div>
 </dialog>
 
-<script>
-	import { mountDocsSearch } from "../../scripts/docs-search.ts";
+<style>
+	/* A full touch target for Show all, like the dialog's Close button. */
+	@media (pointer: coarse) {
+		.docs-search__more {
+			min-height: 44px;
+		}
+	}
+</style>
 
-	mountDocsSearch();
+<script>
+	import { mountDocsSearchOpener } from "../../scripts/docs-search-open.ts";
+
+	mountDocsSearchOpener();
 </script>

@@ -16,7 +16,7 @@ Every number below has a budget. "Today" is measured on Apple silicon. Rows mark
 | Metric                                                 | Budget                                      | Today               |
 | ------------------------------------------------------ | ------------------------------------------- | ------------------- |
 | Apply one keystroke (model), 100k blocks               | < 2 µs                                      | 0.29 µs             |
-| Enter / Backspace across blocks, 100k blocks           | < 100 µs                                    | 45 µs               |
+| Enter / Backspace across blocks, 100k blocks           | < 100 µs                                    | 45 µs               |
 | Keystroke in a 100 KB paragraph                        | < 5 µs                                      | 0.94 µs             |
 | Keystroke with every extension, 100k blocks            | < 5 µs                                      | 0.80 µs             |
 | Relayout one edited paragraph, 10k or 100k blocks      | < 100 µs                                    | 2.5 µs              |
@@ -26,28 +26,28 @@ Every number below has a budget. "Today" is measured on Apple silicon. Rows mark
 | Display list, one screen of moving kinetic text        | < 100 µs                                    | 23 µs               |
 | Relayout after dictation revises its draft, 10k blocks | < 100 µs                                    | 29 µs               |
 | Display list, one screen with draft and settling text  | < 100 µs                                    | 9 µs                |
-| Relayout after Enter, 10k / 100k blocks ¹              | < 200 µs / < 2 ms                           | 83 µs / 1.4 ms      |
-| Hit test / caret rectangle                             | < 5 µs / < 2 µs                             | 0.8 µs / 0.01 µs    |
+| Relayout after Enter, 10k / 100k blocks ¹              | < 200 µs / < 2 ms                           | 83 µs / 1.4 ms      |
+| Hit test / caret rectangle                             | < 5 µs / < 2 µs                             | 0.8 µs / 0.01 µs    |
 | Display list for one screen                            | < 100 µs                                    | 5 µs                |
 | Scroll one screen into unmeasured blocks               | < 1 ms                                      | 53 µs               |
 | Relayout after a web font loads, 10k blocks            | < 200 µs                                    | 43 µs               |
-| Measure cache hit rate: resize / typing                | ≥ 99% / ≥ 85%                               | 100% / 98.5%        |
+| Measure cache hit rate: resize / typing                | ≥ 99% / ≥ 85%                               | 100% / 98.5%        |
 | Measure cache memory per segment, per face             | ≤ 160 B                                     | 144 B               |
 | Mirror a keystroke into a CRDT update, 100k blocks     | < 20 µs                                     | 1.1 µs              |
 | Apply a collaborator's keystroke, 100k blocks          | < 20 µs                                     | 1.1 µs              |
-| Mirror Enter into CRDT, 10k / 100k blocks²             | < 150 µs                                    | 1.5 µs / 2.6 µs     |
+| Mirror Enter into CRDT, 10k / 100k blocks²             | < 150 µs                                    | 1.5 µs / 2.6 µs     |
 | Apply a collaborator's Enter, 10k blocks²              | < 400 µs                                    | 2.7 µs              |
 | Join a 10k-paragraph document from CRDT state          | < 50 ms                                     | 19 ms (9.9 ms core) |
-| Headless: load 10k paragraphs (Markdown / JSON)        | < 50 ms / < 50 ms                           | 10 ms / 17 ms       |
-| Headless: export 10k paragraphs (JSON / MD / HTML)     | < 50 / 25 / 25 ms                           | 19 / 7 / 2.4 ms     |
+| Headless: load 10k paragraphs (Markdown / JSON)        | < 50 ms / < 50 ms                           | 10 ms / 17 ms       |
+| Headless: export 10k paragraphs (JSON / MD / HTML)     | < 50 / 25 / 25 ms                           | 19 / 7 / 2.4 ms     |
 | Headless: run one command, 10k paragraphs              | < 2 µs                                      | 0.21 µs             |
 | Headless: create a StarterKit document                 | < 250 µs                                    | 56 µs               |
 | Headless: apply one CRDT keystroke, 10k paragraphs     | < 20 µs                                     | 1.4 µs              |
-| Headless TypeScript: one command / CRDT update         | < 5 µs / < 30 µs                            | 0.71 µs / 4.6 µs    |
+| Headless TypeScript: one command / CRDT update         | < 5 µs / < 30 µs                            | 0.71 µs / 4.6 µs    |
 | Headless TypeScript wasm module, after `wasm-opt`      | < 575 KB raw                                | 558 KB (233 KB gz)  |
 | Headless TypeScript full module (`/full`)              | < 905 KB raw                                | 880 KB (365 KB gz)  |
-| Headless Dart: one command / CRDT update               | < 10 µs / < 30 µs                           | 2.0 µs / 3.5 µs     |
-| Keystroke → paint on the web, p95 ⁴                    | < 8 ms                                      | 0.5 / 2 / 2 ms      |
+| Headless Dart: one command / CRDT update               | < 10 µs / < 30 µs                           | 2.0 µs / 3.5 µs     |
+| Keystroke → paint on the web, p95 ⁴                    | < 8 ms                                      | 0.5 / 2 / 2 ms      |
 | Typing burst: 1,000 key events on the web ⁴            | no crash, no dropped input, ≤ 2 frames late | 1,000 of 1,000      |
 | Open a 10k-paragraph document → first paint            | < 50 ms                                     | layout 0.6 ms       |
 | Native: keystroke → frame in Rust, 10k paragraphs ⁵    | < 200 µs                                    | 35 µs               |
@@ -101,13 +101,13 @@ A count still catches real regressions: an extra allocation, a worse algorithm, 
 
 The report lists what regressed or improved first, then every benchmark:
 
-| Column    | Meaning                                                               |
-| --------- | --------------------------------------------------------------------- |
-| Base      | the median time on the commit the pull request merges into            |
-| Head      | the median time with the pull request                                 |
-| Change    | head over base: `+12.0%` is 12% slower                                |
-| Threshold | the slowdown this benchmark may show before it fails                  |
-| Verdict   | ❌ regressed, 🚀 improved, `new` or `removed`, or empty for no change |
+| Column    | Meaning                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| Base      | the median time on the commit the pull request merges into                                                   |
+| Head      | the median time with the pull request                                                                        |
+| Change    | head over base: `+12.0%` is 12% slower                                                                       |
+| Threshold | the slowdown this benchmark may show before it fails                                                         |
+| Verdict   | regressed (marked with a cross), improved (marked with a rocket), `new` or `removed`, or empty for no change |
 
 A `counts` row shows callgrind instruction counts (`965.3 M`) where the others show times, and "slower" there means "more instructions".
 

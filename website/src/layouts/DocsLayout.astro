@@ -1,10 +1,13 @@
 ---
 import type { MarkdownHeading } from "astro";
 import "../styles/docs.css";
+import geistBox from "../fonts/geist-mono-box.woff2?url";
+import geistSymbols from "../fonts/geist-mono-symbols.woff2?url";
 import DocsPager from "../components/docs/DocsPager.astro";
 import DocsSearch from "../components/docs/DocsSearch.astro";
 import DocsSidebar from "../components/docs/DocsSidebar.astro";
 import DocsToc from "../components/docs/DocsToc.astro";
+import { splitAfterLede } from "../components/docs/enhance-html.ts";
 import type { DocsGroup, DocsLink } from "../lib/docs-nav.ts";
 import Base from "./Base.astro";
 
@@ -17,27 +20,38 @@ interface Props {
 	prev: DocsLink | undefined;
 	next: DocsLink | undefined;
 	editUrl: string;
+	/** The page draws a box diagram, so its box-drawing glyphs load with the page. */
+	preloadBox?: boolean;
+	/** The page sets © ® ™ ± « » ½ ¼ ¾ ² ³ in code, so their glyphs load with the page. */
+	preloadSymbols?: boolean;
 }
 
-const { title, description, nav, current, headings, prev, next, editUrl } = Astro.props;
+const { title, description, nav, current, headings, prev, next, editUrl, preloadBox = false, preloadSymbols = false } = Astro.props;
+// The folded "On this page" list (narrow layouts) goes after the title and
+// lede, so the page's name comes first.
+const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 ---
 
-<Base title={title} description={description} preloadMono>
+<Base title={title} description={description} preloadMono skipTarget="#content">
 	<Fragment slot="head">
 		<script is:inline>
 			// Lets the CSS hide controls that need script, and show the sidebar inline without it.
 			document.documentElement.classList.add("docs-js");
 		</script>
+		{preloadBox && <link rel="preload" href={geistBox} as="font" type="font/woff2" crossorigin />}
+		{preloadSymbols && <link rel="preload" href={geistSymbols} as="font" type="font/woff2" crossorigin />}
 	</Fragment>
 
 	<div class="docs">
 		<div class="docs-bar">
 			<div class="docs-bar__inner">
 				<button class="docs-menu" type="button" aria-expanded="false" aria-controls="docs-drawer" data-docs-menu>
-					<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+					<svg class="docs-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
 						<path d="M3 5.5h14M3 10h14M3 14.5h9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
 					</svg>
-					Menu
+					<span class="docs-menu__label">Menu</span>
+					<!-- Where the breadcrumb is hidden (phones, tablets), the button says which section this is. -->
+					<span class="docs-menu__section">{current.group}</span>
 				</button>
 				<nav class="docs-crumbs" aria-label="Breadcrumb">
 					<ol>
@@ -55,11 +69,24 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 			</div>
 
 			<div class="docs-main">
-				<p class="docs-kicker">{current.group}</p>
-				<DocsToc headings={headings} variant="inline" />
-				<article class="docs-article" data-pagefind-body>
-					<slot />
+				<article class="docs-article" id="content" tabindex="-1" data-pagefind-body>
+					<Fragment set:html={opening} />
+					<DocsToc headings={headings} variant="inline" />
+					<Fragment set:html={body} />
 				</article>
+				<script is:inline>
+					// A product shot's dark twin follows a pinned theme, not only the
+					// system's; runs as the article parses, before the shots load.
+					(() => {
+						const point = () => {
+							const theme = document.documentElement.dataset.theme;
+							const media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
+							for (const source of document.querySelectorAll("#content source[data-scheme=dark]")) source.media = media;
+						};
+						point();
+						document.addEventListener("canvist:theme", point);
+					})();
+				</script>
 				<DocsPager prev={prev} next={next} editUrl={editUrl} />
 			</div>
 
@@ -83,7 +110,47 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 </Base>
 
 <script>
+	import { copyTarget } from "../components/docs/code-name.ts";
 	import { actionsOf, enhanceLiveSamples } from "../scripts/docs-live.ts";
+
+	/**
+	 * Opens a scrolling nav at the page being read, without moving the window.
+	 * It starts at the page's group label when the page then lands in the top
+	 * two thirds; otherwise at a row a third of the way up. `inset` is what
+	 * covers the top of the scroller (the drawer's sticky header), so the top
+	 * edge always falls in a gap between rows, never through one.
+	 */
+	function openAt(scroller: HTMLElement, here: HTMLElement, inset: number, lead = 12): void {
+		const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+		const at = (node: Element) => node.getBoundingClientRect().top - origin;
+		const view = scroller.clientHeight - inset;
+		const hereTop = at(here) - inset;
+		if (hereTop < view * 0.75) {
+			scroller.scrollTop = 0;
+			return;
+		}
+		const title = here.closest(".docs-nav__group")?.querySelector(".docs-nav__title");
+		let snap: number;
+		if (title && at(here) - at(title) < view * 0.66) {
+			snap = at(title) - inset - lead;
+		} else {
+			const target = hereTop - view / 3;
+			snap = 0;
+			for (const row of scroller.querySelectorAll(".docs-nav a, .docs-nav__title, .docs-nav__fold > summary")) {
+				const top = at(row) - inset - 4;
+				if (top <= target && top > snap) snap = top;
+			}
+		}
+		scroller.scrollTop = Math.max(0, snap);
+	}
+
+	const side = document.querySelector<HTMLElement>(".docs-sidebar");
+	const here = side?.querySelector<HTMLElement>('[aria-current="page"]');
+	// The sidebar's label lands where it rests unscrolled (its padding-top), so
+	// it stays level with the TOC's "On this page" on every page.
+	if (side && here && side.scrollHeight > side.clientHeight) {
+		openAt(side, here, 0, parseFloat(getComputedStyle(side).paddingTop) || 12);
+	}
 
 	// The small-screen drawer: a modal dialog, so focus and Escape come for free.
 	const menu = document.querySelector<HTMLButtonElement>("[data-docs-menu]");
@@ -110,7 +177,9 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 			}
 			drawer.showModal();
 			menu.setAttribute("aria-expanded", "true");
-			drawer.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" });
+			const current = drawer.querySelector<HTMLElement>('[aria-current="page"]');
+			const head = drawer.querySelector<HTMLElement>(".docs-drawer__head");
+			if (current) openAt(drawer, current, head ? head.offsetHeight + 16 : 0);
 		});
 		drawer.addEventListener("close", () => menu.setAttribute("aria-expanded", "false"));
 		drawer.addEventListener("click", (event) => {
@@ -131,8 +200,17 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 		const button = document.createElement("button");
 		button.type = "button";
 		button.className = "docs-copy";
-		button.textContent = "Copy";
-		button.setAttribute("aria-label", "Copy code");
+		// "Copy" is shown; the language is read with it ("Copy TypeScript code"),
+		// so the name always starts with the visible word. The language label
+		// then goes quiet, since the button already says it.
+		const lang = frame.querySelector<HTMLElement>(".docs-code__lang");
+		const word = document.createElement("span");
+		word.textContent = "Copy";
+		const target = document.createElement("span");
+		target.className = "visually-hidden";
+		target.textContent = ` ${copyTarget(lang?.textContent ?? "")}`;
+		button.append(word, target);
+		lang?.setAttribute("aria-hidden", "true");
 		let reset: number | undefined;
 		button.addEventListener("click", async () => {
 			let result: string;
@@ -142,16 +220,16 @@ const { title, description, nav, current, headings, prev, next, editUrl } = Astr
 			} catch {
 				result = "Copy failed";
 			}
-			button.textContent = result;
+			word.textContent = result;
 			if (announce) announce.textContent = result === "Copied" ? "Code copied to clipboard" : "Could not copy the code";
 			clearTimeout(reset);
 			reset = window.setTimeout(() => {
-				button.textContent = "Copy";
+				word.textContent = "Copy";
 			}, 1600);
 		});
 		actionsOf(frame).append(button);
 	}
 
-	// Run buttons on samples that run in the browser, before Copy.
+	// Run buttons on samples that run in the browser, in the corner after Copy.
 	enhanceLiveSamples();
 </script>

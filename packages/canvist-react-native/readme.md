@@ -88,7 +88,7 @@ The native editors aren't on a package registry yet, so build them from the repo
 pod "Canvist", path: "path/to/canvist/platforms/apple"
 ```
 
-For Android, the package depends on `io.github.ifiokjr:canvist-android`; until it's on Maven Central, publish it to Maven Local with `platforms/android/build.sh` and `./gradlew :canvist:publishToMavenLocal`, and add `mavenLocal()` to your repositories. [`examples/react-native`](../../examples/react-native) is set up this way.
+For Android, the package depends on `io.github.ifiokjr:canvist-android` from Maven Central, which React Native projects already list. To try an unreleased engine, publish it to Maven Local with `platforms/android/build.sh` and `./gradlew :canvist:publishToMavenLocal`, and add `mavenLocal()` to your repositories, as [`examples/react-native`](../../examples/react-native) does.
 
 <details>
 <summary><strong>Development</strong></summary>

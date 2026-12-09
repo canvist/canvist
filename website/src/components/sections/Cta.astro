@@ -3,54 +3,143 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 ---
 
 <section class="chip cta" data-chip="4" id="start" aria-labelledby="start-title" data-settle>
-	<div class="chip-inner cta__inner">
+	<div class="chip-inner cta__inner split split--late">
 		<div class="cta__mark" aria-hidden="true" set:html={mark} />
 		<div class="cta__copy">
 			<h2 id="start-title" class="cta__title">Pick up the brush.</h2>
-			<div class="cta__actions">
-				<a class="btn cta__primary" href="/docs/quick-start" data-astro-prefetch data-capture="cta: get started">Get started</a>
-				<a class="btn btn--ghost" href={GITHUB_URL} data-capture="cta: star on github">Star on GitHub</a>
+			<div class="cta__go">
+				<div class="cta__actions">
+					<a class="btn cta__primary" href="/docs/quick-start" data-astro-prefetch data-capture="cta: get started">Start building</a>
+					<a class="btn btn--ghost" href={GITHUB_URL} data-capture="cta: star on github">Star on GitHub</a>
+				</div>
+				<!--
+					The one-line install, for anyone who already knows. The button is in
+					the layout from the first paint, and its three words share one cell,
+					so nothing moves when the script runs or the word changes; without a
+					clipboard it selects the command instead.
+				-->
+				<div class="install">
+					<span class="install__prompt" aria-hidden="true">$</span>
+					<code class="install__cmd" data-install-cmd>npm install <wbr />@canvist/web</code>
+					<button type="button" class="install__copy" data-install-copy data-state="copy">
+						<span class="install__words">
+							<span data-word="copy">Copy</span>
+							<span data-word="copied">Copied</span>
+							<span data-word="selected">Selected</span>
+						</span><span class="visually-hidden"> install command</span>
+					</button>
+					<span class="visually-hidden" role="status" data-install-status></span>
+				</div>
 			</div>
 		</div>
 	</div>
 </section>
 
+<script is:inline>
+	// Inline, so the landing spends no request on six lines.
+	(() => {
+		const button = document.querySelector("[data-install-copy]");
+		const command = document.querySelector("[data-install-cmd]");
+		const status = document.querySelector("[data-install-status]");
+		let reset;
+		button?.addEventListener("click", async () => {
+			if (!command || !status) return;
+			let copied = false;
+			try {
+				await navigator.clipboard.writeText(command.textContent ?? "");
+				copied = true;
+			} catch {
+				// No clipboard (an insecure origin or a refused permission): select it for a manual copy.
+				getSelection()?.selectAllChildren(command);
+			}
+			button.dataset.state = copied ? "copied" : "selected";
+			status.textContent = copied ? "Install command copied" : "Install command selected, ready to copy";
+			clearTimeout(reset);
+			reset = setTimeout(() => {
+				button.dataset.state = "copy";
+				status.textContent = "";
+			}, 1600);
+		});
+	})();
+</script>
+
 <style>
+	/*
+	 * On the landing's 5:7 split (`.split--late`): the mark holds the first
+	 * column, and the title, buttons and install line start on the second
+	 * column's line, like the Free forever lede above.
+	 */
 	.cta__inner {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		align-items: center;
-		gap: var(--s-5) var(--s-7);
+		align-items: start;
 	}
 
-	/* The mark in mono Paper on Paint: the caret takes the single mono colour. */
+	/*
+	 * The mark in mono Paper on Paint: the caret takes the single mono colour.
+	 * Side by side, its ink top meets the title's cap line: the title's cap
+	 * sits 0.105em under its line box (0.95 leading), the mark's ink 6.8 of
+	 * its 64 units under its box. Stacked (56 rem and under, like every
+	 * landing beat), it sits above the title with no column of its own.
+	 */
 	.cta__mark {
 		--logo-ink: var(--paper);
 		--logo-paint: var(--paper);
-		width: clamp(4rem, 11vw, 8.5rem);
+		--mark-w: clamp(4rem, 11vw, 8.5rem);
+		width: var(--mark-w);
+		margin-top: calc(var(--t-1) * 0.105 - var(--mark-w) * 0.106);
 	}
 
+	@media (max-width: 56rem) {
+		.cta__mark {
+			margin-top: 0;
+		}
+	}
+
+	/*
+	 * The mark's 64-unit box has about 10 units of air each side of the "c";
+	 * pull it back so the glyph, not its box, meets the content edge.
+	 */
 	.cta__mark :global(svg) {
 		width: 100%;
 		height: auto;
+		margin-inline-start: -15.5%;
 	}
 
 	.cta__copy {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-5);
 	}
 
+	/*
+	 * The page's last word: on phones it keeps a step above the section titles
+	 * (which sit on the --t-1 floor there), so the close still reads as one.
+	 */
 	.cta__title {
-		font-size: var(--t-1);
+		font-size: max(var(--t-1), min(11vw, 2.75rem));
 		line-height: 0.95;
-		font-weight: 800;
+		font-weight: var(--w-display);
 		letter-spacing: -0.04em;
+	}
+
+	/* Buttons and install line share one width: the wider of the two. */
+	.cta__go {
+		display: grid;
+		/* Never wider than its column, even with large text: the rows wrap. */
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--s-4);
+		justify-self: start;
+		max-inline-size: 100%;
 	}
 
 	.cta__actions {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--s-3);
+	}
+
+	.cta__actions .btn {
+		flex: 1 1 auto;
+		justify-content: center;
 	}
 
 	.cta__primary {
@@ -62,9 +151,150 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		color: var(--paper);
 	}
 
-	@media (max-width: 36rem) {
-		.cta__inner {
-			grid-template-columns: minmax(0, 1fr);
+	/*
+	 * The install line, set like a docs code header: Geist Mono on a hairline
+	 * frame, Copy as a quiet pill on the right. The pill's three words share
+	 * one grid cell, so "Copied" or "Selected" never resizes the row.
+	 */
+	.install {
+		display: flex;
+		/* Only large text wraps it: Copy goes under the command, never off the chip. */
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-2);
+		/* The `$` starts as far in from the left as "Copy" ends from the right. */
+		padding: var(--s-2) var(--s-2) var(--s-2) var(--s-6);
+		border: 1px solid color-mix(in oklab, var(--chip-fg) 38%, transparent);
+		border-radius: var(--r-2);
+		font-family: var(--font-mono);
+		font-size: var(--t-small);
+		letter-spacing: 0;
+	}
+
+	.install__prompt {
+		color: var(--chip-muted);
+	}
+
+	.install__cmd {
+		flex: 1 1 auto;
+		min-width: 0;
+		font-size: inherit;
+		background: none;
+		padding: 0;
+		color: var(--chip-fg);
+	}
+
+	.install__copy {
+		flex: none;
+		min-height: 2.25rem;
+		margin-inline-start: var(--s-3);
+		padding: 0 var(--s-3);
+		/* At least 3:1 on Paint, like every control edge (DESIGN.md). */
+		border: 1px solid color-mix(in oklab, var(--chip-fg) 62%, transparent);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--chip-fg);
+		font-family: var(--font-sans);
+		font-size: var(--t-micro);
+		font-weight: var(--w-strong);
+		cursor: pointer;
+		transition:
+			background-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	/* The ring stays inside the frame's padding. */
+	.install__copy:focus-visible {
+		outline-offset: 1px;
+	}
+
+	.install__words {
+		display: grid;
+		justify-items: center;
+	}
+
+	.install__words > span {
+		grid-area: 1 / 1;
+		visibility: hidden;
+	}
+
+	.install__copy[data-state="copy"] [data-word="copy"],
+	.install__copy[data-state="copied"] [data-word="copied"],
+	.install__copy[data-state="selected"] [data-word="selected"] {
+		visibility: visible;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.install__copy:hover {
+			background: color-mix(in oklab, var(--chip-fg) 14%, transparent);
+		}
+	}
+
+	@media (pointer: coarse) {
+		.install__copy {
+			min-height: 2.75rem;
+		}
+	}
+
+	@media (forced-colors: active) {
+		.install,
+		.install__copy {
+			border-color: CanvasText;
+		}
+	}
+
+	/* Phones: the action group stacks into full-width buttons (DESIGN.md, Action groups). */
+	@media (max-width: 30rem) {
+		.cta__actions {
+			display: grid;
+		}
+
+		.cta__actions .btn {
+			justify-content: center;
+		}
+
+		/* The whole command stays readable at 390: no prompt, the caption size. */
+		.cta__go {
+			justify-self: stretch;
+		}
+
+		/* Copy sits as far from the right edge as from the top and bottom. */
+		.install {
+			padding: var(--s-2) var(--s-2) var(--s-2) var(--s-5);
+			font-size: var(--t-micro);
+		}
+
+		.install__prompt {
+			display: none;
+		}
+
+		.install__cmd {
+			flex: 1;
+		}
+
+		.install__copy {
+			margin-inline-start: 0;
+			padding: 0 var(--s-2);
+		}
+	}
+
+	/* Narrowest phones and 400% zoom: the command wraps and Copy goes under it, never clipped. */
+	@media (max-width: 24rem) {
+		/* Wrapped, the pill is inset evenly on every side. */
+		.install {
+			flex-wrap: wrap;
+			row-gap: var(--s-2);
+			padding: var(--s-2);
+		}
+
+		.install__cmd {
+			flex-basis: 100%;
+			white-space: normal;
+			padding: var(--s-2) var(--s-3) 0;
+		}
+
+		.install__copy {
+			flex: 1 1 100%;
 		}
 	}
 </style>

@@ -35,7 +35,7 @@ console.log(fromHtml.export("markdown"));
 | Markdown | Syntax for blocks you didn't register becomes plain paragraphs.                                |
 | Text     | Always loads: one paragraph per line.                                                          |
 
-That makes HTML import a safe way to clean pasted or user-supplied HTML:
+That makes HTML import a safe way to clean pasted or user-supplied HTML:
 
 ```ts
 import { createEngine } from "@canvist/headless";

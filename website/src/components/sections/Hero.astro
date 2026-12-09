@@ -3,21 +3,38 @@ import poster from "../../../../assets/brand/video-poster.png";
 import { lockup } from "../../lib/brand.ts";
 import VideoSlot from "../VideoSlot.astro";
 
-/** The swatches fanned behind the film: the rest of the deck, as colour only. */
-const swatches = [1, 2, 3, 4, 7] as const;
+/**
+ * The swatches fanned behind the film: the rest of the deck, as colour only.
+ * Outermost first, so the deck darkens as it opens away from the film.
+ */
+const swatches = [7, 4, 3, 2, 1] as const;
+
+/**
+ * The CSS fallback paints the stroke by sliding a chip-coloured cover off the
+ * ink (transform only). It sits between the ink and the caret. In the
+ * 240.1 × 64 view box the ink ends at x 220.12 and the caret's left edge rests
+ * at 227.1, 6.98 to its right. The caret sweeps in from -92.9% (223.05), so the
+ * cover starts 6.98 left of the caret's start (x -2.93) and is 223.05 wide:
+ * both travel the same distance on the same curve, and the caret leads the
+ * paint by its resting gap on every frame.
+ */
+const heroLockup = lockup.replace(
+	/<path(?=[^>]*class="logo-caret")/,
+	'<rect class="logo-cover" x="-2.93" y="0" width="223.05" height="64"/><path',
+);
 ---
 
-<section class="chip hero" data-chip="0" id="top" aria-labelledby="hero-title">
+<section class="chip hero" data-chip="0" data-paint="waiting" id="top" aria-labelledby="hero-title">
 	<div class="chip-inner hero__grid">
 		<div class="hero__stage" data-hero-stage data-state="waiting">
-			<div class="hero__lockup" data-hero-lockup set:html={lockup} />
+			<div class="hero__lockup" data-hero-lockup set:html={heroLockup} />
 			<canvas class="hero__rive" data-hero-rive aria-hidden="true" width="960" height="256"></canvas>
 		</div>
 
 		<div class="hero__copy">
-			<h1 id="hero-title" class="hero__title">The rich-text editor that paints every pixel itself.</h1>
+			<h1 id="hero-title" class="hero__title">The <span class="nowrap">rich-text</span> editor that paints every pixel itself.</h1>
 			<p class="hero__lede chip-muted">
-				One Rust core lays out and paints your text on a canvas, on the web, desktop, mobile and every cross-platform toolkit.
+				One Rust core lays out and paints your text on a canvas: on the web, desktop and mobile, and in Flutter, <span class="nowrap">React Native</span> and Lynx.
 			</p>
 			<div class="hero__actions">
 				<a class="btn" href="/docs/quick-start" data-astro-prefetch data-capture="hero: start building">Start building</a>
@@ -45,10 +62,16 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		align-items: end;
 	}
 
+	/*
+	 * The wordmark is as wide as the screen is tall allows, so the headline
+	 * and both buttons land in the first viewport on a 1280 × 720 laptop.
+	 */
 	.hero__stage {
 		grid-area: stage;
 		position: relative;
-		width: min(100%, 52rem);
+		width: min(100%, 52rem, 90svh);
+		/* Whole pixels, so Rive's canvas and the still master land on the same grid. */
+		width: round(down, min(100%, 52rem, 90svh), 1px);
 		aspect-ratio: 240.1 / 64;
 	}
 
@@ -58,6 +81,12 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		inset: 0;
 		width: 100%;
 		height: 100%;
+	}
+
+	/* The "c" has side bearing; pull it back so it lines up with the headline. */
+	.hero__lockup :global(svg),
+	.hero__rive {
+		translate: -2.2% 0;
 	}
 
 	.hero__lockup :global(svg) {
@@ -79,34 +108,62 @@ const swatches = [1, 2, 3, 4, 7] as const;
 	}
 
 	/*
+	 * Rive hands back to the still lockup by fading its canvas out over the
+	 * master (the two differ by a hair, so an instant swap would tick).
+	 */
+	.hero__stage[data-state="static"] .hero__rive {
+		transition: opacity var(--dur-2) var(--ease-wet);
+	}
+
+	/*
 	 * Waiting for the painter: the wordmark is not on the canvas yet and the
 	 * caret blinks where the stroke will start. `motion-ok` is set before first
 	 * paint (see Base.astro), so the full lockup never flashes. If no script
 	 * takes over, the CSS stroke below starts on its own.
 	 */
-	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(path:not(.logo-caret)) {
-		animation: paint-reveal-late 1.4s var(--ease-paint) 2.8s both;
+	/* The cover only exists while a CSS paint can run; the still lockup never shows it. */
+	.hero__lockup :global(.logo-cover) {
+		display: none;
+		fill: var(--chip-bg);
+		transform-box: fill-box;
+	}
+
+	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(.logo-cover) {
+		display: inline;
+		animation: paint-reveal-late var(--dur-paint) var(--ease-paint) var(--paint-wait) both;
 	}
 
 	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(.logo-caret) {
 		transform-box: view-box;
 		animation:
-			paint-sweep-late 1.4s var(--ease-paint) 2.8s both,
-			caret-blink 1.06s steps(1, end) infinite;
+			paint-sweep-late var(--dur-paint) var(--ease-paint) var(--paint-wait) both,
+			caret-blink var(--dur-blink) steps(1, end) 4;
 	}
 
 	/* Rive missed its deadline or failed: paint the stroke in CSS now. */
-	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(path:not(.logo-caret)) {
-		animation: paint-reveal 1.4s var(--ease-paint) both;
+	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-cover) {
+		display: inline;
+		animation: paint-reveal var(--dur-paint) var(--ease-paint) both;
+	}
+
+	/* Forced colours repaint the chip but not the cover's fill: show the ink whole. */
+	@media (forced-colors: active) {
+		:global(.motion-ok) .hero__stage[data-state] .hero__lockup :global(.logo-cover) {
+			display: none;
+		}
 	}
 
 	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-caret) {
 		transform-box: view-box;
 		animation:
-			paint-sweep 1.4s var(--ease-paint) both,
-			caret-blink 1.06s steps(1, end) 1.6s infinite;
+			paint-sweep var(--dur-paint) var(--ease-paint) both,
+			caret-blink var(--dur-blink) steps(1, end) 1.6s 3;
 	}
 
+	/*
+	 * The caret blinks a few times after the paint, then rests solid: every
+	 * blink on the page is over within five seconds (WCAG 2.2.2).
+	 */
 	@keyframes caret-blink {
 		0%,
 		50% {
@@ -121,11 +178,12 @@ const swatches = [1, 2, 3, 4, 7] as const;
 
 	@keyframes paint-reveal {
 		from {
-			clip-path: inset(0 100% 0 0);
+			transform: translateX(0);
 		}
 
 		to {
-			clip-path: inset(0 0 0 0);
+			transform: translateX(100%);
+			visibility: hidden;
 		}
 	}
 
@@ -142,11 +200,12 @@ const swatches = [1, 2, 3, 4, 7] as const;
 	/* Same strokes under new names: switching names restarts the animation. */
 	@keyframes paint-reveal-late {
 		from {
-			clip-path: inset(0 100% 0 0);
+			transform: translateX(0);
 		}
 
 		to {
-			clip-path: inset(0 0 0 0);
+			transform: translateX(100%);
+			visibility: hidden;
 		}
 	}
 
@@ -167,23 +226,38 @@ const swatches = [1, 2, 3, 4, 7] as const;
 	}
 
 	.hero__title {
-		font-size: clamp(2.125rem, 4.2vw, 3.75rem);
+		font-size: clamp(2.375rem, 4.2vw, 3.75rem);
 		line-height: 1.02;
 		letter-spacing: -0.03em;
-		font-weight: 760;
-		max-width: 15ch;
+		font-weight: var(--w-display);
+		max-width: 13ch;
 	}
 
+	/* 37ch keeps the lede to three lines on laptops (with a margin for font rounding), so the buttons stay in the first screen. */
 	.hero__lede {
 		font-size: var(--t-3);
 		line-height: 1.42;
-		max-width: 34ch;
+		max-width: 37ch;
 	}
 
+	/* Two buttons of one width, side by side, or stacked full width on phones. */
 	.hero__actions {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: 1fr;
+		justify-self: start;
 		gap: var(--s-3);
+	}
+
+	.hero__actions .btn {
+		justify-content: center;
+	}
+
+	@media (max-width: 30rem) {
+		.hero__actions {
+			grid-auto-flow: row;
+			justify-self: stretch;
+		}
 	}
 
 	.hero__film {
@@ -194,29 +268,41 @@ const swatches = [1, 2, 3, 4, 7] as const;
 
 	/*
 	 * The rest of the deck, fanned behind the film: colour only, no labels.
-	 * It opens once on load; under reduced motion it is simply open.
+	 * Each swatch is the film's size and turns on the centre of the film's
+	 * lower-left corner, so its rounded corner never shows past the film's and
+	 * the deck opens upward in stepped edges. It opens once the
+	 * wordmark has painted (`data-paint` mirrors the stage), and under reduced
+	 * motion it is simply open.
 	 */
 	.fan {
+		--fan-step: 2.2deg;
+		--fan-r: calc(var(--r-2) + var(--s-2));
 		position: absolute;
 		z-index: -1;
-		left: -1.5rem;
-		bottom: 22%;
-		width: 58%;
-		height: 2.25rem;
+		inset: 0;
 	}
 
-	/* Pivoting on their right ends, under the film, the swatches open up and to the left. */
 	.fan span {
 		position: absolute;
-		inset: 0;
-		border-radius: 0.75rem;
+		/* A hair inside the film, so the closed deck leaves no edge around it. */
+		inset: 1px;
+		border-radius: calc(var(--fan-r) - 1px);
 		background: var(--fan-bg);
-		transform-origin: calc(100% - 1.25rem) 50%;
-		transform: rotate(calc(var(--i) * 7deg + 4deg));
+		transform-origin: calc(var(--fan-r) - 1px) calc(100% - var(--fan-r) + 1px);
+		transform: rotate(calc((var(--i) - 5) * var(--fan-step)));
 	}
 
-	:global(.motion-ok) .fan span {
-		animation: fan-open 1.1s var(--ease-wet) calc(0.9s + var(--i) * 60ms) both;
+	/* Closed while the caret waits; without a script it opens after the CSS stroke. */
+	:global(.motion-ok) .hero[data-paint="waiting"] .fan span {
+		animation: fan-open-late var(--dur-fan) var(--ease-wet) calc(4.4s + (4 - var(--i)) * 70ms) backwards;
+	}
+
+	:global(.motion-ok) .hero[data-paint="rive"] .fan span {
+		animation: fan-open var(--dur-fan) var(--ease-wet) calc(1.45s + (4 - var(--i)) * 70ms) backwards;
+	}
+
+	:global(.motion-ok) .hero[data-paint="css"] .fan span {
+		animation: fan-open var(--dur-fan) var(--ease-wet) calc(1.3s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	@keyframes fan-open {
@@ -225,7 +311,29 @@ const swatches = [1, 2, 3, 4, 7] as const;
 		}
 	}
 
-	@media (max-width: 64rem) {
+	/* The same opening under another name, so a state change restarts it. */
+	@keyframes fan-open-late {
+		from {
+			transform: rotate(0deg);
+		}
+	}
+
+	/* Short laptop screens: a tighter stack keeps the buttons in view. */
+	@media (max-height: 50rem) and (min-width: 56rem) {
+		.hero {
+			padding-top: max(calc(var(--rivet-inset) + var(--rivet) + var(--s-3)), calc(var(--chip-pad) * 0.6));
+		}
+
+		.hero__grid {
+			row-gap: var(--s-6);
+		}
+
+		.hero__copy {
+			gap: var(--s-4);
+		}
+	}
+
+	@media (max-width: 56rem) {
 		.hero__grid {
 			grid-template-columns: minmax(0, 1fr);
 			grid-template-areas:
@@ -235,7 +343,22 @@ const swatches = [1, 2, 3, 4, 7] as const;
 			gap: var(--s-6);
 		}
 
+		/* Stacked, a compact deck: three swatches in small steps, clear of the buttons. */
+		/* The same 40 rem cap as the stacked demos below, so they share one right edge. */
+		.hero__film {
+			width: min(100%, 40rem);
+			margin-top: var(--s-5);
+		}
+
 		.fan {
+			--fan-step: 1.1deg;
+		}
+
+		.fan span {
+			transform: rotate(calc((var(--i) - 3) * var(--fan-step)));
+		}
+
+		.fan span:nth-child(n + 4) {
 			display: none;
 		}
 	}

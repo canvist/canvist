@@ -25,6 +25,76 @@
 	src: url("../fonts/geist-mono-subset.woff2") format("woff2-variations");
 }
 
+/*
+ * Metric-matched fallbacks. With `font-display: optional` a slow first visit
+ * keeps the system face for the whole page, so the system face is scaled to
+ * Bricolage's advance measured on the site's own copy and given its 930/270
+ * ascent and descent: the same words fit each line and each line is the same
+ * height. Arial and its metric twin Liberation Sans (most Linux desktops):
+ * regular 1.021, bold 1.0075. Roboto (Android, ChromeOS) is narrower, so it
+ * gets its own family: regular 1.032, bold 1.077. The bold face starts at 600,
+ * so label text (560) stays regular in the fallback as it nearly is in
+ * Bricolage. Geist Mono's 600-unit advance matches Menlo and DejaVu Sans Mono
+ * at 0.997 and Consolas at 1.091.
+ */
+@font-face {
+	font-family: "Bricolage fallback";
+	font-weight: 100 599;
+	src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("LiberationSans"), local("LiberationSans-Regular"), local("Helvetica Neue"), local("Helvetica");
+	size-adjust: 102.1%;
+	ascent-override: 91.09%;
+	descent-override: 26.44%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Bricolage fallback";
+	font-weight: 600 1000;
+	src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("LiberationSans-Bold"), local("Helvetica Neue Bold"), local("Helvetica Bold");
+	size-adjust: 100.75%;
+	ascent-override: 92.31%;
+	descent-override: 26.8%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Bricolage fallback roboto";
+	font-weight: 100 599;
+	src: local("Roboto"), local("Roboto-Regular"), local("Roboto Regular");
+	size-adjust: 103.2%;
+	ascent-override: 90.12%;
+	descent-override: 26.16%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Bricolage fallback roboto";
+	font-weight: 600 1000;
+	src: local("Roboto Bold"), local("Roboto-Bold");
+	size-adjust: 107.7%;
+	ascent-override: 86.35%;
+	descent-override: 25.07%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Geist Mono fallback";
+	src: local("Menlo-Regular"), local("Menlo"), local("DejaVu Sans Mono"), local("DejaVuSansMono");
+	size-adjust: 99.67%;
+	ascent-override: 100.84%;
+	descent-override: 29.6%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Geist Mono fallback wide";
+	src: local("Consolas");
+	size-adjust: 109.13%;
+	ascent-override: 92.09%;
+	descent-override: 27.03%;
+	line-gap-override: 0%;
+}
+
 :root {
 	color-scheme: light dark;
 
@@ -44,6 +114,12 @@
 	--text: light-dark(var(--ink), var(--paper));
 	--text-muted: light-dark(#4d4762, #b9b3d3);
 	--line: light-dark(#dedaf2, #2e2940);
+	/* A boundary that has to be seen (an unselected control's edge): at least 3:1 on the page and on chips 0 to 3. */
+	--line-strong: light-dark(#7a7396, #7d76a0);
+	/* A demo sheet lifted off its chip: a hairline and one soft ink shadow, the same in every demo. */
+	--shadow-sheet:
+		0 0 0 1px var(--line),
+		0 24px 48px -32px light-dark(color-mix(in oklab, var(--ink) 35%, transparent), rgb(0 0 0 / 0.55));
 	--accent: light-dark(var(--paint), var(--paint-on-dark));
 	--accent-text: light-dark(var(--paper), var(--ink));
 	--focus: light-dark(var(--paint), var(--paint-on-dark));
@@ -65,8 +141,18 @@
 	--chip-ink: light-dark(var(--ink), var(--paper));
 
 	/* Type */
-	--font-sans: "Bricolage", ui-sans-serif, system-ui, sans-serif;
-	--font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+	/*
+	 * Five weights, one per role: body text, a label (nav, captions), a strong
+	 * word or button, a heading (h1–h4, name-level 48 px titles), and a display
+	 * title (t-1 page and section titles). Same role, same weight, every page.
+	 */
+	--w-text: 400;
+	--w-label: 560;
+	--w-strong: 650;
+	--w-heading: 750;
+	--w-display: 780;
+	--font-sans: "Bricolage", "Bricolage fallback", "Bricolage fallback roboto", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: "Geist Mono", "Geist Mono fallback", "Geist Mono fallback wide", ui-monospace, "SF Mono", Menlo, monospace;
 	--t-mega: clamp(3.25rem, 10.5vw, 10.5rem);
 	--t-1: clamp(2.375rem, 6.2vw, 5.75rem);
 	--t-2: clamp(1.75rem, 3.4vw, 3rem);
@@ -93,6 +179,8 @@
 	--section-gap: clamp(0.5rem, 1vw, 0.75rem);
 	--measure: 64ch;
 	--content: 78rem;
+	/* The frame every page shares: the header, the deck and the docs shell. */
+	--frame-max: calc(var(--content) + 2 * var(--chip-pad) + 2 * var(--gutter));
 
 	/* Shape */
 	--r-chip: clamp(1.25rem, 2.6vw, 2.25rem);
@@ -102,11 +190,22 @@
 
 	/* Motion */
 	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	/* The CSS paint fallback's stroke only: matched to the Rive stroke's curve. */
 	--ease-paint: cubic-bezier(0.65, 0, 0.35, 1);
 	/* The one easing for arrivals: fast, then a long wet settle. */
 	--ease-wet: cubic-bezier(0.16, 1, 0.3, 1);
+	/* Presses and state changes. */
 	--dur-1: 140ms;
 	--dur-2: 280ms;
+	/* Arrivals: a chip settling, a frame crossfading in. */
+	--dur-3: 600ms;
+	--dur-4: 900ms;
+	/* The authored moment (hero only): the stroke, the caret's blink, the fan. */
+	--dur-paint: 1.4s;
+	--dur-blink: 1s;
+	--dur-fan: 1.2s;
+	/* How long the caret waits for Rive before the CSS stroke starts by itself. */
+	--paint-wait: 2.8s;
 }
 
 :root[data-theme="light"] {

@@ -72,3 +72,54 @@ Deno.test("discounts: Builder is free for open source, small teams pay half", ()
 		(29 + 30) / 2,
 	);
 });
+
+Deno.test("open source waives the whole Builder invoice and never stacks with small team", () => {
+	const builder = plans.find((plan) => plan.id === "builder");
+	assertExists(builder);
+	const both = { openSource: true, smallTeam: true };
+	// The coupon is 100% off, so overage is covered too.
+	const waived = quote(builder, 25_000, "monthly", {
+		openSource: true,
+		smallTeam: false,
+	});
+	assertEquals(waived?.total, 0);
+	assertEquals(waived?.waived, true);
+	assertEquals(waived?.overage, 30);
+	// One coupon per subscription: the better one (the waiver) applies alone.
+	assertEquals(quote(builder, 25_000, "monthly", both)?.total, 0);
+	assertEquals(estimate(25_000, "monthly", both).best?.plan.id, "builder");
+	// Other plans keep the small-team half.
+	const scale = plans.find((plan) => plan.id === "scale");
+	assertExists(scale);
+	assertEquals(quote(scale, 25_000, "monthly", both)?.waived, false);
+	assertEquals(quote(scale, 25_000, "monthly", both)?.total, 349 / 2);
+});
+
+Deno.test("conversion prices and the open-source waiver match billing.md", async () => {
+	const markdown = await Deno.readTextFile(BILLING);
+	const line =
+		markdown.split("\n").find((entry) =>
+			entry.startsWith("Conversions cost")
+		) ?? "";
+	const [builderEach, scaleEach] = money(line);
+	assertEquals(
+		plans.find((plan) => plan.id === "builder")?.conversionEach,
+		builderEach,
+	);
+	assertEquals(
+		plans.find((plan) => plan.id === "scale")?.conversionEach,
+		scaleEach,
+	);
+	// The calculator waives Builder's overage for open source, so the docs say so too.
+	assertEquals(/Builder free, overage included/.test(line), true);
+	for (const plan of plans) {
+		if (plan.conversionEach === undefined) continue;
+		assertEquals(
+			plan.features.some((feature) =>
+				feature.includes(`$${plan.conversionEach} each`)
+			),
+			true,
+			`${plan.name} lists its conversion price`,
+		);
+	}
+});

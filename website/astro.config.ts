@@ -2,6 +2,7 @@ import { unified } from "@astrojs/markdown-remark";
 import { defineConfig } from "astro/config";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { canvistDark, canvistLight } from "./src/lib/code-theme.ts";
 import { liveSamples } from "./src/lib/live-samples.ts";
 import { rehypeDocsLinks } from "./src/lib/rehype-docs-links.ts";
 
@@ -16,7 +17,9 @@ function siteUrl(): string {
 	if (explicit) return explicit;
 	const railway = process.env["RAILWAY_PUBLIC_DOMAIN"];
 	if (railway) return `https://${railway}`;
-	return "http://localhost:4321";
+	// A build without either (local, CI) still points canonical URLs, Open
+	// Graph images and llms.txt at the real site rather than a dev server.
+	return "https://canvist.dev";
 }
 
 export default defineConfig({
@@ -33,7 +36,8 @@ export default defineConfig({
 	},
 	markdown: {
 		shikiConfig: {
-			themes: { light: "github-light", dark: "github-dark" },
+			// Paint at a few strengths, not a borrowed palette (src/lib/code-theme.ts).
+			themes: { light: canvistLight, dark: canvistDark },
 			defaultColor: false,
 			wrap: false,
 			transformers: [liveSamples],

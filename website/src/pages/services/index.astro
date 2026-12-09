@@ -1,65 +1,142 @@
 ---
 import { services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
+import { GITHUB_URL } from "../../lib/brand.ts";
+
+/** Early-access projects are set up by hand, from an issue (docs/src/cloud/readme.md). */
+const earlyAccess = `${GITHUB_URL}/issues/new?title=${encodeURIComponent("Early access: canvist Cloud")}`;
+const githubMark =
+	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
 ---
 
 <Base
 	title="Services"
-	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable with the exact binary canvist deploys."
+	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable from the same source canvist deploys."
+	preloadMono
 >
-	<div class="services-page">
-		<section class="intro" aria-labelledby="services-title">
-			<p class="code-label">canvist Cloud</p>
-			<h1 id="services-title" class="intro__title">The servers, run for you.</h1>
+	<div class="deck services-page">
+		<section class="chip intro split split--rev" data-chip="0" aria-labelledby="services-title">
+			<h1 id="services-title" class="page-title intro__title">The servers, run for you.</h1>
+			<div class="intro__text">
 			<p class="intro__body">
-				The editor is free and runs anywhere. When it needs a server (to sync, to convert, to remember), canvist Cloud can run it for you, or you can run the exact same binary yourself.
+				The editor is free and runs anywhere. When it needs a server (to&nbsp;sync, to convert, to remember), canvist Cloud can run it for you, or you can build that server from its public source and run&nbsp;it&nbsp;yourself.
 			</p>
+			<dl class="legend" aria-label="What the status tags mean">
+				<div>
+					<dt><span class="status" data-status="building">Early access</span></dt>
+					<dd>Live now. Projects are set up by hand, and billing runs in Stripe’s test mode, so nothing is charged yet.</dd>
+				</div>
+				<div>
+					<dt><span class="status" data-status="planned">Next</span></dt>
+					<dd>Designed, and next to be built.</dd>
+				</div>
+			</dl>
+			</div>
 		</section>
 		<ol class="list">
 			{
 				services.map((service, index) => (
-					<li style={`--sw: var(--chip-${index + 1});`}>
-						<a href={`/services/${service.id}`} data-astro-prefetch>
-							<span class="list__no code-label">0{index + 1}</span>
-							<span class="list__name">{service.name}</span>
-							<span class="list__tagline">{service.tagline}</span>
-							<span class="status" data-status={service.status === "next" ? "planned" : "building"}>{service.statusText}</span>
+					<li>
+						<a class="chip split" data-chip={index + 1} href={`/services/${service.id}`} data-astro-prefetch>
+							<h2 class="list__name">{service.name}<span class="visually-hidden">.</span></h2>
+							<span class="list__body">
+								{/* Heard in the order a phone shows it: name, status, tagline. */}
+								<span class="list__tag">
+									<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
+										<span class="visually-hidden">Status:</span>
+										{service.statusText}
+										<span class="visually-hidden">.</span>
+									</span>
+								</span>
+								<span class="list__tagline">{service.tagline}</span>
+								<svg class="list__arrow" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+									<path d="M4 10h11m-4.5-4.5L15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+								</svg>
+							</span>
 						</a>
 					</li>
 				))
 			}
 		</ol>
+		<section class="chip next" data-chip="4" aria-labelledby="next-title">
+			<h2 id="next-title" class="next__title">Try it, price it, or run it yourself.</h2>
+			<div class="next__actions">
+				<a class="btn next__primary" href={earlyAccess} aria-label="Ask for early access on GitHub" data-capture="services: early access">
+					Ask for early access
+					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+						<path fill="currentColor" d={githubMark} />
+					</svg>
+				</a>
+				<a class="btn btn--ghost" href="/pricing" data-astro-prefetch>See preview pricing</a>
+				<a class="next__link" href="/docs/cloud/self-hosting" data-astro-prefetch>Read the self-hosting guide</a>
+			</div>
+		</section>
 	</div>
 </Base>
 
 <style>
-	.services-page {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
+
+	/* The page steps down the deck: Paper, the three services, then Paint. */
+	/*
+	 * On the shared 7:5 split, like the pricing promise: the title takes the
+	 * wide column so it sets in two lines, its reason and the status legend
+	 * sit beside it on the narrow one, top-aligned so the title's cap sits level
+	 * with the reason's first line. Stacked, the two sit closer.
+	 */
+	.intro {
+		align-items: start;
+		row-gap: var(--s-5);
 	}
 
-	.intro {
+	.intro__text {
 		display: grid;
 		gap: var(--s-5);
-		padding: var(--chip-pad);
-		border-radius: var(--r-chip);
-		background: var(--chip-7);
-		color: light-dark(var(--paper), var(--ink));
 	}
 
+	/* The type comes from `.page-title`; this title keeps a shorter measure. */
 	.intro__title {
-		font-size: var(--t-mega);
-		line-height: 0.86;
-		font-weight: 800;
-		letter-spacing: -0.05em;
-		max-width: 11ch;
+		max-width: 13ch;
 	}
 
+	/* The pricing promise's size, so the two page heads read as one family. */
 	.intro__body {
-		font-size: var(--t-3);
+		font-size: clamp(1.125rem, 1.45vw, 1.375rem);
 		line-height: 1.4;
 		max-width: 48ch;
+		text-wrap: pretty;
+	}
+
+	/*
+	 * Tags in one column, meanings in the next, so every meaning starts on
+	 * one edge whatever its tag's width; each tag sits on its meaning's
+	 * first line.
+	 */
+	.legend {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: baseline;
+		gap: var(--s-2) var(--s-3);
+		font-size: var(--t-small);
+		color: var(--chip-muted);
+		/* The reason's measure, so the two blocks share a right edge. */
+		max-width: 36rem;
+	}
+
+	.legend div {
+		display: contents;
+	}
+
+	.legend dt {
+		justify-self: start;
+	}
+
+	.legend dt {
+		color: var(--chip-fg);
+	}
+
+	.legend dd {
+		margin: 0;
 	}
 
 	.list {
@@ -69,47 +146,185 @@ import Base from "../../layouts/Base.astro";
 		list-style: none;
 	}
 
+	/* Every row as tall as the tallest, so the stack keeps one rhythm. */
+	@media (min-width: 56rem) {
+		.list {
+			grid-auto-rows: 1fr;
+		}
+
+		.list > li,
+		.list a {
+			height: 100%;
+		}
+	}
+
+	/*
+	 * On the shared 5:7 split, so every tagline starts on the same line as the
+	 * second column of every other page; the status and an arrow end the row.
+	 */
 	.list a {
-		display: grid;
-		grid-template-columns: 4rem minmax(0, 3fr) minmax(0, 5fr) auto;
-		gap: var(--s-4) var(--s-6);
 		align-items: center;
-		padding: var(--s-6) var(--chip-pad);
-		border-radius: var(--r-chip);
-		background: var(--sw);
-		color: var(--chip-ink);
+		padding-inline: var(--chip-pad);
+		padding-block-end: var(--s-6);
+		row-gap: var(--s-3);
 		text-decoration: none;
+	}
+
+	/*
+	 * Side by side the rivet sits beside the name, so the row can be short;
+	 * stacked, the name keeps the chip's own room under the rivet.
+	 */
+	@media (min-width: 64rem) {
+		.list a {
+			padding-block-start: var(--s-6);
+		}
+	}
+
+	/*
+	 * Drawn as tagline, then status and arrow at the row's end. It wraps, so
+	 * at large text the status and arrow drop under the tagline instead of
+	 * pushing out of the chip.
+	 */
+	.list__body {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-3) var(--s-4);
+		min-inline-size: 0;
+	}
+
+	.list__tagline {
+		order: -1;
+		flex: 1 1 12rem;
+		min-inline-size: 0;
+		margin-inline-end: auto;
+		padding-inline-end: var(--s-2);
+	}
+
+	/*
+	 * The tag's cell is as wide as the widest tag, so every tag starts on
+	 * one edge down the list and the arrows still end the rows.
+	 */
+	.list__tag {
+		flex: none;
+		display: flex;
+		min-inline-size: min(8rem, 100%);
+	}
+
+	.list__arrow {
+		width: 1.25rem;
+		height: 1.25rem;
+		flex: none;
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	.list a:hover {
-		transform: translateX(0.5rem);
+	/*
+	 * Only the arrow moves on hover, so the chip's edge stays on the deck line;
+	 * hover is for a fine pointer, so a tap never leaves an arrow shifted.
+	 */
+	@media (hover: hover) and (pointer: fine) {
+		.list a:hover .list__arrow {
+			transform: translateX(0.25rem);
+		}
 	}
 
+	/* A step below the page title, so the h1 stays the loudest line. */
 	.list__name {
-		font-size: var(--t-1);
-		font-weight: 800;
-		letter-spacing: -0.04em;
+		font-size: var(--t-2);
 		line-height: 1;
+		/* Every 48px name-level heading shares one weight (tokens.css). */
+		font-weight: var(--w-heading, 750);
+		letter-spacing: -0.03em;
 	}
 
 	.list__tagline {
 		font-size: var(--t-3);
 		line-height: 1.3;
+		text-wrap: balance;
 	}
 
-	@media (max-width: 56rem) {
+	/* Buttons under the title, as on the landing page's last chip. */
+	.next {
+		display: grid;
+		gap: var(--s-5);
+	}
+
+	.next__title {
+		font-size: var(--t-2);
+		letter-spacing: -0.03em;
+		max-width: 24ch;
+	}
+
+	.next__actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-3) var(--s-4);
+	}
+
+	.next__actions svg {
+		width: 1rem;
+		height: 1rem;
+	}
+
+	.next__link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
+	}
+
+	/* On Paint, the primary button is Paper, as on the landing page's last chip. */
+	.next__primary {
+		--btn-bg: var(--paper);
+		--btn-fg: var(--paint);
+	}
+
+	/*
+	 * Phones: the landing order (name and arrow on one row, then the status,
+	 * then the tagline), and the actions fill the width with the text link
+	 * centred under them, as on each service page.
+	 */
+	@media (max-width: 30rem) {
 		.list a {
 			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-areas: "name arrow" "status status" "tagline tagline";
+			align-items: center;
 		}
 
-		.list__no {
-			display: none;
+		.list__body {
+			display: contents;
+		}
+
+		.list__name {
+			grid-area: name;
+		}
+
+		.list__arrow {
+			grid-area: arrow;
+		}
+
+		.list__tag {
+			grid-area: status;
+			justify-self: start;
+			min-inline-size: 0;
 		}
 
 		.list__tagline {
-			grid-column: 1 / -1;
-			order: 3;
+			grid-area: tagline;
+			margin: 0;
+			padding: 0;
+		}
+
+		.next__actions {
+			display: grid;
+			justify-items: stretch;
+		}
+
+		.next__actions .btn,
+		.next__link {
+			justify-content: center;
 		}
 	}
 </style>

@@ -1,46 +1,176 @@
 ---
 import Base from "../layouts/Base.astro";
+import { services } from "../data/services.ts";
+import { readSummary, SUMMARY_PATH } from "../lib/docs-nav.ts";
+import { readFileSync } from "node:fs";
+import { repoPath } from "../lib/paths.ts";
+import { docsRoute } from "../lib/rehype-docs-links.ts";
+
+/**
+ * Every page a mistyped address most likely meant, as `[path, title]`: the
+ * site's own pages and the book's table of contents. The script below picks
+ * the nearest one by edit distance, so `/docs/guides/colaboration` offers
+ * Collaboration and `/pricng` offers Pricing.
+ */
+const routes: [string, string][] = [
+	["/", "the home page"],
+	["/pricing", "Pricing"],
+	["/services", "Services"],
+	...services.map((service): [string, string] => [`/services/${service.id}`, service.name]),
+	["/playground", "the playground"],
+	["/changelog", "the changelog"],
+	...[...readSummary(repoPath("docs/src", SUMMARY_PATH))].map(([path, entry]): [string, string] => {
+		const route = docsRoute(path);
+		// "API reference" alone reads as the editor's API; the guess names whose it is.
+		return [route, route === "/docs/cloud/api" ? "the canvist Cloud API reference" : entry.title];
+	}),
+];
+
+/**
+ * The extension catalogue's sections, as `[anchor, title]`, so a TipTap-style
+ * `/docs/extensions/table` lands on its section. Anchors follow the docs'
+ * heading ids: lower case, punctuation dropped, spaces as hyphens.
+ */
+const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/extensions/readme.md"), "utf8").matchAll(/^### (.+)$/gm)]
+	.map((match) => (match[1] ?? "").trim())
+	.map((title): [string, string] => [title.toLowerCase().replace(/[^a-z0-9 -]/g, "").trim().replace(/\s+/g, "-"), title]);
 ---
 
-<Base title="Not found" description="This page doesn't exist.">
-	<div class="lost">
-		<section class="lost__chip" aria-labelledby="lost-title">
-			<p class="code-label">404 · nothing painted here</p>
-			<h1 id="lost-title" class="lost__title">This swatch is missing from the deck.</h1>
-			<p>The page you were after has moved or never existed.</p>
+<Base title="Not found" description="This page doesn’t exist.">
+	<div class="deck lost">
+		<section class="lost__chip" aria-labelledby="lost-title" data-routes={JSON.stringify(routes)} data-extensions={JSON.stringify(extensions)}>
+			<h1 id="lost-title" class="page-title lost__title">This swatch is missing from the deck.</h1>
+			<p class="lost__lede">Nothing is painted here: the page you were after has moved, or never existed (error 404).</p>
 			<div class="lost__actions">
-				<a class="btn" href="/">Back to the start</a>
-				<a class="btn btn--ghost" href="/docs">Search the docs</a>
+				<a class="btn" href="/" data-lost-home>Back to the start</a>
+				<a class="btn btn--ghost" href="/docs#search" data-astro-prefetch data-lost-search>Search the docs</a>
+				<a class="lost__browse" href="/docs/quick-start" data-astro-prefetch>Pick your platform</a>
 			</div>
 		</section>
 	</div>
 </Base>
 
 <style>
-	.lost {
-		padding: 0 var(--gutter) var(--section-gap);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	.lost__chip {
 		display: grid;
 		gap: var(--s-5);
-		padding: var(--chip-pad);
+		/* The dashed edge sits inside the chip, so the text keeps the deck's left edge. */
+		--lost-edge: 3px;
+		padding: calc(var(--chip-pad) - var(--lost-edge));
 		border-radius: var(--r-chip);
-		border: 3px dashed var(--line);
+		border: var(--lost-edge) dashed var(--line);
 		min-height: 60vh;
 		align-content: center;
 	}
 
+	/* The type comes from `.page-title`; this title keeps a longer measure. */
 	.lost__title {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		letter-spacing: -0.04em;
 		max-width: 16ch;
+	}
+
+	.lost__lede {
+		font-size: var(--t-3);
+		line-height: 1.4;
+		max-width: 36ch;
+		color: var(--text-muted);
 	}
 
 	.lost__actions {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--s-3);
+		align-items: center;
+		gap: var(--s-3) var(--s-4);
+	}
+
+	.lost__browse {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
+	}
+
+	/* On a phone the buttons fill the width and each text link takes a centred line. */
+	@media (max-width: 30rem) {
+		.lost__actions {
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		/* Global: the script adds the guessed page's button after render. */
+		.lost__actions :global(.btn) {
+			justify-content: center;
+			text-align: center;
+		}
+
+		/* Text links take the full row and centre under the buttons, as on the service pages. */
+		.lost__actions .lost__browse,
+		.lost__actions :global(.lost__browse) {
+			align-self: stretch;
+			justify-content: center;
+		}
 	}
 </style>
+
+<script>
+	import { isExternal, nearestRoute } from "../lib/nearest-route.ts";
+
+	// Recovery leads with the likeliest page: a near miss of a real address,
+	// then the docs search, already typed with that page's name or, for a
+	// docs address, the old page's words.
+	const chip = document.querySelector<HTMLElement>("[data-routes]");
+	const home = document.querySelector<HTMLAnchorElement>("[data-lost-home]");
+	const search = document.querySelector<HTMLAnchorElement>("[data-lost-search]");
+	const browse = document.querySelector<HTMLAnchorElement>(".lost__browse");
+	const inDocs = /^\/docs(\/|$)/.test(location.pathname);
+
+	if (chip && home && search) {
+		const routes = JSON.parse(chip.dataset["routes"] ?? "[]") as [string, string][];
+		const extensions = JSON.parse(chip.dataset["extensions"] ?? "[]") as [string, string][];
+		const guess = nearestRoute(location.pathname, routes, extensions);
+
+		// A missed docs address is most likely an old page name: search the docs
+		// for it, so the dialog opens with the words already typed.
+		const slug = /^\/docs\/(?:.*\/)?([^/]+)\/?$/.exec(location.pathname)?.[1];
+		if (slug) {
+			const words = decodeURIComponent(slug).replace(/\.html?$/, "").replace(/[-_]+/g, " ").trim();
+			if (words) search.href = `/docs#search=${encodeURIComponent(words)}`;
+		}
+
+		const plain = (link: HTMLAnchorElement) => {
+			link.className = "lost__browse";
+		};
+
+		if (guess) {
+			const [path, title] = guess;
+			const suggestion = document.createElement("a");
+			suggestion.className = "btn";
+			suggestion.href = path;
+			const away = isExternal(path);
+			suggestion.textContent = path.startsWith("mailto:") ? `Email ${title}` : `Go to ${title}`;
+			search.parentElement?.prepend(suggestion);
+			const lede = document.createElement("p");
+			lede.className = "lost__lede";
+			lede.append("Did you mean ");
+			const name = document.createElement("strong");
+			name.textContent = title;
+			lede.append(name, "?");
+			chip.querySelector(".lost__lede")?.after(lede);
+			// The search opens on the guessed page's name, and the guess and
+			// that search are the whole recovery: no third way into the docs.
+			const words = title.replace(/^the /, "");
+			// A guess of a whole page for a name it doesn't have keeps the search on that name.
+			const broad = path === "/docs/extensions" && slug;
+			if (path !== "/" && !broad && !away) search.href = `/docs#search=${encodeURIComponent(words)}`;
+			browse?.remove();
+			search.after(home);
+			plain(home);
+		} else if (inDocs) {
+			search.className = "btn";
+			search.parentElement?.prepend(search);
+			plain(home);
+		}
+	}
+</script>

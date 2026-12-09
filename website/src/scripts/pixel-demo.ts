@@ -21,6 +21,12 @@ import {
  */
 
 const HISTORY = 48;
+/**
+ * How long the ghost's caret blinks after it has typed its sentence. Then it
+ * goes still until the visitor clicks in, so nothing blinks past five
+ * seconds (WCAG 2.2.2).
+ */
+const GHOST_CARET_MS = 3000;
 
 type Source = "auto" | "you";
 
@@ -74,6 +80,10 @@ export function mountPixelDemo(root: HTMLElement): void {
 	let editor: LiveEditor | undefined;
 	let loading: Promise<LiveEditor> | undefined;
 	let ghostTimer: number | undefined;
+	let caretTimer: number | undefined;
+	let ghostDone = false;
+	/** How much of `PIXEL_GHOST_TEXT` the ghost has typed. */
+	let ghostTyped = 0;
 	let onScreen = false;
 
 	function format(ms: number): string {
@@ -94,8 +104,8 @@ export function mountPixelDemo(root: HTMLElement): void {
 		samples.length = 0;
 		if (out.source) {
 			out.source.textContent = next === "you"
-				? "Your keystroke to paint"
-				: "Keystroke to paint";
+				? "Your keystroke to painted frame"
+				: "Keystroke to painted frame";
 		}
 	}
 
@@ -104,23 +114,53 @@ export function mountPixelDemo(root: HTMLElement): void {
 		ghostTimer = undefined;
 	}
 
+	/**
+	 * Gives the editor to the visitor. A ghost cut off mid-word would leave
+	 * its fragment in the document as real text, so it finishes its sentence
+	 * first, at its own caret, before the visitor's click or key lands.
+	 */
 	function handOver(): void {
+		if (
+			source === "auto" && editor && ghostTimer !== undefined &&
+			ghostTyped < PIXEL_GHOST_TEXT.length
+		) {
+			editor.type(PIXEL_GHOST_TEXT.slice(ghostTyped));
+			ghostTyped = PIXEL_GHOST_TEXT.length;
+		}
 		setSource("you");
 		stopGhost();
+		clearTimeout(caretTimer);
 	}
 
-	/** The ghost's caret blinks while the section is on screen, until the visitor takes over. */
+	/**
+	 * The ghost's caret blinks while the section is on screen and the ghost
+	 * is typing, and for a moment after. Then it rests until the visitor
+	 * takes over (focus shows it again).
+	 */
 	function showGhostCaret(): void {
-		if (source === "auto") editor?.showCaret(onScreen);
+		if (source !== "auto") return;
+		clearTimeout(caretTimer);
+		const blinking = onScreen && !ghostDone;
+		editor?.showCaret(blinking);
+		if (blinking && ghostTimer === undefined && editor) {
+			caretTimer = window.setTimeout(() => {
+				ghostDone = true;
+				if (source === "auto") editor?.showCaret(false);
+			}, GHOST_CARET_MS);
+		}
 	}
 
 	function ghostType(index = 0): void {
-		if (!editor || source === "you" || index >= PIXEL_GHOST_TEXT.length) {
+		if (!editor || source === "you") return;
+		if (index >= PIXEL_GHOST_TEXT.length) {
+			ghostTimer = undefined;
+			showGhostCaret();
 			return;
 		}
 		const char = PIXEL_GHOST_TEXT[index] ?? "";
 		const startedAt = performance.now();
 		editor.type(char);
+		ghostTyped = index + 1;
 		afterNextPaint((paintedAt) => record(paintedAt - startedAt));
 		const pause = char === " "
 			? 70
@@ -161,12 +201,19 @@ export function mountPixelDemo(root: HTMLElement): void {
 			throw error;
 		}
 		editor = live;
+		// Ready hides the Load button; if it had keyboard focus (the visitor
+		// tabbed to it and the editor loaded itself), focus moves to the
+		// editor instead of falling to the page.
+		const hadFocus = document.activeElement === start;
 		root.dataset["state"] = "ready";
+		if (hadFocus) live.focus();
 		root.dataset["loadMs"] = String(Math.round(performance.now() - loaded));
 		listenForKeys();
 		onColorSchemeChange(() => void live.setScheme(colorScheme()));
 		live.caretToEnd();
-		if (prefersReducedMotion()) {
+		// A visitor who is already in the editor (by keyboard, above) gets it
+		// to themselves: no ghost types into it, as with reduced motion.
+		if (prefersReducedMotion() || hadFocus) {
 			setSource("you");
 		} else if (source === "auto") {
 			showGhostCaret();
@@ -196,10 +243,28 @@ export function mountPixelDemo(root: HTMLElement): void {
 	start.addEventListener("click", takeOver);
 	// Before the editor has loaded, the document is HTML: pressing it loads
 	// the editor. After, the editor handles the press itself.
-	paper.addEventListener("pointerdown", () => {
-		if (editor) handOver();
-		else takeOver();
-	});
+	// In the capture phase, so the ghost finishes before the canvas moves
+	// the caret to where the visitor pressed.
+	paper.addEventListener("pointerdown", (event) => {
+		if (!editor) {
+			takeOver();
+			return;
+		}
+		handOver();
+		// The canvas is as tall as the document; a press on the empty sheet
+		// under it still means "let me type", so the caret goes to the end.
+		if (!(event.target instanceof HTMLCanvasElement)) {
+			event.preventDefault();
+			editor.caretToEnd();
+			editor.focus();
+		}
+	}, { capture: true });
+
+	// Once the document scrolls inside the sheet, its top edge fades instead
+	// of cutting a line in half.
+	element.addEventListener("scroll", () => {
+		paper.toggleAttribute("data-scrolled", element.scrollTop > 1);
+	}, { passive: true });
 
 	// Start the editor when the section is on screen and scrolling has
 	// paused: its start-up is main-thread work that would otherwise drop

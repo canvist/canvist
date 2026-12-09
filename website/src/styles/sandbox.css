@@ -5,17 +5,17 @@
  */
 
 /*
- * GitHub's light and dark code colours, as the docs' highlighted samples
- * use. In light mode the red, green, and grey are GitHub Primer's darker
- * ones, which stay AA on the active line's tint.
+ * canvist's code colours, the same as the docs' highlighted samples
+ * (src/lib/code-theme.ts): Paint at a few strengths, Ink and Paper. Each
+ * stays AA on the active line's tint.
  */
 .cm-editor {
-	--code-keyword: light-dark(#cf222e, #f97583);
-	--code-string: light-dark(#032f62, #9ecbff);
-	--code-comment: light-dark(#57606a, #a1a9b3);
-	--code-function: light-dark(#6f42c1, #b392f0);
-	--code-constant: light-dark(#005cc5, #79b8ff);
-	--code-tag: light-dark(#116329, #85e89d);
+	--code-keyword: light-dark(#3b2cf5, #a49cff);
+	--code-string: light-dark(#4d4762, #b9b3d3);
+	--code-comment: light-dark(#6b6584, #948daf);
+	--code-function: light-dark(#6355d4, #cfc8ff);
+	--code-constant: light-dark(#6355d4, #cfc8ff);
+	--code-tag: light-dark(#3b2cf5, #a49cff);
 }
 
 .cm-editor .cm-scroller {

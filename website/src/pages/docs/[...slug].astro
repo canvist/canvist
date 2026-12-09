@@ -1,7 +1,7 @@
 ---
 import type { GetStaticPaths } from "astro";
 import { getCollection, render } from "astro:content";
-import { enhanceDocsHtml } from "../../components/docs/enhance-html.ts";
+import { enhanceDocsHtml, setsMonoSymbols } from "../../components/docs/enhance-html.ts";
 import DocsLayout from "../../layouts/DocsLayout.astro";
 import { buildDocsNav, EDIT_BASE, firstParagraph, flatten, readSummary, SUMMARY_PATH } from "../../lib/docs-nav.ts";
 import { repoPath } from "../../lib/paths.ts";
@@ -56,6 +56,8 @@ const { nav, link, html, headings, description, prev, next } = Astro.props;
 	prev={prev}
 	next={next}
 	editUrl={EDIT_BASE + link.source}
+	preloadBox={html.includes("docs-code--diagram")}
+	preloadSymbols={setsMonoSymbols(html)}
 >
 	<Fragment set:html={html} />
 </DocsLayout>

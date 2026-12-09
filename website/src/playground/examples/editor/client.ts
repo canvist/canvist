@@ -13,10 +13,12 @@ import {
 const element = document.querySelector<HTMLElement>("#editor")!;
 const toolbar = document.querySelector<HTMLElement>("#toolbar")!;
 
-// Switch extensions on the left: the list below changes, and so does what
-// the document can hold. Strike, task lists, and code blocks are off, so
-// their Markdown arrives as plain text until you switch them on. Switching
-// on one beyond the StarterKit moves the import to @canvist/web/full.
+// Switch extensions in the Extensions panel: the
+// list below changes, and so does what the document
+// can hold. Strike, task lists, and code blocks are
+// off, so their Markdown stays plain text until you
+// switch them on. One beyond the StarterKit moves
+// the import to @canvist/web/full.
 const editor = await createEditor(element, {
 	extensions: [
 		heading,
@@ -31,7 +33,7 @@ const editor = await createEditor(element, {
 	content: {
 		format: "markdown",
 		input: [
-			"# Switch extensions on and off",
+			"## Switch extensions on and off",
 			"",
 			"**Bold**, *italic*, and ~~struck~~ text only look that way while their extensions are on.",
 			"",
@@ -51,7 +53,9 @@ const editor = await createEditor(element, {
 });
 
 // A button for every toggle the registered extensions bring, so the
-// toolbar grows and shrinks with the list above.
+// toolbar grows and shrinks with the list above. A toggle with a matching
+// `is…` query (toggleBold and isBold) takes no arguments and can show
+// whether it is on; the others, like toggleHeading, need a value.
 const queries = new Set(
 	editor.extensions.flatMap((extension) =>
 		extension.queries.map((query) => query.name)
@@ -60,13 +64,16 @@ const queries = new Set(
 const toggles = editor.extensions
 	.flatMap((extension) => extension.commands)
 	.filter((command) =>
-		command.name.startsWith("toggle") && command.args.length === 0
+		command.name.startsWith("toggle") &&
+		queries.has(`is${command.name.slice("toggle".length)}`)
 	)
 	.map((command) => {
-		const label = command.name.slice("toggle".length);
+		const name = command.name.slice("toggle".length);
+		// "BulletList" reads "Bullet list" on the button.
+		const words = name.replace(/(?<=[a-z\d])(?=[A-Z])/g, " ").toLowerCase();
 		const button = document.createElement("button");
 		button.type = "button";
-		button.textContent = label;
+		button.textContent = words.charAt(0).toUpperCase() + words.slice(1);
 		button.addEventListener("click", () => {
 			editor.run(command.name);
 			editor.focus();
@@ -74,7 +81,7 @@ const toggles = editor.extensions
 		return {
 			button,
 			command: command.name,
-			query: queries.has(`is${label}`) ? `is${label}` : undefined,
+			query: queries.has(`is${name}`) ? `is${name}` : undefined,
 			disabled: false,
 			pressed: "",
 		};

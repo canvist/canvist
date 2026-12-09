@@ -12,16 +12,6 @@ You need Flutter 3.47 or newer and a [Rust toolchain](https://rustup.rs). The en
 flutter pub add canvist_flutter
 ```
 
-Before the first release reaches pub.dev, install it from GitHub instead:
-
-```yaml
-dependencies:
-  canvist_flutter:
-    git:
-      url: https://github.com/canvist/canvist
-      path: platforms/flutter
-```
-
 ## 2. Show an editor with a toolbar
 
 Load the engine once, before `runApp`. Building it with `CanvistController.keyPlatform` makes shortcuts such as `Mod-b` use Cmd on Apple devices and Ctrl elsewhere. A `CanvistController` holds the document. Toolbar buttons run typed commands from the engine's handles and light up from typed queries:
@@ -96,9 +86,35 @@ flutter run
 
 Type `##` at the start of a line for a heading, or `-` for a list. Select text and press the bold button, or Cmd-B (Ctrl-B). Export the document whenever you need it, for example `_controller.export(Format.markdown)`.
 
-## 3. Collaborate
+## 3. Save and load
 
-A controller's document is a native CRDT peer. Share it, send what it produces to your provider, and apply what arrives through the controller so the editor repaints:
+`export` gives the document in any format, and `engine.parse` reads it back into a document for a new controller. JSON keeps everything. The controller notifies its listeners on selection changes too, so compare before you save:
+
+```dart no_run
+import 'package:canvist_flutter/canvist_flutter.dart';
+
+CanvistController open(Engine engine, String? saved, void Function(String) save) {
+  final controller = CanvistController(
+    engine: engine,
+    doc: saved == null
+        ? engine.parse(Format.markdown, '# Notes')
+        : engine.parse(Format.json, saved),
+  );
+  var last = controller.export(Format.json);
+  controller.addListener(() {
+    final json = controller.export(Format.json);
+    if (json != last) {
+      last = json;
+      save(json);
+    }
+  });
+  return controller;
+}
+```
+
+## 4. Collaborate
+
+A controller's document is a native CRDT peer (a Yjs peer in 0.2.2 on pub.dev; see [Which release has native sync](../guides/collaboration.md#which-release-has-native-sync)). Share it, send what it produces to your provider, and apply what arrives through the controller so the editor repaints:
 
 ```dart no_run
 import 'dart:typed_data';

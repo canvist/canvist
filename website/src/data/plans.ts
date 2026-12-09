@@ -18,6 +18,8 @@ export interface Plan {
 	includedMads?: number;
 	/** USD per 1,000 MADs over the included amount; `undefined` is a hard cap. */
 	overagePer1000?: number;
+	/** USD per Convert call; `undefined` where the plan has no per-call price. */
+	conversionEach?: number;
 	pitch: string;
 	features: string[];
 }
@@ -31,8 +33,9 @@ export const plans: Plan[] = [
 		includedMads: 1_000,
 		pitch: "Side projects and prototypes.",
 		features: [
-			"1,000 monthly active documents",
-			"Hard cap: hosted features pause, the editor never goes read-only",
+			"Hard cap: past 1,000, new documents wait for next month or an upgrade",
+			"Documents already active keep syncing; the editor never goes read-only",
+			"Conversions aren’t billed",
 		],
 	},
 	{
@@ -42,12 +45,13 @@ export const plans: Plan[] = [
 		annual: 24,
 		includedMads: 10_000,
 		overagePer1000: 2,
+		conversionEach: 0.01,
 		pitch: "A product with real users.",
 		features: [
-			"10,000 monthly active documents",
 			"$2 per 1,000 MADs over",
+			"Conversions at $0.01 each",
 			"Warnings, never automatic upgrades",
-			"Free for OSI-licensed projects",
+			"Free for OSI-licensed projects, overage included",
 		],
 	},
 	{
@@ -57,10 +61,11 @@ export const plans: Plan[] = [
 		annual: 299,
 		includedMads: 150_000,
 		overagePer1000: 1.5,
+		conversionEach: 0.005,
 		pitch: "Collaboration at the centre of your app.",
 		features: [
-			"150,000 monthly active documents",
 			"$1.50 per 1,000 MADs over",
+			"Conversions at $0.005 each",
 			"Warnings, never automatic upgrades",
 		],
 	},
@@ -70,7 +75,7 @@ export const plans: Plan[] = [
 		monthly: 2_000,
 		pitch: "Custom limits, contracts and support.",
 		features: [
-			"From $2,000 a month, billed annually",
+			"Billed annually, under a contract",
 			"Custom MADs and negotiated overage",
 		],
 	},
@@ -95,8 +100,15 @@ export interface Quote {
 	base: number;
 	/** USD per month for MADs over the included amount. */
 	overage: number;
-	/** USD per month, after every discount. */
+	/** USD per month, after the discount that applies. */
 	total: number;
+	/** True when the open-source coupon makes this plan free. */
+	waived: boolean;
+}
+
+/** Open-source projects get Builder free; the coupon covers the whole invoice. */
+export function openSourceWaives(plan: Plan, discounts: Discounts): boolean {
+	return discounts.openSource && plan.id === "builder";
 }
 
 export interface Estimate {
@@ -123,13 +135,19 @@ export function quote(
 	if (listed === undefined) return undefined;
 	const over = Math.max(0, mads - plan.includedMads);
 	if (over > 0 && plan.overagePer1000 === undefined) return undefined;
-	const base = discounts.openSource && plan.id === "builder" ? 0 : listed;
 	const overage = Math.ceil(over / 1000) * (plan.overagePer1000 ?? 0);
-	const subtotal = base + overage;
+	// The open-source coupon is 100% off the Builder subscription, forever
+	// (`src/lib/admin.ts`), so it covers overage too: the invoice is zero.
+	if (openSourceWaives(plan, discounts)) {
+		return { plan, base: 0, overage, total: 0, waived: true };
+	}
+	const subtotal = listed + overage;
+	// A subscription carries one coupon, so the small-team half applies only
+	// where the open-source waiver doesn't.
 	const total = discounts.smallTeam
 		? subtotal * (1 - SMALL_TEAM_DISCOUNT)
 		: subtotal;
-	return { plan, base, overage, total };
+	return { plan, base: listed, overage, total, waived: false };
 }
 
 export function estimate(

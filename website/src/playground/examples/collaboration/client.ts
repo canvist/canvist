@@ -14,7 +14,7 @@ const me = {
 };
 
 // Each peer is its own editor in its own frame. `localhost:8787` is the
-// server on the left, running in this tab.
+// server in server.ts, running in this tab.
 const editor = await createEditor(element, {
 	placeholder: "Write together…",
 	label: "Shared notes",

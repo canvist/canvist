@@ -57,8 +57,16 @@
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
-	.theme-toggle:hover {
-		transform: rotate(180deg);
+	/* In rem, so the glyph grows with the reader's text size, as the button does. */
+	.theme-toggle svg {
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.theme-toggle:hover {
+			transform: rotate(180deg);
+		}
 	}
 
 	@media (max-width: 40rem) {

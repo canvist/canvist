@@ -2,7 +2,7 @@ import { type CollabDoc, createEngine, type StarterKit } from "@canvist/collab";
 
 // The sync server from the collaboration guide, with presence added: who is
 // in each room and where their cursor is. It runs in this tab; the editors
-// on the right connect to it.
+// in Output connect to it.
 const engine = await createEngine();
 const rooms = new Map<
 	string,
@@ -14,7 +14,7 @@ function room(name: string) {
 	if (found === undefined) {
 		const doc = engine.parse(
 			"markdown",
-			"# New document\n\nType in either editor, and watch the other one's cursor.",
+			"**Shared notes.** Type in either editor, and watch the other one’s cursor.\n\n- Edits merge in any order\n- Each peer sees the others’ carets",
 		);
 		doc.share(1);
 		found = { doc, sockets: new Set() };

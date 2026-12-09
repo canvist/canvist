@@ -1,8 +1,23 @@
 /**
- * The docs search modal. Pagefind's index only exists after `deno task build`
- * (it runs over `dist`), so the module is imported on first open and the dev
- * server explains why there are no results instead of failing silently.
+ * The docs search results: querying, ranking and listing. `docs-search-open.ts`
+ * opens and closes the dialog and imports this module on first intent, so
+ * pages that never search don't load it. Pagefind's index only exists after
+ * `deno task build` (it runs over `dist`), so it is imported on first open and
+ * the dev server explains why there are no results instead of failing
+ * silently.
  */
+
+import {
+	cleanExcerpt,
+	FALLBACK_HIT,
+	MAX_HITS,
+	noMatchStatus,
+	PENDING_STATUS,
+	readRelevant,
+	type SearchHit,
+	statusFor,
+	withBestBet,
+} from "../components/docs/search-results.ts";
 
 /** The slice of Pagefind's JS API (v1) this modal uses. */
 interface PagefindSubResult {
@@ -30,7 +45,10 @@ interface PagefindResponse {
 }
 
 interface Pagefind {
-	options(options: { excerptLength?: number }): Promise<void>;
+	options(options: {
+		excerptLength?: number;
+		ranking?: { pageLength?: number };
+	}): Promise<void>;
 	init(): Promise<void>;
 	/** Resolves `null` when a newer call superseded this one. */
 	debouncedSearch(
@@ -40,15 +58,7 @@ interface Pagefind {
 	): Promise<PagefindResponse | null>;
 }
 
-interface SearchHit {
-	title: string;
-	section: string | undefined;
-	url: string;
-	excerpt: string;
-}
-
 const PAGEFIND_PATH = "/pagefind/pagefind.js";
-const MAX_HITS = 8;
 
 function isPagefind(value: unknown): value is Pagefind {
 	return typeof value === "object" && value !== null &&
@@ -65,7 +75,9 @@ async function importPagefind(): Promise<Pagefind> {
 	if (!isPagefind(module)) {
 		throw new Error(`${PAGEFIND_PATH} is not the Pagefind API`);
 	}
-	await module.options({ excerptLength: 22 });
+	// A long concept page shouldn't lose to a short one for mentioning a term
+	// less densely, so page length counts for less than Pagefind's 0.75.
+	await module.options({ excerptLength: 22, ranking: { pageLength: 0.3 } });
 	await module.init();
 	return module;
 }
@@ -105,7 +117,7 @@ function toHit(data: PagefindResultData): SearchHit {
 		title,
 		section,
 		url: siteUrl(best?.url ?? data.url),
-		excerpt: best?.excerpt ?? data.excerpt,
+		excerpt: cleanExcerpt(best?.excerpt ?? data.excerpt),
 	};
 }
 
@@ -121,36 +133,31 @@ function required<T extends Element>(
 	return element;
 }
 
-function isEditable(target: EventTarget | null): boolean {
-	return target instanceof HTMLElement &&
-		(target.isContentEditable || target instanceof HTMLInputElement ||
-			target instanceof HTMLTextAreaElement ||
-			target instanceof HTMLSelectElement);
+/** What the opener calls once this module has loaded. */
+export interface DocsSearch {
+	/** The dialog just opened: start fetching the index. */
+	opened(): void;
+	/** A reader showed intent to search: fetch the index ahead of the first search. */
+	warm(): void;
+	/** Run `term`, as typed into the field. */
+	run(term: string): void;
 }
 
-export function mountDocsSearch(): void {
-	const dialog = document.querySelector("#docs-search");
-	if (!(dialog instanceof HTMLDialogElement)) return;
+export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 	const input = required(dialog, "input", HTMLInputElement);
 	const list = required(dialog, "[role=listbox]", HTMLElement);
 	const status = required(dialog, "[data-docs-search-status]", HTMLElement);
-	const triggers = document.querySelectorAll<HTMLButtonElement>(
-		"[data-docs-search-open]",
-	);
+	const more = required(dialog, "[data-docs-search-more]", HTMLButtonElement);
 	const idleMessage = status.textContent?.trim() ?? "";
 
 	let hits: HTMLAnchorElement[] = [];
 	let active = -1;
 	let latest = "";
-
-	const isMac = /Mac|iPhone|iPad/.test(
-		navigator.platform || navigator.userAgent,
-	);
-	if (isMac) {
-		for (const kbd of document.querySelectorAll("[data-docs-kbd]")) {
-			kbd.textContent = "⌘K";
-		}
-	}
+	// The search whose every match is listed, after "Show all".
+	let expanded = "";
+	// Shows "Searching…" when a search takes long enough to notice (a cold
+	// index on a slow connection), never on every keystroke.
+	let pending: ReturnType<typeof setTimeout> | undefined;
 
 	function setActive(index: number): void {
 		hits[active]?.setAttribute("aria-selected", "false");
@@ -165,8 +172,19 @@ export function mountDocsSearch(): void {
 		hit.scrollIntoView({ block: "nearest" });
 	}
 
-	function show(message: string, results: readonly SearchHit[] = []): void {
+	function show(
+		message: string,
+		results: readonly SearchHit[] = [],
+		hidden = 0,
+		complete = true,
+	): void {
+		clearTimeout(pending);
 		status.textContent = message;
+		more.hidden = hidden === 0;
+		// A number only when every result was read and it is the real total.
+		more.textContent = complete
+			? `Show all ${results.length + hidden}`
+			: "Show all matches";
 		list.replaceChildren(...results.map(renderHit));
 		hits = [...list.querySelectorAll<HTMLAnchorElement>("[role=option]")];
 		input.setAttribute("aria-expanded", String(hits.length > 0));
@@ -184,6 +202,9 @@ export function mountDocsSearch(): void {
 		link.tabIndex = -1;
 		const heading = document.createElement("span");
 		heading.className = "docs-search__hit-title";
+		// The option's name is its title and section; the excerpt describes it.
+		heading.id = `${link.id}-title`;
+		link.setAttribute("aria-labelledby", heading.id);
 		heading.textContent = hit.title;
 		if (hit.section !== undefined) {
 			const section = document.createElement("span");
@@ -193,6 +214,8 @@ export function mountDocsSearch(): void {
 		}
 		const excerpt = document.createElement("span");
 		excerpt.className = "docs-search__hit-excerpt";
+		excerpt.id = `${link.id}-excerpt`;
+		link.setAttribute("aria-describedby", excerpt.id);
 		// Pagefind escapes the page text and adds only `<mark>` around matches.
 		excerpt.innerHTML = hit.excerpt;
 		link.append(heading, excerpt);
@@ -208,6 +231,10 @@ export function mountDocsSearch(): void {
 			show(idleMessage);
 			return;
 		}
+		clearTimeout(pending);
+		pending = setTimeout(() => {
+			if (term === latest) status.textContent = PENDING_STATUS;
+		}, 400);
 		let api: Pagefind;
 		try {
 			api = await loadPagefind();
@@ -221,44 +248,39 @@ export function mountDocsSearch(): void {
 		}
 		const response = await api.debouncedSearch(term, {}, 120);
 		if (response === null || term !== latest) return;
-		const data = await Promise.all(
-			response.results.slice(0, MAX_HITS).map((result) => result.data()),
+		const limit = expanded === term ? Infinity : MAX_HITS;
+		// Only hits that really hold a word of the search count, so the total
+		// comes from the rows kept, never from Pagefind's loose count.
+		const read = await readRelevant(
+			term,
+			response.results,
+			toHit,
+			limit,
+			() => term !== latest,
 		);
-		if (term !== latest) return;
-		if (data.length === 0) {
-			show(
-				`Nothing matches “${term}”. Try a shorter word or a different spelling.`,
-			);
+		if (read === undefined) return;
+		const { pages, complete } = read;
+		const found = withBestBet(term, pages, limit);
+		if (found.length === 0) {
+			show(noMatchStatus(term), [FALLBACK_HIT]);
 			return;
 		}
-		const count = response.results.length;
+		const hidden = Math.max(0, pages.length - found.length);
 		show(
-			`${count} ${count === 1 ? "page matches" : "pages match"} “${term}”.`,
-			data.map(toHit),
+			statusFor(term, pages.length, found.length, complete),
+			found,
+			hidden,
+			complete,
 		);
 	}
 
-	function open(): void {
-		if (dialog instanceof HTMLDialogElement && !dialog.open) dialog.showModal();
-		input.select();
-		// Start fetching the index while the reader types; `search` reports failures.
-		loadPagefind().catch(() => undefined);
-		for (const trigger of triggers) {
-			trigger.setAttribute("aria-expanded", "true");
-		}
-	}
-
-	for (const trigger of triggers) trigger.addEventListener("click", open);
-	required(dialog, "[data-docs-search-close]", HTMLButtonElement)
-		.addEventListener("click", () => dialog.close());
-	dialog.addEventListener("close", () => {
-		for (const trigger of triggers) {
-			trigger.setAttribute("aria-expanded", "false");
-		}
-	});
-	// A click on the dialog itself (not its panel) is a click on the backdrop.
-	dialog.addEventListener("click", (event) => {
-		if (event.target === dialog) dialog.close();
+	more.addEventListener("click", async () => {
+		const first = hits.length;
+		expanded = latest;
+		await search(latest);
+		// Back to the field, on the first row that was hidden.
+		input.focus();
+		setActive(first);
 	});
 
 	input.addEventListener("input", () => {
@@ -277,13 +299,20 @@ export function mountDocsSearch(): void {
 		}
 	});
 
-	document.addEventListener("keydown", (event) => {
-		const shortcut = event.key.toLowerCase() === "k" &&
-			(event.metaKey || event.ctrlKey);
-		const slash = event.key === "/" && !isEditable(event.target);
-		if (!shortcut && !slash) return;
-		event.preventDefault();
-		if (dialog.open && shortcut) dialog.close();
-		else open();
-	});
+	// Whatever was typed while this module loaded.
+	if (input.value.trim() !== "") void search(input.value.trim());
+
+	return {
+		opened() {
+			// Start fetching the index while the reader types; `search` reports failures.
+			loadPagefind().catch(() => undefined);
+		},
+		warm() {
+			loadPagefind().catch(() => undefined);
+		},
+		run(term) {
+			input.value = term;
+			void search(term);
+		},
+	};
 }

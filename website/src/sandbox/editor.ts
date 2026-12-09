@@ -30,11 +30,13 @@ import {
 	lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { yieldToMain } from "./yield.ts";
 
 /**
  * The code editor the live samples and the playground share: CodeMirror,
- * coloured like the docs' highlighted code (GitHub's light and dark
- * themes), with tabs for indentation. Escape, then Tab, moves focus on.
+ * coloured like the docs' highlighted code (canvist's light and dark
+ * code theme, src/lib/code-theme.ts), with tabs for indentation. Escape,
+ * then Tab, moves focus on; pass `describedBy` to say so where it shows.
  */
 
 export type Language = "ts" | "html";
@@ -48,6 +50,13 @@ export interface CodeEditorOptions {
 	readonly onChange?: (value: string) => void;
 	/** Mod-Enter. */
 	readonly onRun?: () => void;
+	/**
+	 * The id of visible text that says how to leave the editor (Tab indents,
+	 * so Escape, then Tab, moves focus on).
+	 */
+	readonly describedBy?: string;
+	/** Wrap long lines instead of scrolling sideways (narrow columns). */
+	readonly wrap?: boolean;
 }
 
 export interface CodeEditor {
@@ -115,15 +124,17 @@ const theme = EditorView.theme({
 	"&": {
 		color: "var(--text)",
 		backgroundColor: "var(--raised)",
-		fontSize: "0.8125rem",
+		// One code size across the site, as the docs' blocks.
+		fontSize: "0.875rem",
 	},
 	".cm-scroller": {
 		fontFamily: "var(--font-mono)",
-		lineHeight: "1.7",
+		lineHeight: "1.6",
 	},
 	".cm-content": { padding: "var(--s-3) 0", caretColor: "var(--accent)" },
+	// Opaque: the gutter stays put while long lines scroll under it.
 	".cm-gutters": {
-		backgroundColor: "transparent",
+		backgroundColor: "var(--raised)",
 		color: "var(--text-muted)",
 		border: "none",
 		paddingLeft: "var(--s-2)",
@@ -131,6 +142,12 @@ const theme = EditorView.theme({
 	".cm-activeLine": { backgroundColor: "transparent" },
 	"&.cm-focused .cm-activeLine": {
 		backgroundColor: "color-mix(in oklab, var(--accent) 6%, transparent)",
+	},
+	// A wrapped line hangs: its continuation sits 2ch in, so it never reads
+	// as a new statement.
+	".cm-lineWrapping > .cm-line": {
+		paddingLeft: "calc(6px + 2ch)",
+		textIndent: "-2ch",
 	},
 	".cm-line.cm-error-line": {
 		backgroundColor: "color-mix(in oklab, var(--error) 14%, transparent)",
@@ -187,9 +204,10 @@ export function createCodeEditor(
 		syntaxHighlighting(highlight),
 		theme,
 		errorLine,
-		language.of(
-			options.language === "ts" ? javascript({ typescript: true }) : [],
-		),
+		// The language (its parse and highlighting) joins on a task of its own,
+		// below, so mounting the editor and parsing the code don't make one long
+		// task on a slow phone. The editor stays hidden until both are done.
+		language.of([]),
 		keymap.of([
 			{
 				key: "Mod-Enter",
@@ -204,7 +222,11 @@ export function createCodeEditor(
 		EditorView.contentAttributes.of({
 			"aria-label": options.label,
 			tabindex: "0",
+			...(options.describedBy === undefined
+				? {}
+				: { "aria-describedby": options.describedBy }),
 		}),
+		options.wrap === true ? EditorView.lineWrapping : [],
 		EditorView.updateListener.of((update) => {
 			if (update.docChanged) options.onChange?.(update.state.doc.toString());
 		}),
@@ -213,12 +235,25 @@ export function createCodeEditor(
 		parent,
 		state: EditorState.create({ doc: options.doc, extensions }),
 	});
-	if (options.language === "html") {
-		void import("@codemirror/lang-html").then(({ html }) => {
-			if (destroyed) return;
-			view.dispatch({ effects: language.reconfigure(html()) });
-		});
-	}
+	// Until its first measure the editor guesses how tall wrapped lines are, so
+	// the line numbers would jump into place; it shows once they are measured.
+	// (A panel that is not shown yet may never measure; the timer covers it.)
+	const show = () => {
+		view.dom.style.visibility = "";
+	};
+	view.dom.style.visibility = "hidden";
+	view.requestMeasure({
+		read: () => undefined,
+		write: () => requestAnimationFrame(show),
+	});
+	setTimeout(show, 1000);
+	const parse = options.language === "ts"
+		? yieldToMain().then(() => javascript({ typescript: true }))
+		: import("@codemirror/lang-html").then(({ html }) => html());
+	void parse.then((support) => {
+		if (destroyed) return;
+		view.dispatch({ effects: language.reconfigure(support) });
+	});
 	return {
 		view,
 		get value() {

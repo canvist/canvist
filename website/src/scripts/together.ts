@@ -11,9 +11,22 @@ import {
  * it, the way canvist maps selections through remote steps, so carets after
  * an insertion shift right and nobody's cursor jumps.
  *
- * Painted on a canvas, like the editor itself. The carets fly in once when
- * the room first comes into view, then type on a clock; the loop runs only
- * while the room is visible and repaints only when something changed.
+ * Painted on a canvas, like the editor itself. When the room first comes
+ * into view the carets appear where they will type (a fade and a 4 px
+ * settle, never a flight across the page), then type on a clock; the loop
+ * runs only while the room is visible and repaints only when something
+ * changed. The sentence plays `PASSES` times (once: under six seconds),
+ * fading out between passes. Shortly after the edits merge, the name flags
+ * and carets fade out and the space held for the flags closes, so the room
+ * rests as a plain paragraph and nothing moves for long (WCAG 2.2.2). The
+ * layout hangs from the top: the title and the lines above the shared line
+ * never move, and only the lines below it close up.
+ *
+ * Name flags never cover text: they fade in once each caret has landed, the
+ * shared line has two flags' height of clear space above it while they
+ * show, and a flag that would collide with another flips to the caret's
+ * left before it rises one level. Flag labels are Ink on the three light
+ * presence colours and white on Paint, all at least 4.5:1.
  */
 
 interface Actor {
@@ -25,8 +38,8 @@ interface Actor {
 	/** Typing starts this long after the carets have met. */
 	delayMs: number;
 	msPerChar: number;
-	/** Where the caret starts, as a fraction of the canvas. */
-	from: { x: number; y: number };
+	/** The flag label's colour on `color` (at least 4.5:1). */
+	label: string;
 }
 
 const BASE = "Meet at the canvas.";
@@ -40,7 +53,7 @@ const ACTORS: Actor[] = [
 		insert: "me ",
 		delayMs: 200,
 		msPerChar: 130,
-		from: { x: 0.12, y: 0.86 },
+		label: "#FFFFFF",
 	},
 	{
 		name: "Ada",
@@ -49,7 +62,7 @@ const ACTORS: Actor[] = [
 		insert: "big ",
 		delayMs: 500,
 		msPerChar: 150,
-		from: { x: 0.78, y: 0.16 },
+		label: "#17141F",
 	},
 	{
 		name: "Mei",
@@ -58,7 +71,7 @@ const ACTORS: Actor[] = [
 		insert: "blue ",
 		delayMs: 900,
 		msPerChar: 120,
-		from: { x: 0.9, y: 0.78 },
+		label: "#17141F",
 	},
 	{
 		name: "Kofi",
@@ -67,7 +80,7 @@ const ACTORS: Actor[] = [
 		insert: " tonight",
 		delayMs: 1400,
 		msPerChar: 110,
-		from: { x: 0.3, y: 0.08 },
+		label: "#17141F",
 	},
 ];
 
@@ -77,7 +90,18 @@ const FILLER_BEFORE = [
 ];
 const FILLER_AFTER = ["Nobody leaves until the drips are dry."];
 const HOLD_MS = 2600;
-const APPROACH_MS = 1100;
+/** The carets fade in and settle 4 px onto the line over this long. */
+const APPROACH_MS = 420;
+const PASSES = 1;
+/** Matches `--dur-2`, the canvas's opacity transition (Together.astro). */
+const FADE_MS = 280;
+/** Flags fade in over this long once the carets have landed. */
+const FLAG_FADE_MS = 220;
+/** After the edits merge, the room waits this long, then comes to rest. */
+const REST_DELAY_MS = 1500;
+/** The rest: flags and carets fade out, the flag space closes. */
+const REST_MS = 520;
+const RESTING_CARET = 0;
 
 interface Caret {
 	actor: Actor;
@@ -150,6 +174,7 @@ export function mountTogether(root: HTMLElement): void {
 		throw new Error("Together section markup is incomplete");
 	}
 	const ctx = context;
+	const surface = canvas;
 
 	const LINES = [...FILLER_BEFORE, "", ...FILLER_AFTER];
 	const SHARED_INDEX = FILLER_BEFORE.length;
@@ -163,10 +188,14 @@ export function mountTogether(root: HTMLElement): void {
 	let height = 0;
 	let ink = "";
 	let muted = "";
+	let sheet = "";
 	let cachedSize = 16;
 	let cachedPad = 18;
 	let cachedFlagWidths = new Map<string, number>();
 	let room = prefersReducedMotion() ? finishedRoom() : freshRoom();
+	/** 0 while the demo plays, easing to 1 as the room comes to rest. */
+	let rest = prefersReducedMotion() ? 1 : 0;
+	let mergedAt: number | undefined;
 	let approach = prefersReducedMotion() ? 1 : 0;
 	let approachStartedAt: number | undefined;
 	let painted = "";
@@ -174,12 +203,26 @@ export function mountTogether(root: HTMLElement): void {
 	let visible = false;
 	let frame = 0;
 	let lastLog = "";
+	let passes = 1;
+	let fading = false;
+	let resting = false;
+	let landedAt: number | undefined;
+	let lastNow: number | undefined;
 
 	function refreshColors(): void {
 		const scope = canvas?.parentElement ?? canvas;
 		if (!scope) return;
 		ink = resolveColor(scope, "var(--text)");
 		muted = resolveColor(scope, "var(--text-muted)");
+		sheet = resolveColor(scope, "var(--raised)");
+		// "You" is the brand's own caret, so it follows the theme: Paint
+		// in light, the lighter Paint in dark (Paint itself is under 3:1
+		// on the dark sheet).
+		const you = ACTORS[0];
+		if (you) {
+			you.color = resolveColor(scope, "var(--accent)") || you.color;
+			you.label = resolveColor(scope, "var(--accent-text)") || you.label;
+		}
 	}
 
 	/** The largest size at which every line, title included, fits the canvas. */
@@ -224,7 +267,25 @@ export function mountTogether(root: HTMLElement): void {
 		const size = cachedSize;
 		const lineHeight = size * 1.9;
 		const left = cachedPad;
-		const top = (height - LINES.length * lineHeight) / 2 + size;
+		const flagHeight = Math.max(14, size * 0.78);
+		// Clear space above the shared line for two levels of flags, so even a
+		// flag that rises above another sits between lines, never on text. It
+		// closes as the room comes to rest and the flags are gone.
+		const fullFlagRoom = 2 * flagHeight + 7;
+		const flagRoom = fullFlagRoom * (1 - ease(rest));
+		// Centred on the room at rest, the frame people see longest, and then
+		// fixed: the flag space opens and closes below the title, moving only
+		// the lines under the shared one. If the open room would not fit at
+		// that position, it starts just high enough to.
+		// The painted block runs from the title's cap height (about 0.9 of the
+		// body size above the first baseline) to the last line's descenders
+		// (about 0.22 below the last baseline).
+		const span = (LINES.length - 1) * lineHeight;
+		const restTop = (height - span - 1.12 * size) / 2 - 0.1 * size;
+		const openTop = height - 0.4 * size - 1.22 * size - span - fullFlagRoom;
+		const top = Math.max(0, Math.min(restTop, openTop)) + size;
+		const lineY = (index: number) =>
+			top + index * lineHeight + (index >= SHARED_INDEX ? flagRoom : 0);
 
 		ctx.clearRect(0, 0, width, height);
 		ctx.textBaseline = "alphabetic";
@@ -236,10 +297,10 @@ export function mountTogether(root: HTMLElement): void {
 				isTitle ? size * 1.25 : size
 			}px Bricolage, system-ui, sans-serif`;
 			ctx.fillStyle = isTitle ? ink : muted;
-			ctx.fillText(line, left, top + index * lineHeight);
+			ctx.fillText(line, left, lineY(index));
 		}
 
-		const baseline = top + SHARED_INDEX * lineHeight;
+		const baseline = lineY(SHARED_INDEX);
 		const sharedFont = `560 ${size}px Bricolage, system-ui, sans-serif`;
 		const flagFont = `600 ${
 			Math.max(10, size * 0.52)
@@ -248,47 +309,154 @@ export function mountTogether(root: HTMLElement): void {
 		ctx.fillStyle = ink;
 		ctx.fillText(room.text, left, baseline);
 
-		// Carets fly in from their starting spots to their place in the line.
+		// Carets appear in place: a fade and a 4 px settle onto the line.
 		const t = ease(Math.min(1, Math.max(0, approach)));
+		const caretAlpha = t * (1 - (1 - RESTING_CARET) * ease(rest));
 		const targetXs = room.carets.map((caret) =>
 			left + ctx.measureText(room.text.slice(0, caret.offset)).width
 		);
 		ctx.font = flagFont;
-		for (const [index, caret] of room.carets.entries()) {
-			const startX = caret.actor.from.x * width;
-			const startY = caret.actor.from.y * height;
-			const x = startX + ((targetXs[index] ?? left) - startX) * t;
-			const y = startY + (baseline - startY) * t;
-			drawCaret(caret.actor, x, y, size);
+		const flagAlpha = flagOpacity() * (1 - ease(rest));
+		// A flag that would overlap one already placed flips to the caret's
+		// left; only if that overlaps too does it rise above the other.
+		const placed: { left: number; right: number; level: number; y: number }[] =
+			[];
+		const overlaps = (from: number, to: number, level: number, y: number) =>
+			placed.some((other) =>
+				other.level === level && Math.abs(other.y - y) < flagHeight * 2 &&
+				from < other.right + 3 && to > other.left - 3
+			);
+		const marks: {
+			actor: Actor;
+			x: number;
+			y: number;
+			lift: number;
+			flagLeft: number;
+			flipped: boolean;
+		}[] = [];
+		const order = room.carets
+			.map((caret, index) => ({
+				caret,
+				x: targetXs[index] ?? left,
+				y: baseline + (1 - t) * 4,
+			}))
+			.sort((a, b) => a.x - b.x);
+		for (const { caret, x, y } of order) {
+			const flagWidth = cachedFlagWidths.get(caret.actor.name) ??
+				(ctx.measureText(caret.actor.name).width + 10);
+			const right = Math.min(Math.round(x) - 1, width - flagWidth - 2);
+			const leftSide = Math.max(2, Math.round(x) + 1 - flagWidth);
+			// A flag that would run into the room's text inset at the right
+			// edge flips to the caret's left first, so it keeps the same margin
+			// from the border as the text does.
+			const fitsRight = Math.round(x) - 1 + flagWidth <= width - left;
+			const sides = fitsRight
+				? [{ at: right, flipped: false }, { at: leftSide, flipped: true }]
+				: [{ at: leftSide, flipped: true }, { at: right, flipped: false }];
+			let level = 0;
+			let flagLeft = right;
+			let flipped = false;
+			search: for (;;) {
+				for (const side of sides) {
+					if (!overlaps(side.at, side.at + flagWidth, level, y)) {
+						flagLeft = side.at;
+						flipped = side.flipped;
+						break search;
+					}
+				}
+				level += 1;
+			}
+			placed.push({ left: flagLeft, right: flagLeft + flagWidth, level, y });
+			marks.push({
+				actor: caret.actor,
+				x,
+				y,
+				lift: level * (flagHeight + 3),
+				flagLeft,
+				flipped,
+			});
+		}
+		// Every stalk first, then every flag, so a stalk that rises past a
+		// neighbour's flag passes behind it. A raised stalk grows up to its
+		// flag as the flag fades in (and shrinks as the room comes to rest).
+		const grow = ease(flagOpacity()) * (1 - ease(rest));
+		for (const mark of marks) {
+			drawStalk(mark.actor, mark.x, mark.y, size, mark.lift * grow, caretAlpha);
+		}
+		if (flagAlpha > 0) {
+			for (const mark of marks) {
+				drawFlag(
+					mark.actor,
+					mark.y - size * 0.95 - mark.lift,
+					size,
+					mark.flagLeft,
+					mark.flipped,
+					flagAlpha,
+				);
+			}
 		}
 	}
 
-	function drawCaret(
+	function drawStalk(
 		actor: Actor,
 		x: number,
 		baseline: number,
 		size: number,
+		lift: number,
+		caretAlpha: number,
 	): void {
-		const caretTop = baseline - size * 0.95;
-		const caretHeight = size * 1.25;
+		const caretTop = baseline - size * 0.95 - lift;
+		const caretHeight = size * 1.25 + lift;
 		ctx.fillStyle = actor.color;
+		ctx.globalAlpha = caretAlpha;
 		ctx.fillRect(Math.round(x) - 1, caretTop, 2, caretHeight);
+		ctx.globalAlpha = 1;
+	}
+
+	function drawFlag(
+		actor: Actor,
+		caretTop: number,
+		size: number,
+		flagX: number,
+		flipped: boolean,
+		flagAlpha: number,
+	): void {
+		ctx.globalAlpha = flagAlpha;
 		// Name flag (`ctx.font` is already set to `flagFont` by `draw`).
 		const label = actor.name;
 		const labelWidth = cachedFlagWidths.get(label) ??
 			(ctx.measureText(label).width + 10);
 		const flagHeight = Math.max(14, size * 0.78);
-		const flagX = Math.min(Math.round(x) - 1, width - labelWidth - 2);
+		// The corner that meets the caret is square.
+		const radii = flipped ? [4, 4, 0, 4] : [4, 4, 4, 0];
+		// A 1 px ring in the sheet colour, so a stalk behind reads as passing
+		// under the label rather than through it.
+		if (sheet) {
+			ctx.fillStyle = sheet;
+			ctx.beginPath();
+			ctx.roundRect(
+				flagX - 1,
+				caretTop - flagHeight - 1,
+				labelWidth + 2,
+				flagHeight + 2,
+				radii.map((r) => (r === 0 ? 0 : r + 1)),
+			);
+			ctx.fill();
+		}
+		ctx.fillStyle = actor.color;
 		ctx.beginPath();
-		ctx.roundRect(flagX, caretTop - flagHeight, labelWidth, flagHeight, [
-			4,
-			4,
-			4,
-			0,
-		]);
+		ctx.roundRect(flagX, caretTop - flagHeight, labelWidth, flagHeight, radii);
 		ctx.fill();
-		ctx.fillStyle = "#FFFFFF";
+		ctx.fillStyle = actor.label;
 		ctx.fillText(label, flagX + 5, caretTop - flagHeight * 0.28);
+		ctx.globalAlpha = 1;
+	}
+
+	/** Hidden while the carets travel; fades in once they have landed. */
+	function flagOpacity(): number {
+		if (approach < 1) return 0;
+		if (landedAt === undefined || lastNow === undefined) return 1;
+		return Math.min(1, (lastNow - landedAt) / FLAG_FADE_MS);
 	}
 
 	function writeLog(text: string): void {
@@ -299,9 +467,11 @@ export function mountTogether(root: HTMLElement): void {
 
 	function tick(now: number): void {
 		frame = 0;
+		lastNow = now;
 		approachStartedAt ??= now;
 		approach = Math.min(1, (now - approachStartedAt) / APPROACH_MS);
 		if (approach >= 1) {
+			landedAt ??= now;
 			typingStartedAt ??= now;
 			const elapsed = now - typingStartedAt;
 			const typing: string[] = [];
@@ -326,9 +496,24 @@ export function mountTogether(root: HTMLElement): void {
 					? "All four edits merged. Same text for everyone."
 					: "4 people in this document",
 			);
-			if (elapsed > FINISHED_AT + HOLD_MS) {
-				room = freshRoom();
-				typingStartedAt = undefined;
+			if (done && passes >= PASSES) {
+				mergedAt ??= now;
+				rest = Math.min(
+					1,
+					Math.max(0, (now - mergedAt - REST_DELAY_MS) / REST_MS),
+				);
+				if (rest >= 1) resting = true;
+			} else if (elapsed > FINISHED_AT + HOLD_MS && !fading) {
+				// Fade out, start the sentence again, fade back in.
+				fading = true;
+				surface.style.opacity = "0";
+				window.setTimeout(() => {
+					room = freshRoom();
+					typingStartedAt = undefined;
+					passes += 1;
+					fading = false;
+					surface.style.opacity = "";
+				}, FADE_MS);
 			}
 		} else {
 			writeLog(
@@ -336,18 +521,18 @@ export function mountTogether(root: HTMLElement): void {
 			);
 		}
 		// Repaint only when the text or the carets moved.
-		const state = `${approach}|${room.text}|${
+		const state = `${approach}|${flagOpacity()}|${rest}|${room.text}|${
 			room.carets.map((caret) => caret.offset).join(",")
 		}`;
 		if (state !== painted) {
 			painted = state;
 			draw();
 		}
-		if (visible) frame = requestAnimationFrame(tick);
+		if (visible && !resting) frame = requestAnimationFrame(tick);
 	}
 
 	function schedule(): void {
-		if (frame === 0) frame = requestAnimationFrame(tick);
+		if (frame === 0 && !resting) frame = requestAnimationFrame(tick);
 	}
 
 	refreshColors();

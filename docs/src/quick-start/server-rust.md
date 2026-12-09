@@ -2,25 +2,25 @@
 
 In this guide you load a document, edit it with typed commands, and export it, all from Rust. It takes about five minutes. The same engine powers every other canvist platform, so what you learn here carries over.
 
-**Status: available.** The `canvist` crate works today. It goes to crates.io with the first release; until then, install it from GitHub.
+**Status: available.** The `canvist` crate is on crates.io.
 
 ## 1. Install
 
 You need Rust 1.95 or newer.
 
 ```sh
-cargo add canvist --git https://github.com/canvist/canvist
+cargo add canvist
 ```
 
 `canvist` is the one crate you need: the engine's other crates are its modules, such as `canvist::headless` and `canvist::extensions`. The default build includes the headless engine and the StarterKit (paragraphs, headings, lists, tasks, quotes, code blocks, bold, italic, underline, strike, code, links, and undo). Optional features add more:
 
-| Feature  | Adds                                                                        |
-| -------- | --------------------------------------------------------------------------- |
-| `collab` | Native CRDT collaboration: join, merge updates, and serve `canvist-sync` v1 |
-| `ssr`    | Server-side rendering to HTML and SVG                                       |
+| Feature  | Adds                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------- |
+| `collab` | CRDT collaboration: join, merge updates, and serve `canvist-sync` v1 (Yjs and `y-websocket` in 0.2.2) |
+| `ssr`    | Server-side rendering to HTML and SVG                                                                 |
 
 ```sh
-cargo add canvist --git https://github.com/canvist/canvist --features collab,ssr
+cargo add canvist --features collab,ssr
 ```
 
 ## 2. Load, edit, and export a document

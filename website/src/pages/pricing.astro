@@ -1,26 +1,66 @@
 ---
 import { plans, SMALL_TEAM_MAX_PEOPLE } from "../data/plans.ts";
 import Base from "../layouts/Base.astro";
+import { GITHUB_URL } from "../lib/brand.ts";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
+/** Per-conversion prices need a third decimal ($0.005). */
+const usdEach = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 3, minimumFractionDigits: 0 });
+const conversionPrices = plans
+	.filter((plan) => plan.conversionEach !== undefined)
+	.map((plan) => `${usdEach.format(plan.conversionEach!)} on ${plan.name}`);
+
+/**
+ * Every plan ends with one honest next step: nothing is for sale until early
+ * access ends, and early-access projects are set up by hand from an issue
+ * (docs/src/cloud/readme.md), so every self-serve plan opens one already
+ * titled. Builder, the plan most people want, has the only filled button.
+ */
+const earlyAccess = (name: string) => `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${name}`)}`;
+const nextStep = {
+	hobby: { href: earlyAccess("Hobby"), label: "Early access", ghost: true, github: true, name: "Ask for early access to Hobby on GitHub" },
+	builder: { href: earlyAccess("Builder"), label: "Early access", ghost: false, github: true, name: "Ask for early access to Builder on GitHub" },
+	scale: { href: earlyAccess("Scale"), label: "Early access", ghost: true, github: true, name: "Ask for early access to Scale on GitHub" },
+	enterprise: { href: "mailto:support@canvist.dev", label: "Talk to us", ghost: true, github: false, name: "Talk to us about Enterprise" },
+} as const;
+
+/** The GitHub mark (as in the site header): the button says where it goes. */
+const githubMark =
+	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
+
+/** Keeps hyphenated compounds ("OSI-licensed") whole: a break at the hyphen reads as two words. */
+const nowrapCompounds = (text: string) => text.replace(/(\S+-\S+)/g, '<span class="nowrap">$1</span>');
+
+/** The most annual billing saves on any plan, from the plan data, rounded down. */
+const annualSaving = Math.floor(
+	Math.max(
+		...plans.map((plan) => plan.monthly && plan.annual !== undefined ? (1 - plan.annual / plan.monthly) * 100 : 0),
+	),
+);
 
 const faqs = [
+	{
+		q: "Do I need a plan to use the editor?",
+		a: "No. Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense: no&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;<span class='nowrap'>per-seat</span> fees. Plans only pay for canvist running Sync, Convert and History&nbsp;for&nbsp;you.",
+	},
 	{
 		q: "What is a monthly active document?",
 		a: "A document with at least one sync session or API mutation in the billing month. It tracks what canvist Cloud actually spends (memory for each loaded document), and it counts the same on the web, desktop, mobile, Flutter, React Native and Lynx.",
 	},
 	{
 		q: "What happens when I go over?",
-		a: "Hobby has a hard cap: hosted features pause until the next month, and the editor never goes read-only. Paid plans warn you and bill the overage. Nobody is moved to a bigger plan automatically.",
+		a: "Hobby has a hard cap. Past 1,000 documents in a month, sessions on new documents wait: people keep editing locally, and their work syncs once you upgrade or the month turns. Documents already active keep syncing, and the editor never goes <span class='nowrap'>read-only</span>. Paid plans warn you and bill the overage per started 1,000. Nobody is moved to a bigger plan automatically.",
 	},
 	{
-		q: "Do I need a plan to use the editor?",
-		a: "No. The editor, its server and every binding are free and in the public domain. Plans only pay for canvist running Sync, Convert and History for you.",
+		q: "How are conversions billed?",
+		a: 'Each call to Convert costs $0.01 on Builder and $0.005 on Scale, on the same monthly invoice as your documents. Hobby conversions aren’t billed. <a class="nowrap" href="/docs/cloud/billing">How billing works</a>.',
 	},
 	{
 		q: "Can I run it all myself?",
-		a: "Yes. canvist publishes the exact binary it runs, with a guide. Self-hosting is a first-class path, not a trial.",
+		a: 'Yes. canvist deploys from the same public source and Dockerfile you can build, with <a class="nowrap" href="/docs/cloud/self-hosting">a self-hosting guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, <span class="nowrap">not a trial.</span>',
+		/* Three unbreakable phrases leave `pretty` a ragged block here; balance evens it. */
+		balance: true,
 	},
 	{
 		q: "Why are these prices marked preview?",
@@ -30,30 +70,28 @@ const faqs = [
 ---
 
 <Base title="Pricing" description="canvist is free forever. canvist Cloud charges for hosted Sync, Convert and History per monthly active document. Preview pricing: Hobby $0, Builder $29, Scale $349, Enterprise." preloadMono>
-	<div class="pricing">
-		<section class="promise" aria-labelledby="promise-title">
-			<p class="promise__kicker code-label">Before any prices</p>
-			<h1 id="promise-title" class="promise__title">The editor is free. Forever.</h1>
+	<div class="deck pricing">
+		<section class="chip promise split split--rev" data-chip="4" aria-labelledby="promise-title">
+			<h1 id="promise-title" class="page-title promise__title">The editor is free. Forever.</h1>
 			<p class="promise__body">
-				Every line of canvist (the editor, its server, every binding) is released into the public domain under the Unlicense. No licence keys, no watermarks, no per-seat editor fees. You only pay if you want canvist to run the servers for you.
+				<span class="promise__long">Every line of canvist (the editor, its server, every binding) is public domain under the Unlicense. No&nbsp;licence keys, no&nbsp;watermarks, no&nbsp;<span class="nowrap">per-seat</span> fees. </span><span class="promise__short">Public domain. </span>You only pay if canvist runs the servers for you.
 			</p>
 		</section>
 
-		<section class="plans-section" aria-labelledby="plans-title">
+		<section class="chip plans-section" data-chip="1" aria-labelledby="plans-title">
 			<header class="plans-head">
-				<div>
-					<h2 id="plans-title" class="plans-title">canvist Cloud plans</h2>
-					<p class="plans-sub">Billed per monthly active document (MAD). Add-ons work on any paid plan.</p>
+				<h2 id="plans-title" class="plans-title">canvist Cloud plans</h2>
+				<div class="billing" role="radiogroup" aria-label="Billing period" data-billing>
+					<button type="button" role="radio" aria-checked="true" data-billing-option="monthly">Monthly</button>
+					<button type="button" role="radio" aria-checked="false" tabindex="-1" data-billing-option="annual">
+						Annual <span class="billing__save">save up to {annualSaving}%</span>
+					</button>
 				</div>
-				<p class="preview-flag" role="note">
-					<strong>Preview pricing.</strong> Not final; published after real cost benchmarks.
-				</p>
 			</header>
-
-			<div class="billing" role="radiogroup" aria-label="Billing period" data-billing>
-				<button type="button" role="radio" aria-checked="true" data-billing-option="monthly">Monthly</button>
-				<button type="button" role="radio" aria-checked="false" tabindex="-1" data-billing-option="annual">Annual</button>
-			</div>
+			<p class="preview-flag" role="note">
+				<span class="status" data-status="building">Preview</span>
+				<span>Billed per monthly active document (MAD). Nothing is charged during early&nbsp;access.</span>
+			</p>
 
 			<ol class="plans">
 				{
@@ -63,32 +101,60 @@ const faqs = [
 							<p class="plan__pitch">{plan.pitch}</p>
 							<p class="plan__price">
 								{plan.id === "enterprise" ? (
-									<span class="plan__amount">
-										<span class="plan__from">from</span> {usd.format(plan.monthly ?? 0)}
-									</span>
+									<>
+										<span class="plan__from">From</span>
+										<span class="plan__amount">{usd.format(plan.monthly ?? 0)}</span>
+									</>
 								) : (
 									<span class="plan__amount" data-price-monthly={plan.monthly} data-price-annual={plan.annual}>
 										{usd.format(plan.monthly ?? 0)}
 									</span>
 								)}
 								<span class="plan__per">/ month</span>
+								{plan.id !== "enterprise" && plan.annual !== undefined && plan.annual > 0 ? (
+									<span
+										class="plan__yearly"
+										data-plan-yearly
+										data-monthly-text="Billed monthly"
+										data-annual-text={`${usd.format(plan.annual * 12)} billed yearly`}
+									>
+										Billed monthly
+									</span>
+								) : (
+									<span class="plan__yearly">{plan.id === "enterprise" ? "Priced per contract" : "No card needed"}</span>
+								)}
 							</p>
 							<p class="plan__mads code-label">
 								{plan.includedMads === undefined ? "Custom MADs" : `${count.format(plan.includedMads)} MADs included`}
 							</p>
 							<ul class="plan__features">
-								{plan.features.map((feature) => <li>{feature}</li>)}
+								{plan.features.map((feature) => <li set:html={nowrapCompounds(feature)} />)}
 							</ul>
+							<div class="plan__next">
+								<a
+									class:list={["btn", "plan__cta", { "btn--ghost": nextStep[plan.id].ghost }]}
+									href={nextStep[plan.id].href}
+									aria-label={nextStep[plan.id].name}
+									data-capture={`pricing: ${plan.id}`}
+								>
+									{nextStep[plan.id].label}
+									{nextStep[plan.id].github && (
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+											<path fill="currentColor" d={githubMark} />
+										</svg>
+									)}
+								</a>
+							</div>
 						</li>
 					))
 				}
 			</ol>
 			<p class="plans-footnote">
-				OSI-licensed open-source projects get Builder free. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first year. Annual prices are per month, billed yearly.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first&nbsp;year. Annual prices are per month, billed yearly. Conversions are extra ({conversionPrices.join(", ")}). During early access, billing runs in Stripe’s test mode. Sync needs the next editor release (<a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>0.2.2 syncs through&nbsp;Yjs</a>). Early access is set up by hand: each plan’s button opens a GitHub issue to ask for&nbsp;it. <a class="nowrap" href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
 			</p>
 		</section>
 
-		<section class="calc" aria-labelledby="calc-title" data-calculator>
+		<section class="chip calc split" data-chip="3" aria-labelledby="calc-title" data-calculator>
 			<div class="calc__intro">
 				<h2 id="calc-title" class="calc__title">What would you pay?</h2>
 				<p>Drag to the number of documents people open or change in a month. A document edited by a hundred people still counts once.</p>
@@ -96,18 +162,21 @@ const faqs = [
 			<div class="calc__panel">
 				<label class="calc__label" for="mads">Monthly active documents</label>
 				<div class="calc__inputs">
-					<input id="mads-range" class="calc__range" type="range" min="0" max="1000" step="1" value="500" aria-label="Monthly active documents" data-mads-range />
-					<input id="mads" class="calc__number" type="number" min="0" max="10000000" step="100" value="25000" inputmode="numeric" data-mads-number />
+					<input id="mads-range" class="calc__range" type="range" min="0" max="1000" step="1" value="500" aria-label="Monthly active documents" aria-valuetext="25,000 documents" data-mads-range />
+					<input id="mads" class="calc__number" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="25,000" data-mads-number />
 				</div>
 				<div class="calc__options">
-					<label><input type="checkbox" data-opt-osi /> OSI-licensed open-source project</label>
-					<label><input type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
+					<label><input class="check" type="checkbox" data-opt-osi /> <span><span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> project</span></label>
+					<label><input class="check" type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
 				</div>
-				<output class="calc__result" for="mads mads-range" aria-live="polite" data-calc-result>
+				<output class="calc__result" for="mads mads-range" aria-live="off" data-calc-result>
 					<span class="calc__plan" data-calc-plan>Scale</span>
 					<span class="calc__total" data-calc-total>$349</span>
 					<span class="calc__detail" data-calc-detail>per month</span>
 				</output>
+				<p class="visually-hidden" aria-live="polite" data-calc-announce></p>
+			</div>
+			<div class="calc__compare">
 				<ol class="calc__bars" aria-label="Every plan at this usage" data-calc-bars>
 					{
 						plans.map((plan) => (
@@ -119,18 +188,26 @@ const faqs = [
 						))
 					}
 				</ol>
-				<p class="calc__note code-label">Preview prices. Overage is billed per started 1,000 MADs.</p>
+				<p class="calc__note">
+					Preview prices. Overage is billed per started <span class="nowrap">1,000 MADs</span>. <a class="nowrap" href="/docs/cloud/billing" data-astro-prefetch>How billing works</a>
+				</p>
 			</div>
+			<a class="btn btn--ghost calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
+				<span data-calc-cta-label>{nextStep.scale.label} to Scale</span>
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
+					<path fill="currentColor" d={githubMark} />
+				</svg>
+			</a>
 		</section>
 
-		<section class="faq" aria-labelledby="faq-title">
+		<section class="beat faq split" aria-labelledby="faq-title">
 			<h2 id="faq-title" class="faq__title">Questions</h2>
 			<dl>
 				{
 					faqs.map((faq) => (
 						<div class="faq__item">
 							<dt>{faq.q}</dt>
-							<dd>{faq.a}</dd>
+							<dd class:list={{ "faq__a--balance": "balance" in faq }} set:html={faq.a} />
 						</div>
 					))
 				}
@@ -146,52 +223,61 @@ const faqs = [
 </script>
 
 <style>
-	.pricing {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--section-gap);
-	}
-
-	.pricing > section {
-		border-radius: var(--r-chip);
-		padding: var(--chip-pad);
-	}
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	/* ---------- The promise, before anything costs money ---------- */
 
+	/*
+	 * Sized so the plan prices start inside the first viewport on a laptop:
+	 * the promise and its reason sit side by side, with a shorter chip.
+	 */
 	.promise {
-		background: var(--chip-4);
-		color: var(--paper);
-		display: grid;
-		gap: var(--s-5);
+		/* Top-aligned, as on /services and /changelog: the title's cap meets the reason's first line. */
+		align-items: start;
+		/* The shared 7:5 split sets the columns; stacked, the two sit closer. */
+		row-gap: var(--s-4);
+		padding-block-end: var(--s-6);
 	}
 
-	.promise__kicker {
-		color: color-mix(in oklab, var(--paper) 80%, var(--paint));
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-	}
-
+	/* The type comes from `.page-title`; the promise only drops the measure. */
 	.promise__title {
-		font-size: var(--t-mega);
-		line-height: 0.88;
-		font-weight: 800;
-		letter-spacing: -0.05em;
-		max-width: 12ch;
+		max-width: none;
+	}
+
+	/*
+	 * On a phone the promise keeps one line of reason, so the first plan's
+	 * price shows in the first screen; the full sentence returns from 40rem,
+	 * and its facts (Unlicense, no keys or seats) are in the first FAQ answer
+	 * at every width.
+	 */
+	.promise__short {
+		display: none;
+	}
+
+	/* Every fact the long line drops is in the plans footnote and the first FAQ answer. */
+	@media (max-width: 40rem) {
+		.promise__long {
+			display: none;
+		}
+
+		.promise__short {
+			display: inline;
+		}
 	}
 
 	.promise__body {
-		font-size: var(--t-3);
+		font-size: clamp(1.125rem, 1.45vw, 1.375rem);
 		line-height: 1.4;
-		max-width: 46ch;
+		max-width: 48ch;
+		/* Balanced, so the first paragraph never ends on "for you." alone. */
+		text-wrap: balance;
 	}
 
 	/* ---------- Plans ---------- */
 
 	.plans-section {
-		background: var(--chip-1);
 		display: grid;
-		gap: var(--s-6);
+		gap: var(--s-4);
 	}
 
 	.plans-head {
@@ -199,28 +285,33 @@ const faqs = [
 		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: end;
-		gap: var(--s-4);
+		gap: var(--s-4) var(--s-6);
 	}
+
 
 	.plans-title {
 		font-size: var(--t-2);
+		font-weight: var(--w-heading, 750);
 		letter-spacing: -0.03em;
 	}
 
-	.plans-sub {
-		color: var(--text-muted);
-	}
-
+	/* A quiet panel led by the same status tag every preview claim carries. */
 	.preview-flag {
-		max-width: 26rem;
-		padding: var(--s-3) var(--s-4);
-		border: 2px dashed var(--accent);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--s-2) var(--s-3);
+		padding: var(--s-2) var(--s-4) var(--s-2) var(--s-3);
 		border-radius: var(--r-2);
+		background: color-mix(in oklab, var(--chip-fg) 6%, transparent);
+		color: var(--chip-muted);
 		font-size: var(--t-small);
 	}
 
-	.preview-flag strong {
-		color: var(--accent);
+	/* A step stronger than the accent in dark, so the small tag clears AA with room. */
+	.preview-flag .status {
+		flex: none;
+		color: light-dark(var(--paint), var(--chip-5));
 	}
 
 	.billing {
@@ -232,12 +323,15 @@ const faqs = [
 	}
 
 	.billing button {
-		min-height: 2.5rem;
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 2.75rem;
 		padding: 0 var(--s-5);
 		border: 0;
 		border-radius: 999px;
 		background: transparent;
-		font-weight: 620;
+		font-weight: var(--w-strong);
 		cursor: pointer;
 	}
 
@@ -246,6 +340,16 @@ const faqs = [
 		color: var(--page);
 	}
 
+	.billing__save {
+		font-size: var(--t-micro);
+		font-weight: var(--w-label);
+		opacity: 0.85;
+	}
+
+	/*
+	 * Each card spans six shared rows (name, pitch, price, MADs, features,
+	 * next step), so prices, rules and buttons line up across the row.
+	 */
 	.plans {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -257,11 +361,18 @@ const faqs = [
 	.plan {
 		position: relative;
 		display: grid;
-		grid-template-rows: auto auto auto auto 1fr;
-		gap: var(--s-3);
+		grid-row: span 6;
+		grid-template-rows: subgrid;
+		row-gap: var(--s-3);
 		padding: var(--s-6) var(--s-5) var(--s-5);
 		border-radius: var(--r-2);
-		background: var(--raised);
+		/*
+		 * Lifted off chip 1 in both themes: white on lilac in light; in dark the
+		 * raised step is only 1.1:1 on chip 1, so the card goes one step lighter
+		 * and its edge one step stronger (the StarterKit rule colour).
+		 */
+		background: light-dark(var(--raised), #272238);
+		box-shadow: inset 0 0 0 1px light-dark(var(--line), #3a3450);
 	}
 
 	.plan::before {
@@ -272,7 +383,9 @@ const faqs = [
 		width: 0.75rem;
 		height: 0.75rem;
 		border-radius: 50%;
-		background: var(--chip-1);
+		/* A hole to the chip behind in light; in dark the page shows through, ringed by the card edge, so it reads on the lifted card. */
+		background: light-dark(var(--chip-1), var(--page));
+		box-shadow: inset 0 0 0 1.5px light-dark(color-mix(in oklab, var(--text) 14%, transparent), #4a4362);
 	}
 
 	.plan[data-highlighted] {
@@ -286,38 +399,56 @@ const faqs = [
 
 	.plan__pitch {
 		color: var(--text-muted);
+		line-height: 1.4;
 		font-size: var(--t-small);
-		min-height: 2.6em;
+		/* Even lines, so a pitch never ends on "your app." alone. */
+		text-wrap: balance;
 	}
 
+	/* The amount and "/ month" never part; Enterprise's "From" sits above them. */
 	.plan__price {
-		display: flex;
+		display: grid;
+		grid-template-columns: auto 1fr;
 		align-items: baseline;
-		flex-wrap: wrap;
-		gap: var(--s-1) var(--s-2);
+		align-self: end;
+		column-gap: var(--s-2);
 	}
 
 	.plan__amount {
-		font-size: var(--t-2);
-		font-weight: 800;
+		font-size: clamp(1.75rem, 2.6vw, 2.5rem);
+		font-weight: var(--w-display);
+		line-height: 1.05;
 		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
 	}
 
 	.plan__from {
+		grid-column: 1 / -1;
+		color: var(--text-muted);
 		font-size: var(--t-small);
-		font-weight: 500;
-		letter-spacing: 0;
 	}
 
 	.plan__per {
 		color: var(--text-muted);
 		font-size: var(--t-small);
+		white-space: nowrap;
+	}
+
+	/*
+	 * How the price is billed, under the monthly figure: "Billed monthly", or
+	 * the yearly charge on annual billing. Every card has the line, so the
+	 * toggle never moves the cards and the price rows match on the subgrid.
+	 */
+	.plan__yearly {
+		grid-column: 1 / -1;
+		font-size: var(--t-small);
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.plan__mads {
 		color: var(--accent);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 	}
 
 	.plan__features {
@@ -333,6 +464,25 @@ const faqs = [
 	.plan__features li {
 		padding-left: 1.1em;
 		text-indent: -1.1em;
+		/* Even lines, so a bullet never ends on one word. */
+		text-wrap: balance;
+	}
+
+	/* The next step: one button per card, on one shared line, so every card ends level. */
+	.plan__next {
+		display: grid;
+		align-content: start;
+		gap: var(--s-2);
+	}
+
+	.plan__cta {
+		justify-content: center;
+	}
+
+	.plan__cta svg,
+	.calc__cta svg {
+		width: 1rem;
+		height: 1rem;
 	}
 
 	.plan__features li::before {
@@ -345,20 +495,37 @@ const faqs = [
 		background: var(--accent);
 	}
 
+	/*
+	 * The terms run under the first two cards (half the row, one card gap
+	 * split), so they read as the row's footnote rather than a stray column;
+	 * on two-up and phone grids they take the full width up to about 75 characters.
+	 */
 	.plans-footnote {
-		color: var(--text-muted);
+		color: var(--chip-muted);
 		font-size: var(--t-small);
-		max-width: 70ch;
+		/* About 75 characters: Bricolage's "0" is wide, so 56ch, not 64. */
+		max-width: 56ch;
+		text-wrap: pretty;
+	}
+
+	@media (min-width: 72.0625rem) {
+		.plans-footnote {
+			max-width: min(56ch, calc(50% - var(--s-3) / 2));
+		}
+	}
+
+	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */
+	.plans-footnote a {
+		color: var(--chip-fg, var(--text));
+		font-weight: var(--w-strong);
 	}
 
 	/* ---------- Calculator ---------- */
 
+	/* Chip 3 steps the ramp in both themes, so dark mode never flashes a pale slab. */
+	/* The shared 5:7 split, so the second column lines up with the landing page. */
 	.calc {
-		background: var(--chip-7);
-		color: light-dark(var(--paper), var(--ink));
-		display: grid;
-		grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
-		gap: var(--s-7) var(--s-8);
+		align-items: start;
 	}
 
 	.calc__intro {
@@ -367,15 +534,65 @@ const faqs = [
 		gap: var(--s-4);
 	}
 
-	.calc__intro p {
-		max-width: 38ch;
-		color: color-mix(in oklab, currentColor 80%, var(--chip-7));
+	/* Every plan at this usage, then the billing note: the comparison. */
+	.calc__compare {
+		display: grid;
+		gap: var(--s-4);
 	}
 
+	/*
+	 * Side by side, the left column reads as explanation then comparison, the
+	 * right as input, result and next step, so both columns end near one line
+	 * instead of the question floating over empty lilac. Stacked, the
+	 * comparison follows the result it explains. The source order is intro,
+	 * input and result, comparison, then the next step, so tab and reading
+	 * order end on the button in both layouts.
+	 */
+	.calc {
+		row-gap: var(--s-6);
+	}
+
+	@media (max-width: 64rem) {
+		.calc__cta {
+			margin-top: calc(var(--s-4) - var(--s-6));
+		}
+	}
+
+	@media (min-width: 64.0625rem) {
+		.calc {
+			grid-template-areas: "intro panel" "compare panel" "compare cta";
+			grid-template-rows: auto 1fr auto;
+			row-gap: var(--s-4);
+		}
+
+		.calc__cta {
+			grid-area: cta;
+		}
+
+		.calc__intro {
+			grid-area: intro;
+		}
+
+		.calc__panel {
+			grid-area: panel;
+		}
+
+		.calc__compare {
+			grid-area: compare;
+			align-self: end;
+		}
+	}
+
+	.calc__intro p {
+		max-width: 38ch;
+		color: var(--chip-muted);
+	}
+
+	/* The same step as every other h2 on the page, below the h1. */
 	.calc__title {
-		font-size: var(--t-1);
-		line-height: 0.95;
-		letter-spacing: -0.04em;
+		font-size: var(--t-2);
+		max-width: 10ch;
+		letter-spacing: -0.03em;
 	}
 
 	.calc__panel {
@@ -384,10 +601,8 @@ const faqs = [
 	}
 
 	.calc__label {
-		font-family: var(--font-mono);
-		font-size: var(--t-micro);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
 	}
 
 	.calc__inputs {
@@ -397,17 +612,98 @@ const faqs = [
 		align-items: center;
 	}
 
+	/*
+	 * A drawn slider: the browser's default track is under 3:1 on the lilac
+	 * chip, so its end point vanished. The track is an outline that mixes the
+	 * chip's text into the chip (over 4.5:1 in both themes), hollow where it
+	 * is unfilled and solid accent up to the thumb, so the two halves differ
+	 * by shape, not only by colour. `--range-fill` comes from the script;
+	 * Firefox paints its own progress part.
+	 */
 	.calc__range {
+		--range-track: color-mix(in oklab, var(--chip-fg) 62%, var(--chip-bg));
+		--range-fill: 50%;
 		width: 100%;
-		accent-color: light-dark(var(--paint-on-dark), var(--paint));
 		height: 2.75rem;
+		margin: 0;
+		appearance: none;
+		background: transparent;
+		accent-color: var(--accent);
+		cursor: pointer;
+	}
+
+	.calc__range::-webkit-slider-runnable-track {
+		height: 0.5rem;
+		border-radius: 999px;
+		background: linear-gradient(to right, var(--accent) 0 var(--range-fill), transparent var(--range-fill) 100%);
+		box-shadow: inset 0 0 0 1.5px var(--range-track);
+	}
+
+	.calc__range::-webkit-slider-thumb {
+		appearance: none;
+		width: 1.375rem;
+		height: 1.375rem;
+		margin-top: -0.4375rem;
+		border: 3px solid var(--chip-bg);
+		border-radius: 50%;
+		background: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
+	}
+
+	.calc__range::-moz-range-track {
+		box-sizing: border-box;
+		height: 0.5rem;
+		border: 1.5px solid var(--range-track);
+		border-radius: 999px;
+		background: transparent;
+	}
+
+	.calc__range::-moz-range-progress {
+		height: 0.5rem;
+		border-radius: 999px;
+		background: var(--accent);
+	}
+
+	.calc__range::-moz-range-thumb {
+		width: 1rem;
+		height: 1rem;
+		border: 3px solid var(--chip-bg);
+		border-radius: 50%;
+		background: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
+	}
+
+	/* High Contrast draws the system slider, which it colours itself. */
+	@media (forced-colors: active) {
+		.calc__range {
+			appearance: auto;
+		}
+
+		/* The result's Paint fill becomes Canvas, so give it an edge. */
+		.calc__result {
+			border: 1px solid CanvasText;
+		}
+
+		/* Forced backgrounds would erase the bars: draw the track, fill in text colour, the pick in Highlight. */
+		.calc__bar-track {
+			border: 1px solid CanvasText;
+		}
+
+		.calc__bar-fill {
+			forced-color-adjust: none;
+			background: CanvasText;
+		}
+
+		.calc__bars li[data-best] .calc__bar-fill {
+			background: Highlight;
+		}
 	}
 
 	.calc__number {
 		min-height: 2.75rem;
 		padding: 0 var(--s-3);
 		border: 2px solid currentColor;
-		border-radius: var(--r-1);
+		border-radius: var(--r-2);
 		background: transparent;
 		font-family: var(--font-mono);
 		font-variant-numeric: tabular-nums;
@@ -428,14 +724,11 @@ const faqs = [
 		cursor: pointer;
 	}
 
-	.calc__options input {
-		width: 1.125rem;
-		height: 1.125rem;
-		accent-color: light-dark(var(--paint-on-dark), var(--paint));
-	}
+	/* The boxes are the shared drawn checkbox (`.check` in global.css). */
 
 	.calc__result {
 		display: grid;
+		font-variant-numeric: tabular-nums;
 		gap: var(--s-1);
 		padding: var(--s-5);
 		border-radius: var(--r-2);
@@ -444,15 +737,13 @@ const faqs = [
 	}
 
 	.calc__plan {
-		font-family: var(--font-mono);
-		font-size: var(--t-micro);
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
 	}
 
 	.calc__total {
 		font-size: var(--t-1);
-		font-weight: 800;
+		font-weight: var(--w-display);
 		line-height: 1;
 		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
@@ -460,6 +751,18 @@ const faqs = [
 
 	.calc__detail {
 		font-size: var(--t-small);
+	}
+
+	/*
+	 * The next step for the plan the calculator picked; pricing.ts keeps it in
+	 * step. Outlined, so it never stacks a second Paint shape under the result.
+	 */
+	.calc__cta {
+		justify-self: start;
+	}
+
+	.calc__cta[hidden] {
+		display: none;
 	}
 
 	.calc__bars {
@@ -480,7 +783,7 @@ const faqs = [
 	.calc__bar-track {
 		height: 0.625rem;
 		border-radius: 999px;
-		background: color-mix(in oklab, currentColor 14%, transparent);
+		background: color-mix(in oklab, currentColor 9%, transparent);
 		overflow: hidden;
 	}
 
@@ -488,18 +791,19 @@ const faqs = [
 		display: block;
 		height: 100%;
 		border-radius: inherit;
-		background: currentColor;
+		/* Plans that aren't the pick stay quieter than it, but a full bar still reads against its track. */
+		background: color-mix(in oklab, currentColor 35%, transparent);
 		transform: scaleX(var(--fill, 0));
 		transform-origin: left center;
 		transition: transform var(--dur-2) var(--ease-out);
 	}
 
 	.calc__bars li[data-best] .calc__bar-fill {
-		background: light-dark(var(--paint-on-dark), var(--paint));
+		background: var(--accent);
 	}
 
 	.calc__bars li[data-best] .calc__bar-name {
-		font-weight: 700;
+		font-weight: var(--w-strong);
 	}
 
 	.calc__bar-value {
@@ -507,21 +811,38 @@ const faqs = [
 	}
 
 	.calc__note {
-		color: color-mix(in oklab, currentColor 76%, var(--chip-7));
+		font-size: var(--t-small);
+		color: var(--chip-muted);
+	}
+
+	.calc__note a {
+		color: var(--chip-fg, var(--text));
+		font-weight: var(--w-strong);
 	}
 
 	/* ---------- FAQ ---------- */
 
+	/*
+	 * An open beat on the page, not a fifth chip: it breaks the slab stack and
+	 * the ramp never steps backwards. Same 5:7 split as the calculator.
+	 */
 	.faq {
-		background: var(--chip-0);
-		display: grid;
-		grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-		gap: var(--s-6) var(--s-8);
+		align-items: start;
 	}
 
+	/* A section label, smaller than the page's h1. */
 	.faq__title {
-		font-size: var(--t-1);
-		letter-spacing: -0.04em;
+		font-size: var(--t-2);
+		letter-spacing: -0.03em;
+		align-self: start;
+	}
+
+	/* Like the calculator's intro: the label stays beside the questions. */
+	@media (min-width: 64.0625rem) {
+		.faq__title {
+			position: sticky;
+			top: var(--s-6);
+		}
 	}
 
 	.faq dl {
@@ -529,16 +850,35 @@ const faqs = [
 		gap: var(--s-5);
 	}
 
+	/* The global heading leading and tracking, as on the plan names. */
 	.faq dt {
 		font-size: var(--t-3);
-		font-weight: 700;
+		font-weight: var(--w-heading);
+		line-height: min(1.12em, 0.92em + 0.3rem);
+		letter-spacing: -0.02em;
+		text-wrap: balance;
 		margin-bottom: var(--s-2);
 	}
 
+	/*
+	 * Pretty, not balanced, so every answer keeps one right edge; the short
+	 * endings that `pretty` alone leaves are held by no-break spaces in the copy.
+	 */
 	.faq dd {
 		margin: 0;
 		color: var(--text-muted);
-		max-width: 62ch;
+		max-width: 52ch;
+		text-wrap: pretty;
+	}
+
+	.faq .faq__a--balance {
+		text-wrap: balance;
+	}
+
+	/* Global: the answers are set as HTML, so scoped styles never reached their links. */
+	.faq dd :global(a) {
+		color: var(--text);
+		font-weight: var(--w-strong);
 	}
 
 	@media (max-width: 72rem) {
@@ -547,16 +887,30 @@ const faqs = [
 		}
 	}
 
-	@media (max-width: 56rem) {
-		.calc,
-		.faq {
-			grid-template-columns: minmax(0, 1fr);
-		}
-	}
-
 	@media (max-width: 36rem) {
 		.plans {
 			grid-template-columns: minmax(0, 1fr);
+		}
+
+		/* The saving sits under "Annual", so the toggle stays one pill. */
+		.billing button {
+			flex-direction: column;
+			justify-content: center;
+			gap: 0;
+			line-height: 1.15;
+			padding: var(--s-1) var(--s-4);
+		}
+
+		/*
+		 * Under "Annual" the saving can wrap at large text sizes, so the
+		 * pill never pushes the page wider than a phone.
+		 */
+		.billing {
+			max-width: 100%;
+		}
+
+		.billing button {
+			text-align: center;
 		}
 
 		.calc__inputs {
@@ -566,6 +920,14 @@ const faqs = [
 		.calc__bars li {
 			grid-template-columns: 5rem minmax(0, 1fr) 6rem;
 			gap: var(--s-2);
+		}
+	}
+
+	/* Phones: the calculator's next step fills the width like every other phone action. */
+	@media (max-width: 30rem) {
+		.calc__cta {
+			justify-self: stretch;
+			justify-content: center;
 		}
 	}
 </style>

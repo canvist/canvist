@@ -45,4 +45,4 @@ Layout needs to know how wide each word is. The host measures text with the plat
 
 ## Collaboration
 
-When a document is shared, every step is mirrored into a native `canvist_crdt` document (FugueMax text, Peritext marks, and a movable block tree), and remote CRDT updates become steps. canvist speaks the binary `canvist-sync` v1 protocol over single-document and multiplexed WebSockets, so it works with your own relay or [canvist Cloud](../cloud/readme.md). See [Collaboration](../guides/collaboration.md).
+When a document is shared, every step is mirrored into a native `canvist_crdt` document (FugueMax text, Peritext marks, and a movable block tree), and remote CRDT updates become steps. canvist speaks the binary `canvist-sync` v1 protocol over single-document and multiplexed WebSockets, so it works with your own relay or canvist Cloud. That protocol ships in the next release; [0.2.2 syncs through Yjs](../guides/collaboration.md#which-release-has-native-sync). See [Collaboration](../guides/collaboration.md).

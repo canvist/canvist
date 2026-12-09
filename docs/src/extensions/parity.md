@@ -93,6 +93,10 @@ The comparison was made against TipTap `@tiptap/core` 3.30.3 and Remirror 3.0.3 
 | Node range selection | NodeRange            | —                     | **Built in**    | `Selection::Blocks` selects whole blocks.                                                                                                                             |
 | Epic mode            | —                    | EpicModeExtension     | **Not planned** | Particles and shaking while typing. Fun, but a host effect; see [canvas-native ideas](#canvas-native-ideas) for the kind of visual canvist does in the editor itself. |
 
+### Spellcheck
+
+TipTap and Remirror get the browser's spellchecker for free, because they edit `contenteditable`. A canvas holds no text for it to check, so canvist shows no spelling underlines today: the hidden textarea turns spellcheck off, and `EditContext` draws none. Autocorrect, keyboard suggestions, and dictation still work, on the web and in the native views, because they arrive through the platform's own text input. The layout engine can already paint a wavy underline, but no extension marks misspelled words yet.
+
 ## Document tools
 
 | Feature            | TipTap                   | Remirror                                      | canvist         | Notes                                                                                                                                                               |

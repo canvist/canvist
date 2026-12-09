@@ -10,12 +10,15 @@ const doc = {
 		{ text: "Lay out", done: true },
 		{ text: "Paint", done: false },
 	],
+	quote: "Same file, same pixels.",
+	/* Only a tall phone screen has room for it (see `.doc__more`). */
+	more: "Started on the train, finished at a desk.",
 };
 ---
 
 <section class="chip everywhere" data-chip="2" id="everywhere" aria-labelledby="everywhere-title" data-settle>
-	<div class="chip-inner everywhere__grid" data-everywhere>
-		<div class="everywhere__copy">
+	<div class="chip-inner split split--late everywhere__grid" data-everywhere>
+		<div class="everywhere__copy beat-copy">
 			<h2 id="everywhere-title" class="section-title">One core. Every platform.</h2>
 			<p class="lede chip-muted">
 				Each host only gives canvist a surface to paint on and a way to read keys, so the same document looks the same everywhere.
@@ -33,17 +36,33 @@ const doc = {
 							data-host={platform.id}
 							data-live={platform.status === "live" ? "" : undefined}
 						>
-							{platform.name}
+							{platform.name}<span class="visually-hidden">{platform.status === "live" ? ", runs today" : ", in preview"}</span>
 						</button>
 					))
 				}
 			</div>
 			<p class="everywhere__note chip-muted">
-				<span class="dot dot--live" aria-hidden="true"></span> runs today. <a href="/docs/quick-start#whats-available-today" data-astro-prefetch>See what's available on each platform</a>.
+				<span class="legend" aria-hidden="true"><span class="dot dot--live"></span> runs today</span>
+				<span class="legend" aria-hidden="true"><span class="dot dot--preview"></span> in preview</span>
+				<a href="/docs/quick-start#whats-available-today" data-astro-prefetch>See what’s available on each platform</a>
 			</p>
+			<!--
+				A visible way to stop the tour (WCAG 2.2.2). It is in the layout from
+				the first paint whenever motion is allowed (`motion-ok`, set before
+				paint in Base.astro), so the script showing it never shifts the page.
+			-->
+			<button type="button" class="tour-toggle" data-tour-toggle data-running>
+				<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" data-tour-icon="pause">
+					<path d="M3.5 2.5v7M8.5 2.5v7" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+				</svg>
+				<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" data-tour-icon="play">
+					<path d="M3.5 2.2v7.6L9.8 6Z" fill="currentColor"></path>
+				</svg>
+				<span data-tour-label>Pause the tour</span>
+			</button>
 		</div>
 
-		<div class="stage" aria-live="polite">
+		<div class="stage">
 			{
 				platforms.map((platform, index) => (
 					<div
@@ -60,13 +79,22 @@ const doc = {
 							<i />
 							<i />
 						</div>
-						<div class="device__screen">
+						<p class="visually-hidden">The same note, painted by canvist on {platform.name}.</p>
+						<div class="device__screen" aria-hidden="true">
 							<article class="doc">
-								<h3>{doc.title}</h3>
-								<p set:html={doc.body} />
+								<p class="doc__title">{doc.title}</p>
+								<p class="doc__body" set:html={doc.body} />
 								<ul>
 									{doc.items.map((item) => <li data-done={item.done ? "" : undefined}>{item.text}</li>)}
 								</ul>
+								<p class="doc__quote">{doc.quote}</p>
+								<p class="doc__more">{doc.more}</p>
+								<div class="doc__bar">
+									<b>B</b>
+									<span>H</span>
+									<span class="doc__list"></span>
+									<span class="doc__task"></span>
+								</div>
 							</article>
 						</div>
 					</div>
@@ -85,11 +113,9 @@ const doc = {
 </script>
 
 <style>
+	/* The stage hangs from the title's top, like the other beats' sheets. */
 	.everywhere__grid {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-		gap: var(--s-7) var(--s-8);
-		align-items: center;
+		align-items: start;
 	}
 
 	.everywhere__copy {
@@ -104,31 +130,50 @@ const doc = {
 		gap: var(--s-2);
 	}
 
+	/*
+	 * Stacked, the seven pills would run six to a row and strand the last one;
+	 * capped, they break four and three, like the two-column layout.
+	 */
+	@media (max-width: 56rem) {
+		.hosts {
+			max-inline-size: 30rem;
+		}
+	}
+
 	.hosts button {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--s-2);
 		min-height: 2.75rem;
 		padding: 0 var(--s-4);
-		border: 1px solid color-mix(in oklab, var(--chip-fg) 28%, transparent);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
 		background: transparent;
 		font-size: var(--t-small);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		cursor: pointer;
 		transition:
 			background-color var(--dur-2) var(--ease-wet),
-			color var(--dur-2) var(--ease-wet);
+			color var(--dur-2) var(--ease-wet),
+			transform var(--dur-1) var(--ease-out);
 	}
 
-	.hosts button[data-live]::before,
-	.dot--live {
+	/* Every pill carries a mark: filled when it runs today, a ring in preview. */
+	.hosts button::before,
+	.dot {
 		content: "";
+		flex: none;
 		display: inline-block;
 		width: 0.5rem;
 		height: 0.5rem;
 		border-radius: 50%;
+		box-shadow: inset 0 0 0 1.5px currentColor;
+	}
+
+	.hosts button[data-live]::before,
+	.dot--live {
 		background: var(--accent);
+		box-shadow: none;
 	}
 
 	.hosts button[aria-selected="true"] {
@@ -142,7 +187,76 @@ const doc = {
 	}
 
 	.everywhere__note {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--s-1) var(--s-4);
 		font-size: var(--t-small);
+	}
+
+	/*
+	 * At least 24 px tall, so the link is a comfortable target on a phone. A
+	 * link in muted copy: full text colour, strong weight, underlined (DESIGN.md).
+	 */
+	.everywhere__note a {
+		color: var(--chip-fg);
+		font-weight: var(--w-strong);
+		display: inline-flex;
+		align-items: center;
+		min-block-size: 1.5rem;
+	}
+
+	.tour-toggle {
+		justify-self: start;
+		display: none;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 2.75rem;
+		padding: 0 var(--s-4);
+		border: 1px solid var(--line-strong);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--chip-muted);
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
+		cursor: pointer;
+		transition:
+			color var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	:global(.motion-ok) .tour-toggle {
+		display: inline-flex;
+	}
+
+	.tour-toggle[hidden] {
+		display: none;
+	}
+
+	/* Only a hovering pointer gets the hover state, so a tap never leaves the pill looking pressed. */
+	@media (hover: hover) and (pointer: fine) {
+		.tour-toggle:hover {
+			color: var(--chip-fg);
+			border-color: var(--chip-fg);
+		}
+	}
+
+	.tour-toggle svg {
+		width: 0.75rem;
+		height: 0.75rem;
+	}
+
+	.tour-toggle[data-running] [data-tour-icon="play"],
+	.tour-toggle:not([data-running]) [data-tour-icon="pause"] {
+		display: none;
+	}
+
+	.legend {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+		white-space: nowrap;
 	}
 
 	/* ---------- The stage: every device is stacked here and crossfades ---------- */
@@ -152,11 +266,27 @@ const doc = {
 		aspect-ratio: 4 / 3;
 	}
 
+	/*
+	 * Stacked, the stage stops at 40rem like the Together room, so the frames
+	 * keep the measure the note was drawn for instead of a tall, half-empty
+	 * window at tablet widths.
+	 */
+	@media (max-width: 56rem) {
+		.stage {
+			max-inline-size: 40rem;
+		}
+	}
+
+	/*
+	 * Each frame hangs from the stage's top edge, so the device's top lines up
+	 * with the section title like the other beats' sheets; the stage keeps its
+	 * full height reserved, so the tour's frame swaps never move the page.
+	 */
 	.device {
 		--ratio: 16 / 10;
 		position: absolute;
 		inset: 0;
-		margin: auto;
+		margin: 0 auto auto;
 		display: grid;
 		grid-template-rows: 1.75rem minmax(0, 1fr);
 		width: 100%;
@@ -166,12 +296,16 @@ const doc = {
 		padding: 0 0.375rem 0.375rem;
 		border-radius: 0.875rem;
 		background: var(--ink);
-		box-shadow: 0 30px 50px -34px color-mix(in oklab, var(--ink) 70%, transparent);
+		/* A hairline ring keeps the Ink bezel visible on the dark deck. */
+		box-shadow:
+			0 0 0 1px color-mix(in oklab, var(--chip-fg) 16%, transparent),
+			0 30px 50px -34px color-mix(in oklab, var(--ink) 70%, transparent);
 		opacity: 1;
 		transform: none;
+		/* The incoming frame waits for the outgoing one to mostly fade: no double exposure. */
 		transition:
-			opacity 450ms var(--ease-wet),
-			transform 650ms var(--ease-wet);
+			opacity var(--dur-3) var(--ease-wet) 180ms,
+			transform var(--dur-3) var(--ease-wet) 180ms;
 	}
 
 	/* The hidden frames stay in the stack so the crossfade has something to fade. */
@@ -181,9 +315,9 @@ const doc = {
 		opacity: 0;
 		transform: translateY(0.75rem) scale(0.97);
 		transition:
-			opacity 300ms var(--ease-wet),
-			transform 300ms var(--ease-wet),
-			visibility 0s linear 300ms;
+			opacity var(--dur-2) var(--ease-wet),
+			transform var(--dur-2) var(--ease-wet),
+			visibility 0s linear var(--dur-2);
 	}
 
 	.device[data-device="desktop"] {
@@ -244,8 +378,9 @@ const doc = {
 		container-type: size;
 		min-height: 0;
 		border-radius: calc(0.875rem - 0.375rem);
-		background: var(--paper);
-		color: var(--ink);
+		/* The note follows the theme, as a real app on that platform would. */
+		background: var(--raised);
+		color: var(--text);
 		overflow: hidden;
 	}
 
@@ -257,18 +392,130 @@ const doc = {
 		display: grid;
 		align-content: start;
 		gap: 0.6em;
-		padding: 8cqmin;
-		font-size: clamp(0.5rem, min(4.6cqi, 7cqb), 1.0625rem);
+		padding: 7cqmin;
+		/* Large enough that the document fills its frame, small enough to fit it. */
+		font-size: clamp(0.375rem, min(5.2cqi, 6.6cqb), 1.5rem);
 		line-height: 1.45;
 	}
 
-	.doc h3 {
+	/*
+	 * Phones are narrow and tall: the note is set at a phone's reading size,
+	 * fills the screen top to bottom, and ends in a formatting bar, as a notes
+	 * app on a phone would.
+	 */
+	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc {
+		display: flex;
+		flex-direction: column;
+		block-size: 100%;
+		gap: 0.75em;
+		font-size: clamp(0.3rem, min(7.6cqi, 5.4cqb), 1.5rem);
+	}
+
+	/* The body is short display-size copy: balanced, so no short last line. */
+	.doc__body {
+		text-wrap: balance;
+	}
+
+	.doc__quote {
+		padding-inline-start: 0.7em;
+		border-inline-start: 0.18em solid var(--accent);
+		color: var(--text-muted);
+	}
+
+	.doc__bar,
+	.doc__more {
+		display: none;
+	}
+
+	/*
+	 * On a small screen the note keeps a bottom margin as wide as its top one
+	 * instead of running its last line into the edge: the quote, a closing
+	 * flourish, is the line that goes.
+	 */
+	@container (max-height: 10rem) {
+		.doc__quote {
+			display: none;
+		}
+	}
+
+	@container (max-width: 8rem) {
+		.doc__quote {
+			display: none;
+		}
+	}
+
+	/*
+	 * A phone screen big enough to read (desktop widths) would otherwise show
+	 * a third of a screen of nothing between the note and its bar: set the
+	 * note larger and let it run one line longer, as a real note would.
+	 */
+	@container (min-height: 22rem) {
+		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc {
+			font-size: clamp(0.5rem, min(8cqi, 4.6cqb), 1.5rem);
+		}
+
+		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__more {
+			display: block;
+		}
+	}
+
+	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__bar {
+		display: flex;
+		justify-content: space-around;
+		align-items: center;
+		margin-top: auto;
+		padding: 0.45em 0.3em;
+		border-radius: 0.6em;
+		background: color-mix(in oklab, var(--text) 6%, transparent);
+		font-weight: var(--w-strong);
+		font-style: normal;
+		line-height: 1;
+	}
+
+	/* `<b>` would resolve to `bolder` (900, clamped); the toolbar's B is a heading-weight mark. */
+	.doc__bar b {
+		font-weight: var(--w-heading);
+	}
+
+	.doc__bar > * {
+		display: grid;
+		place-items: center;
+		inline-size: 1.6em;
+		block-size: 1.6em;
+		font-style: normal;
+	}
+
+	/* A bulleted-list mark: three short rules, drawn, so no glyph is needed. */
+	.doc__list::before {
+		content: "";
+		inline-size: 0.8em;
+		block-size: 0.12em;
+		border-radius: 1px;
+		background: currentColor;
+		box-shadow:
+			0 -0.28em 0 currentColor,
+			0 0.28em 0 currentColor;
+	}
+
+	.doc__task::before {
+		content: "";
+		inline-size: 0.85em;
+		block-size: 0.85em;
+		border: 0.12em solid currentColor;
+		border-radius: 0.2em;
+	}
+
+	/* The frames are a picture of a document, so its title is not a page heading. */
+	.doc__title {
 		font-size: 1.55em;
+		font-weight: var(--w-heading);
 		line-height: 1.05;
+		letter-spacing: -0.02em;
 	}
 
 	.doc :global(strong) {
-		color: var(--paint);
+		color: var(--accent);
+		font-weight: var(--w-strong);
 	}
 
 	.doc ul {
@@ -289,18 +536,12 @@ const doc = {
 		flex: none;
 		width: 1em;
 		height: 1em;
-		border: 0.12em solid var(--ink);
+		border: 0.12em solid currentColor;
 		border-radius: 0.25em;
 	}
 
 	.doc li[data-done]::before {
-		border-color: var(--paint);
-		background: var(--paint);
-	}
-
-	@media (max-width: 64rem) {
-		.everywhere__grid {
-			grid-template-columns: minmax(0, 1fr);
-		}
+		border-color: var(--accent);
+		background: var(--accent);
 	}
 </style>

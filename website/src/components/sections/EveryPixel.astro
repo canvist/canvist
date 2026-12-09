@@ -19,17 +19,20 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 ---
 
 <section class="beat pixel" id="every-pixel" aria-labelledby="pixel-title">
-	<div class="chip-inner pixel__grid">
-		<div class="pixel__copy">
+	<div class="chip-inner split split--late pixel__grid">
+		<div class="pixel__copy beat-copy">
 			<h2 id="pixel-title" class="section-title">Type into the real engine.</h2>
 			<p class="lede beat-muted">
 				This is canvist running in your browser. No contenteditable: every letter you type is laid out and painted by canvist itself.
 			</p>
 			<p class="pixel__proof">
 				<a href="/docs/guides/performance#performance-budgets" data-astro-prefetch>
-					<span class="pixel__number">{keystroke.today.text.replace(" ", " ")}</span>
-					<span>per keystroke in a 100,000-block document</span>
+					<span class="pixel__number">{keystroke.today.text.replace(" ", " ")}</span>{" "}
+					<span class="pixel__claim">
+						for the core to apply a keystroke in a <span class="nowrap">100,000-block</span> document.
+					</span>
 				</a>
+				<span class="pixel__note">Painting it takes one frame, timed under the editor.</span>
 			</p>
 		</div>
 
@@ -37,28 +40,36 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 			<style is:inline set:html={pixel.css} />
 			<div class="sheet__paper" style={`--pixel-page: light-dark(${pixel.page.light}, ${pixel.page.dark})`}>
 				<div class="sheet__editor" id="pixel-editor" data-pixel-editor set:html={pixel.html} />
+			</div>
+			<!--
+				One row under the sheet: the button that loads the editor, then, in the
+				same place, the timings. Both share one grid cell, so the swap never
+				moves anything.
+			-->
+			<div class="sheet__foot">
 				<div class="sheet__load">
 					<button class="btn" type="button" data-pixel-start>
 						<span data-pixel-start-label>Load the editor</span>
 					</button>
 					<p class="code-label" data-pixel-status>About {wasmKb} KB of WebAssembly</p>
 				</div>
+				<p class="readout" data-pixel-readout>
+					<span class="readout__pair">
+						<span class="readout__label readout__label--source"><span class="readout__sizer" aria-hidden="true">Your keystroke to painted frame</span><span data-pixel-source>Keystroke to painted frame</span></span>
+						<span class="readout__value" data-pixel-last>–</span>
+					</span>
+					<span class="readout__pair">
+						<span class="readout__label">median</span>
+						<span class="readout__value" data-pixel-p50>–</span>
+					</span>
+				</p>
 			</div>
-			<p class="readout" aria-live="polite" data-pixel-readout>
-				<span class="readout__label" data-pixel-source>Keystroke to paint</span>
-				<span class="readout__value" data-pixel-last>–</span>
-				<span class="readout__label">median</span>
-				<span class="readout__value" data-pixel-p50>–</span>
-			</p>
 		</div>
 	</div>
 </section>
 
 <style>
 	.pixel__grid {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-		gap: var(--s-7) var(--s-8);
 		align-items: center;
 	}
 
@@ -68,22 +79,38 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		align-content: start;
 	}
 
-	.pixel__proof a {
-		display: inline-grid;
+	/*
+	 * The link names the figure and its claim; the timing note follows as
+	 * plain text, so the link reads short in a list of links.
+	 */
+	.pixel__proof {
+		display: grid;
+		justify-items: start;
 		gap: var(--s-1);
-		text-decoration: none;
 		color: var(--text-muted);
 		font-size: var(--t-small);
 	}
 
-	.pixel__proof a:hover span:last-child {
+	/* Balanced, so a phone doesn't end the note on a short last line. */
+	.pixel__note {
+		text-wrap: balance;
+	}
+
+	.pixel__proof a {
+		display: inline-grid;
+		gap: var(--s-1);
+		text-decoration: none;
+		color: inherit;
+	}
+
+	.pixel__proof a:hover .pixel__claim {
 		text-decoration: underline;
 	}
 
 	.pixel__number {
 		color: var(--accent);
 		font-size: var(--t-2);
-		font-weight: 780;
+		font-weight: var(--w-display);
 		letter-spacing: -0.03em;
 		line-height: 1;
 		font-variant-numeric: tabular-nums;
@@ -91,6 +118,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 
 	.sheet {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-3);
 	}
 
@@ -99,38 +127,80 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	 * (`--pixel-page`, from its stylesheet), so the opaque canvas meets the
 	 * padding without a seam.
 	 */
+	/*
+	 * Tall enough for the document and the line the editor types itself, at
+	 * every width: the document wraps more as the sheet narrows.
+	 */
 	.sheet__paper {
 		position: relative;
-		height: clamp(13rem, 24vw, 19rem);
+		height: clamp(19rem, 29rem - 14vw, 26rem);
 		padding: clamp(var(--s-4), 2.4vw, var(--s-5));
 		border-radius: var(--r-2);
 		background: var(--pixel-page);
-		box-shadow:
-			0 1px 0 color-mix(in oklab, var(--ink) 8%, transparent),
-			0 24px 48px -32px color-mix(in oklab, var(--paint) 45%, transparent);
+		box-shadow: var(--shadow-sheet);
 		cursor: text;
 	}
 
-	/* The editor: its width from the sheet, no padding, and its own scrolling. */
+	/* Forced colours drop the shadow, so the sheet keeps an edge. */
+	@media (forced-colors: active) {
+		.sheet__paper {
+			border: 1px solid CanvasText;
+		}
+	}
+
+	/* Focus shows on the whole sheet, not as a heavy bar round the canvas line. */
+	.sheet__paper :global(.cv-canvas:focus-visible) {
+		outline: 0;
+	}
+
+	.sheet__paper:has(:global(.cv-canvas:focus-visible)) {
+		outline: 3px solid var(--focus);
+		outline-offset: 3px;
+	}
+
+	/*
+	 * The editor: its width from the sheet, no padding, and its own
+	 * scrolling. The sheet is tall enough for the document at every width,
+	 * so there is nothing to scroll at rest and no scrollbar to show; once
+	 * the visitor types past the bottom, wheel and keys still scroll it, and
+	 * the top edge fades so no line is cut in half.
+	 */
 	.sheet__editor {
 		height: 100%;
 		overflow: auto;
 		overscroll-behavior: contain;
+		scrollbar-width: none;
 	}
 
-	/* Sits over the empty end of the document until the editor has loaded. */
-	.sheet__load {
-		position: absolute;
-		right: clamp(var(--s-4), 2.4vw, var(--s-5));
-		bottom: clamp(var(--s-4), 2.4vw, var(--s-5));
+	.sheet__editor::-webkit-scrollbar {
+		display: none;
+	}
+
+	.sheet__paper[data-scrolled] .sheet__editor {
+		mask-image: linear-gradient(transparent, #000 var(--s-5));
+	}
+
+	.sheet__foot {
 		display: grid;
-		justify-items: end;
-		gap: var(--s-2);
+		align-items: center;
+		min-height: 3rem;
+	}
+
+	.sheet__foot > * {
+		grid-area: 1 / 1;
+	}
+
+	/* Until the editor has loaded: the button, and what loading it costs. */
+	.sheet__load {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-2) var(--s-4);
 		color: var(--text-muted);
 	}
 
 	.sheet[data-state="ready"] .sheet__load {
-		display: none;
+		visibility: hidden;
 	}
 
 	.sheet[data-state="loading"] [data-pixel-start] {
@@ -143,9 +213,25 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--s-1) var(--s-3);
+		gap: var(--s-1) var(--s-5);
 		font-family: var(--font-mono);
 		font-variant-numeric: tabular-nums;
+		letter-spacing: 0;
+	}
+
+	/* Numbers only once there is something to measure. */
+	.sheet:not([data-state="ready"]) .readout {
+		visibility: hidden;
+	}
+
+	/* A label stays with its number; only on the narrowest phones do they part. */
+	.readout__pair {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--s-2);
+		max-width: 100%;
+		white-space: nowrap;
 	}
 
 	.readout__label {
@@ -153,16 +239,62 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		color: var(--text-muted);
 	}
 
+	/*
+	 * The label grows by a word once the visitor types ("Your keystroke…").
+	 * A hidden copy of the longer label holds its width from the start, so
+	 * the change never moves the number or wraps the row.
+	 */
+	/* With large text on a phone the long label may wrap rather than overflow. */
+	.readout__label--source {
+		display: inline-grid;
+		min-width: 0;
+		white-space: normal;
+	}
+
+	.readout__label--source > * {
+		grid-area: 1 / 1;
+	}
+
+	.readout__sizer {
+		visibility: hidden;
+	}
+
 	/* Wide enough for "123.4 ms", so new numbers never move the labels. */
 	.readout__value {
 		min-width: 8ch;
 		font-size: var(--t-small);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 	}
 
-	@media (max-width: 64rem) {
-		.pixel__grid {
-			grid-template-columns: minmax(0, 1fr);
+	/*
+	 * Stacked, the sheet and its readout stop at 40rem, like the platform
+	 * stage and the Together room, so the three demos share one right edge.
+	 */
+	@media (max-width: 56rem) {
+		.sheet {
+			max-inline-size: 40rem;
+		}
+
+		/*
+		 * Stacked, the sheet is wider than it is beside the copy, so the
+		 * document wraps less: a fixed height leaves room for the typed line
+		 * without a band of empty paper under it.
+		 */
+		.sheet__paper {
+			height: 18rem;
+		}
+	}
+
+	@media (max-width: 30rem) {
+		.sheet__paper {
+			height: 23rem;
+		}
+	}
+
+	/* The narrowest phones wrap the document onto two more lines. */
+	@media (max-width: 22rem) {
+		.sheet__paper {
+			height: 31rem;
 		}
 	}
 </style>

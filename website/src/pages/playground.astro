@@ -1,7 +1,7 @@
 ---
 import { extras, starterKit } from "@canvist/headless/full";
 import Base from "../layouts/Base.astro";
-import { DEFAULT_EXAMPLE, EXAMPLES } from "../playground/examples.ts";
+import { DEFAULT_EXAMPLE, EXAMPLES, EXTENSION_COUNT, SWITCH_NOTE } from "../playground/examples.ts";
 import "../styles/sandbox.css";
 
 /**
@@ -12,21 +12,20 @@ import "../styles/sandbox.css";
  */
 
 const groups = [
-	{ id: "starter-kit", title: "StarterKit", note: "In every editor and engine by default.", extensions: starterKit },
-	{ id: "extras", title: "Beyond the StarterKit", note: "In @canvist/headless/full.", extensions: extras },
+	{ id: "starter-kit", title: "StarterKit", note: "What <code>createEditor</code> loads when you pass no list.", extensions: starterKit },
+	{ id: "extras", title: "Beyond the StarterKit", note: "In <code>@canvist/headless/full</code>.", extensions: extras },
 ];
 const catalog = { starterKit: starterKit.map((extension) => extension.name), extras: extras.map((extension) => extension.name) };
-const description = "Try canvist in your browser: switch any of its 49 extensions on and off, edit the code, and run collaboration servers in the same tab.";
+const description = `Try canvist in your browser: switch any of its ${EXTENSION_COUNT} extensions on and off, edit the code, and run collaboration servers in the same tab.`;
 ---
 
 <Base title="Playground" description={description} preloadMono>
 	<div class="pg" data-playground data-state="loading" data-catalog={JSON.stringify(catalog)} data-default-example={DEFAULT_EXAMPLE}>
-		<section class="pg-head chip" data-chip="1" aria-labelledby="pg-title">
+		<section class="pg-head chip split" data-chip="1" aria-labelledby="pg-title">
 			<div class="pg-head__text">
-				<h1 id="pg-title" class="pg-head__title">Playground</h1>
+				<h1 id="pg-title" class="pg-head__title page-title">Playground</h1>
 				<p class="pg-head__lede">
-					canvist, its extensions, and its servers, all running in this tab. Edit anything and it runs again; servers listen
-					on a <code>localhost</code> that only this page can reach.
+					canvist, every extension and its servers, running in this tab. Edit the code and it&nbsp;runs again.
 				</p>
 			</div>
 			<fieldset class="pg-examples">
@@ -44,17 +43,25 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		</section>
 
 		<div class="pg-work">
+			<!-- The extension switches come before the code in reading order; these skip them. -->
+			<a class="pg-skip" href="#pg-code-title">Skip to the code</a>
+			<a class="pg-skip" href="#pg-output-title">Skip to the output</a>
+			<!-- On one column the panels stack; this row jumps past them, in the same order. -->
+			<nav class="pg-jump" aria-label="Playground panels">
+				<a href="#pg-code-title">Code</a>
+				<a href="#pg-output-title">Output: the editor</a>
+			</nav>
 			<details class="pg-panel pg-extensions" open>
 				<summary class="pg-panel__head">
-					<h2 class="pg-panel__title">Extensions</h2>
+					<span class="pg-panel__title">Extensions</span>
 					<span class="pg-extensions__count" data-extensions-count></span>
 				</summary>
-				<p class="pg-extensions__note" data-extensions-note role="status"></p>
+				<p class="pg-extensions__note" data-extensions-note role="status">{SWITCH_NOTE}</p>
 				{
 					groups.map((group) => (
 						<fieldset class="pg-extensions__group" data-group={group.id}>
 							<legend>
-								{group.title} <span>{group.note}</span>
+								{group.title} <span set:html={group.note} />
 							</legend>
 							<ul>
 								{group.extensions.map((extension) => (
@@ -62,6 +69,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 										<label>
 											<input
 												type="checkbox"
+												class="check"
 												name="extension"
 												value={extension.name}
 												aria-describedby={`pg-extension-${extension.name}`}
@@ -72,7 +80,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 										<span class="pg-extension__commands" id={`pg-extension-${extension.name}`}>
 											{extension.commands.length === 0
 												? "no commands"
-												: extension.commands.map((command) => command.name).join(" · ")}
+												: extension.commands.map((command) => command.name).join("\u00a0· ")}
 										</span>
 									</li>
 								))}
@@ -81,23 +89,32 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 					))
 				}
 			</details>
+			<script is:inline>
+				// Before first paint: unless the list is a side column, it starts
+				// folded, so the code and what it makes come first. Nothing moves
+				// afterwards.
+				if (!matchMedia("(min-width: 64.0625rem)").matches) document.currentScript.previousElementSibling.open = false;
+			</script>
 
 			<section class="pg-panel pg-code" aria-labelledby="pg-code-title">
 				<div class="pg-panel__head">
-					<h2 id="pg-code-title" class="pg-panel__title">Code</h2>
+					<h2 id="pg-code-title" class="pg-panel__title" tabindex="-1">Code</h2>
 					<div class="pg-files" role="tablist" aria-label="Files" data-files></div>
 				</div>
 				<div class="pg-code__editors" data-editors></div>
 				<div class="pg-code__bar">
 					<button class="pg-run" type="button" data-run>Run</button>
-					<span class="pg-code__hint"><kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>Enter</kbd>, or just keep typing</span>
+					<span class="pg-code__hint" id="pg-code-hint">
+						<kbd>Ctrl</kbd> or <kbd>Cmd</kbd> + <kbd>Enter</kbd> runs it, or just keep typing. <kbd>Esc</kbd> then{" "}
+						<kbd>Tab</kbd> leaves the code.
+					</span>
 					<p class="pg-status" role="status" data-status>Loading the sandbox…</p>
 				</div>
 			</section>
 
 			<section class="pg-panel pg-output" aria-labelledby="pg-output-title">
 				<div class="pg-panel__head">
-					<h2 id="pg-output-title" class="pg-panel__title">Output</h2>
+					<h2 id="pg-output-title" class="pg-panel__title" tabindex="-1">Output</h2>
 					<p class="pg-ports" data-ports></p>
 				</div>
 				<div class="pg-peers" data-peers-section>
@@ -109,7 +126,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 				</div>
 				<div class="pg-server-doc" data-server-doc-section hidden>
 					<div class="pg-subhead">
-						<h3>The server's document</h3>
+						<h3>The server’s document</h3>
 					</div>
 					<div data-server-doc></div>
 				</div>
@@ -133,31 +150,31 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 </script>
 
 <style>
+	/* As wide as the header, like the deck, so on a wide screen the chips line up with the logo. */
 	.pg {
 		display: grid;
 		gap: var(--section-gap);
+		max-width: var(--frame-max);
+		margin-inline: auto;
 		padding: 0 var(--gutter) var(--s-8);
 	}
 
+	/* The shared 5:7 split, so the examples start on the same line as other pages' second columns. */
 	.pg-head {
-		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-		gap: var(--s-6);
 		align-items: end;
 	}
 
+	/* Size, weight and tracking come from .page-title (global.css). */
 	.pg-head__title {
 		margin: 0;
-		font-size: var(--t-1);
-		line-height: var(--lh-tight);
-		letter-spacing: -0.045em;
 	}
 
 	.pg-head__lede {
-		max-width: 46ch;
+		max-width: 34ch;
 		margin: var(--s-4) 0 0;
 		color: var(--chip-muted);
-		font-size: var(--t-small);
+		font-size: var(--t-3);
+		line-height: 1.42;
 	}
 
 	.pg-examples {
@@ -178,11 +195,16 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		border-radius: var(--r-2);
 		background: color-mix(in oklab, var(--raised) 70%, transparent);
 		cursor: pointer;
+		/* Title and summary sit at the top, so cards in a row share their lines. */
+		align-content: start;
 		transition: transform var(--dur-1) var(--ease-wet), border-color var(--dur-1) var(--ease-out);
 	}
 
-	.pg-example:hover {
-		transform: translateY(-2px);
+	/* Only a real pointer lifts a card; on touch the lift would stick after a tap. */
+	@media (hover: hover) and (pointer: fine) {
+		.pg-example:hover {
+			transform: translateY(-2px);
+		}
 	}
 
 	.pg-example:has(input:checked) {
@@ -195,6 +217,14 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		outline-offset: 2px;
 	}
 
+	/* High contrast drops borders' colours and shadows; the pick keeps an outline. */
+	@media (forced-colors: active) {
+		.pg-example:has(input:checked) {
+			outline: 3px solid Highlight;
+			outline-offset: -3px;
+		}
+	}
+
 	.pg-example input {
 		position: absolute;
 		opacity: 0;
@@ -202,22 +232,72 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	}
 
 	.pg-example__title {
-		font-weight: 700;
+		font-weight: var(--w-strong);
 	}
 
 	.pg-example__summary {
 		/* Package names like @canvist/headless/full mustn't widen a card. */
 		overflow-wrap: anywhere;
+		/* Balanced, so a card's last line is never one word. */
+		text-wrap: balance;
 		color: var(--chip-muted);
-		font-size: var(--t-micro);
-		line-height: 1.4;
+		/* A sentence or two: paragraph size, not the caption size. */
+		font-size: var(--t-small);
+		line-height: 1.45;
 	}
 
+	/*
+	 * Code and Output stretch to one height, so the workspace ends on one
+	 * line; the sticky Extensions column keeps its own.
+	 */
 	.pg-work {
+		position: relative;
 		display: grid;
 		grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr) minmax(0, 1fr);
 		gap: var(--section-gap);
-		align-items: start;
+		align-items: stretch;
+	}
+
+	.pg-skip {
+		position: absolute;
+		z-index: 5;
+		top: var(--s-2);
+		left: var(--s-2);
+		padding: var(--s-3) var(--s-4);
+		border-radius: var(--r-1);
+		background: var(--accent);
+		color: var(--accent-text);
+		font-weight: var(--w-strong);
+		text-decoration: none;
+	}
+
+	.pg-skip + .pg-skip {
+		left: auto;
+		right: var(--s-2);
+	}
+
+	/* Only when the panels stack: a row of two jumps, past the switch list to the code or the editor. */
+	.pg-jump {
+		display: none;
+	}
+
+	.pg-skip:not(:focus) {
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.pg-panel__title[tabindex="-1"]:focus {
+		outline: none;
+	}
+
+	.pg-code,
+	.pg-output {
+		display: flex;
+		flex-direction: column;
 	}
 
 	.pg-panel {
@@ -227,18 +307,22 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		background: var(--raised);
 	}
 
+	/* One height for every panel head, so the three rules line up. */
 	.pg-panel__head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--s-2) var(--s-4);
-		padding: var(--s-3) var(--s-4);
+		min-height: 3.25rem;
+		padding: var(--s-2) var(--s-4);
 		border-bottom: 1px solid var(--line);
 	}
 
 	.pg-panel__title {
 		margin: 0;
 		font-size: var(--t-body);
+		font-weight: var(--w-heading);
+		line-height: var(--lh-snug);
 		letter-spacing: -0.01em;
 	}
 
@@ -246,6 +330,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 	.pg-extensions {
 		position: sticky;
+		align-self: start;
 		top: var(--s-4);
 		max-height: calc(100dvh - 2 * var(--s-4));
 		overflow: auto;
@@ -259,6 +344,12 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		background: var(--raised);
 		cursor: pointer;
 		list-style: none;
+	}
+
+	/* The panel scrolls, so the ring sits inside the summary, not clipped at its edge. */
+	.pg-extensions summary:focus-visible {
+		outline-offset: -4px;
+		border-radius: var(--r-2) var(--r-2) 0 0;
 	}
 
 	.pg-extensions summary::-webkit-details-marker {
@@ -288,13 +379,24 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	.pg-extensions__note {
 		margin: 0;
 		padding: var(--s-3) var(--s-4) 0;
+		text-wrap: balance;
 		color: var(--text-muted);
-		font-size: var(--t-micro);
+		font-size: var(--t-small);
 		line-height: 1.45;
 	}
 
 	.pg-extensions__note:empty {
 		display: none;
+	}
+
+	/*
+	 * In the side column the note is four lines at most, whichever example
+	 * opens; it holds them, so the switches below never move when it changes.
+	 */
+	@media (min-width: 64.0625rem) {
+		.pg-extensions__note {
+			min-height: calc(var(--s-3) + 4lh);
+		}
 	}
 
 	.pg-extensions__group {
@@ -305,15 +407,23 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 
 	.pg-extensions__group legend {
 		padding: 0 var(--s-2);
-		font-weight: 700;
+		font-weight: var(--w-strong);
 		font-size: var(--t-small);
 	}
 
 	.pg-extensions__group legend span {
 		display: block;
+		text-wrap: pretty;
 		color: var(--text-muted);
-		font-weight: 400;
+		font-weight: var(--w-text);
 		font-size: var(--t-micro);
+	}
+
+	/* An API name in a note reads as code, at the note's own size. */
+	.pg-extensions__group legend code {
+		font-family: var(--font-mono);
+		font-size: 1em;
+		letter-spacing: 0;
 	}
 
 	.pg-extensions__group ul {
@@ -331,6 +441,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	.pg-extension label {
 		display: flex;
 		align-items: center;
+		min-height: 1.5rem;
 		gap: var(--s-2);
 		cursor: pointer;
 	}
@@ -349,31 +460,53 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		background: none;
 	}
 
-	.pg-extension input {
-		margin: 0;
-		accent-color: var(--accent);
+	/* The shared drawn checkbox (global.css), a step smaller in this dense list. */
+	.pg-extension {
+		--check-size: 1rem;
 	}
 
+	/* Mono text keeps the face's own spacing, never the body's tracking. */
 	.pg-extension__name {
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		letter-spacing: 0;
 	}
 
+	/* Every command stays readable: the list wraps rather than trailing off. */
 	.pg-extension__commands {
-		padding-left: calc(13px + var(--s-2));
-		overflow: hidden;
+		padding-left: calc(var(--check-size) + var(--s-2));
 		color: var(--text-muted);
 		font-family: var(--font-mono);
-		font-size: 0.6875rem;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		font-size: var(--t-micro);
+		line-height: 1.45;
+		letter-spacing: 0;
+		overflow-wrap: anywhere;
+	}
+
+	/*
+	 * The list scrolls inside its sticky panel; a fade at the foot says there
+	 * is more, instead of a row cut in half.
+	 */
+	.pg-extensions[open]::after {
+		content: "";
+		position: sticky;
+		bottom: 0;
+		display: block;
+		height: 2.5rem;
+		margin-top: -2.5rem;
+		background: linear-gradient(to bottom, transparent, var(--raised));
+		pointer-events: none;
 	}
 
 	/* ---------- Code ---------- */
 
+	/* Three files fit beside the title down to 320 px; past that they wrap, never overflow. */
 	.pg-files {
 		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: var(--s-1);
+		min-width: 0;
 		margin-left: auto;
 	}
 
@@ -395,8 +528,30 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		color: var(--text);
 	}
 
+	/*
+	 * The editor fills the panel when Output is the taller of the two. Its
+	 * height is held before the script mounts it, so nothing below moves.
+	 */
+	.pg-code {
+		--pg-code-height: min(70dvh, 46rem);
+	}
+
+	.pg-code__editors {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		min-height: var(--pg-code-height);
+	}
+
+	.pg-code__editors > :global([role="tabpanel"]:not([hidden])) {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+	}
+
 	.pg-code__editors :global(.cm-editor) {
-		height: min(70dvh, 46rem);
+		flex: 1 1 auto;
+		height: var(--pg-code-height);
 	}
 
 	.pg-code__bar {
@@ -419,7 +574,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		background: var(--accent);
 		color: var(--accent-text);
 		font: inherit;
-		font-weight: 700;
+		font-weight: var(--w-strong);
 		font-size: var(--t-small);
 		cursor: pointer;
 		transition: transform var(--dur-1) var(--ease-wet);
@@ -431,18 +586,36 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		border-left: 0.55em solid currentColor;
 	}
 
-	.pg-run:hover {
-		transform: translateY(-1px);
+	@media (hover: hover) and (pointer: fine) {
+		.pg-run:hover {
+			transform: translateY(-1px);
+		}
 	}
 
 	.pg-code__hint {
 		color: var(--text-muted);
 		font-size: var(--t-micro);
+		text-wrap: pretty;
+	}
+
+	.pg-code__hint {
+		line-height: 1.9;
+	}
+
+	/*
+	 * Keyboard shortcuts mean nothing on a touch screen. The hint stays in
+	 * the editor's description (aria-describedby reads hidden text), so a
+	 * keyboard paired to a tablet still hears how to leave the code.
+	 */
+	@media (hover: none) and (pointer: coarse) {
+		.pg-code__hint {
+			display: none;
+		}
 	}
 
 	.pg-code__hint kbd {
 		font-family: var(--font-mono);
-		font-size: 0.6875rem;
+		font-size: 0.75rem;
 	}
 
 	.pg-status {
@@ -451,6 +624,7 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		letter-spacing: 0;
 	}
 
 	.pg[data-state="error"] .pg-status {
@@ -474,13 +648,14 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		padding: var(--s-3) var(--s-4) var(--s-2);
 	}
 
+	/* Labels, not code: sans, like the site's other captions. */
+	/* A caption-size label: open tracking, not the headings' tight one. */
 	.pg-subhead h3 {
 		margin: 0;
 		color: var(--text-muted);
-		font-family: var(--font-mono);
 		font-size: var(--t-micro);
-		font-weight: 500;
-		letter-spacing: 0.02em;
+		font-weight: var(--w-label);
+		letter-spacing: 0.01em;
 	}
 
 	.pg-small-button {
@@ -490,8 +665,8 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		border-radius: 999px;
 		background: transparent;
 		color: var(--text-muted);
-		font-family: var(--font-mono);
-		font-size: 0.6875rem;
+		font-size: var(--t-micro);
+		font-weight: var(--w-label);
 		cursor: pointer;
 	}
 
@@ -528,9 +703,8 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		align-items: center;
 		justify-content: space-between;
 		padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
-		font-family: var(--font-mono);
-		font-size: 0.6875rem;
-		font-weight: 600;
+		font-size: var(--t-micro);
+		font-weight: var(--w-strong);
 	}
 
 	/* The peer's colour is a mark beside its name; the name stays text-coloured for contrast. */
@@ -545,12 +719,58 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 	}
 
 	.pg-peers__grid :global(.pg-peer__head button) {
+		min-height: 1.75rem;
 		padding: 0 var(--s-2);
 		border: 0;
+		border-radius: var(--r-1);
 		background: none;
 		color: var(--text-muted);
 		font: inherit;
 		cursor: pointer;
+	}
+
+	.pg-peers__grid :global(.pg-peer__head[hidden]) {
+		display: none;
+	}
+
+	/* One frame with no peer to name: no peer colour, just the panel's line. */
+	.pg-peers__grid :global(.pg-peer:has(> .pg-peer__head[hidden])) {
+		border-top-width: 1px;
+		border-top-color: var(--line);
+	}
+
+	/* Every peer removed: say so where they were, with the way back. */
+	.pg-peers__grid :global(.pg-peers-empty) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-2) var(--s-3);
+		min-height: 12rem;
+		padding: var(--s-4);
+		border: 1px dashed var(--line-strong);
+		border-radius: var(--r-1);
+		color: var(--text-muted);
+	}
+
+	.pg-peers__grid :global(.pg-peers-empty p) {
+		margin: 0;
+	}
+
+	.pg-peers__grid :global(.pg-peers-empty__run) {
+		min-height: 2.75rem;
+		padding: 0 var(--s-3);
+		border: 1px solid var(--line-strong);
+		border-radius: var(--r-1);
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		font-weight: var(--w-strong);
+		cursor: pointer;
+	}
+
+	.pg-peers__grid :global(.pg-peers-empty__run:hover) {
+		color: var(--accent);
 	}
 
 	/* Each peer fits its content, within reason; past that it scrolls inside. */
@@ -567,27 +787,99 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		border-top: 0;
 	}
 
+	/*
+	 * The browser peers take what is left, so Output's foot meets Code's and
+	 * the editor (the thing to look at) grows; the console is a short band
+	 * that scrolls.
+	 */
+	.pg-peers {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+	}
+
+	.pg-peers__grid {
+		flex: 1 1 auto;
+	}
+
+	.pg-peers__grid :global(.pg-peer) {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.pg-peers__grid :global(.pg-peer .sandbox-frame) {
+		flex: 1 1 auto;
+	}
+
+	/*
+	 * The console keeps to the foot of Output, so what an example shows above
+	 * it (peers, the server's document) fills in without moving it.
+	 */
 	.pg-console {
+		display: flex;
+		flex: 0 1 auto;
+		flex-direction: column;
+		margin-top: auto;
 		border-top: 1px solid var(--line);
 	}
 
 	.pg-console :global(.sandbox-console) {
-		min-height: 4rem;
-		max-height: 18rem;
+		min-height: 6rem;
+		max-height: 12rem;
 	}
 
+	/* Empty, it says what will appear there instead of being a blank box. */
 	.pg-console :global(.sandbox-console:empty) {
 		display: block;
 	}
 
+	.pg-console :global(.sandbox-console:empty::before) {
+		content: "Console output appears here.";
+		display: block;
+		padding: 0 var(--s-4);
+		color: var(--text-muted);
+		font-family: var(--font-sans);
+		font-size: var(--t-micro);
+	}
+
+	/* Laptops keep three columns: a narrower switch list beside the code. */
 	@media (max-width: 80rem) {
 		.pg-work {
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			grid-template-columns: minmax(12rem, 14rem) minmax(0, 1fr) minmax(0, 1fr);
+		}
+	}
+
+	/* One column: the list folds above the code (see the script after it). */
+	@media (max-width: 64rem) {
+		.pg-work {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.pg-jump {
+			display: flex;
+			flex-wrap: wrap;
+			gap: var(--s-2);
+		}
+
+		.pg-jump a {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+			padding: 0 var(--s-4);
+			border: 1px solid var(--line);
+			border-radius: 999px;
+			background: var(--raised);
+			font-size: var(--t-small);
+			font-weight: var(--w-strong);
+			text-decoration: none;
+		}
+
+		.pg-jump a:hover {
+			border-color: var(--accent);
 		}
 
 		.pg-extensions {
 			position: static;
-			grid-column: 1 / -1;
 			max-height: none;
 		}
 
@@ -597,16 +889,68 @@ const description = "Try canvist in your browser: switch any of its 49 extension
 		}
 	}
 
-	@media (max-width: 64rem) {
-		.pg-head,
-		.pg-work {
-			grid-template-columns: minmax(0, 1fr);
+	/*
+	 * Phones: the four examples become a compact 2 × 2 of titles, so the code
+	 * starts in the first screen. Each summary stays in its label for screen
+	 * readers.
+	 */
+	@media (max-width: 40rem) {
+		.pg-head {
+			gap: var(--s-5);
 		}
-	}
 
-	@media (max-width: 30rem) {
 		.pg-examples {
-			grid-template-columns: minmax(0, 1fr);
+			grid-auto-rows: 1fr;
+		}
+
+		.pg-example {
+			align-content: center;
+			min-height: 2.75rem;
+			padding: var(--s-2) var(--s-3);
+		}
+
+		.pg-example__title {
+			font-size: var(--t-small);
+			line-height: 1.25;
+		}
+
+		.pg-example__summary {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+
+		/*
+		 * The code is a window onto its file, not a whole screen of it, so the
+		 * live editor it makes starts one short scroll below, in the same
+		 * order it is read in.
+		 */
+		.pg-code {
+			--pg-code-height: min(40dvh, 20rem);
+		}
+
+		/*
+		 * The file tabs take a row of their own under the title, held before
+		 * the script adds them, so the head is one height for every example.
+		 * Three files are wider than a 320 px phone: that row scrolls.
+		 */
+		.pg-files {
+			flex: 1 0 100%;
+			flex-wrap: nowrap;
+			justify-content: flex-start;
+			min-height: 1.75rem;
+			/* Room inside the scroller for a focused tab's ring. */
+			margin: -6px;
+			padding: 6px;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+
+		.pg-files :global(button) {
+			flex: none;
 		}
 	}
 </style>

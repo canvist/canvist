@@ -2,7 +2,14 @@
 ---
 
 <section class="beat together" id="together" aria-labelledby="together-title">
-	<div class="chip-inner together__grid">
+	<div class="chip-inner split split--rev split--late together__grid">
+		<div class="together__copy beat-copy">
+			<h2 id="together-title" class="section-title">Write together.</h2>
+			<p class="lede beat-muted">
+				Every editor is a CRDT peer, so edits merge in any order. Everyone’s caret stays exactly where they left it, even while others type in front of it.
+			</p>
+		</div>
+
 		<figure class="room" data-together>
 			<canvas
 				class="room__canvas"
@@ -11,17 +18,15 @@
 				aria-label="Four carets, Ada, Kofi, Mei and you, type into the same sentence at once. Each insertion shifts the carets after it, and the sentence ends up as: Meet me at the big blue canvas tonight."
 			></canvas>
 			<figcaption class="room__caption">
-				<span data-together-log>4 people in this document</span>
-				<span>Simulated here; live on canvist Sync.</span>
+				<span class="room__log">
+					<span data-together-log>4 people in this document</span>
+					<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
+				</span>
+				<span class="room__note">
+					Simulated here with canvist’s own CRDT, which ships in the <a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>next release<span class="visually-hidden"> of canvist with native sync</span></a>. <a href="/docs/guides/collaboration#run-a-sync-server" data-astro-prefetch>Run a sync server yourself</a>, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access<span class="visually-hidden"> to canvist Sync</span></a>.
+				</span>
 			</figcaption>
 		</figure>
-
-		<div class="together__copy">
-			<h2 id="together-title" class="section-title">Write together.</h2>
-			<p class="lede beat-muted">
-				canvist speaks Yjs, so any Yjs peer can join. Everyone's caret stays exactly where they left it, even while others type in front of it.
-			</p>
-		</div>
 	</div>
 </section>
 
@@ -33,11 +38,26 @@
 </script>
 
 <style>
+	/* Copy hangs from the top, like the other beats, not centred on the room. */
 	.together__grid {
-		display: grid;
-		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-		gap: var(--s-7) var(--s-8);
-		align-items: center;
+		align-items: start;
+	}
+
+	/*
+	 * The copy comes first in the source, so a screen reader hears the title
+	 * before the room, as a phone shows it; side by side the room takes the
+	 * wide left column.
+	 */
+	@media (min-width: 56.0625rem) {
+		.together__copy {
+			grid-column: 2;
+			grid-row: 1;
+		}
+
+		.room {
+			grid-column: 1;
+			grid-row: 1;
+		}
 	}
 
 	.together__copy {
@@ -53,35 +73,76 @@
 
 	.room__canvas {
 		width: 100%;
-		aspect-ratio: 16 / 9;
+		aspect-ratio: 2 / 1;
 		border-radius: var(--r-2);
 		background: var(--raised);
-		box-shadow:
-			0 1px 0 color-mix(in oklab, var(--ink) 8%, transparent),
-			0 24px 48px -32px color-mix(in oklab, var(--ink) 45%, transparent);
+		box-shadow: var(--shadow-sheet);
+		transition: opacity var(--dur-2) var(--ease-wet);
 	}
 
+	/*
+	 * Two rows. The log changes as the demo plays, so it is sized by a hidden
+	 * copy of its longest message in the same grid cell: messages wrap instead
+	 * of being cut off (the last one is all reduced motion shows), and the
+	 * caption never changes height (no layout shift).
+	 */
 	.room__caption {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		gap: var(--s-1) var(--s-4);
-		font-family: var(--font-mono);
+		display: grid;
+		gap: var(--s-1);
 		font-size: var(--t-micro);
+		font-weight: var(--w-label);
+		letter-spacing: 0.012em;
 		color: var(--text-muted);
 	}
 
-	@media (max-width: 64rem) {
-		.together__grid {
-			grid-template-columns: minmax(0, 1fr);
-		}
+	/* Links in muted copy: full text colour, strong, a solid underline (DESIGN.md). */
+	.room__caption a {
+		color: var(--chip-fg, var(--text));
+		font-weight: var(--w-strong);
+		white-space: nowrap;
+	}
 
-		.together__copy {
-			order: -1;
-		}
+	/* A measure for the note, balanced so no short phrase is left alone. */
+	.room__note {
+		max-inline-size: 62ch;
+		font-size: var(--t-small);
+		text-wrap: balance;
+	}
 
+	/* The log leads the note, so it is never set smaller than it. */
+	.room__log {
+		display: grid;
+		font-size: var(--t-small);
+	}
+
+	/* Forced colours drop the shadow, so the sheet keeps an edge. */
+	@media (forced-colors: active) {
 		.room__canvas {
-			aspect-ratio: 4 / 3;
+			border: 1px solid CanvasText;
+		}
+	}
+
+	.room__log > * {
+		grid-area: 1 / 1;
+	}
+
+	.room__sizer {
+		visibility: hidden;
+	}
+
+	@media (max-width: 56rem) {
+		/*
+		 * Stacked, the room keeps its wide shape and stops at 40rem, so four
+		 * lines of text never sit in a tall, mostly empty box.
+		 */
+		.room {
+			max-inline-size: 40rem;
+		}
+	}
+
+	@media (max-width: 40rem) {
+		.room__canvas {
+			aspect-ratio: 3 / 2;
 		}
 	}
 </style>
