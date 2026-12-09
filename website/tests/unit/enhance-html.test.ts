@@ -6,8 +6,10 @@ import {
 	enhanceDocsHtml,
 	keepCompoundsInText,
 	keepLastWordsTogether,
+	keepProseWhole,
 	LONG_KEY,
 	setsMonoSymbols,
+	splitAfterLede,
 	tightenParens,
 } from "../../src/components/docs/enhance-html.ts";
 
@@ -142,7 +144,7 @@ Deno.test("long inline code may break after a slash or underscore, never before 
 	);
 });
 
-Deno.test("a hyphenated word in a heading or a link never breaks at its hyphen", () => {
+Deno.test("a hyphenated word in a heading, a link or body text never breaks at its hyphen", () => {
 	const html = enhanceDocsHtml(
 		'<h1>Quick start: Server-side rendering</h1><h2 id="again">Server-side <code>x-y</code></h2><h4 id="deep">Four-level</h4><p>Read <a href="/p">TipTap-compatible notes</a>, not well-known prose.</p><pre><code>a-b</code></pre>',
 	);
@@ -153,12 +155,16 @@ Deno.test("a hyphenated word in a heading or a link never breaks at its hyphen",
 	assertStringIncludes(html, '<span class="docs-nw">Server-side</span> <code');
 	// Code is already whole, and stays exactly as written.
 	assertStringIncludes(html, ">x-y</code>");
-	assertEquals(html.includes('<span class="docs-nw">Four-level'), false);
+	// Lower headings and body text keep short compounds whole too.
+	assertStringIncludes(html, '<span class="docs-nw">Four-level</span>');
 	assertStringIncludes(
 		html,
-		'<a href="/p"><span class="docs-nw">TipTap-compatible</span> notes</a>',
+		'<a class="docs-link-nw" href="/p"><span class="docs-nw">TipTap-compatible</span> notes</a>',
 	);
-	assertStringIncludes(html, "not well-known prose");
+	assertStringIncludes(
+		html,
+		'not <span class="docs-nw">well-known</span> prose',
+	);
 	assertStringIncludes(html, "<pre><code>a-b</code></pre>");
 });
 
@@ -329,4 +335,54 @@ Deno.test("parentheses hug the inline code they wrap", () => {
 		enhanceDocsHtml('<h2 id="a">Run a sync server</h2>'),
 		'server</h2><a class="docs-anchor"',
 	);
+});
+
+Deno.test("body text keeps short hyphenated words and short links whole", () => {
+	const html = keepProseWhole(
+		'<p>Use find-in-page on a single-document app, not a-very-long-hyphenated-compound-word. See <a href="/docs/cloud/sync">canvist Cloud Sync</a> or <a href="/docs">the whole guide to every page</a>.</p>',
+	);
+	assertEquals(
+		html.includes('<span class="docs-nw">find-in-page</span>'),
+		true,
+	);
+	assertEquals(
+		html.includes('<span class="docs-nw">single-document</span>'),
+		true,
+	);
+	// Longer than 18 characters: free to break.
+	assertEquals(
+		html.includes('docs-nw">a-very-long-hyphenated-compound-word'),
+		false,
+	);
+	assertEquals(
+		html.includes('<a class="docs-link-nw" href="/docs/cloud/sync">'),
+		true,
+	);
+	assertEquals(html.includes('<a href="/docs">the whole guide'), true);
+});
+
+Deno.test("prose rules leave code, classed links and kept words alone", () => {
+	const html = keepProseWhole(
+		'<p><code>a-b</code> <a class="docs-anchor" href="#x">x</a> <span class="docs-nw">read-only</span></p><pre><code>no-wrap here</code></pre>',
+	);
+	assertEquals(
+		html,
+		'<p><code>a-b</code> <a class="docs-anchor" href="#x">x</a> <span class="docs-nw">read-only</span></p><pre><code>no-wrap here</code></pre>',
+	);
+});
+
+Deno.test("the folded contents on a phone go after the title and the lede, not above them", () => {
+	const page =
+		`<h1 id="t">Title</h1>\n<p class="lede">Lede.</p>\n<h2 id="a">A</h2><p>Body.</p>`;
+	assertEquals(splitAfterLede(page), [
+		`<h1 id="t">Title</h1>\n<p class="lede">Lede.</p>`,
+		`\n<h2 id="a">A</h2><p>Body.</p>`,
+	]);
+	// A page that opens straight into a section keeps the contents under the title.
+	assertEquals(splitAfterLede(`<h1>T</h1><h2>A</h2>`), [
+		`<h1>T</h1>`,
+		`<h2>A</h2>`,
+	]);
+	// Without a title, the contents lead.
+	assertEquals(splitAfterLede(`<p>x</p>`), ["", `<p>x</p>`]);
 });

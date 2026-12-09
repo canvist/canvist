@@ -395,10 +395,13 @@ html:not(.docs-js) .docs-search-open {
 }
 
 /*
- * A hyphenated word in a heading ("Server-side") or a link ("TipTap-compatible")
- * moves to the next line whole, rather than leaving "Server-" behind.
+ * A hyphenated word in a heading ("Server-side"), a link ("TipTap-compatible")
+ * or body text (up to 18 characters) moves to the next line whole, rather than
+ * leaving "Server-" behind, and a short link (three words or fewer) never
+ * splits across lines.
  */
-.docs-article :is(h1, h2, h3, a) .docs-nw,
+.docs-article span.docs-nw,
+.docs-article a.docs-link-nw,
 .docs-toc__list .docs-nw {
 	white-space: nowrap;
 }
@@ -681,6 +684,13 @@ html:not(.docs-js) .docs-search-open {
 	display: inline-block;
 	width: var(--glyph-width, 1em);
 	height: 1em;
+	/*
+	 * The hidden character's line box matches the 1em box, so nothing is
+	 * clipped at any text size (the mask is sized to the box, not the line).
+	 * Overflow stays hidden: it puts the box's baseline on its bottom edge,
+	 * which the vertical-align below counts from.
+	 */
+	line-height: 1;
 	overflow: hidden;
 	vertical-align: -0.2em;
 	white-space: nowrap;
@@ -1394,6 +1404,34 @@ html:not(.docs-js) .docs-search-open {
 	border-left-color: var(--accent);
 	color: var(--accent);
 	font-weight: var(--w-strong);
+}
+
+/*
+ * The folded list sits inside the article, after the title and lede, so the
+ * article's prose rules for lists, items and links are undone for it here.
+ */
+.docs-article .docs-toc-inline :is(ul, li) {
+	margin: 0;
+	padding: 0;
+	color: inherit;
+}
+
+.docs-article .docs-toc-inline li::marker {
+	content: none;
+}
+
+.docs-article .docs-toc-inline .docs-toc__list a {
+	color: var(--text-muted);
+	text-decoration: none;
+}
+
+.docs-article .docs-toc-inline .docs-toc__list a:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+
+.docs-article .docs-toc-inline .docs-toc__list a[aria-current="true"] {
+	color: var(--accent);
 }
 
 .docs-toc-inline {

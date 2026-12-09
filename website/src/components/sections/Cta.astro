@@ -124,6 +124,8 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 	/* Buttons and install line share one width: the wider of the two. */
 	.cta__go {
 		display: grid;
+		/* Never wider than its column, even with large text: the rows wrap. */
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s-4);
 		justify-self: start;
 		max-inline-size: 100%;
@@ -156,6 +158,8 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 	 */
 	.install {
 		display: flex;
+		/* Only large text wraps it: Copy goes under the command, never off the chip. */
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--s-2);
 		/* The `$` starts as far in from the left as "Copy" ends from the right. */
@@ -172,9 +176,8 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 	}
 
 	.install__cmd {
-		flex: 1;
+		flex: 1 1 auto;
 		min-width: 0;
-		white-space: nowrap;
 		font-size: inherit;
 		background: none;
 		padding: 0;

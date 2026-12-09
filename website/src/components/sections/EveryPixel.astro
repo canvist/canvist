@@ -91,6 +91,11 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		font-size: var(--t-small);
 	}
 
+	/* Balanced, so a phone doesn't end the note on a short last line. */
+	.pixel__note {
+		text-wrap: balance;
+	}
+
 	.pixel__proof a {
 		display: inline-grid;
 		gap: var(--s-1);
@@ -268,6 +273,21 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	@media (max-width: 56rem) {
 		.sheet {
 			max-inline-size: 40rem;
+		}
+
+		/*
+		 * Stacked, the sheet is wider than it is beside the copy, so the
+		 * document wraps less: a fixed height leaves room for the typed line
+		 * without a band of empty paper under it.
+		 */
+		.sheet__paper {
+			height: 18rem;
+		}
+	}
+
+	@media (max-width: 30rem) {
+		.sheet__paper {
+			height: 23rem;
 		}
 	}
 

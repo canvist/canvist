@@ -13,7 +13,7 @@ import {
 	MAX_HITS,
 	noMatchStatus,
 	PENDING_STATUS,
-	relevantHits,
+	readRelevant,
 	type SearchHit,
 	statusFor,
 	withBestBet,
@@ -176,11 +176,15 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		message: string,
 		results: readonly SearchHit[] = [],
 		hidden = 0,
+		complete = true,
 	): void {
 		clearTimeout(pending);
 		status.textContent = message;
 		more.hidden = hidden === 0;
-		more.textContent = `Show all ${results.length + hidden}`;
+		// A number only when every result was read and it is the real total.
+		more.textContent = complete
+			? `Show all ${results.length + hidden}`
+			: "Show all matches";
 		list.replaceChildren(...results.map(renderHit));
 		hits = [...list.querySelectorAll<HTMLAnchorElement>("[role=option]")];
 		input.setAttribute("aria-expanded", String(hits.length > 0));
@@ -245,26 +249,28 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		const response = await api.debouncedSearch(term, {}, 120);
 		if (response === null || term !== latest) return;
 		const limit = expanded === term ? Infinity : MAX_HITS;
-		// Read twice the rows shown, so loose matches dropped below still leave a
-		// full list.
-		const data = await Promise.all(
-			response.results.slice(0, limit * 2).map((result) => result.data()),
+		// Only hits that really hold a word of the search count, so the total
+		// comes from the rows kept, never from Pagefind's loose count.
+		const read = await readRelevant(
+			term,
+			response.results,
+			toHit,
+			limit,
+			() => term !== latest,
 		);
-		if (term !== latest) return;
-		// Loose matches with none of the search's words don't count as results.
-		const pages = relevantHits(term, data.map(toHit));
+		if (read === undefined) return;
+		const { pages, complete } = read;
 		const found = withBestBet(term, pages, limit);
 		if (found.length === 0) {
 			show(noMatchStatus(term), [FALLBACK_HIT]);
 			return;
 		}
-		// Pages past the ones read are counted as Pagefind counts them.
-		const unread = Math.max(0, response.results.length - data.length);
-		const matches = pages.length === 0 ? 0 : pages.length + unread;
+		const hidden = Math.max(0, pages.length - found.length);
 		show(
-			statusFor(term, matches, found.length),
+			statusFor(term, pages.length, found.length, complete),
 			found,
-			Math.max(0, matches - found.length),
+			hidden,
+			complete,
 		);
 	}
 

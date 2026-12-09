@@ -38,13 +38,14 @@ const githubMark =
 				services.map((service, index) => (
 					<li>
 						<a class="chip split" data-chip={index + 1} href={`/services/${service.id}`} data-astro-prefetch>
-							<h2 class="list__name">{service.name}</h2>
+							<h2 class="list__name">{service.name}<span class="visually-hidden">.</span></h2>
 							<span class="list__body">
 								{/* Heard in the order a phone shows it: name, status, tagline. */}
 								<span class="list__tag">
 									<span class="status" data-status={service.status === "next" ? "planned" : "building"}>
 										<span class="visually-hidden">Status:</span>
 										{service.statusText}
+										<span class="visually-hidden">.</span>
 									</span>
 								</span>
 								<span class="list__tagline">{service.tagline}</span>
@@ -118,6 +119,8 @@ const githubMark =
 		gap: var(--s-2) var(--s-3);
 		font-size: var(--t-small);
 		color: var(--chip-muted);
+		/* The reason's measure, so the two blocks share a right edge. */
+		max-width: 36rem;
 	}
 
 	.legend div {
@@ -161,20 +164,39 @@ const githubMark =
 	 */
 	.list a {
 		align-items: center;
-		padding: var(--s-6) var(--chip-pad);
+		padding-inline: var(--chip-pad);
+		padding-block-end: var(--s-6);
 		row-gap: var(--s-3);
 		text-decoration: none;
 	}
 
-	/* Drawn as tagline, then status and arrow at the row's end. */
+	/*
+	 * Side by side the rivet sits beside the name, so the row can be short;
+	 * stacked, the name keeps the chip's own room under the rivet.
+	 */
+	@media (min-width: 64rem) {
+		.list a {
+			padding-block-start: var(--s-6);
+		}
+	}
+
+	/*
+	 * Drawn as tagline, then status and arrow at the row's end. It wraps, so
+	 * at large text the status and arrow drop under the tagline instead of
+	 * pushing out of the chip.
+	 */
 	.list__body {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--s-4);
+		gap: var(--s-3) var(--s-4);
+		min-inline-size: 0;
 	}
 
 	.list__tagline {
 		order: -1;
+		flex: 1 1 12rem;
+		min-inline-size: 0;
 		margin-inline-end: auto;
 		padding-inline-end: var(--s-2);
 	}
@@ -186,7 +208,7 @@ const githubMark =
 	.list__tag {
 		flex: none;
 		display: flex;
-		min-inline-size: 8rem;
+		min-inline-size: min(8rem, 100%);
 	}
 
 	.list__arrow {

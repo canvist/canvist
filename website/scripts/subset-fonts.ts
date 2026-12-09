@@ -15,8 +15,13 @@ const ASCII = Array.from(
 	{ length: 95 },
 	(_, index) => String.fromCharCode(32 + index),
 ).join("");
-/** Typography the copy uses beyond ASCII. */
-const EXTRA = "–—‘’“”…·•µ×éè";
+/**
+ * Typography the copy uses beyond ASCII. U+00A0 is there because the copy
+ * keeps words together with no-break spaces, which would otherwise come from
+ * a fallback font. (U+2011, the no-break hyphen, isn't in either face, so
+ * compounds are kept whole with a wrapper instead.)
+ */
+const EXTRA = "–—‘’“”…·•µ×éè\u00a0";
 const CHARACTERS = ASCII + EXTRA;
 /**
  * Symbols the docs show in code (the typography extension's input rules),

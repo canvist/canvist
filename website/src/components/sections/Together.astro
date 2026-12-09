@@ -109,8 +109,10 @@
 		text-wrap: balance;
 	}
 
+	/* The log leads the note, so it is never set smaller than it. */
 	.room__log {
 		display: grid;
+		font-size: var(--t-small);
 	}
 
 	/* Forced colours drop the shadow, so the sheet keeps an edge. */

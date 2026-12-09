@@ -5,6 +5,11 @@ import { GITHUB_URL } from "../lib/brand.ts";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
+/** Per-conversion prices need a third decimal ($0.005). */
+const usdEach = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 3, minimumFractionDigits: 0 });
+const conversionPrices = plans
+	.filter((plan) => plan.conversionEach !== undefined)
+	.map((plan) => `${usdEach.format(plan.conversionEach!)} on ${plan.name}`);
 
 /**
  * Every plan ends with one honest next step: nothing is for sale until early
@@ -54,6 +59,8 @@ const faqs = [
 	{
 		q: "Can I run it all myself?",
 		a: 'Yes. canvist deploys from the same public source and Dockerfile you can build, with <a class="nowrap" href="/docs/cloud/self-hosting">a self-hosting guide</a>. <span class="nowrap">Self-hosting</span> is a <span class="nowrap">first-class</span> path, <span class="nowrap">not a trial.</span>',
+		/* Three unbreakable phrases leave `pretty` a ragged block here; balance evens it. */
+		balance: true,
 	},
 	{
 		q: "Why are these prices marked preview?",
@@ -143,7 +150,7 @@ const faqs = [
 				}
 			</ol>
 			<p class="plans-footnote">
-				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first&nbsp;year. Annual prices are per month, billed yearly. During early access, billing runs in Stripe’s test mode. Early access is set up by hand: each plan’s button opens a GitHub issue to ask for&nbsp;it. <a class="nowrap" href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
+				<span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> projects get Builder free, overage included. Companies with fewer than {SMALL_TEAM_MAX_PEOPLE} people get 50% off for the first&nbsp;year. Annual prices are per month, billed yearly. Conversions are extra ({conversionPrices.join(", ")}). During early access, billing runs in Stripe’s test mode. Sync needs the next editor release (<a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>0.2.2 syncs through&nbsp;Yjs</a>). Early access is set up by hand: each plan’s button opens a GitHub issue to ask for&nbsp;it. <a class="nowrap" href="/docs/cloud" data-astro-prefetch>Read the Cloud docs</a>.
 			</p>
 		</section>
 
@@ -159,8 +166,8 @@ const faqs = [
 					<input id="mads" class="calc__number" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="25,000" data-mads-number />
 				</div>
 				<div class="calc__options">
-					<label><input type="checkbox" data-opt-osi /> <span><span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> project</span></label>
-					<label><input type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
+					<label><input class="check" type="checkbox" data-opt-osi /> <span><span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> project</span></label>
+					<label><input class="check" type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
 				</div>
 				<output class="calc__result" for="mads mads-range" aria-live="off" data-calc-result>
 					<span class="calc__plan" data-calc-plan>Scale</span>
@@ -200,7 +207,7 @@ const faqs = [
 					faqs.map((faq) => (
 						<div class="faq__item">
 							<dt>{faq.q}</dt>
-							<dd set:html={faq.a} />
+							<dd class:list={{ "faq__a--balance": "balance" in faq }} set:html={faq.a} />
 						</div>
 					))
 				}
@@ -491,18 +498,19 @@ const faqs = [
 	/*
 	 * The terms run under the first two cards (half the row, one card gap
 	 * split), so they read as the row's footnote rather than a stray column;
-	 * on two-up and phone grids they take the full width up to 64ch.
+	 * on two-up and phone grids they take the full width up to about 75 characters.
 	 */
 	.plans-footnote {
 		color: var(--chip-muted);
 		font-size: var(--t-small);
-		max-width: 64ch;
+		/* About 75 characters: Bricolage's "0" is wide, so 56ch, not 64. */
+		max-width: 56ch;
 		text-wrap: pretty;
 	}
 
 	@media (min-width: 72.0625rem) {
 		.plans-footnote {
-			max-width: calc(50% - var(--s-3) / 2);
+			max-width: min(56ch, calc(50% - var(--s-3) / 2));
 		}
 	}
 
@@ -716,49 +724,7 @@ const faqs = [
 		cursor: pointer;
 	}
 
-	/*
-	 * Drawn, not browser-default: the default grey border is under 3:1 on the
-	 * lilac chip. A text-coloured border, an accent fill and a drawn tick.
-	 */
-	.calc__options input {
-		appearance: none;
-		display: grid;
-		place-items: center;
-		flex: none;
-		width: 1.25rem;
-		height: 1.25rem;
-		margin: 0;
-		border: 2px solid var(--chip-fg);
-		border-radius: var(--r-1);
-		background: var(--raised);
-		cursor: pointer;
-		transition: background-color var(--dur-1) var(--ease-out);
-	}
-
-	.calc__options input::after {
-		content: "";
-		width: 0.65rem;
-		height: 0.35rem;
-		margin-top: -0.15rem;
-		border: solid var(--accent-text);
-		border-width: 0 0 2px 2px;
-		transform: rotate(-45deg);
-		opacity: 0;
-	}
-
-	.calc__options input:checked {
-		border-color: var(--accent);
-		background: var(--accent);
-	}
-
-	.calc__options input:checked::after {
-		opacity: 1;
-	}
-
-	.calc__options input:focus-visible {
-		outline: 3px solid var(--focus);
-		outline-offset: 2px;
-	}
+	/* The boxes are the shared drawn checkbox (`.check` in global.css). */
 
 	.calc__result {
 		display: grid;
@@ -884,10 +850,12 @@ const faqs = [
 		gap: var(--s-5);
 	}
 
+	/* The global heading leading and tracking, as on the plan names. */
 	.faq dt {
 		font-size: var(--t-3);
 		font-weight: var(--w-heading);
-		line-height: 1.25;
+		line-height: min(1.12em, 0.92em + 0.3rem);
+		letter-spacing: -0.02em;
 		text-wrap: balance;
 		margin-bottom: var(--s-2);
 	}
@@ -901,6 +869,10 @@ const faqs = [
 		color: var(--text-muted);
 		max-width: 52ch;
 		text-wrap: pretty;
+	}
+
+	.faq .faq__a--balance {
+		text-wrap: balance;
 	}
 
 	/* Global: the answers are set as HTML, so scoped styles never reached their links. */

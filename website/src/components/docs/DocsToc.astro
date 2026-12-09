@@ -31,7 +31,7 @@ const titleId = `docs-toc-title-${variant}`;
 
 {
 	headings.length > 0 && variant === "inline" && (
-		<details class="docs-toc-inline">
+		<details class="docs-toc-inline" data-pagefind-ignore="all">
 			<summary>On this page</summary>
 			<ul class="docs-toc__list" data-docs-toc>
 				{headings.map((heading) => (

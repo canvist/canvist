@@ -7,6 +7,7 @@ import DocsPager from "../components/docs/DocsPager.astro";
 import DocsSearch from "../components/docs/DocsSearch.astro";
 import DocsSidebar from "../components/docs/DocsSidebar.astro";
 import DocsToc from "../components/docs/DocsToc.astro";
+import { splitAfterLede } from "../components/docs/enhance-html.ts";
 import type { DocsGroup, DocsLink } from "../lib/docs-nav.ts";
 import Base from "./Base.astro";
 
@@ -26,6 +27,9 @@ interface Props {
 }
 
 const { title, description, nav, current, headings, prev, next, editUrl, preloadBox = false, preloadSymbols = false } = Astro.props;
+// The folded "On this page" list (narrow layouts) goes after the title and
+// lede, so the page's name comes first.
+const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 ---
 
 <Base title={title} description={description} preloadMono skipTarget="#content">
@@ -65,9 +69,10 @@ const { title, description, nav, current, headings, prev, next, editUrl, preload
 			</div>
 
 			<div class="docs-main">
-				<DocsToc headings={headings} variant="inline" />
 				<article class="docs-article" id="content" tabindex="-1" data-pagefind-body>
-					<slot />
+					<Fragment set:html={opening} />
+					<DocsToc headings={headings} variant="inline" />
+					<Fragment set:html={body} />
 				</article>
 				<script is:inline>
 					// A product shot's dark twin follows a pinned theme, not only the

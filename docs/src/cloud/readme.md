@@ -22,4 +22,4 @@ You pay per **monthly active document**: a document that someone opened in a syn
 
 1. [Ask for a project](https://github.com/canvist/canvist/issues/new?title=Early%20access%3A%20canvist%20Cloud) and its API keys.
 2. On your server, [mint a client token](./api.md#tokens) for each user.
-3. Point your canvist collaboration client at Sync with that token. See [Sync](./sync.md). Sync speaks the native `canvist-sync` protocol, which ships in the next release: 0.2.2 clients sync through Yjs and can't join it yet, so build the client from `main` until then ([which release has it](../guides/collaboration.md#which-release-has-native-sync)).
+3. Point your canvist collaboration client at Sync with that token. See [Sync](./sync.md). Sync speaks the native `canvist-sync` protocol, which ships in the next release: 0.2.2 clients sync through Yjs and can't join it yet, so [build the client from `main`](../guides/collaboration.md#use-the-next-release-before-it-ships) until then ([which release has it](../guides/collaboration.md#which-release-has-native-sync)).

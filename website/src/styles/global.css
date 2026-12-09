@@ -250,7 +250,7 @@ pre {
 .code-label {
 	font-family: var(--font-mono);
 	font-size: var(--t-micro);
-	letter-spacing: 0.02em;
+	letter-spacing: 0;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -544,10 +544,14 @@ pre {
 	height: var(--check-size, 1.25rem);
 	margin: 0;
 	border: 2px solid var(--chip-fg, var(--text));
-	border-radius: var(--r-1);
+	/* The corner keeps its proportion at every size (a 6px corner on a 16px
+	 * box reads almost round, like a radio). */
+	border-radius: calc(var(--check-size, 1.25rem) * 0.3);
 	background: var(--raised);
 	cursor: pointer;
-	transition: background-color var(--dur-1) var(--ease-out);
+	transition:
+		background-color var(--dur-1) var(--ease-out),
+		border-color var(--dur-1) var(--ease-out);
 }
 
 .check::after {
@@ -559,6 +563,7 @@ pre {
 	border-width: 0 0 2px 2px;
 	transform: rotate(-45deg);
 	opacity: 0;
+	transition: opacity var(--dur-1) var(--ease-out);
 }
 
 .check:checked {

@@ -110,6 +110,28 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
+		match:
+			/^((mobile|virtual|on[- ]?screen|soft(ware)?|touch|android) keyboards?|gboard)/i,
+		hit: {
+			title: "Text input on the web",
+			section: undefined,
+			url: "/docs/guides/web-input",
+			excerpt:
+				"Typing, composition and on-screen keyboards: a hidden textarea follows the caret, and Gboard's Unidentified keys arrive through beforeinput.",
+		},
+	},
+	{
+		match:
+			/^(read[- ]?only|(non[- ]?)?editable|set ?editable|disabl(e|ing) (editing|the editor|input)|lock(ed)? (the )?editor)/i,
+		hit: {
+			title: "Quick start: Web",
+			section: "6. Read-only editors and placeholders",
+			url: "/docs/quick-start/web#6-read-only-editors-and-placeholders",
+			excerpt:
+				"Start an editor read-only, or switch it later with setEditable; give an empty editor placeholder text.",
+		},
+	},
+	{
 		match: /^(mobile|ios|iphone|ipad|android)/i,
 		hit: {
 			title: "Pick your platform",
@@ -275,7 +297,7 @@ const BEST_BETS: readonly {
 		},
 	},
 	{
-		match: /^(rtl|bidi|right[ -]?to[ -]?left|arabic|hebrew)/i,
+		match: /^(rtl|bidi|right[ -]?to[ -]?left|arabic|hebrew|i18n)/i,
 		hit: {
 			title: "Parity with TipTap and Remirror",
 			section: "Editing behaviour",
@@ -480,16 +502,58 @@ export function hasWordMatch(
 	return relevantHits(term, hits).length > 0;
 }
 
+/** A Pagefind result whose page data loads on request. */
+export interface LazyResult<T> {
+	data(): Promise<T>;
+}
+
+/** How many Pagefind results `readRelevant` loads at a time. */
+export const READ_BATCH = 16;
+
+/**
+ * Reads Pagefind's results in order, a batch at a time, keeping only the
+ * hits that really contain a word of `term`, until more than `want` are kept
+ * or the results run out. Pagefind's own count includes loose matches the
+ * filter drops ("editable" counted 52 pages, of which 3 hold the word), so
+ * the count shown comes from what is kept: exact when `complete`, otherwise
+ * a lower bound. Returns `undefined` when `stale()` says a newer search began.
+ */
+export async function readRelevant<T>(
+	term: string,
+	results: readonly LazyResult<T>[],
+	toHit: (data: T) => SearchHit,
+	want: number,
+	stale: () => boolean = () => false,
+	batch = READ_BATCH,
+): Promise<{ pages: SearchHit[]; complete: boolean } | undefined> {
+	const pages: SearchHit[] = [];
+	let read = 0;
+	while (read < results.length && pages.length <= want) {
+		const next = results.slice(read, read + batch);
+		const data = await Promise.all(next.map((result) => result.data()));
+		if (stale()) return undefined;
+		read += next.length;
+		pages.push(...relevantHits(term, data.map(toHit)));
+	}
+	return { pages, complete: read >= results.length };
+}
+
 /**
  * What the status line says about a search: how many pages match, and, when
- * the list stops short of them, how many it shows.
+ * the list stops short of them, how many it shows. When not every result was
+ * read (`exact` false), `matches` is only a lower bound, so the line says
+ * "More than" the rows shown instead of guessing a total.
  */
 export function statusFor(
 	term: string,
 	matches: number,
 	shown: number,
+	exact = true,
 ): string {
 	const count = Math.max(matches, shown);
+	if (!exact && count > shown) {
+		return `More than ${shown} pages match “${term}”. Showing the top ${shown}.`;
+	}
 	const pages = `${count} ${
 		count === 1 ? "page matches" : "pages match"
 	} “${term}”.`;

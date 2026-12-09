@@ -191,6 +191,32 @@ import { services } from "../../data/services.ts";
 		font-weight: var(--w-strong);
 	}
 
+	/*
+	 * The three columns also stack when large text makes them too narrow for
+	 * their names (a container query in rem follows the root font size, a
+	 * media query does not). At default text this matches the 48rem rule.
+	 */
+	.free__inner {
+		container: free / inline-size;
+	}
+
+	@container free (max-width: 40rem) {
+		.services {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: none;
+			border-bottom: 1px solid color-mix(in oklab, var(--chip-fg) 24%, transparent);
+		}
+
+		.services li + li {
+			border-left: 0;
+			border-top: 1px solid color-mix(in oklab, var(--chip-fg) 24%, transparent);
+		}
+
+		.services li + li a {
+			padding-left: 0;
+		}
+	}
+
 	@media (max-width: 48rem) {
 		.free__inner {
 			row-gap: var(--s-6);

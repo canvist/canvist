@@ -36,7 +36,7 @@ function worthIt(raw: number, compressed: number): boolean {
 	return compressed <= raw * 0.95 && raw - compressed >= 64;
 }
 
-const LANDING_BUDGET = 17 * 1024;
+const LANDING_BUDGET = 16.5 * 1024;
 const landing = `${root.replace(/\/$/, "")}/index.html`;
 let landingBrotli = 0;
 

@@ -23,6 +23,12 @@ const index = services.indexOf(service);
 const earlyAccess = service.status === "building"
 	? `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Early access: ${service.name}`)}`
 	: undefined;
+/** A service that comes next asks for interest the same way, so the first button always opens an issue. */
+const interest = service.status === "next"
+	? `${GITHUB_URL}/issues/new?title=${encodeURIComponent(`Interest: ${service.name}`)}`
+	: undefined;
+/** A provisional sample has no Copy pill: its API doesn't exist yet. */
+const provisional = /provisional/i.test(service.example.label);
 const language = { ts: "TypeScript", bash: "Shell" }[service.example.lang];
 
 /** One line of price under the actions, from the plan data, so it never drifts from /pricing. */
@@ -71,8 +77,18 @@ const githubMark =
 							</a>
 						)
 					}
-					<a class:list={["btn", { "btn--ghost": earlyAccess }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "See where it stands"}</a>
-					{!price && <a class="service__pricing" href="/pricing" data-astro-prefetch>Preview pricing</a>}
+					{
+						interest && (
+							<a class="btn" href={interest} data-capture={`service: ${service.id} interest`}>
+								Tell us you need it<span class="visually-hidden"> on GitHub</span>
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+									<path fill="currentColor" d={githubMark} />
+								</svg>
+							</a>
+						)
+					}
+					<a class:list={["btn", { "btn--ghost": earlyAccess || interest }]} href={docs.href} data-astro-prefetch>{docs.published ? `Read the ${service.name} docs` : "See where it stands"}</a>
+					{!price && <a class="service__pricing" href="/services/sync" data-astro-prefetch>Use Sync today</a>}
 				</div>
 				{price && <p class="service__price">{price} <a href="/pricing" data-astro-prefetch>See preview pricing</a></p>}
 				{!docs.published && <p class="service__note">{service.name}’s own docs come when it ships.</p>}
@@ -85,12 +101,16 @@ const githubMark =
 						<span class="service__caption">{service.example.label}</span>
 					</figcaption>
 					{/* Outside the caption, so the figure's name stays the sample's label; shown once the clipboard is reachable. */}
-					<span class="service__tools">
-						<button type="button" class="service__copy" data-service-copy hidden>
-							<span data-word>Copy</span><span class="visually-hidden"> {language} code</span>
-						</button>
-						<span class="visually-hidden" role="status" data-copy-status></span>
-					</span>
+					{
+						!provisional && (
+							<span class="service__tools">
+								<button type="button" class="service__copy" data-service-copy hidden>
+									<span data-word>Copy</span><span class="visually-hidden"> {language} code</span>
+								</button>
+								<span class="visually-hidden" role="status" data-copy-status></span>
+							</span>
+						)
+					}
 					<Code
 						code={service.example.code}
 						lang={service.example.lang}
@@ -263,7 +283,7 @@ const githubMark =
 		line-height: var(--lh-body);
 		max-width: 38em;
 		color: var(--chip-muted);
-		text-wrap: pretty;
+		text-wrap: balance;
 	}
 
 	.service__actions {

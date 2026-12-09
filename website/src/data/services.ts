@@ -63,7 +63,7 @@ const connection = connect(editor, {
 await connection.whenSynced();`,
 			/* Trusted markup, set as HTML: the code tokens and links are part of the note. */
 			note:
-				'In 0.2.2 this call speaks <code>y-websocket</code>. Cloud\u00a0Sync’s native protocol comes with the next <code>@canvist/web</code> release (<a href="/docs/guides/collaboration#which-release-has-native-sync">which release has it</a>); until\u00a0then, <a href="/docs/reference/contributing#set-up">build the package from <code>main</code></a>.',
+				'In 0.2.2 this call speaks <code>y-websocket</code>. Cloud\u00a0Sync’s native protocol comes with the next <code>@canvist/web</code> release (<a href="/docs/guides/collaboration#which-release-has-native-sync">which release has it</a>); until\u00a0then, <a href="/docs/guides/collaboration#use-the-next-release-before-it-ships">build the package from <code>main</code></a>.',
 		},
 	},
 	{

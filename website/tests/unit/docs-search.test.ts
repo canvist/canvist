@@ -7,6 +7,7 @@ import {
 	hasWordMatch,
 	MAX_HITS,
 	noMatchStatus,
+	readRelevant,
 	relevantHits,
 	statusFor,
 	withBestBet,
@@ -31,6 +32,41 @@ Deno.test("a cut-short result list says how many it shows", () => {
 	);
 	assertEquals(statusFor("undo", 3, 3), "3 pages match “undo”.");
 	assertEquals(statusFor("bidi", 0, 1), "1 page matches “bidi”.");
+	assertEquals(
+		statusFor("editor", 9, 8, false),
+		"More than 8 pages match “editor”. Showing the top 8.",
+	);
+});
+
+Deno.test("the count comes from the rows kept, not Pagefind's loose count", async () => {
+	const page = (title: string) => ({
+		data: () => Promise.resolve({ title, url: `/docs/${title}`, excerpt: "" }),
+	});
+	const toHit = (data: { title: string; url: string; excerpt: string }) => ({
+		...data,
+		section: undefined,
+	});
+	// 52 loose matches, of which only 3 hold the word: the count is 3, exact.
+	const loose = [
+		page("editable"),
+		...Array.from({ length: 30 }, (_, i) => page(`edit-${i}`)),
+		page("editable-a"),
+		...Array.from({ length: 19 }, (_, i) => page(`other-${i}`)),
+		page("editable-b"),
+	];
+	const few = await readRelevant("editable", loose, toHit, MAX_HITS);
+	assertEquals(few?.pages.length, 3);
+	assertEquals(few?.complete, true);
+	// Many real matches: reading stops once more than the limit are kept.
+	const many = Array.from({ length: 60 }, (_, i) => page(`editor ${i}`));
+	const some = await readRelevant("editor", many, toHit, MAX_HITS);
+	assertEquals(some?.complete, false);
+	assertEquals((some?.pages.length ?? 0) > MAX_HITS, true);
+	// A newer search makes the read stop.
+	assertEquals(
+		await readRelevant("editor", many, toHit, 8, () => true),
+		undefined,
+	);
 });
 
 Deno.test("best bets send common words to the page that answers them", () => {
@@ -337,4 +373,23 @@ Deno.test("excerpts drop relative file paths", () => {
 		"see for setup",
 	);
 	assertEquals(cleanExcerpt("a/b and 1/2 stay"), "a/b and 1/2 stay");
+});
+
+Deno.test("read-only, keyboard and i18n searches reach their answers", () => {
+	const page = (term: string) => withBestBet(term, [])[0]?.url;
+	for (const term of ["readonly", "read-only", "editable", "disable editing"]) {
+		assertEquals(
+			page(term),
+			"/docs/quick-start/web#6-read-only-editors-and-placeholders",
+			term,
+		);
+	}
+	for (const term of ["mobile keyboard", "virtual keyboard", "gboard"]) {
+		assertEquals(page(term), "/docs/guides/web-input", term);
+	}
+	// "mobile" alone still picks a platform.
+	assertEquals(page("mobile"), "/docs/quick-start");
+	for (const term of ["i18n", "rtl", "bidi"]) {
+		assertEquals(page(term), "/docs/extensions/parity#editing-behaviour", term);
+	}
 });

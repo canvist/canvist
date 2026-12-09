@@ -115,7 +115,7 @@ const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/exten
 </style>
 
 <script>
-	import { nearestRoute } from "../lib/nearest-route.ts";
+	import { isExternal, nearestRoute } from "../lib/nearest-route.ts";
 
 	// Recovery leads with the likeliest page: a near miss of a real address,
 	// then the docs search, already typed with that page's name or, for a
@@ -148,7 +148,8 @@ const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/exten
 			const suggestion = document.createElement("a");
 			suggestion.className = "btn";
 			suggestion.href = path;
-			suggestion.textContent = `Go to ${title}`;
+			const away = isExternal(path);
+			suggestion.textContent = path.startsWith("mailto:") ? `Email ${title}` : `Go to ${title}`;
 			search.parentElement?.prepend(suggestion);
 			const lede = document.createElement("p");
 			lede.className = "lost__lede";
@@ -162,7 +163,7 @@ const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/exten
 			const words = title.replace(/^the /, "");
 			// A guess of a whole page for a name it doesn't have keeps the search on that name.
 			const broad = path === "/docs/extensions" && slug;
-			if (path !== "/" && !broad) search.href = `/docs#search=${encodeURIComponent(words)}`;
+			if (path !== "/" && !broad && !away) search.href = `/docs#search=${encodeURIComponent(words)}`;
 			browse?.remove();
 			search.after(home);
 			plain(home);

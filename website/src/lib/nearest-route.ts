@@ -93,6 +93,8 @@ const UPGRADING: readonly [string, string] = [
 	"Upgrading from 0.2.1",
 ];
 const CLOUD: readonly [string, string] = ["/services", "canvist Cloud"];
+/** The org's SECURITY.md, as GitHub shows it for this repository. */
+const SECURITY_POLICY = "https://github.com/canvist/canvist/security/policy";
 const CLOUD_ACCESS: readonly [string, string] = [
 	"/services",
 	"canvist Cloud early access",
@@ -100,10 +102,11 @@ const CLOUD_ACCESS: readonly [string, string] = [
 export const ALIASES: Readonly<
 	Record<string, string | readonly [string, string]>
 > = {
-	"/docs/api": "/docs/reference",
+	// "API" alone most likely means the browser editor's API.
+	"/docs/api": "/docs/reference/web-api",
 	"/docs/apis": "/docs/reference",
 	"/docs/api-reference": "/docs/reference",
-	"/docs/reference/api": "/docs/reference",
+	"/docs/reference/api": "/docs/reference/web-api",
 	// Getting going: the platform picker.
 	"/docs/getting-started": QUICK_START,
 	"/docs/get-started": QUICK_START,
@@ -158,7 +161,18 @@ export const ALIASES: Readonly<
 	"/signup": CLOUD_ACCESS,
 	"/sign-up": CLOUD_ACCESS,
 	"/dashboard": CLOUD_ACCESS,
+	// Asking about a contract is the Enterprise plan.
+	"/enterprise": ["/pricing", "the Enterprise plan"],
+	// Off-site answers: the support inbox (SUPPORT.md) and the security policy (SECURITY.md).
+	"/contact": ["mailto:support@canvist.dev", "support@canvist.dev"],
+	"/support": ["mailto:support@canvist.dev", "support@canvist.dev"],
+	"/security": [SECURITY_POLICY, "the security policy"],
+	"/.well-known/security.txt": [SECURITY_POLICY, "the security policy"],
 };
+
+/** An alias that leaves the site: a mail address or a page on GitHub. */
+export const isExternal = (target: string): boolean =>
+	/^(mailto:|https?:)/.test(target);
 
 /**
  * The nearest of `routes` (`[path, title]`) to `missed`, or `undefined` when
@@ -179,6 +193,7 @@ export function nearestRoute<T extends readonly [string, string]>(
 		const [target, title] = typeof alias === "string"
 			? [alias, undefined]
 			: alias;
+		if (isExternal(target) && title !== undefined) return [target, title];
 		const page = target.split("#")[0] ?? target;
 		const aliased = routes.find((route) => route[0].toLowerCase() === page);
 		if (aliased) {

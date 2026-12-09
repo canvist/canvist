@@ -188,6 +188,7 @@ export function mountTogether(root: HTMLElement): void {
 	let height = 0;
 	let ink = "";
 	let muted = "";
+	let sheet = "";
 	let cachedSize = 16;
 	let cachedPad = 18;
 	let cachedFlagWidths = new Map<string, number>();
@@ -213,6 +214,7 @@ export function mountTogether(root: HTMLElement): void {
 		if (!scope) return;
 		ink = resolveColor(scope, "var(--text)");
 		muted = resolveColor(scope, "var(--text-muted)");
+		sheet = resolveColor(scope, "var(--raised)");
 		// "You" is the brand's own caret, so it follows the theme: Paint
 		// in light, the lighter Paint in dark (Paint itself is under 3:1
 		// on the dark sheet).
@@ -324,6 +326,14 @@ export function mountTogether(root: HTMLElement): void {
 				other.level === level && Math.abs(other.y - y) < flagHeight * 2 &&
 				from < other.right + 3 && to > other.left - 3
 			);
+		const marks: {
+			actor: Actor;
+			x: number;
+			y: number;
+			lift: number;
+			flagLeft: number;
+			flipped: boolean;
+		}[] = [];
 		const order = room.carets
 			.map((caret, index) => ({
 				caret,
@@ -357,29 +367,42 @@ export function mountTogether(root: HTMLElement): void {
 				level += 1;
 			}
 			placed.push({ left: flagLeft, right: flagLeft + flagWidth, level, y });
-			drawCaret(
-				caret.actor,
+			marks.push({
+				actor: caret.actor,
 				x,
 				y,
-				size,
-				level * (flagHeight + 3),
+				lift: level * (flagHeight + 3),
 				flagLeft,
 				flipped,
-				flagAlpha,
-				caretAlpha,
-			);
+			});
+		}
+		// Every stalk first, then every flag, so a stalk that rises past a
+		// neighbour's flag passes behind it. A raised stalk grows up to its
+		// flag as the flag fades in (and shrinks as the room comes to rest).
+		const grow = ease(flagOpacity()) * (1 - ease(rest));
+		for (const mark of marks) {
+			drawStalk(mark.actor, mark.x, mark.y, size, mark.lift * grow, caretAlpha);
+		}
+		if (flagAlpha > 0) {
+			for (const mark of marks) {
+				drawFlag(
+					mark.actor,
+					mark.y - size * 0.95 - mark.lift,
+					size,
+					mark.flagLeft,
+					mark.flipped,
+					flagAlpha,
+				);
+			}
 		}
 	}
 
-	function drawCaret(
+	function drawStalk(
 		actor: Actor,
 		x: number,
 		baseline: number,
 		size: number,
 		lift: number,
-		flagX: number,
-		flipped: boolean,
-		flagAlpha: number,
 		caretAlpha: number,
 	): void {
 		const caretTop = baseline - size * 0.95 - lift;
@@ -388,22 +411,41 @@ export function mountTogether(root: HTMLElement): void {
 		ctx.globalAlpha = caretAlpha;
 		ctx.fillRect(Math.round(x) - 1, caretTop, 2, caretHeight);
 		ctx.globalAlpha = 1;
-		if (flagAlpha <= 0) return;
+	}
+
+	function drawFlag(
+		actor: Actor,
+		caretTop: number,
+		size: number,
+		flagX: number,
+		flipped: boolean,
+		flagAlpha: number,
+	): void {
 		ctx.globalAlpha = flagAlpha;
 		// Name flag (`ctx.font` is already set to `flagFont` by `draw`).
 		const label = actor.name;
 		const labelWidth = cachedFlagWidths.get(label) ??
 			(ctx.measureText(label).width + 10);
 		const flagHeight = Math.max(14, size * 0.78);
-		ctx.beginPath();
 		// The corner that meets the caret is square.
-		ctx.roundRect(
-			flagX,
-			caretTop - flagHeight,
-			labelWidth,
-			flagHeight,
-			flipped ? [4, 4, 0, 4] : [4, 4, 4, 0],
-		);
+		const radii = flipped ? [4, 4, 0, 4] : [4, 4, 4, 0];
+		// A 1 px ring in the sheet colour, so a stalk behind reads as passing
+		// under the label rather than through it.
+		if (sheet) {
+			ctx.fillStyle = sheet;
+			ctx.beginPath();
+			ctx.roundRect(
+				flagX - 1,
+				caretTop - flagHeight - 1,
+				labelWidth + 2,
+				flagHeight + 2,
+				radii.map((r) => (r === 0 ? 0 : r + 1)),
+			);
+			ctx.fill();
+		}
+		ctx.fillStyle = actor.color;
+		ctx.beginPath();
+		ctx.roundRect(flagX, caretTop - flagHeight, labelWidth, flagHeight, radii);
 		ctx.fill();
 		ctx.fillStyle = actor.label;
 		ctx.fillText(label, flagX + 5, caretTop - flagHeight * 0.28);

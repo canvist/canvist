@@ -306,6 +306,69 @@ export function keepCompoundsWhole(html: string): string {
 	).join("");
 }
 
+/** The longest hyphenated word body text keeps whole; longer ones may break. */
+const MAX_PROSE_COMPOUND = 18;
+
+/** A short link: three words or fewer, short enough to fit any line. */
+const MAX_SHORT_LINK_WORDS = 3;
+const MAX_SHORT_LINK_LENGTH = 24;
+
+/**
+ * Body text follows the same rules as headings and links: a hyphenated word
+ * of up to 18 characters ("find-in-page", "single-document") moves to the next
+ * line whole instead of leaving "find-in-" behind, and a short link (three
+ * words or fewer, such as "canvist Cloud Sync") never splits across lines.
+ * Text in code, in links and in words already kept whole is left alone, and
+ * so are links with a class of their own (anchors, pager and the like).
+ */
+export function keepProseWhole(html: string): string {
+	return html.split(/(<pre[\s\S]*?<\/pre>)/).map((part) => {
+		if (part.startsWith("<pre")) return part;
+		const linked = part.replace(
+			/<a(\s[^>]*)?>([\s\S]*?)<\/a>/g,
+			(match, attributes: string | undefined, inner: string) => {
+				if ((attributes ?? "").includes("class=")) return match;
+				const text = inner.replace(/<[^>]*>/g, "").replace(/&[^;]+;/g, "x")
+					.trim();
+				const words = text.split(/\s+/).filter((word) => word !== "");
+				if (
+					words.length === 0 || words.length > MAX_SHORT_LINK_WORDS ||
+					text.length > MAX_SHORT_LINK_LENGTH
+				) return match;
+				return `<a class="docs-link-nw"${attributes ?? ""}>${inner}</a>`;
+			},
+		);
+		// Depth of markup whose text is already handled: code, links, and
+		// words kept whole earlier.
+		let skip = 0;
+		const opens: boolean[] = [];
+		return linked.split(/(<[^>]*>)/).map((piece) => {
+			if (piece.startsWith("</")) {
+				if (/^<\/(code|a|span)>/.test(piece)) {
+					if (opens.pop()) skip -= 1;
+				}
+				return piece;
+			}
+			if (piece.startsWith("<")) {
+				const opening = /^<(code|a|span)[\s>]/.exec(piece);
+				if (opening !== null && !piece.endsWith("/>")) {
+					const skips = opening[1] !== "span" || piece.includes("docs-nw");
+					opens.push(skips);
+					if (skips) skip += 1;
+				}
+				return piece;
+			}
+			return skip > 0 ? piece : piece.replace(
+				COMPOUND,
+				(word) =>
+					word.length <= MAX_PROSE_COMPOUND
+						? `<span class="docs-nw">${word}</span>`
+						: word,
+			);
+		}).join("");
+	}).join("");
+}
+
 /** A page's own title outranks any heading or word inside another page. */
 function weightTitle(html: string): string {
 	return html.replace(/<h1(?=[\s>])/, '<h1 data-pagefind-weight="10"');
@@ -650,12 +713,31 @@ export function keepLastWordsTogether(html: string): string {
 	);
 }
 
+/**
+ * Splits a page's HTML after its title and lede (the first paragraph right
+ * after the h1), so the folded "On this page" list can sit between them and
+ * the rest: a reader meets the page's title before its contents. Without a
+ * lede the split falls right after the title; without a title, at the start.
+ */
+export function splitAfterLede(html: string): [string, string] {
+	const title = html.indexOf("</h1>");
+	if (title < 0) return ["", html];
+	let end = title + "</h1>".length;
+	const lede = /^\s*<p[\s>][\s\S]*?<\/p>/.exec(html.slice(end));
+	if (lede !== null) end += lede[0].length;
+	return [html.slice(0, end), html.slice(end)];
+}
+
 export function enhanceDocsHtml(html: string): string {
 	return frameCode(
 		wrapTables(
 			keepShortCodeWhole(
 				keepLastWordsTogether(tightenParens(
-					typeset(weightTitle(keepCompoundsWhole(nameBrandTitle(html)))),
+					typeset(
+						weightTitle(
+							keepProseWhole(keepCompoundsWhole(nameBrandTitle(html))),
+						),
+					),
 				))
 					.replace(
 						HEADING,

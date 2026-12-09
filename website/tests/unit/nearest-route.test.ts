@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { assertEquals } from "@std/assert";
-import { editDistance, nearestRoute } from "../../src/lib/nearest-route.ts";
+import {
+	editDistance,
+	isExternal,
+	nearestRoute,
+} from "../../src/lib/nearest-route.ts";
 import {
 	nextDistinctPosition,
 	sliderToMads,
@@ -74,9 +78,14 @@ Deno.test("nearestRoute sends /docs/api to the editor's API docs, not the Cloud 
 	const docs = [
 		["/docs/cloud/api", "the canvist Cloud API reference"],
 		["/docs/reference", "API docs and changelog"],
+		["/docs/reference/web-api", "Browser API"],
 	] as const;
-	assertEquals(nearestRoute("/docs/api", docs)?.[0], "/docs/reference");
-	assertEquals(nearestRoute("/docs/API/", docs)?.[0], "/docs/reference");
+	assertEquals(nearestRoute("/docs/api", docs)?.[0], "/docs/reference/web-api");
+	assertEquals(
+		nearestRoute("/docs/API/", docs)?.[0],
+		"/docs/reference/web-api",
+	);
+	assertEquals(nearestRoute("/docs/apis", docs)?.[0], "/docs/reference");
 	// Without the editor's page, the near miss still stands.
 	assertEquals(nearestRoute("/docs/api", [docs[0]])?.[0], "/docs/cloud/api");
 });
@@ -170,4 +179,22 @@ Deno.test("pricing in the docs goes to the billing guide", () => {
 	) {
 		assertEquals(nearestRoute(path, docs)?.[0], "/docs/cloud/billing");
 	}
+});
+
+Deno.test("enterprise, contact and security addresses get an answer", () => {
+	assertEquals(nearestRoute("/enterprise", routes), [
+		"/pricing",
+		"the Enterprise plan",
+	]);
+	// Off-site answers need no route of their own.
+	assertEquals(nearestRoute("/contact", routes), [
+		"mailto:support@canvist.dev",
+		"support@canvist.dev",
+	]);
+	assertEquals(
+		nearestRoute("/security", routes)?.[0],
+		"https://github.com/canvist/canvist/security/policy",
+	);
+	assertEquals(isExternal("mailto:support@canvist.dev"), true);
+	assertEquals(isExternal("/pricing"), false);
 });

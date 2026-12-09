@@ -211,7 +211,9 @@ export function mountPixelDemo(root: HTMLElement): void {
 		listenForKeys();
 		onColorSchemeChange(() => void live.setScheme(colorScheme()));
 		live.caretToEnd();
-		if (prefersReducedMotion()) {
+		// A visitor who is already in the editor (by keyboard, above) gets it
+		// to themselves: no ghost types into it, as with reduced motion.
+		if (prefersReducedMotion() || hadFocus) {
 			setSource("you");
 		} else if (source === "auto") {
 			showGhostCaret();

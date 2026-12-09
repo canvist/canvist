@@ -12,8 +12,8 @@ import "../styles/sandbox.css";
  */
 
 const groups = [
-	{ id: "starter-kit", title: "StarterKit", note: "What createEditor loads when you pass no list.", extensions: starterKit },
-	{ id: "extras", title: "Beyond the StarterKit", note: "In @canvist/headless/full.", extensions: extras },
+	{ id: "starter-kit", title: "StarterKit", note: "What <code>createEditor</code> loads when you pass no list.", extensions: starterKit },
+	{ id: "extras", title: "Beyond the StarterKit", note: "In <code>@canvist/headless/full</code>.", extensions: extras },
 ];
 const catalog = { starterKit: starterKit.map((extension) => extension.name), extras: extras.map((extension) => extension.name) };
 const description = `Try canvist in your browser: switch any of its ${EXTENSION_COUNT} extensions on and off, edit the code, and run collaboration servers in the same tab.`;
@@ -61,7 +61,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 					groups.map((group) => (
 						<fieldset class="pg-extensions__group" data-group={group.id}>
 							<legend>
-								{group.title} <span>{group.note}</span>
+								{group.title} <span set:html={group.note} />
 							</legend>
 							<ul>
 								{group.extensions.map((extension) => (
@@ -238,7 +238,8 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	.pg-example__summary {
 		/* Package names like @canvist/headless/full mustn't widen a card. */
 		overflow-wrap: anywhere;
-		text-wrap: pretty;
+		/* Balanced, so a card's last line is never one word. */
+		text-wrap: balance;
 		color: var(--chip-muted);
 		/* A sentence or two: paragraph size, not the caption size. */
 		font-size: var(--t-small);
@@ -378,6 +379,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	.pg-extensions__note {
 		margin: 0;
 		padding: var(--s-3) var(--s-4) 0;
+		text-wrap: balance;
 		color: var(--text-muted);
 		font-size: var(--t-small);
 		line-height: 1.45;
@@ -415,6 +417,13 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		color: var(--text-muted);
 		font-weight: var(--w-text);
 		font-size: var(--t-micro);
+	}
+
+	/* An API name in a note reads as code, at the note's own size. */
+	.pg-extensions__group legend code {
+		font-family: var(--font-mono);
+		font-size: 1em;
+		letter-spacing: 0;
 	}
 
 	.pg-extensions__group ul {
@@ -456,9 +465,11 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		--check-size: 1rem;
 	}
 
+	/* Mono text keeps the face's own spacing, never the body's tracking. */
 	.pg-extension__name {
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		letter-spacing: 0;
 	}
 
 	/* Every command stays readable: the list wraps rather than trailing off. */
@@ -468,6 +479,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
 		line-height: 1.45;
+		letter-spacing: 0;
 		overflow-wrap: anywhere;
 	}
 
@@ -612,6 +624,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		letter-spacing: 0;
 	}
 
 	.pg[data-state="error"] .pg-status {
