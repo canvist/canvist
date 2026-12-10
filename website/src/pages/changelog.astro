@@ -169,6 +169,7 @@ const RELEASE_CAVEATS: Record<string, string> = {
 	.changelog__intro {
 		align-items: start;
 		row-gap: var(--s-4);
+		padding-block-end: var(--s-6);
 	}
 
 	.changelog__intro p {
@@ -178,7 +179,7 @@ const RELEASE_CAVEATS: Record<string, string> = {
 		color: var(--chip-muted);
 	}
 
-	/* A link in muted copy takes the full text colour at 600 (DESIGN.md). */
+	/* A link in muted copy takes the full text colour at --w-strong (DESIGN.md). */
 	.changelog__intro p a {
 		color: var(--chip-fg);
 		font-weight: var(--w-strong);
@@ -253,9 +254,11 @@ const RELEASE_CAVEATS: Record<string, string> = {
 		text-decoration: none;
 	}
 
-	.release__version a:hover {
-		text-decoration: underline;
-		text-decoration-thickness: 0.06em;
+	@media (hover: hover) and (pointer: fine) {
+		.release__version a:hover {
+			text-decoration: underline;
+			text-decoration-thickness: min(0.08em, 1.5px);
+		}
 	}
 
 	.release__date {
@@ -350,20 +353,32 @@ const RELEASE_CAVEATS: Record<string, string> = {
 			opacity var(--dur-1) var(--ease-out);
 	}
 
-	.entries--headlines .entry__summary a:hover,
 	.entries--headlines .entry__summary a:focus-visible {
 		text-decoration-color: currentColor;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.entries--headlines .entry__summary a:hover {
+			text-decoration-color: currentColor;
+		}
 	}
 
 	.entry__details :global(code) {
 		font-size: 0.9em;
 	}
 
-	/* The tag links to the release's "Migrating" steps. */
+	/* The tag links to the release's "Migrating" steps; caret tint distinguishes it from neutral tags. */
 	.entry__migration {
 		min-height: 1.5rem;
-		color: var(--chip-fg);
+		color: light-dark(var(--paint), var(--chip-5));
 		text-decoration: none;
+	}
+
+	@media (pointer: coarse) {
+		.entry__migration {
+			min-height: 2.75rem;
+			padding-inline: var(--s-3);
+		}
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -372,10 +387,13 @@ const RELEASE_CAVEATS: Record<string, string> = {
 		}
 	}
 
-	/* Mono at strong sits with the 750 sans around it; label weight read as a lighter word. */
+	/* Mono at strong sits with the 750 sans around it; subtle chip-aware tint distinguishes code tokens. */
 	.entry__summary :global(code) {
-		font-size: 0.84em;
+		font-size: 0.88em;
 		font-weight: var(--w-strong);
+		padding: 0.05em 0.3em;
+		border-radius: var(--r-1);
+		background: color-mix(in oklab, var(--chip-fg) 7%, transparent);
 	}
 
 	.release__lede {

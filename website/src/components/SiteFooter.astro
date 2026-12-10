@@ -118,14 +118,33 @@ const columns = [
 	}
 
 	a {
-		display: inline-block;
+		display: inline-flex;
+		align-items: center;
 		padding-block: var(--s-1);
 		text-decoration: none;
 	}
 
-	a:hover {
-		color: var(--text);
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		a:hover {
+			color: var(--text);
+			text-decoration: underline;
+		}
+	}
+
+	@media (pointer: coarse) {
+		ul {
+			gap: 0;
+		}
+
+		.site-footer__logo,
+		.site-footer__links a {
+			min-height: 2.75rem;
+		}
+
+		.site-footer__logo {
+			display: inline-flex;
+			align-items: center;
+		}
 	}
 
 	/*

@@ -169,12 +169,12 @@ import { services } from "../../data/services.ts";
 		color: var(--chip-muted);
 	}
 
-	.services a:hover .services__name {
-		text-decoration: underline;
-		text-decoration-thickness: 0.06em;
-	}
-
 	@media (hover: hover) and (pointer: fine) {
+		.services a:hover .services__name {
+			text-decoration: underline;
+			text-decoration-thickness: min(0.08em, 1.5px);
+		}
+
 		.services a:hover .services__arrow {
 			transform: translateX(0.25rem);
 		}
@@ -189,6 +189,14 @@ import { services } from "../../data/services.ts";
 
 	.free__pricing a {
 		font-weight: var(--w-strong);
+	}
+
+	@media (pointer: coarse) {
+		.free__pricing a {
+			display: inline-flex;
+			align-items: center;
+			min-height: 2.75rem;
+		}
 	}
 
 	/*

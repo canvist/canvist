@@ -230,8 +230,10 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 		transition: transform var(--dur-1) var(--ease-out);
 	}
 
-	figcaption a:hover {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		figcaption a:hover {
+			text-decoration: underline;
+		}
 	}
 
 	/* Stretched over the whole figure; the figure draws the focus ring. */
@@ -247,5 +249,11 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 		outline: none;
 		text-decoration: underline;
 		text-underline-offset: 0.2em;
+	}
+
+	@media (forced-colors: active) {
+		.film {
+			border: 1px solid CanvasText;
+		}
 	}
 </style>

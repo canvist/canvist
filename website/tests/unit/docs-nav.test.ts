@@ -1,5 +1,10 @@
 import { assertEquals } from "@std/assert";
-import { buildDocsNav, flatten, parseSummary } from "../../src/lib/docs-nav.ts";
+import {
+	buildDocsNav,
+	flatten,
+	parseSummary,
+	sidebarGroupOf,
+} from "../../src/lib/docs-nav.ts";
 import { docsRoute, readmeDocsPath } from "../../src/lib/rehype-docs-links.ts";
 
 const page = (path: string, body = "") => ({
@@ -122,5 +127,35 @@ Deno.test("crate and package readmes render under virtual docs paths", () => {
 			["Rust crates", "canvist_headless", "crates/canvist_headless/readme.md"],
 			["Packages", "@canvist/headless", "packages/canvist-headless/readme.md"],
 		],
+	);
+});
+
+Deno.test("sidebarGroupOf splits Get started into Get started, Platforms, and Servers", () => {
+	assertEquals(
+		sidebarGroupOf({ group: "Get started", path: "readme.md" }),
+		"Get started",
+	);
+	assertEquals(
+		sidebarGroupOf({ group: "Get started", path: "quick-start/readme.md" }),
+		"Get started",
+	);
+	assertEquals(
+		sidebarGroupOf({ group: "Get started", path: "quick-start/web.md" }),
+		"Platforms",
+	);
+	assertEquals(
+		sidebarGroupOf({
+			group: "Get started",
+			path: "quick-start/server-rust.md",
+		}),
+		"Servers",
+	);
+	assertEquals(
+		sidebarGroupOf({ group: "Get started", path: "quick-start/ssr.md" }),
+		"Servers",
+	);
+	assertEquals(
+		sidebarGroupOf({ group: "Guides", path: "guides/collaboration.md" }),
+		"Guides",
 	);
 });

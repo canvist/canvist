@@ -74,7 +74,6 @@ export function mountDocsSearchOpener(): void {
 		history.replaceState(null, "", location.pathname);
 		const search = open();
 		if (arrival !== "") {
-			if (input !== null) input.value = arrival;
 			search.then((api) => api.run(arrival)).catch(() => undefined);
 		}
 	}
@@ -106,6 +105,10 @@ export function mountDocsSearchOpener(): void {
 	// A click on the dialog itself (not its panel) is a click on the backdrop.
 	dialog.addEventListener("click", (event) => {
 		if (event.target === dialog) dialog.close();
+	});
+
+	addEventListener("hashchange", () => {
+		if (dialog.open) dialog.close();
 	});
 
 	document.addEventListener("keydown", (event) => {

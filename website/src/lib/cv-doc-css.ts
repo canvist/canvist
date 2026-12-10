@@ -69,3 +69,11 @@ export function namedDocument(html: string, label: string): string {
 		html.slice(open.length)
 	}`;
 }
+
+/**
+ * Aligns `@canvist/ssr`'s bold weight (`700`) with the site's `--w-strong`
+ * token (`650`), so no element on the landing page uses an off-scale weight.
+ */
+export function tokenWeights(css: string): string {
+	return css.replace(/font-weight:\s*700\b/g, "font-weight:var(--w-strong)");
+}

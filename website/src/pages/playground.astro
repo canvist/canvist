@@ -20,7 +20,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 ---
 
 <Base title="Playground" description={description} preloadMono>
-	<div class="pg" data-playground data-state="loading" data-catalog={JSON.stringify(catalog)} data-default-example={DEFAULT_EXAMPLE}>
+	<div class="deck pg" data-playground data-state="loading" data-catalog={JSON.stringify(catalog)} data-default-example={DEFAULT_EXAMPLE}>
 		<section class="pg-head chip split" data-chip="1" aria-labelledby="pg-title">
 			<div class="pg-head__text">
 				<h1 id="pg-title" class="pg-head__title page-title">Playground</h1>
@@ -43,57 +43,83 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		</section>
 
 		<div class="pg-work">
-			<!-- The extension switches come before the code in reading order; these skip them. -->
+			{/* The extension switches come before the code in reading order; these skip them. */}
 			<a class="pg-skip" href="#pg-code-title">Skip to the code</a>
 			<a class="pg-skip" href="#pg-output-title">Skip to the output</a>
-			<!-- On one column the panels stack; this row jumps past them, in the same order. -->
-			<nav class="pg-jump" aria-label="Playground panels">
-				<a href="#pg-code-title">Code</a>
-				<a href="#pg-output-title">Output: the editor</a>
+			{/* On one column the panels stack; this row jumps past them, in the same order. */}
+			<nav class="pg-jump" aria-label="Jump to panel">
+				<span class="pg-jump__label" aria-hidden="true">Jump to</span>
+				<a class="pill-link" href="#pg-code-title">
+					Code
+					<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+						<path d="M6 2v7.5M2.75 6.5 6 9.75 9.25 6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+					</svg>
+				</a>
+				<a class="pill-link" href="#pg-output-title">
+					Output
+					<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+						<path d="M6 2v7.5M2.75 6.5 6 9.75 9.25 6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+					</svg>
+				</a>
 			</nav>
-			<details class="pg-panel pg-extensions" open>
-				<summary class="pg-panel__head">
-					<span class="pg-panel__title">Extensions</span>
+			<section class="pg-panel pg-extensions" data-extensions data-open aria-labelledby="pg-extensions-title">
+				<div class="pg-panel__head pg-extensions__head">
+					<h2 id="pg-extensions-title" class="pg-panel__title">Extensions</h2>
 					<span class="pg-extensions__count" data-extensions-count></span>
-				</summary>
-				<p class="pg-extensions__note" data-extensions-note role="status">{SWITCH_NOTE}</p>
-				{
-					groups.map((group) => (
-						<fieldset class="pg-extensions__group" data-group={group.id}>
-							<legend>
-								{group.title} <span set:html={group.note} />
-							</legend>
-							<ul>
-								{group.extensions.map((extension) => (
-									<li class="pg-extension">
-										<label>
-											<input
-												type="checkbox"
-												class="check"
-												name="extension"
-												value={extension.name}
-												aria-describedby={`pg-extension-${extension.name}`}
-												disabled
-											/>
-											<span class="pg-extension__name">{extension.name}</span>
-										</label>
-										<span class="pg-extension__commands" id={`pg-extension-${extension.name}`}>
-											{extension.commands.length === 0
-												? "no commands"
-												: extension.commands.map((command) => command.name).join("\u00a0· ")}
-										</span>
-									</li>
-								))}
-							</ul>
-						</fieldset>
-					))
-				}
-			</details>
+					<button
+						type="button"
+						class="pg-extensions__toggle"
+						aria-expanded="true"
+						aria-controls="pg-extensions-body"
+						data-extensions-toggle
+					>
+						<span class="visually-hidden">Toggle extensions</span>
+					</button>
+				</div>
+				<div class="pg-extensions__body" id="pg-extensions-body" data-extensions-body>
+					<p class="pg-extensions__note" data-extensions-note>{SWITCH_NOTE}</p>
+					{
+						groups.map((group) => (
+							<fieldset class="pg-extensions__group" data-group={group.id}>
+								<legend>
+									{group.title} <span set:html={group.note} />
+								</legend>
+								<ul>
+									{group.extensions.map((extension) => (
+										<li class="pg-extension">
+											<label>
+												<input
+													type="checkbox"
+													class="check"
+													name="extension"
+													value={extension.name}
+													aria-describedby={`pg-extension-${extension.name}`}
+													disabled
+												/>
+												<span class="pg-extension__name">{extension.name}</span>
+											</label>
+											<span class="pg-extension__commands" id={`pg-extension-${extension.name}`}>
+												{extension.commands.length === 0
+													? "no commands"
+													: extension.commands.map((command) => command.name).join("\u00a0· ")}
+											</span>
+										</li>
+									))}
+								</ul>
+							</fieldset>
+						))
+					}
+				</div>
+			</section>
 			<script is:inline>
-				// Before first paint: unless the list is a side column, it starts
-				// folded, so the code and what it makes come first. Nothing moves
-				// afterwards.
-				if (!matchMedia("(min-width: 64.0625rem)").matches) document.currentScript.previousElementSibling.open = false;
+				if (!matchMedia("(min-width: 64.0625rem)").matches) {
+					const panel = document.currentScript.previousElementSibling;
+					panel.removeAttribute("data-open");
+					const body = panel.querySelector("[data-extensions-body]");
+					const toggle = panel.querySelector("[data-extensions-toggle]");
+					if (body) body.hidden = true;
+					if (toggle) toggle.setAttribute("aria-expanded", "false");
+				}
 			</script>
 
 			<section class="pg-panel pg-code" aria-labelledby="pg-code-title">
@@ -140,28 +166,26 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 			</section>
 		</div>
 	</div>
+	<Fragment slot="scripts">
+		<script>
+			import { mountPlayground } from "../playground/playground.ts";
+
+			const root = document.querySelector<HTMLElement>("[data-playground]");
+			if (root) mountPlayground(root);
+		</script>
+	</Fragment>
 </Base>
 
-<script>
-	import { mountPlayground } from "../playground/playground.ts";
-
-	const root = document.querySelector<HTMLElement>("[data-playground]");
-	if (root) mountPlayground(root);
-</script>
-
 <style>
-	/* As wide as the header, like the deck, so on a wide screen the chips line up with the logo. */
+	/* `.deck` (global.css) sets the width, gutter and chip gap, so chips line up with the logo. */
 	.pg {
-		display: grid;
-		gap: var(--section-gap);
-		max-width: var(--frame-max);
-		margin-inline: auto;
-		padding: 0 var(--gutter) var(--s-8);
+		padding-bottom: var(--s-8);
 	}
 
-	/* The shared 5:7 split, so the examples start on the same line as other pages' second columns. */
+	/* The shared 5:7 split, top-aligned like /pricing, /services and /changelog. */
 	.pg-head {
-		align-items: end;
+		align-items: start;
+		padding-block-end: var(--s-6);
 	}
 
 	/* Size, weight and tracking come from .page-title (global.css). */
@@ -191,38 +215,39 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		display: grid;
 		gap: var(--s-1);
 		padding: var(--s-3) var(--s-4);
-		border: 1px solid color-mix(in oklab, var(--chip-fg) 18%, transparent);
+		border: 1px solid var(--line-strong);
 		border-radius: var(--r-2);
-		background: color-mix(in oklab, var(--raised) 70%, transparent);
+		/* Lifted off chip 1 in both themes, matching the pricing cards. */
+		background: var(--surface-card);
 		cursor: pointer;
 		/* Title and summary sit at the top, so cards in a row share their lines. */
 		align-content: start;
-		transition: transform var(--dur-1) var(--ease-wet), border-color var(--dur-1) var(--ease-out);
+		transition:
+			transform var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			background-color var(--dur-1) var(--ease-out);
 	}
 
 	/* Only a real pointer lifts a card; on touch the lift would stick after a tap. */
 	@media (hover: hover) and (pointer: fine) {
 		.pg-example:hover {
 			transform: translateY(-2px);
+			border-color: color-mix(in oklab, var(--accent) 60%, var(--line-strong));
 		}
 	}
 
 	.pg-example:has(input:checked) {
 		border-color: var(--accent);
+		background: light-dark(
+			color-mix(in oklab, var(--accent) 6%, var(--surface-card)),
+			color-mix(in oklab, var(--accent) 12%, var(--surface-card))
+		);
 		box-shadow: inset 0 0 0 1px var(--accent);
 	}
 
 	.pg-example:has(input:focus-visible) {
-		outline: 2px solid var(--focus);
+		outline: 3px solid var(--focus);
 		outline-offset: 2px;
-	}
-
-	/* High contrast drops borders' colours and shadows; the pick keeps an outline. */
-	@media (forced-colors: active) {
-		.pg-example:has(input:checked) {
-			outline: 3px solid Highlight;
-			outline-offset: -3px;
-		}
 	}
 
 	.pg-example input {
@@ -238,8 +263,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	.pg-example__summary {
 		/* Package names like @canvist/headless/full mustn't widen a card. */
 		overflow-wrap: anywhere;
-		/* Balanced, so a card's last line is never one word. */
-		text-wrap: balance;
+		text-wrap: pretty;
 		color: var(--chip-muted);
 		/* A sentence or two: paragraph size, not the caption size. */
 		font-size: var(--t-small);
@@ -256,6 +280,13 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr) minmax(0, 1fr);
 		gap: var(--section-gap);
 		align-items: stretch;
+	}
+
+	/* When the Extensions list folds on desktop, hand the freed width to Code and Output. */
+	@media (min-width: 64.0625rem) {
+		.pg-work:has(> .pg-extensions:not([data-open])) {
+			grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+		}
 	}
 
 	.pg-skip {
@@ -276,7 +307,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		right: var(--s-2);
 	}
 
-	/* Only when the panels stack: a row of two jumps, past the switch list to the code or the editor. */
+	/* Only when the panels stack: a row of two jumps, past the switch list to the code or the output. */
 	.pg-jump {
 		display: none;
 	}
@@ -290,7 +321,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		white-space: nowrap;
 	}
 
-	.pg-panel__title[tabindex="-1"]:focus {
+	.pg-panel__title[tabindex="-1"]:focus:not(:focus-visible) {
 		outline: none;
 	}
 
@@ -337,43 +368,74 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		scrollbar-width: thin;
 	}
 
-	.pg-extensions summary {
+	.pg-extensions__head {
 		position: sticky;
 		top: 0;
 		z-index: 1;
 		background: var(--raised);
+	}
+
+	.pg-extensions:not([data-open]) .pg-extensions__head {
+		border-bottom: 0;
+	}
+
+	.pg-extensions__toggle {
+		display: inline-grid;
+		place-items: center;
+		min-width: 2rem;
+		min-height: 2rem;
+		margin-left: auto;
+		margin-right: calc(var(--s-1) * -1);
+		padding: 0;
+		border: 0;
+		border-radius: var(--r-1);
+		background: none;
 		cursor: pointer;
-		list-style: none;
 	}
 
-	/* The panel scrolls, so the ring sits inside the summary, not clipped at its edge. */
-	.pg-extensions summary:focus-visible {
-		outline-offset: -4px;
-		border-radius: var(--r-2) var(--r-2) 0 0;
+	/* Stretches the pointer hit target across the header while keeping h2 outside button. */
+	.pg-extensions__toggle::before {
+		content: "";
+		position: absolute;
+		inset: 0;
 	}
 
-	.pg-extensions summary::-webkit-details-marker {
-		display: none;
+	.pg-extensions__toggle:focus-visible {
+		outline-offset: -2px;
 	}
 
-	.pg-extensions summary::after {
+	.pg-extensions__toggle::after {
 		content: "";
 		width: 0.5rem;
 		height: 0.5rem;
-		margin-left: auto;
 		border-right: 2px solid var(--text-muted);
 		border-bottom: 2px solid var(--text-muted);
-		transform: rotate(45deg);
+		transform: translateY(-0.1rem) rotate(45deg);
+		transition:
+			transform var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out);
 	}
 
-	.pg-extensions[open] summary::after {
-		transform: rotate(-135deg);
+	.pg-extensions[data-open] .pg-extensions__toggle::after {
+		transform: translateY(0.15rem) rotate(-135deg);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pg-extensions__head:hover .pg-extensions__toggle::after {
+			border-color: var(--text);
+		}
+	}
+
+	.pg-extensions__body[hidden] {
+		display: none;
 	}
 
 	.pg-extensions__count {
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0;
 	}
 
 	.pg-extensions__note {
@@ -446,18 +508,20 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		cursor: pointer;
 	}
 
-	.pg-extension:hover {
-		background: var(--surface);
+	@media (hover: hover) and (pointer: fine) {
+		.pg-extension:hover {
+			background: var(--surface);
+		}
+
+		.pg-extension:has(input:disabled):hover {
+			background: none;
+		}
 	}
 
 	/* Disabled switches stay readable: the muted name says it, not fading. */
 	.pg-extension:has(input:disabled) label {
 		color: var(--text-muted);
 		cursor: default;
-	}
-
-	.pg-extension:has(input:disabled):hover {
-		background: none;
 	}
 
 	/* The shared drawn checkbox (global.css), a step smaller in this dense list. */
@@ -487,7 +551,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	 * The list scrolls inside its sticky panel; a fade at the foot says there
 	 * is more, instead of a row cut in half.
 	 */
-	.pg-extensions[open]::after {
+	.pg-extensions[data-open]::after {
 		content: "";
 		position: sticky;
 		bottom: 0;
@@ -519,13 +583,28 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0;
 		cursor: pointer;
+		transition:
+			background-color var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pg-files :global(button:not([aria-selected="true"]):hover) {
+			background: color-mix(in oklab, var(--text) 7%, transparent);
+			color: var(--text);
+		}
 	}
 
 	.pg-files :global(button[aria-selected="true"]) {
-		border-color: var(--line);
-		background: var(--surface);
-		color: var(--text);
+		border-color: var(--text);
+		background: var(--text);
+		color: var(--page);
+		font-weight: var(--w-strong);
 	}
 
 	/*
@@ -569,7 +648,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		gap: var(--s-2);
 		min-height: 2.25rem;
 		padding: 0 var(--s-4);
-		border: 0;
+		border: 2px solid var(--accent);
 		border-radius: 999px;
 		background: var(--accent);
 		color: var(--accent-text);
@@ -577,7 +656,14 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		font-weight: var(--w-strong);
 		font-size: var(--t-small);
 		cursor: pointer;
-		transition: transform var(--dur-1) var(--ease-wet);
+		transition:
+			transform var(--dur-1) var(--ease-out),
+			opacity var(--dur-1) var(--ease-out);
+	}
+
+	.pg-run[data-running] {
+		opacity: 0.78;
+		cursor: progress;
 	}
 
 	.pg-run::before {
@@ -587,7 +673,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		.pg-run:hover {
+		.pg-run:not([data-running]):hover {
 			transform: translateY(-1px);
 		}
 	}
@@ -595,11 +681,8 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	.pg-code__hint {
 		color: var(--text-muted);
 		font-size: var(--t-micro);
+		line-height: 2.2;
 		text-wrap: pretty;
-	}
-
-	.pg-code__hint {
-		line-height: 1.9;
 	}
 
 	/*
@@ -613,17 +696,13 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		}
 	}
 
-	.pg-code__hint kbd {
-		font-family: var(--font-mono);
-		font-size: 0.75rem;
-	}
-
 	.pg-status {
 		flex-basis: 100%;
 		margin: 0;
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		font-variant-numeric: tabular-nums;
 		letter-spacing: 0;
 	}
 
@@ -638,6 +717,8 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		color: var(--text-muted);
 		font-family: var(--font-mono);
 		font-size: var(--t-micro);
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0;
 	}
 
 	.pg-subhead {
@@ -661,17 +742,24 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	.pg-small-button {
 		min-height: 1.75rem;
 		padding: 0 var(--s-3);
-		border: 1px solid var(--line);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
 		background: transparent;
 		color: var(--text-muted);
 		font-size: var(--t-micro);
 		font-weight: var(--w-label);
 		cursor: pointer;
+		transition:
+			color var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
 	}
 
-	.pg-small-button:hover:not(:disabled) {
-		color: var(--accent);
+	@media (hover: hover) and (pointer: fine) {
+		.pg-small-button:hover:not(:disabled) {
+			color: var(--accent);
+			border-color: color-mix(in oklab, var(--accent) 55%, var(--line-strong));
+		}
 	}
 
 	.pg-small-button:disabled {
@@ -727,6 +815,19 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		color: var(--text-muted);
 		font: inherit;
 		cursor: pointer;
+		transition:
+			color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	.pg-peers__grid :global(.pg-peer__head button:focus-visible) {
+		outline-offset: 1px;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pg-peers__grid :global(.pg-peer__head button:hover) {
+			color: var(--text);
+		}
 	}
 
 	.pg-peers__grid :global(.pg-peer__head[hidden]) {
@@ -767,10 +868,15 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		font: inherit;
 		font-weight: var(--w-strong);
 		cursor: pointer;
+		transition:
+			color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
 	}
 
-	.pg-peers__grid :global(.pg-peers-empty__run:hover) {
-		color: var(--accent);
+	@media (hover: hover) and (pointer: fine) {
+		.pg-peers__grid :global(.pg-peers-empty__run:hover) {
+			color: var(--accent);
+		}
 	}
 
 	/* Each peer fits its content, within reason; past that it scrolls inside. */
@@ -842,6 +948,40 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		font-size: var(--t-micro);
 	}
 
+	/* High contrast: border marks the selected tile so outline stays free for focus. */
+	@media (forced-colors: active) {
+		.pg-example:has(input:checked) {
+			border: 3px solid Highlight;
+		}
+
+		.pg-files :global(button[aria-selected="true"]) {
+			forced-color-adjust: none;
+			background: Highlight;
+			color: HighlightText;
+			border-color: Highlight;
+		}
+
+		.pg-peers__grid :global(.pg-peer__head span::before) {
+			forced-color-adjust: none;
+			background: CanvasText;
+		}
+	}
+
+	@media (pointer: coarse) {
+		.pg-extension label,
+		.pg-extensions__toggle,
+		.pg-files :global(button),
+		.pg-small-button,
+		.pg-peers__grid :global(.pg-peer__head button),
+		.pg-run {
+			min-height: 2.75rem;
+		}
+
+		.pg-extensions__toggle {
+			min-width: 2.75rem;
+		}
+	}
+
 	/* Laptops keep three columns: a narrower switch list beside the code. */
 	@media (max-width: 80rem) {
 		.pg-work {
@@ -858,24 +998,44 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 		.pg-jump {
 			display: flex;
 			flex-wrap: wrap;
+			align-items: center;
 			gap: var(--s-2);
+		}
+
+		.pg-jump__label {
+			color: var(--text-muted);
+			font-size: var(--t-micro);
+			font-weight: var(--w-label);
 		}
 
 		.pg-jump a {
 			display: inline-flex;
 			align-items: center;
+			gap: 0.35em;
 			min-height: 2.75rem;
 			padding: 0 var(--s-4);
-			border: 1px solid var(--line);
+			border: 1px solid var(--line-strong);
 			border-radius: 999px;
 			background: var(--raised);
 			font-size: var(--t-small);
 			font-weight: var(--w-strong);
 			text-decoration: none;
+			transition:
+				border-color var(--dur-1) var(--ease-out),
+				transform var(--dur-1) var(--ease-out);
 		}
 
-		.pg-jump a:hover {
-			border-color: var(--accent);
+		.pg-jump a svg {
+			width: 0.85em;
+			height: 0.85em;
+			color: var(--text-muted);
+			flex: none;
+		}
+
+		@media (hover: hover) and (pointer: fine) {
+			.pg-jump a:hover {
+				border-color: var(--accent);
+			}
 		}
 
 		.pg-extensions {
@@ -897,6 +1057,10 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	@media (max-width: 40rem) {
 		.pg-head {
 			gap: var(--s-5);
+		}
+
+		.pg-code__hint {
+			display: none;
 		}
 
 		.pg-examples {

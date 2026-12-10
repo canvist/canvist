@@ -5,6 +5,7 @@ import {
 	pageColor,
 	silentMarkers,
 	themedCss,
+	tokenWeights,
 } from "../../src/lib/cv-doc-css.ts";
 
 Deno.test("fluid replaces exactly the width the stylesheet was rendered at", () => {
@@ -47,4 +48,11 @@ Deno.test("namedDocument labels the server-rendered document", () => {
 		'<div class="cv-doc" role="document" aria-label="Sample document"><p>Hi</p></div>',
 	);
 	assertThrows(() => namedDocument("<p>Hi</p>", "Sample document"));
+});
+
+Deno.test("tokenWeights maps bold 700 to --w-strong", () => {
+	assertEquals(
+		tokenWeights(".cv-doc .cv-m-bold{font-weight:700;}.x{font-weight:400}"),
+		".cv-doc .cv-m-bold{font-weight:var(--w-strong);}.x{font-weight:400}",
+	);
 });

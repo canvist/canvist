@@ -9,12 +9,12 @@ import { PRESETS } from "../lib/admin.ts";
  */
 ---
 
-<Base title="Admin" description="The canvist admin dashboard: analytics, coupons and projects.">
-	<meta slot="head" name="robots" content="noindex, nofollow" />
-	<div class="admin" data-admin>
-		<header class="admin-head chip" data-chip="1">
+<Base title="Admin" description="The canvist admin dashboard: analytics, coupons and projects." preloadMono noindex="noindex, nofollow">
+	<div class="deck admin" data-admin>
+		<header class="admin-head chip" data-chip="0">
 			<div class="admin-head__inner">
-				<h1 class="admin-head__title">Admin</h1>
+				<h1 class="page-title admin-head__title">Admin</h1>
+				<p class="admin-head__note" data-signed-out hidden>Operator console for canvist Cloud</p>
 				<div class="admin-head__who" data-signed-in hidden>
 					<p>Signed in as <strong data-admin-who></strong></p>
 					<button type="button" class="btn btn--ghost" data-sign-out>Sign out</button>
@@ -22,19 +22,25 @@ import { PRESETS } from "../lib/admin.ts";
 			</div>
 		</header>
 
-		<p class="admin-status" role="status" data-admin-status>Checking your session…</p>
+		<div class="admin-status" role="status" data-admin-status>Checking your session…</div>
 
-		<section class="gate" data-view="sign-in" aria-labelledby="gate-title" hidden>
-			<h2 id="gate-title" class="gate__title">Sign in</h2>
-			<p class="gate__lede">Enter your admin email address. canvist sends a sign-in link that works for 15 minutes.</p>
-			<form class="gate__form" data-sign-in>
-				<label for="admin-email">Email</label>
-				<div class="gate__row">
-					<input id="admin-email" name="email" type="email" autocomplete="email" required />
-					<button type="submit" class="btn">Email me a link</button>
-				</div>
-			</form>
-			<p class="message" role="status" data-sign-in-result></p>
+		<section class="chip gate split" data-chip="1" data-view="sign-in" aria-labelledby="gate-title" hidden>
+			<div class="gate__intro">
+				<h2 id="gate-title" class="gate__title">Sign in</h2>
+				<p class="gate__lede chip-muted">
+					Enter your admin email address. canvist sends a sign-in link that works for 15&nbsp;minutes.
+				</p>
+			</div>
+			<div class="gate__panel">
+				<form class="gate__form" data-sign-in novalidate>
+					<label for="admin-email">Email</label>
+					<div class="gate__row">
+						<input id="admin-email" name="email" type="email" autocomplete="email" placeholder="owner@canvist.dev" required />
+						<button type="submit" class="btn">Email me a link</button>
+					</div>
+				</form>
+				<p id="admin-sign-in-result" class="message" role="status" data-sign-in-result></p>
+			</div>
 		</section>
 
 		<section class="dashboard" data-view="dashboard" aria-label="Dashboard" hidden>
@@ -46,14 +52,14 @@ import { PRESETS } from "../lib/admin.ts";
 
 			<section id="panel-analytics" role="tabpanel" aria-labelledby="tab-analytics" class="tab-panel">
 				<div class="tab-panel__head">
-					<h2 class="tab-panel__title">canvist.dev and Cloud</h2>
+					<h2 class="tab-panel__title">Website and Cloud</h2>
 					<div class="range" role="group" aria-label="Period">
 						<button type="button" aria-pressed="false" data-days="7">7 days</button>
 						<button type="button" aria-pressed="true" data-days="30">30 days</button>
 						<button type="button" aria-pressed="false" data-days="90">90 days</button>
 					</div>
 				</div>
-				<p class="tab-panel__lede">Counted on canvist's own server: no stored IP addresses, no query strings, no bots, and nothing from browsers that ask not to be tracked. A visitor is a random id in their browser's storage.</p>
+				<p class="tab-panel__lede">Counted on canvist’s own server: no stored IP addresses, no query strings, no bots, and nothing from browsers that ask not to be tracked. A visitor is a random ID in their browser’s storage.</p>
 				<div class="report" data-report>Loading analytics…</div>
 			</section>
 
@@ -77,22 +83,30 @@ import { PRESETS } from "../lib/admin.ts";
 						<fieldset class="field">
 							<legend>Discount</legend>
 							<div class="segmented">
-								<label><input type="radio" name="kind" value="percent" checked /> Percent</label>
-								<label><input type="radio" name="kind" value="amount" /> Amount</label>
+								<label><input type="radio" class="admin-radio" name="kind" value="percent" checked /> Percent</label>
+								<label><input type="radio" class="admin-radio" name="kind" value="amount" /> Amount</label>
 							</div>
-							<div class="field__row">
-								<input id="coupon-amount" name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="How much off" required />
-								<span data-when="kind=percent" class="field__unit">% off</span>
-								<input id="coupon-currency" name="currency" value="usd" maxlength="3" aria-label="Currency" data-when="kind=amount" hidden />
+							<div class="field__row field__row--discount">
+								<label class="field field--inline">
+									<span data-when="kind=amount" hidden>Amount (dollars)</span>
+									<span class="field__row">
+										<input id="coupon-amount" name="amount" type="number" min="0" step="any" inputmode="decimal" required />
+										<span data-when="kind=percent" class="field__unit"><span class="visually-hidden">Discount </span>% off</span>
+									</span>
+								</label>
+								<label class="field field--inline" data-when="kind=amount" hidden>
+									<span>Currency</span>
+									<input id="coupon-currency" name="currency" value="usd" maxlength="3" />
+								</label>
 							</div>
 						</fieldset>
 
 						<fieldset class="field">
 							<legend>How long</legend>
 							<div class="segmented">
-								<label><input type="radio" name="duration" value="once" checked /> First invoice</label>
-								<label><input type="radio" name="duration" value="repeating" /> Some months</label>
-								<label><input type="radio" name="duration" value="forever" /> Forever</label>
+								<label><input type="radio" class="admin-radio" name="duration" value="once" checked /> First invoice</label>
+								<label><input type="radio" class="admin-radio" name="duration" value="repeating" /> Some months</label>
+								<label><input type="radio" class="admin-radio" name="duration" value="forever" /> Forever</label>
 							</div>
 							<label class="field__row" data-when="duration=repeating" hidden>
 								<input id="coupon-months" name="months" type="number" min="1" max="36" value="3" />
@@ -103,8 +117,8 @@ import { PRESETS } from "../lib/admin.ts";
 						<fieldset class="field">
 							<legend>Who can use it</legend>
 							<div class="segmented">
-								<label><input type="radio" name="visibility" value="public" checked /> Public code</label>
-								<label><input type="radio" name="visibility" value="private" /> One project</label>
+								<label><input type="radio" class="admin-radio" name="visibility" value="public" checked /> Public code</label>
+								<label><input type="radio" class="admin-radio" name="visibility" value="private" /> One project</label>
 							</div>
 							<label class="field" data-when="visibility=public">
 								<span>Code (Stripe makes one up if blank)</span>
@@ -129,11 +143,13 @@ import { PRESETS } from "../lib/admin.ts";
 						</details>
 
 						<button type="submit" class="btn">Create coupon</button>
-						<p class="message" role="status" data-coupon-status></p>
+						<p id="coupon-status" class="message" role="status" data-coupon-status></p>
 					</form>
 
 					<section class="panel" aria-labelledby="coupon-list-title">
-						<h3 id="coupon-list-title" class="panel-title">In Stripe</h3>
+						<h3 id="coupon-list-title" class="panel-title" tabindex="-1">In Stripe</h3>
+						<p id="coupon-list-status" class="message" role="status" data-coupon-list-status></p>
+						<span id="coupon-copy-live" class="visually-hidden" role="status" data-coupon-copy-live></span>
 						<ul class="coupon-list" data-coupon-list>
 							<li class="empty">Loading coupons…</li>
 						</ul>
@@ -145,32 +161,45 @@ import { PRESETS } from "../lib/admin.ts";
 				<div class="tab-panel__head">
 					<h2 class="tab-panel__title">Projects</h2>
 				</div>
-				<p class="tab-panel__lede">The newest 500, with this month's active documents.</p>
-				<div class="panel table-scroll" data-projects>Loading projects…</div>
+				<p class="tab-panel__lede">The newest 500, with this month’s active documents.</p>
+				<div class="panel table-scroll" role="region" aria-label="Projects" data-projects>Loading projects…</div>
 			</section>
 		</section>
 	</div>
+	<Fragment slot="scripts">
+		<script>
+			import "../scripts/admin/main.ts";
+		</script>
+	</Fragment>
 </Base>
 
-<script>
-	import "../scripts/admin/main.ts";
-</script>
-
-<!-- Global, but only this page loads it: much of the dashboard is drawn by script, which scoped styles never reach. Every rule starts at .admin. -->
+{/* Global, but only this page loads it: script-rendered dashboard elements stay scoped under .admin. */}
 <style is:global>
-	/* Views and fields switch with `hidden`, which a `display` rule would override. */
-	.admin [hidden] {
-		display: none !important;
-	}
-
+	/* `.deck` (global.css) sets --frame-max, --gutter and --section-gap, matching every other route. */
 	.admin {
-		display: grid;
-		gap: var(--section-gap);
-		padding: 0 var(--gutter) var(--s-8);
+		--admin-card-bg: light-dark(var(--surface), var(--raised));
+		--admin-card-edge: var(--line-card);
+		--admin-raised-bg: var(--surface-card);
+		padding-bottom: var(--s-8);
 	}
 
+	/* Beat `.split` / `.chip` display rules without `!important`. */
+	.admin [hidden],
+	.admin .gate[hidden],
+	.admin .dashboard[hidden],
+	.admin .tab-panel[hidden],
+	.admin .admin-head__who[hidden],
+	.admin .admin-head__note[hidden],
+	.admin .field[hidden],
+	.admin .field__row[hidden],
+	.admin .coupon__confirm[hidden],
+	.admin .chart__tooltip[hidden] {
+		display: none;
+	}
+
+	/* Keep `.chip`'s native rivet clearance at the top; only trim the bottom padding. */
 	.admin-head {
-		padding-block: var(--s-7) var(--s-6);
+		padding-block-end: var(--s-6);
 	}
 
 	.admin-head__inner {
@@ -179,18 +208,18 @@ import { PRESETS } from "../lib/admin.ts";
 		align-items: end;
 		justify-content: space-between;
 		gap: var(--s-4);
-		max-width: var(--content);
-		margin-inline: auto;
 	}
 
 	.admin-head__title {
-		font-size: var(--t-1);
-		line-height: var(--lh-tight);
-		font-weight: 800;
-		letter-spacing: -0.05em;
+		max-width: none;
 	}
 
-	.admin-head__who {
+	.admin-head__note {
+		color: var(--chip-muted);
+		font-size: var(--t-small);
+	}
+
+	.admin-head__who:not([hidden]) {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -200,40 +229,44 @@ import { PRESETS } from "../lib/admin.ts";
 
 	.admin-head__who strong {
 		color: var(--chip-fg);
+		font-weight: var(--w-strong);
 		overflow-wrap: anywhere;
-	}
-
-	.admin-status,
-	.admin .gate,
-	.admin .dashboard {
-		width: 100%;
-		max-width: var(--content);
-		margin-inline: auto;
 	}
 
 	.admin-status {
 		color: var(--text-muted);
-		padding: var(--s-5) 0;
+		padding: var(--s-5) var(--chip-pad);
 	}
 
-	/* ---------- Sign in ---------- */
+	/* ---------- Sign in: composed 5:7 split swatch chip ---------- */
 
-	.admin .gate {
+	.admin .gate:not([hidden]) {
 		display: grid;
-		gap: var(--s-4);
-		padding: var(--s-6) 0;
+		align-items: start;
+		row-gap: var(--s-5);
 	}
 
-	.admin .gate > * {
-		max-width: 36rem;
+	.admin .gate__intro {
+		display: grid;
+		gap: var(--s-3);
 	}
 
 	.admin .gate__title {
 		font-size: var(--t-2);
+		letter-spacing: -0.03em;
 	}
 
 	.admin .gate__lede {
-		color: var(--text-muted);
+		max-width: 34ch;
+		font-size: var(--t-3);
+		line-height: 1.42;
+	}
+
+	.admin .gate__panel {
+		display: grid;
+		gap: var(--s-4);
+		align-content: start;
+		max-width: 38rem;
 	}
 
 	.admin .gate__form {
@@ -242,7 +275,8 @@ import { PRESETS } from "../lib/admin.ts";
 	}
 
 	.admin .gate__form label {
-		font-weight: 620;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
 	}
 
 	.admin .gate__row {
@@ -251,8 +285,9 @@ import { PRESETS } from "../lib/admin.ts";
 		gap: var(--s-3);
 	}
 
-	.admin .gate__row input {
+	.admin .gate .gate__row input {
 		flex: 1 1 16rem;
+		background: var(--surface-card);
 	}
 
 	/* ---------- Shared controls ---------- */
@@ -261,48 +296,102 @@ import { PRESETS } from "../lib/admin.ts";
 	.admin select {
 		min-height: 3rem;
 		padding: 0 var(--s-4);
-		border: 1px solid var(--line);
+		border: 1px solid var(--line-strong);
 		border-radius: var(--r-2);
 		background: var(--raised);
+		color: var(--text);
 		min-width: 0;
+		transition: border-color var(--dur-1) var(--ease-out);
 	}
 
-	.admin input:focus-visible,
-	.admin select:focus-visible,
-	.admin button:focus-visible,
-	.admin summary:focus-visible {
-		outline: 2px solid var(--focus);
-		outline-offset: 2px;
+	.admin input[aria-invalid="true"],
+	.admin select[aria-invalid="true"] {
+		border-color: var(--error);
+		box-shadow: inset 0 0 0 1px var(--error);
 	}
 
 	.admin .message:empty {
 		display: none;
 	}
 
-	.admin .message,
-	.admin .report[data-tone] {
+	.admin .message {
 		padding: var(--s-3) var(--s-4);
+		border: 1px solid color-mix(in oklab, var(--accent) 32%, transparent);
 		border-radius: var(--r-2);
 		background: color-mix(in oklab, var(--accent) 10%, transparent);
+		font-size: var(--t-small);
 	}
 
-	.admin .message[data-tone="error"],
-	.admin [data-tone="error"] {
-		background: color-mix(in oklab, var(--error) 12%, transparent);
+	.admin .message[data-tone="error"] {
+		border-color: color-mix(in oklab, var(--error) 45%, transparent);
+		background: color-mix(in oklab, var(--error) 10%, transparent);
 		color: var(--text);
 	}
 
-	.admin .link-button {
-		padding: 0;
-		border: 0;
-		background: none;
-		color: var(--accent);
-		font-weight: 620;
-		text-decoration: underline;
-		text-underline-offset: 0.2em;
-		cursor: pointer;
+	.admin .admin-error {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-3);
+		padding: var(--s-3) var(--s-4);
+		border: 1px solid color-mix(in oklab, var(--error) 45%, transparent);
+		border-radius: var(--r-2);
+		background: color-mix(in oklab, var(--error) 10%, transparent);
+		font-size: var(--t-small);
 	}
 
+	.admin .admin-retry {
+		min-height: 2.25rem;
+		padding: 0 var(--s-4);
+		border: 1px solid var(--line-strong);
+		border-radius: 999px;
+		background: var(--raised);
+		color: var(--text);
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
+		cursor: pointer;
+		transition:
+			border-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	.admin .admin-retry:disabled {
+		opacity: 0.6;
+		cursor: progress;
+	}
+
+	.admin .link-button {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2rem;
+		padding: 0 var(--s-1);
+		margin-inline: calc(var(--s-1) * -1);
+		border: 0;
+		border-radius: var(--r-1);
+		background: none;
+		color: var(--accent);
+		font-weight: var(--w-strong);
+		text-decoration: underline;
+		text-decoration-thickness: min(0.08em, 1.5px);
+		text-underline-offset: 0.2em;
+		cursor: pointer;
+		transition:
+			color var(--dur-1) var(--ease-out),
+			opacity var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	.admin .link-button:disabled {
+		opacity: 0.6;
+		cursor: progress;
+	}
+
+	.admin .link-button--muted {
+		color: var(--text-muted);
+	}
+
+	.admin .link-button--muted:focus-visible,
 	.admin .link-button--danger {
 		color: var(--error);
 	}
@@ -311,9 +400,25 @@ import { PRESETS } from "../lib/admin.ts";
 		color: var(--text-muted);
 	}
 
+	/* Minus glyph drawn via SVG mask (U+2212 is not in the Bricolage subset, matching docs.css). */
+	.admin .admin-minus {
+		display: inline-block;
+		width: 0.6875em;
+		height: 1em;
+		line-height: 1;
+		overflow: hidden;
+		vertical-align: -0.2em;
+		white-space: nowrap;
+		-webkit-text-fill-color: transparent;
+		background: currentColor;
+		--admin-minus-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 8.3h7'/%3E%3C/svg%3E");
+		-webkit-mask: var(--admin-minus-mask) center / 100% 100% no-repeat;
+		mask: var(--admin-minus-mask) center / 100% 100% no-repeat;
+	}
+
 	/* ---------- Tabs and panels ---------- */
 
-	.admin .dashboard {
+	.admin .dashboard:not([hidden]) {
 		display: grid;
 		gap: var(--s-5);
 		padding-top: var(--s-4);
@@ -325,8 +430,9 @@ import { PRESETS } from "../lib/admin.ts";
 		flex-wrap: wrap;
 		width: fit-content;
 		padding: var(--s-1);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
-		background: color-mix(in oklab, var(--text) 8%, transparent);
+		background: var(--admin-card-bg);
 	}
 
 	.admin .tabs button,
@@ -336,8 +442,13 @@ import { PRESETS } from "../lib/admin.ts";
 		border: 0;
 		border-radius: 999px;
 		background: transparent;
-		font-weight: 620;
+		font-size: var(--t-small);
+		font-weight: var(--w-strong);
 		cursor: pointer;
+		transition:
+			background-color var(--dur-1) var(--ease-out),
+			color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
 	}
 
 	.admin .tabs button[aria-selected="true"],
@@ -346,12 +457,20 @@ import { PRESETS } from "../lib/admin.ts";
 		color: var(--page);
 	}
 
-	.admin .tab-panel {
+	.admin .tab-panel:not([hidden]) {
 		display: grid;
 		gap: var(--s-4);
 	}
 
-	.admin .tab-panel[aria-busy="true"] .report {
+	.admin .tab-panel .report,
+	.admin .tab-panel .table-scroll,
+	.admin .tab-panel .coupon-list {
+		transition: opacity var(--dur-1) var(--ease-out);
+	}
+
+	.admin .tab-panel[aria-busy="true"] .report,
+	.admin .tab-panel[aria-busy="true"] .table-scroll,
+	.admin .tab-panel[aria-busy="true"] .coupon-list {
 		opacity: 0.6;
 	}
 
@@ -365,6 +484,7 @@ import { PRESETS } from "../lib/admin.ts";
 
 	.admin .tab-panel__title {
 		font-size: var(--t-2);
+		letter-spacing: -0.03em;
 	}
 
 	.admin .tab-panel__lede {
@@ -378,16 +498,22 @@ import { PRESETS } from "../lib/admin.ts";
 		align-content: start;
 		gap: var(--s-4);
 		padding: var(--s-5);
+		border: 1px solid var(--admin-card-edge);
 		border-radius: var(--r-2);
-		background: var(--surface);
+		background: var(--admin-card-bg);
 		min-width: 0;
 	}
 
 	.admin .panel-title,
 	.admin .report .panel-title {
-		font-size: var(--t-small);
-		font-weight: 700;
-		letter-spacing: 0.01em;
+		font-size: var(--t-3);
+		font-weight: var(--w-heading);
+		letter-spacing: -0.015em;
+		line-height: 1.2;
+	}
+
+	.admin .panel-title[tabindex="-1"]:focus:not(:focus-visible) {
+		outline: none;
 	}
 
 	.admin .report {
@@ -399,7 +525,7 @@ import { PRESETS } from "../lib/admin.ts";
 
 	.admin .report .tiles {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		gap: var(--s-3);
 	}
 
@@ -407,73 +533,128 @@ import { PRESETS } from "../lib/admin.ts";
 		display: grid;
 		gap: var(--s-1);
 		padding: var(--s-4) var(--s-5);
+		border: 1px solid var(--admin-card-edge);
 		border-radius: var(--r-2);
-		background: var(--surface);
+		background: var(--admin-card-bg);
+		min-width: 0;
 	}
 
 	.admin .report .tile__label {
 		font-size: var(--t-small);
+		font-weight: var(--w-label);
 		color: var(--text-muted);
 	}
 
 	.admin .report .tile__value {
 		font-size: var(--t-2);
-		font-weight: 750;
+		font-weight: var(--w-heading);
 		letter-spacing: -0.03em;
 		line-height: 1.1;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.admin .report .tile__change {
 		font-size: var(--t-micro);
 		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.admin .report .chart {
 		display: grid;
 		gap: var(--s-3);
 		padding: var(--s-5);
+		border: 1px solid var(--admin-card-edge);
 		border-radius: var(--r-2);
-		background: var(--surface);
+		background: var(--admin-card-bg);
+	}
+
+	/*
+	 * HTML Y/X axes around the SVG bar plot keep axis ticks a crisp 13px on
+	 * every screen instead of scaling down to 5px smudges on phones.
+	 */
+	.admin .report .chart__frame {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-rows: clamp(10.5rem, 22vw, 13.5rem) auto;
+		gap: var(--s-2) var(--s-3);
+		align-items: stretch;
+	}
+
+	.admin .report .chart__y {
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		text-align: right;
+		color: var(--text-muted);
+		line-height: 1;
+	}
+
+	.admin .report .chart__x {
+		grid-column: 2;
+		position: relative;
+		display: flex;
+		justify-content: space-between;
+		gap: var(--s-2);
+		color: var(--text-muted);
+		line-height: 1;
+	}
+
+	.admin .report .chart__x-mid {
+		position: absolute;
+		top: 0;
+		translate: -50% 0;
+		white-space: nowrap;
 	}
 
 	.admin .report .chart__plot {
 		position: relative;
+		min-width: 0;
 	}
 
 	.admin .report .chart__plot svg {
 		width: 100%;
-		height: auto;
+		height: 100%;
 		overflow: visible;
 	}
 
 	.admin .report .chart__axis line {
-		stroke: var(--line);
+		stroke: var(--admin-card-edge);
 		stroke-width: 1;
 		vector-effect: non-scaling-stroke;
 	}
 
-	.admin .report .chart__axis text,
-	.admin .report .chart__days text {
-		fill: var(--text-muted);
-		font-family: var(--font-mono);
-		font-size: 11px;
-	}
-
 	.admin .report .chart__column {
 		fill: var(--accent);
+		transition:
+			opacity var(--dur-1) var(--ease-out),
+			fill var(--dur-1) var(--ease-out);
 	}
 
-	.admin .report .chart__hit {
-		fill: transparent;
+	.admin .report .chart__column[data-active] {
+		fill: light-dark(var(--chip-5), #a9a0ff);
 	}
 
-	.admin .report .chart__hit:hover {
-		fill: color-mix(in oklab, var(--accent) 8%, transparent);
+	.admin .report .chart__plot:has(.chart__column[data-active]) .chart__column:not([data-active]) {
+		opacity: 0.68;
 	}
 
-	.admin .report .chart__tooltip {
+	.admin .report .chart__overlay {
 		position: absolute;
-		top: 0;
+		inset: 0;
+		border-radius: var(--r-1);
+		cursor: crosshair;
+		touch-action: pan-y;
+	}
+
+	.admin .report .chart__overlay:focus-visible {
+		outline: 3px solid var(--focus);
+		outline-offset: 2px;
+	}
+
+	.admin .report .chart__tooltip:not([hidden]) {
+		position: absolute;
+		top: var(--s-1);
+		z-index: 2;
 		translate: -50% 0;
 		display: grid;
 		gap: 2px;
@@ -482,14 +663,57 @@ import { PRESETS } from "../lib/admin.ts";
 		background: var(--text);
 		color: var(--page);
 		font-size: var(--t-micro);
+		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		pointer-events: none;
+		box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.45);
+	}
+
+	.admin .report .chart__table summary,
+	.admin .limits summary {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+		min-height: 2rem;
+		cursor: pointer;
+		font-size: var(--t-small);
+		list-style: none;
+	}
+
+	.admin .report .chart__table summary::-webkit-details-marker,
+	.admin .limits summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.admin .report .chart__table summary::after,
+	.admin .limits summary::after {
+		content: "";
+		width: 0.4rem;
+		height: 0.4rem;
+		border-right: 1.5px solid currentColor;
+		border-bottom: 1.5px solid currentColor;
+		rotate: 45deg;
+		translate: 0 -0.1rem;
+		transition: rotate var(--dur-1) var(--ease-out);
+	}
+
+	.admin .report .chart__table[open] summary::after,
+	.admin .limits[open] summary::after {
+		rotate: 225deg;
+		translate: 0 0.08rem;
 	}
 
 	.admin .report .chart__table summary {
-		cursor: pointer;
-		font-size: var(--t-small);
+		font-weight: var(--w-label);
 		color: var(--text-muted);
+	}
+
+	.admin .report .chart__table table {
+		margin-top: var(--s-2);
+	}
+
+	.admin .report .chart__table tbody th {
+		font-variant-numeric: tabular-nums;
 	}
 
 	.admin .report .lists {
@@ -516,12 +740,24 @@ import { PRESETS } from "../lib/admin.ts";
 		padding: var(--s-2) var(--s-2);
 		text-align: left;
 		vertical-align: top;
-		border-bottom: 1px solid var(--line);
+		border-bottom: 1px solid var(--admin-card-edge);
+	}
+
+	.admin :is(th, td):first-child {
+		padding-inline-start: 0;
+	}
+
+	.admin :is(th, td):last-child {
+		padding-inline-end: 0;
+	}
+
+	.admin tbody tr:last-child :is(th, td) {
+		border-bottom: 0;
 	}
 
 	.admin thead th {
 		color: var(--text-muted);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		font-size: var(--t-micro);
 	}
 
@@ -530,42 +766,56 @@ import { PRESETS } from "../lib/admin.ts";
 	}
 
 	.admin tbody th {
-		font-weight: 500;
+		font-weight: var(--w-label);
 	}
 
 	.admin .report .top td {
 		text-align: right;
-		width: 5rem;
+		width: 1%;
+		white-space: nowrap;
+		padding-inline-start: var(--s-4);
 	}
 
 	.admin .report .top thead th:not(:first-child) {
 		text-align: right;
+		padding-inline-start: var(--s-4);
 	}
 
-	/* Each row's share of the leader, as a thin bar under its name. */
-	.admin .report .top__key {
+	.admin .report .top__name {
 		display: block;
-		padding-bottom: var(--s-1);
 		overflow-wrap: anywhere;
-		background: linear-gradient(var(--accent), var(--accent)) no-repeat left bottom / var(--share, 0%) 3px;
 	}
 
-	.admin .report .top tbody tr {
-		--share: 0%;
+	/* Each row's share of the leader on a calm pill track (matches /pricing). */
+	.admin .report .top__track {
+		display: block;
+		height: 0.25rem;
+		margin-top: var(--s-1);
+		border-radius: 999px;
+		background: color-mix(in oklab, var(--text) 10%, transparent);
+		overflow: hidden;
+	}
+
+	.admin .report .top__fill {
+		display: block;
+		height: 100%;
+		border-radius: inherit;
+		background: var(--accent);
+		transform: scaleX(var(--share, 0));
+		transform-origin: left center;
 	}
 
 	/* ---------- Coupons ---------- */
 
 	.admin .coupons-layout {
 		display: grid;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-		gap: var(--s-3);
+		gap: var(--s-5);
 		align-items: start;
 	}
 
-	@media (max-width: 64rem) {
+	@media (min-width: 56.0625rem) {
 		.admin .coupons-layout {
-			grid-template-columns: minmax(0, 1fr);
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
 		}
 	}
 
@@ -577,20 +827,20 @@ import { PRESETS } from "../lib/admin.ts";
 
 	.admin .preset {
 		min-height: 2.25rem;
-		padding: 0 var(--s-4);
-		border: 1px solid var(--line);
+		padding: 0 var(--s-3);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
 		background: var(--raised);
 		font-size: var(--t-small);
-		font-weight: 600;
+		font-weight: var(--w-strong);
 		cursor: pointer;
+		transition:
+			border-color var(--dur-1) var(--ease-out),
+			background-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
 	}
 
-	.admin .preset:hover {
-		border-color: var(--accent);
-	}
-
-	.admin .field {
+	.admin .field:not([hidden]) {
 		display: grid;
 		gap: var(--s-2);
 		min-width: 0;
@@ -602,17 +852,26 @@ import { PRESETS } from "../lib/admin.ts";
 	.admin .field > span,
 	.admin .field legend {
 		font-size: var(--t-small);
-		font-weight: 620;
+		font-weight: var(--w-strong);
 	}
 
 	.admin .field legend {
 		margin-bottom: var(--s-2);
 	}
 
-	.admin .field__row {
+	.admin .field__row:not([hidden]) {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--s-3);
+	}
+
+	.admin .field__row--discount {
+		align-items: end;
+	}
+
+	.admin .field--inline:not([hidden]) {
+		align-content: end;
 	}
 
 	.admin .field__row input {
@@ -635,11 +894,16 @@ import { PRESETS } from "../lib/admin.ts";
 		gap: var(--s-2);
 		min-height: 2.5rem;
 		padding: 0 var(--s-4);
-		border: 1px solid var(--line);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
 		background: var(--raised);
 		font-size: var(--t-small);
+		font-weight: var(--w-strong);
 		cursor: pointer;
+		transition:
+			border-color var(--dur-1) var(--ease-out),
+			background-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
 	}
 
 	.admin .segmented label:has(input:checked) {
@@ -647,8 +911,52 @@ import { PRESETS } from "../lib/admin.ts";
 		box-shadow: inset 0 0 0 1px var(--accent);
 	}
 
-	.admin .segmented input {
-		accent-color: var(--accent);
+	.admin .segmented label:has(input:focus-visible) {
+		outline: 3px solid var(--focus);
+		outline-offset: 2px;
+	}
+
+	@media (hover: none) {
+		.admin .segmented label:active {
+			transform: scale(0.97);
+		}
+	}
+
+	/* Drawn high-contrast radio matching `.check` in global.css. */
+	.admin .admin-radio {
+		appearance: none;
+		display: inline-grid;
+		place-items: center;
+		flex: none;
+		width: 1.125rem;
+		height: 1.125rem;
+		margin: 0;
+		border: 2px solid var(--text);
+		border-radius: 50%;
+		background: var(--raised);
+		cursor: pointer;
+	}
+
+	.admin .admin-radio:focus-visible {
+		outline: none;
+	}
+
+	.admin .admin-radio::after {
+		content: "";
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 50%;
+		background: var(--accent);
+		transform: scale(0);
+		transition: transform var(--dur-1) var(--ease-out);
+	}
+
+	.admin .admin-radio:checked {
+		border-color: var(--accent);
+	}
+
+	.admin .admin-radio:checked::after {
+		transform: scale(1);
 	}
 
 	.admin .limits {
@@ -656,14 +964,8 @@ import { PRESETS } from "../lib/admin.ts";
 		gap: var(--s-3);
 	}
 
-	.admin .limits[open] {
-		gap: var(--s-3);
-	}
-
 	.admin .limits summary {
-		cursor: pointer;
-		font-size: var(--t-small);
-		font-weight: 620;
+		font-weight: var(--w-strong);
 	}
 
 	.admin .limits[open] > .field {
@@ -674,14 +976,9 @@ import { PRESETS } from "../lib/admin.ts";
 		justify-self: start;
 	}
 
-	.admin .coupon-form .btn:disabled {
-		opacity: 0.6;
-		cursor: progress;
-	}
-
 	.admin .coupon-list {
 		display: grid;
-		gap: var(--s-2);
+		gap: var(--s-3);
 		padding: 0;
 		list-style: none;
 	}
@@ -692,31 +989,117 @@ import { PRESETS } from "../lib/admin.ts";
 		justify-content: space-between;
 		gap: var(--s-3);
 		padding: var(--s-4);
+		border: 1px solid var(--admin-card-edge);
 		border-radius: var(--r-2);
-		background: var(--raised);
-		border-left: 4px solid var(--line);
+		background: var(--admin-raised-bg);
 	}
 
-	.admin .coupon-list .coupon[data-visibility="private"] {
-		border-left-color: var(--accent);
+	.admin .coupon-list .coupon[data-valid="false"] {
+		border-style: dashed;
+		background: light-dark(
+			color-mix(in oklab, var(--raised) 55%, var(--surface)),
+			color-mix(in oklab, var(--admin-raised-bg) 45%, var(--admin-card-bg))
+		);
+	}
+
+	.admin .coupon-list .coupon[data-valid="false"] .coupon__name {
+		color: var(--text-muted);
 	}
 
 	.admin .coupon-list .coupon__main {
 		display: grid;
-		gap: 2px;
+		gap: var(--s-1);
 		min-width: 0;
+		flex: 1 1 14rem;
+	}
+
+	.admin .coupon-list .coupon__head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-2);
 	}
 
 	.admin .coupon-list .coupon__name {
-		font-weight: 700;
+		font-weight: var(--w-strong);
 	}
 
-	.admin .coupon-list .coupon__audience,
-	.admin .coupon-list .coupon__redeemed,
-	.admin .coupon-list .coupon__expired {
+	.admin .coupon-list .coupon__discount {
+		font-size: var(--t-small);
+	}
+
+	.admin .coupon-list .coupon__tag {
+		color: var(--text-muted);
+	}
+
+	.admin .coupon-list .coupon[data-visibility="private"] .coupon__tag {
+		color: var(--accent);
+	}
+
+	.admin .coupon-list .coupon__audience-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-2);
+	}
+
+	.admin .coupon-list .coupon__code-group {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s-2);
+	}
+
+	.admin .coupon-list .coupon__audience {
 		color: var(--text-muted);
 		font-size: var(--t-small);
 		overflow-wrap: anywhere;
+	}
+
+	.admin .coupon-list .coupon__redeemed,
+	.admin .coupon-list .coupon__expired {
+		color: var(--text-muted);
+		overflow-wrap: anywhere;
+	}
+
+	.admin .coupon-list .coupon__code {
+		padding: 0.08em 0.35em;
+		border-radius: var(--r-1);
+		background: color-mix(in oklab, var(--text) 7%, transparent);
+		color: var(--text);
+		font-size: var(--t-micro);
+		font-weight: var(--w-strong);
+		letter-spacing: 0;
+	}
+
+	.admin .coupon-list .coupon__copy {
+		display: inline-grid;
+		place-items: center;
+		min-height: 2rem;
+		padding: 0 var(--s-3);
+		border: 1px solid var(--line-strong);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--text);
+		font-size: var(--t-micro);
+		font-weight: var(--w-strong);
+		cursor: pointer;
+		transition:
+			border-color var(--dur-1) var(--ease-out),
+			color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	.admin .copy-words {
+		display: grid;
+		justify-items: center;
+	}
+
+	.admin .copy-words > span {
+		grid-area: 1 / 1;
+	}
+
+	.admin .copy-sizer {
+		visibility: hidden;
 	}
 
 	.admin .coupon-list .coupon__side {
@@ -725,6 +1108,22 @@ import { PRESETS } from "../lib/admin.ts";
 		align-content: start;
 		gap: var(--s-1);
 		font-size: var(--t-small);
+	}
+
+	.admin .coupon-list .coupon__expired {
+		color: var(--error);
+	}
+
+	.admin .coupon-list .coupon__confirm:not([hidden]) {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--s-1) var(--s-3);
+	}
+
+	.admin .coupon-list .coupon__prompt {
+		color: var(--text-muted);
 	}
 
 	/* ---------- Projects ---------- */
@@ -738,25 +1137,304 @@ import { PRESETS } from "../lib/admin.ts";
 	}
 
 	.admin .table-scroll .projects__name,
-	.admin .table-scroll .projects__standing {
+	.admin .table-scroll .projects__id {
 		display: block;
 	}
 
 	.admin .table-scroll .projects__name {
-		font-weight: 650;
+		font-weight: var(--w-strong);
 	}
 
-	.admin .table-scroll .projects__id,
-	.admin .table-scroll .projects__standing {
+	.admin .table-scroll .projects__id {
 		color: var(--text-muted);
+		font-weight: var(--w-text);
+	}
+
+	/* Block-level flex so standing sits cleanly under the usage figure, matching the two-line name/ID cell. */
+	.admin .table-scroll .projects__standing {
+		display: flex;
+		align-items: center;
+		gap: 0.45em;
+		margin-top: 2px;
+		color: var(--text-muted);
+	}
+
+	.admin .table-scroll .projects__standing::before {
+		content: "";
+		flex: none;
+		width: 0.45em;
+		height: 0.45em;
+		border-radius: 50%;
+		background: currentColor;
+	}
+
+	.admin .table-scroll .projects__standing[data-standing="ok"]::before {
+		background: var(--accent);
+	}
+
+	.admin .table-scroll .projects__standing[data-standing="approaching"] {
+		color: var(--text);
+		font-weight: var(--w-strong);
+	}
+
+	.admin .table-scroll .projects__standing[data-standing="approaching"]::before {
+		background: transparent;
+		box-shadow: inset 0 0 0 1.5px currentColor;
 	}
 
 	.admin .table-scroll .projects__standing[data-standing="over"],
 	.admin .table-scroll .projects__standing[data-standing="capped"] {
 		color: var(--error);
+		font-weight: var(--w-strong);
 	}
 
 	.admin .table-scroll .projects__plan {
 		text-transform: capitalize;
+	}
+
+	.admin .table-scroll .projects__sub[data-alert="true"] {
+		color: var(--error);
+		font-weight: var(--w-strong);
+	}
+
+	@media (min-width: 48.0625rem) {
+		.admin .table-scroll .projects__action .link-button {
+			margin-block: -0.35rem;
+		}
+	}
+
+	/* ---------- Hover (fine pointers only) ---------- */
+
+	@media (hover: hover) and (pointer: fine) {
+		.admin .tabs button:not([aria-selected="true"]):hover,
+		.admin .range button:not([aria-pressed="true"]):hover {
+			background: color-mix(in oklab, var(--text) 7%, transparent);
+		}
+
+		.admin .preset:hover,
+		.admin .segmented label:hover,
+		.admin .admin-retry:hover,
+		.admin .coupon__copy:hover {
+			border-color: var(--accent);
+		}
+
+		.admin .coupon__copy:hover {
+			color: var(--accent);
+		}
+
+		.admin .link-button--muted:hover {
+			color: var(--error);
+		}
+	}
+
+	/* ---------- Responsive ---------- */
+
+	/* Tablet KPI band: balanced 3 + 2 rows instead of a 4 + 1 orphan at 768px. */
+	@media (max-width: 58rem) {
+		.admin .report .tiles {
+			grid-template-columns: repeat(6, minmax(0, 1fr));
+		}
+
+		.admin .report .tile:nth-child(-n + 3) {
+			grid-column: span 2;
+		}
+
+		.admin .report .tile:nth-child(n + 4) {
+			grid-column: span 3;
+		}
+	}
+
+	/* Stack Projects into readable key-value cards on phones so nothing clips mid-word. */
+	@media (max-width: 48rem) {
+		.admin .table-scroll {
+			overflow-x: visible;
+			padding: 0;
+			border: 0;
+			background: transparent;
+		}
+
+		.admin .table-scroll .projects {
+			min-width: 0;
+		}
+
+		.admin .table-scroll .projects thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+		}
+
+		.admin .table-scroll .projects tbody {
+			display: grid;
+			gap: var(--s-3);
+		}
+
+		.admin .table-scroll .projects tr {
+			display: grid;
+			gap: var(--s-2);
+			padding: var(--s-4);
+			border: 1px solid var(--admin-card-edge);
+			border-radius: var(--r-2);
+			background: var(--admin-raised-bg);
+		}
+
+		.admin .table-scroll .projects th,
+		.admin .table-scroll .projects td {
+			padding: 0;
+			border-bottom: 0;
+		}
+
+		.admin .table-scroll .projects tbody tr > th {
+			padding-bottom: var(--s-2);
+			border-bottom: 1px solid var(--admin-card-edge);
+		}
+
+		.admin .table-scroll .projects td {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: var(--s-1) var(--s-3);
+		}
+
+		.admin .table-scroll .projects td::before {
+			content: attr(data-label);
+			content: attr(data-label) / "";
+			color: var(--text-muted);
+			font-size: var(--t-micro);
+			font-weight: var(--w-label);
+		}
+
+		.admin .table-scroll .projects td.projects__action {
+			padding-top: var(--s-2);
+			border-top: 1px solid var(--admin-card-edge);
+			justify-content: flex-start;
+		}
+
+		.admin .table-scroll .projects td.projects__action::before {
+			display: none;
+		}
+
+		.admin .table-scroll .projects__standing {
+			flex-basis: 100%;
+			justify-content: flex-end;
+		}
+	}
+
+	@media (max-width: 36rem) {
+		.admin .report .tiles {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.admin .report .tile:nth-child(-n + 3),
+		.admin .report .tile:nth-child(n + 4) {
+			grid-column: span 1;
+		}
+
+		.admin .report .tile:last-child:nth-child(odd) {
+			grid-column: 1 / -1;
+		}
+
+		.admin .report .panel,
+		.admin .report .tile {
+			padding: var(--s-4);
+		}
+
+		.admin .report .top td,
+		.admin .report .top thead th:not(:first-child) {
+			padding-inline-start: var(--s-3);
+		}
+	}
+
+	/* ---------- Coarse pointers (44 px touch targets) ---------- */
+
+	@media (pointer: coarse) {
+		.admin .tabs button,
+		.admin .range button,
+		.admin .preset,
+		.admin .segmented label,
+		.admin .link-button,
+		.admin .coupon__copy,
+		.admin .admin-retry,
+		.admin .limits summary,
+		.admin .report .chart__table summary {
+			min-height: 2.75rem;
+		}
+
+		.admin .coupon__copy {
+			padding-inline: var(--s-3);
+		}
+	}
+
+	/* ---------- Forced colours (Windows High Contrast) ---------- */
+
+	@media (forced-colors: active) {
+		.admin .panel,
+		.admin .tile,
+		.admin .chart,
+		.admin .coupon,
+		.admin .message,
+		.admin .admin-error,
+		.admin .tabs,
+		.admin .range,
+		.admin .chart__tooltip {
+			border: 1px solid CanvasText;
+		}
+
+		.admin input[aria-invalid="true"],
+		.admin select[aria-invalid="true"] {
+			border: 2px dashed CanvasText;
+			box-shadow: none;
+		}
+
+		.admin .admin-radio {
+			appearance: auto;
+		}
+
+		.admin .segmented label:has(input:checked) {
+			border: 3px solid Highlight;
+		}
+
+		.admin .report .chart__axis line {
+			stroke: GrayText;
+		}
+
+		.admin .report .chart__column {
+			fill: CanvasText;
+		}
+
+		.admin .report .chart__column[data-active] {
+			fill: Highlight;
+		}
+
+		.admin .report .chart__plot:has(.chart__column[data-active]) .chart__column:not([data-active]) {
+			opacity: 1;
+		}
+
+		.admin .report .top__track {
+			border: 1px solid CanvasText;
+		}
+
+		.admin .report .top__fill {
+			forced-color-adjust: none;
+			background: Highlight;
+		}
+
+		.admin .table-scroll .projects__standing::before {
+			forced-color-adjust: none;
+			background: CanvasText;
+		}
+
+		.admin .table-scroll .projects__standing[data-standing="approaching"]::before {
+			background: transparent;
+			border: 1.5px solid CanvasText;
+			box-shadow: none;
+		}
+
+		.admin .admin-minus {
+			forced-color-adjust: none;
+			background: CanvasText;
+		}
 	}
 </style>

@@ -115,7 +115,11 @@
 	--text-muted: light-dark(#4d4762, #b9b3d3);
 	--line: light-dark(#dedaf2, #2e2940);
 	/* A boundary that has to be seen (an unselected control's edge): at least 3:1 on the page and on chips 0 to 3. */
-	--line-strong: light-dark(#7a7396, #7d76a0);
+	--line-strong: light-dark(#676085, #7d76a0);
+	/* Elevated cards and dark code wells shared across interior routes. */
+	--surface-card: light-dark(var(--raised), #272238);
+	--line-card: light-dark(var(--line), #3a3450);
+	--surface-code-on-chip: light-dark(var(--raised), #13101d);
 	/* A demo sheet lifted off its chip: a hairline and one soft ink shadow, the same in every demo. */
 	--shadow-sheet:
 		0 0 0 1px var(--line),
@@ -127,8 +131,8 @@
 	--logo-paint: light-dark(var(--paint), var(--paint-on-dark));
 
 	/*
-	 * The deck. Light mode dries from Paper to Ink; dark mode lifts from Ink to
-	 * Paper-violet. Chip 4 is Paint itself in both themes.
+	 * The deck. Light mode dries from Paper to Ink; dark mode deepens through
+	 * indigo steps without flashing a pale slab. Chip 4 is Paint in both themes.
 	 */
 	--chip-0: light-dark(#f5f3ff, #17141f);
 	--chip-1: light-dark(#ebe8ff, #1c1831);
@@ -136,8 +140,8 @@
 	--chip-3: light-dark(#c4bbff, #2c2260);
 	--chip-4: #3b2cf5;
 	--chip-5: light-dark(#2a1fb8, #a49cff);
-	--chip-6: light-dark(#1f1950, #cfc8ff);
-	--chip-7: light-dark(#17141f, #ebe8ff);
+	--chip-6: light-dark(#1f1950, #292059);
+	--chip-7: light-dark(#17141f, #5648e6);
 	--chip-ink: light-dark(var(--ink), var(--paper));
 
 	/* Type */

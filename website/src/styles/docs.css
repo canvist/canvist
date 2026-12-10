@@ -107,7 +107,7 @@ html:has(.docs) {
 	gap: var(--s-2);
 	min-height: 2.5rem;
 	padding: 0 var(--s-3);
-	border: 1px solid var(--line);
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
 	background: var(--raised);
 	color: var(--text);
@@ -121,11 +121,13 @@ html:has(.docs) {
 		transform var(--dur-1) var(--ease-out);
 }
 
-.docs-menu:hover,
-.docs-search-open:hover,
-.docs-drawer__close:hover,
-.docs-search__close:hover {
-	border-color: color-mix(in oklab, var(--accent) 45%, var(--line));
+@media (hover: hover) and (pointer: fine) {
+	.docs-menu:hover,
+	.docs-search-open:hover,
+	.docs-drawer__close:hover,
+	.docs-search__close:hover {
+		border-color: color-mix(in oklab, var(--accent) 55%, var(--line-strong));
+	}
 }
 
 .docs-menu {
@@ -180,13 +182,18 @@ html:has(.docs) {
 }
 
 .docs-crumbs a {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2rem;
 	text-decoration: none;
 	font-weight: var(--w-label);
 	color: var(--text);
 }
 
-.docs-crumbs a:hover {
-	color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+	.docs-crumbs a:hover {
+		color: var(--accent);
+	}
 }
 
 .docs-search-open {
@@ -215,14 +222,14 @@ kbd {
 	place-items: center;
 	min-width: 1.6em;
 	padding: 0.05em 0.4em;
-	border: 1px solid var(--line);
+	border: 1px solid var(--line-strong);
 	border-bottom-width: 2px;
 	border-radius: 0.35em;
 	background: var(--page);
 	color: var(--text-muted);
 	font-family: var(--font-mono);
-	font-size: 0.75rem;
-	line-height: 1.5;
+	font-size: var(--t-micro);
+	line-height: 1.4;
 	letter-spacing: 0;
 }
 
@@ -255,8 +262,14 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-sidebar {
-	margin-left: calc(var(--s-3) * -1);
-	padding-right: var(--s-2);
+	margin-left: calc(var(--s-3) * -1 - 4px);
+	padding-inline: 4px var(--s-2);
+}
+
+/* Hold space for the 3px focus ring so overflow-y: auto never clips it. */
+.docs-toc {
+	padding-inline: 4px;
+	margin-inline: -4px;
 }
 
 .docs-main {
@@ -302,8 +315,10 @@ html:not(.docs-js) .docs-search-open {
 	display: none;
 }
 
-.docs-nav__fold > summary:hover {
-	background: var(--docs-hover);
+@media (hover: hover) and (pointer: fine) {
+	.docs-nav__fold > summary:hover {
+		background: var(--docs-hover);
+	}
 }
 
 .docs-nav__fold > summary::after {
@@ -331,7 +346,7 @@ html:not(.docs-js) .docs-search-open {
 	color: var(--text-muted);
 	font-family: var(--font-mono);
 	font-size: var(--t-micro);
-	font-weight: 400;
+	font-weight: var(--w-text);
 	font-variant-numeric: tabular-nums;
 	/* Mono is tracked at zero, whatever the label around it uses. */
 	letter-spacing: 0;
@@ -359,13 +374,17 @@ html:not(.docs-js) .docs-search-open {
 		opacity var(--dur-1) var(--ease-out);
 }
 
-.docs-nav a:hover {
-	background: var(--docs-hover);
-	color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+	.docs-nav a:hover {
+		background: var(--docs-hover);
+		color: var(--text);
+	}
 }
 
 .docs-nav a[aria-current="page"] {
+	border-radius: 0 var(--r-1) var(--r-1) 0;
 	background: var(--docs-tint);
+	box-shadow: inset 2px 0 0 var(--accent);
 	color: var(--accent);
 	font-weight: var(--w-strong);
 }
@@ -541,13 +560,29 @@ html:not(.docs-js) .docs-search-open {
 	content: "#";
 }
 
-:is(h2, h3, h4, .docs-h):hover > .docs-anchor,
 .docs-anchor:focus-visible {
 	opacity: 1;
 }
 
-.docs-anchor:hover {
-	color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+	:is(h2, h3, h4, .docs-h):hover > .docs-anchor {
+		opacity: 1;
+	}
+
+	.docs-anchor:hover {
+		color: var(--accent);
+	}
+}
+
+@media (pointer: coarse) {
+	.docs-anchor {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+		padding-inline: 0;
+	}
 }
 
 @media (hover: none) {
@@ -583,9 +618,11 @@ html:not(.docs-js) .docs-search-open {
 		opacity var(--dur-1) var(--ease-out);
 }
 
-.docs-article a:not(.docs-anchor):hover {
-	text-decoration-color: currentColor;
-	text-decoration-thickness: 2px;
+@media (hover: hover) and (pointer: fine) {
+	.docs-article a:not(.docs-anchor):hover {
+		text-decoration-color: currentColor;
+		text-decoration-thickness: 2px;
+	}
 }
 
 .docs-article :is(ul, ol) {
@@ -1032,19 +1069,36 @@ html:not(.docs-js) .docs-search-open {
 .docs-copy {
 	min-height: var(--docs-action);
 	padding: 0 var(--docs-pill-pad, var(--s-3));
-	/* On the dark code bar a plain hairline disappears; the strong line keeps the pill a pill. */
-	border: 1px solid light-dark(var(--line), var(--line-strong));
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
 	background: var(--raised);
 	color: var(--text-muted);
 	font-size: var(--t-micro);
 	font-weight: var(--w-label);
 	cursor: pointer;
-	transition: color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+	transition:
+		color var(--dur-1) var(--ease-out),
+		border-color var(--dur-1) var(--ease-out),
+		transform var(--dur-1) var(--ease-out);
 }
 
-.docs-copy:hover {
-	color: var(--accent);
+.docs-copy__word {
+	display: inline-grid;
+}
+
+.docs-copy__word > span {
+	grid-area: 1 / 1;
+}
+
+.docs-copy__word > [aria-hidden] {
+	visibility: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.docs-copy:hover {
+		color: var(--accent);
+		border-color: color-mix(in oklab, var(--accent) 55%, var(--line-strong));
+	}
 }
 
 /* ---------- Live samples: edit and run on the page ---------- */
@@ -1062,7 +1116,7 @@ html:not(.docs-js) .docs-search-open {
 	font-size: var(--t-micro);
 	font-weight: var(--w-strong);
 	cursor: pointer;
-	transition: transform var(--dur-1) var(--ease-wet);
+	transition: transform var(--dur-1) var(--ease-out);
 }
 
 .docs-run::before {
@@ -1114,7 +1168,7 @@ html:not(.docs-js) .docs-search-open {
 	margin: 0;
 	color: var(--text-muted);
 	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
 	letter-spacing: 0;
 }
 
@@ -1122,6 +1176,12 @@ html:not(.docs-js) .docs-search-open {
 	margin: 0;
 	color: var(--text-muted);
 	line-height: 1.9;
+}
+
+@media (hover: none) and (pointer: coarse) {
+	.docs-live__hint {
+		display: none;
+	}
 }
 
 .docs-live__status::before {
@@ -1135,6 +1195,17 @@ html:not(.docs-js) .docs-search-open {
 
 .docs-live[data-state="ok"] .docs-live__status::before {
 	background: var(--accent);
+}
+
+@media (forced-colors: active) {
+	.docs-live__status::before {
+		forced-color-adjust: none;
+		background: CanvasText;
+	}
+
+	.docs-live[data-state="ok"] .docs-live__status::before {
+		background: Highlight;
+	}
 }
 
 .docs-live[data-state="error"] .docs-live__status {
@@ -1160,17 +1231,33 @@ html:not(.docs-js) .docs-search-open {
 .docs-live__action {
 	min-height: 1.75rem;
 	padding: 0 var(--s-3);
-	border: 1px solid var(--line);
+	border: 1px solid var(--line-strong);
 	border-radius: 999px;
 	background: transparent;
 	color: var(--text-muted);
 	font: inherit;
 	font-weight: var(--w-label);
 	cursor: pointer;
+	transition:
+		color var(--dur-1) var(--ease-out),
+		border-color var(--dur-1) var(--ease-out),
+		transform var(--dur-1) var(--ease-out);
 }
 
-.docs-live__action:hover {
-	color: var(--accent);
+.docs-live__action:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.docs-live__action:focus-visible {
+	outline-offset: 1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.docs-live__action:hover:not(:disabled) {
+		color: var(--accent);
+		border-color: color-mix(in oklab, var(--accent) 55%, var(--line-strong));
+	}
 }
 
 .docs-live__output {
@@ -1288,9 +1375,11 @@ html:not(.docs-js) .docs-search-open {
 	border-radius: var(--r-1);
 }
 
-.docs-edit:hover {
-	color: var(--accent);
-	text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+	.docs-edit:hover {
+		color: var(--accent);
+		text-decoration: underline;
+	}
 }
 
 .docs-pager {
@@ -1303,7 +1392,7 @@ html:not(.docs-js) .docs-search-open {
 	display: grid;
 	gap: var(--s-1);
 	padding: var(--s-4) var(--s-5);
-	border: 1px solid var(--line);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--r-2);
 	text-decoration: none;
 	transition:
@@ -1312,9 +1401,11 @@ html:not(.docs-js) .docs-search-open {
 		transform var(--dur-1) var(--ease-out);
 }
 
-.docs-pager__link:hover {
-	border-color: var(--accent);
-	background: var(--docs-tint);
+@media (hover: hover) and (pointer: fine) {
+	.docs-pager__link:hover {
+		border-color: var(--accent);
+		background: var(--docs-tint);
+	}
 }
 
 .docs-pager__link--next {
@@ -1396,8 +1487,10 @@ html:not(.docs-js) .docs-search-open {
 	padding-left: var(--s-6);
 }
 
-.docs-toc__list a:hover {
-	color: var(--text);
+@media (hover: hover) and (pointer: fine) {
+	.docs-toc__list a:hover {
+		color: var(--text);
+	}
 }
 
 .docs-toc__list a[aria-current="true"] {
@@ -1425,9 +1518,11 @@ html:not(.docs-js) .docs-search-open {
 	text-decoration: none;
 }
 
-.docs-article .docs-toc-inline .docs-toc__list a:hover {
-	color: var(--text);
-	text-decoration: none;
+@media (hover: hover) and (pointer: fine) {
+	.docs-article .docs-toc-inline .docs-toc__list a:hover {
+		color: var(--text);
+		text-decoration: none;
+	}
 }
 
 .docs-article .docs-toc-inline .docs-toc__list a[aria-current="true"] {
@@ -1436,9 +1531,9 @@ html:not(.docs-js) .docs-search-open {
 
 .docs-toc-inline {
 	display: none;
-	margin-bottom: var(--s-6);
+	margin-block: var(--s-5);
 	padding: var(--s-3) var(--s-4);
-	border: 1px solid var(--line);
+	border: 1px solid var(--line-strong);
 	border-radius: var(--r-2);
 }
 
@@ -1485,7 +1580,7 @@ html:not(.docs-js) .docs-search-open {
 	height: 100dvh;
 	max-height: none;
 	margin: 0;
-	padding: 0 var(--s-4) var(--s-8);
+	padding: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	border: 0;
@@ -1497,6 +1592,12 @@ html:not(.docs-js) .docs-search-open {
 		translate var(--dur-2) var(--ease-out),
 		overlay var(--dur-2) allow-discrete,
 		display var(--dur-2) allow-discrete;
+}
+
+/* Full-height wrapper inside the dialog so tapping interior gutters never hits the backdrop close handler. */
+.docs-drawer__panel {
+	min-height: 100%;
+	padding: 0 var(--s-4) var(--s-8);
 }
 
 .docs-drawer[open] {
@@ -1548,7 +1649,7 @@ html:not(.docs-js) .docs-search-open {
 	border-radius: calc(var(--r-2) * 1.5);
 	background: var(--raised);
 	color: var(--text);
-	box-shadow: 0 24px 64px -24px color-mix(in oklab, var(--ink) 45%, transparent);
+	box-shadow: 0 24px 64px -24px light-dark(color-mix(in oklab, var(--ink) 45%, transparent), rgb(0 0 0 / 0.72));
 	overflow: hidden;
 }
 
@@ -1597,7 +1698,38 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-search__field:focus-within {
-	box-shadow: inset 0 -2px 0 var(--accent);
+	border-bottom-color: var(--accent);
+	box-shadow: inset 0 -1px 0 var(--accent);
+}
+
+.docs-search__clear {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+	transition:
+		color var(--dur-1) var(--ease-out),
+		background-color var(--dur-1) var(--ease-out),
+		transform var(--dur-1) var(--ease-out);
+}
+
+.docs-search__clear[hidden] {
+	display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.docs-search__clear:hover {
+		background: var(--docs-hover);
+		color: var(--text);
+	}
 }
 
 .docs-search__close {
@@ -1616,6 +1748,12 @@ html:not(.docs-js) .docs-search-open {
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	padding: var(--s-2);
+	--search-bg: var(--raised);
+	--search-shade: color-mix(in oklab, var(--text) 14%, transparent);
+	background:
+		linear-gradient(to top, var(--search-bg) 35%, transparent) bottom / 100% 2.25rem no-repeat local,
+		radial-gradient(farthest-side at 50% 100%, var(--search-shade), transparent) bottom / 100% 0.625rem no-repeat scroll,
+		var(--search-bg);
 }
 
 .docs-search__results:empty {
@@ -1633,7 +1771,7 @@ html:not(.docs-js) .docs-search-open {
 
 .docs-search__hit[aria-selected="true"] {
 	background: var(--docs-tint);
-	box-shadow: inset 2px 0 0 var(--accent);
+	box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .docs-search__hit-title {
@@ -1646,7 +1784,7 @@ html:not(.docs-js) .docs-search-open {
 }
 
 .docs-search__hit[aria-selected="true"] .docs-search__hit-title {
-	color: var(--accent);
+	color: light-dark(var(--paint), var(--chip-5));
 }
 
 .docs-search__hit-section {
@@ -1687,6 +1825,11 @@ html:not(.docs-js) .docs-search-open {
  * it takes HighlightText; the drawn "›" needs a system colour to show at all.
  */
 @media (forced-colors: active) {
+	.docs-search__field:focus-within {
+		outline: 3px solid Highlight;
+		outline-offset: -3px;
+	}
+
 	.docs-search__hit-section::before {
 		forced-color-adjust: none;
 		background: CanvasText;
@@ -1750,8 +1893,10 @@ html:not(.docs-js) .docs-search-open {
 	transition: background-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
 }
 
-.docs-search__more:hover {
-	background: var(--docs-hover);
+@media (hover: hover) and (pointer: fine) {
+	.docs-search__more:hover {
+		background: var(--docs-hover);
+	}
 }
 
 .docs-search__more[hidden] {
@@ -1786,7 +1931,7 @@ html:not(.docs-js) .docs-search-open {
  * column, the first on its left edge, so they read as one group on the
  * page's own lines.
  */
-@media (min-width: 68.8rem) {
+@media (min-width: 68.8125rem) {
 	main:has(> .docs) + .site-footer .site-footer__inner {
 		grid-template-columns: var(--docs-side) minmax(0, 1fr) var(--docs-rail);
 		column-gap: clamp(1.5rem, 3.5vw, 4rem);
@@ -1942,12 +2087,17 @@ html:not(.docs-js) .docs-search-open {
 	.docs-menu,
 	.docs-search-open,
 	.docs-drawer__close,
-	.docs-search__close {
+	.docs-search__close,
+	.docs-crumbs a,
+	.docs-edit,
+	.docs-live__action {
 		min-height: 2.75rem;
 	}
 
-	.docs-drawer__close {
+	.docs-drawer__close,
+	.docs-search__clear {
 		width: 2.75rem;
+		height: 2.75rem;
 	}
 
 	/* No Esc key on a touch screen: the close button says what it does. */

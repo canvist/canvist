@@ -1,7 +1,8 @@
 ---
-import { plans, SMALL_TEAM_MAX_PEOPLE } from "../data/plans.ts";
+import { estimate, plans, SMALL_TEAM_MAX_PEOPLE } from "../data/plans.ts";
 import Base from "../layouts/Base.astro";
-import { GITHUB_URL } from "../lib/brand.ts";
+import { GITHUB_MARK_PATH, GITHUB_URL } from "../lib/brand.ts";
+import { madsToSlider } from "../scripts/pricing.ts";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const count = new Intl.NumberFormat("en-US");
@@ -26,8 +27,26 @@ const nextStep = {
 } as const;
 
 /** The GitHub mark (as in the site header): the button says where it goes. */
-const githubMark =
-	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
+const githubMark = GITHUB_MARK_PATH;
+
+/** SSR the exact starting calculator state so nothing flashes on hydration. */
+const INITIAL_MADS = 25_000;
+const initialSlider = madsToSlider(INITIAL_MADS);
+const initialEstimate = estimate(INITIAL_MADS, "monthly", { openSource: false, smallTeam: false });
+const initialBest = initialEstimate.best;
+const initialBestId = initialEstimate.contract || !initialBest ? "enterprise" : initialBest.plan.id;
+const initialMaxBar = Math.max(
+	1,
+	...plans
+		.map((plan) => initialEstimate.quotes[plan.id]?.total)
+		.filter((value): value is number => value !== undefined),
+);
+const initialDetail = initialBest
+	? initialBest.overage > 0
+		? `per month, billed monthly · includes ${usd.format(initialBest.overage)} of overage`
+		: "per month, billed monthly"
+	: "per month";
+const initialCta = nextStep[initialBestId];
 
 /** Keeps hyphenated compounds ("OSI-licensed") whole: a break at the hyphen reads as two words. */
 const nowrapCompounds = (text: string) => text.replace(/(\S+-\S+)/g, '<span class="nowrap">$1</span>');
@@ -96,8 +115,10 @@ const faqs = [
 			<ol class="plans">
 				{
 					plans.map((plan) => (
-						<li class="plan" data-plan={plan.id}>
-							<h3 class="plan__name">{plan.name}</h3>
+						<li class="plan" data-plan={plan.id} data-highlighted={plan.id === initialBestId ? "" : undefined}>
+							<h3 class="plan__name">
+								<span data-plan-name>{plan.name}</span><span class="visually-hidden" data-plan-picked>{plan.id === initialBestId ? " (recommended for your usage)" : ""}</span>
+							</h3>
 							<p class="plan__pitch">{plan.pitch}</p>
 							<p class="plan__price">
 								{plan.id === "enterprise" ? (
@@ -162,38 +183,61 @@ const faqs = [
 			<div class="calc__panel">
 				<label class="calc__label" for="mads">Monthly active documents</label>
 				<div class="calc__inputs">
-					<input id="mads-range" class="calc__range" type="range" min="0" max="1000" step="1" value="500" aria-label="Monthly active documents" aria-valuetext="25,000 documents" data-mads-range />
-					<input id="mads" class="calc__number" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="25,000" data-mads-number />
+					<input
+						id="mads-range"
+						class="calc__range"
+						type="range"
+						min="0"
+						max="1000"
+						step="1"
+						value={initialSlider}
+						style={`--range-fill: ${(initialSlider / 1000) * 100}%`}
+						aria-label="Monthly active documents"
+						aria-valuetext={`${count.format(INITIAL_MADS)} documents`}
+						data-mads-range
+					/>
+					<input id="mads" class="calc__number" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value={count.format(INITIAL_MADS)} data-mads-number />
 				</div>
 				<div class="calc__options">
 					<label><input class="check" type="checkbox" data-opt-osi /> <span><span class="nowrap">OSI-licensed</span> <span class="nowrap">open-source</span> project</span></label>
 					<label><input class="check" type="checkbox" data-opt-small /> Fewer than {SMALL_TEAM_MAX_PEOPLE} people</label>
 				</div>
 				<output class="calc__result" for="mads mads-range" aria-live="off" data-calc-result>
-					<span class="calc__plan" data-calc-plan>Scale</span>
-					<span class="calc__total" data-calc-total>$349</span>
-					<span class="calc__detail" data-calc-detail>per month</span>
+					<span class="calc__plan" data-calc-plan>{initialBest ? initialBest.plan.name : "Enterprise"}</span>
+					<span class="calc__total" data-calc-total>{initialBest ? usd.format(initialBest.total) : "Let’s talk"}</span>
+					<span class="calc__detail" data-calc-detail>{initialDetail}</span>
 				</output>
 				<p class="visually-hidden" aria-live="polite" data-calc-announce></p>
 			</div>
 			<div class="calc__compare">
 				<ol class="calc__bars" aria-label="Every plan at this usage" data-calc-bars>
 					{
-						plans.map((plan) => (
-							<li data-calc-bar={plan.id}>
-								<span class="calc__bar-name">{plan.name}</span>
-								<span class="calc__bar-track"><span class="calc__bar-fill" /></span>
-								<span class="calc__bar-value code-label">–</span>
-							</li>
-						))
+						plans.map((plan) => {
+							const quote = initialEstimate.quotes[plan.id];
+							const fill = quote ? Math.max(0.015, quote.total / initialMaxBar) : 0;
+							const isBest = !initialEstimate.contract && plan.id === initialBestId;
+							return (
+								<li data-calc-bar={plan.id} data-best={isBest ? "" : undefined}>
+									<span class="calc__bar-name">
+										{plan.name}<span class="visually-hidden" data-bar-best>{isBest ? " (lowest cost)" : ""}</span>
+									</span>
+									<span class="calc__bar-track"><span class="calc__bar-fill" style={`--fill: ${fill}`} /></span>
+									<span class="calc__bar-value code-label">
+										{quote ? usd.format(quote.total) : plan.id === "enterprise" ? "custom" : (
+											<>over {count.format(plan.includedMads ?? 0)}<span class="visually-hidden"> monthly active documents, past this plan’s cap</span></>
+										)}
+									</span>
+								</li>
+							);
+						})
 					}
 				</ol>
 				<p class="calc__note">
 					Preview prices. Overage is billed per started <span class="nowrap">1,000 MADs</span>. <a class="nowrap" href="/docs/cloud/billing" data-astro-prefetch>How billing works</a>
 				</p>
 			</div>
-			<a class="btn btn--ghost calc__cta" href={nextStep.scale.href} aria-label={nextStep.scale.name} data-calc-cta data-capture="pricing: calculator">
-				<span data-calc-cta-label>{nextStep.scale.label} to Scale</span>
+			<a class="btn btn--ghost calc__cta" href={initialCta.href} aria-label={initialCta.name} data-calc-cta data-capture="pricing: calculator">
+				<span data-calc-cta-label>{initialCta.label} to {initialBest ? initialBest.plan.name : "Enterprise"}</span>
 				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
 					<path fill="currentColor" d={githubMark} />
 				</svg>
@@ -214,13 +258,14 @@ const faqs = [
 			</dl>
 		</section>
 	</div>
+	<Fragment slot="scripts">
+		<script>
+			import { mountPricing } from "../scripts/pricing.ts";
+
+			mountPricing(document);
+		</script>
+	</Fragment>
 </Base>
-
-<script>
-	import { mountPricing } from "../scripts/pricing.ts";
-
-	mountPricing(document);
-</script>
 
 <style>
 	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
@@ -318,6 +363,7 @@ const faqs = [
 		display: inline-flex;
 		width: fit-content;
 		padding: var(--s-1);
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
 		background: color-mix(in oklab, var(--text) 8%, transparent);
 	}
@@ -333,6 +379,16 @@ const faqs = [
 		background: transparent;
 		font-weight: var(--w-strong);
 		cursor: pointer;
+		transition:
+			background-color var(--dur-1) var(--ease-out),
+			color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.billing button[aria-checked="false"]:hover {
+			background: color-mix(in oklab, var(--text) 7%, transparent);
+		}
 	}
 
 	.billing button[aria-checked="true"] {
@@ -364,15 +420,11 @@ const faqs = [
 		grid-row: span 6;
 		grid-template-rows: subgrid;
 		row-gap: var(--s-3);
-		padding: var(--s-6) var(--s-5) var(--s-5);
+		padding: 2.5rem var(--s-5) var(--s-5);
 		border-radius: var(--r-2);
-		/*
-		 * Lifted off chip 1 in both themes: white on lilac in light; in dark the
-		 * raised step is only 1.1:1 on chip 1, so the card goes one step lighter
-		 * and its edge one step stronger (the StarterKit rule colour).
-		 */
-		background: light-dark(var(--raised), #272238);
-		box-shadow: inset 0 0 0 1px light-dark(var(--line), #3a3450);
+		/* Lifted off chip 1 in both themes using shared elevation tokens. */
+		background: var(--surface-card);
+		box-shadow: inset 0 0 0 1px var(--line-card);
 	}
 
 	.plan::before {
@@ -514,7 +566,7 @@ const faqs = [
 		}
 	}
 
-	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */
+	/* A link in muted copy takes the full text colour at --w-strong, underlined (DESIGN.md). */
 	.plans-footnote a {
 		color: var(--chip-fg, var(--text));
 		font-weight: var(--w-strong);
@@ -675,6 +727,30 @@ const faqs = [
 
 	/* High Contrast draws the system slider, which it colours itself. */
 	@media (forced-colors: active) {
+		.billing,
+		.plan {
+			border: 1px solid CanvasText;
+		}
+
+		.plan[data-highlighted] {
+			outline-color: Highlight;
+		}
+
+		.billing button[aria-checked="true"] {
+			forced-color-adjust: none;
+			background: Highlight;
+			color: HighlightText;
+		}
+
+		.billing__save {
+			opacity: 1;
+		}
+
+		.plan__features li::before {
+			forced-color-adjust: none;
+			background: CanvasText;
+		}
+
 		.calc__range {
 			appearance: auto;
 		}
@@ -732,7 +808,7 @@ const faqs = [
 		gap: var(--s-1);
 		padding: var(--s-5);
 		border-radius: var(--r-2);
-		background: light-dark(var(--paint), var(--paint));
+		background: var(--paint);
 		color: var(--paper);
 	}
 
@@ -791,8 +867,8 @@ const faqs = [
 		display: block;
 		height: 100%;
 		border-radius: inherit;
-		/* Plans that aren't the pick stay quieter than it, but a full bar still reads against its track. */
-		background: color-mix(in oklab, currentColor 35%, transparent);
+		/* Plans that aren't the pick stay quieter than it, while clearing 3:1 against the track. */
+		background: color-mix(in oklab, currentColor 58%, transparent);
 		transform: scaleX(var(--fill, 0));
 		transform-origin: left center;
 		transition: transform var(--dur-2) var(--ease-out);
@@ -898,7 +974,7 @@ const faqs = [
 			justify-content: center;
 			gap: 0;
 			line-height: 1.15;
-			padding: var(--s-1) var(--s-4);
+			padding: var(--s-2) var(--s-4);
 		}
 
 		/*
@@ -918,7 +994,7 @@ const faqs = [
 		}
 
 		.calc__bars li {
-			grid-template-columns: 5rem minmax(0, 1fr) 6rem;
+			grid-template-columns: 5.75rem minmax(0, 1fr) 5.5rem;
 			gap: var(--s-2);
 		}
 	}

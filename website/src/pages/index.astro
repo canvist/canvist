@@ -21,8 +21,9 @@ import Base from "../layouts/Base.astro";
 		<FreeForever />
 		<Cta />
 	</div>
+	<Fragment slot="scripts">
+		<script>
+			import "../scripts/landing.ts";
+		</script>
+	</Fragment>
 </Base>
-
-<script>
-	import "../scripts/landing.ts";
-</script>

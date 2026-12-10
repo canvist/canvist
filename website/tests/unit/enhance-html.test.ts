@@ -386,3 +386,10 @@ Deno.test("the folded contents on a phone go after the title and the lede, not a
 	// Without a title, the contents lead.
 	assertEquals(splitAfterLede(`<p>x</p>`), ["", `<p>x</p>`]);
 });
+
+Deno.test("comma-qualified code fence languages like rust,ignore display as their base language", () => {
+	const html = enhanceDocsHtml(
+		'<pre class="astro-code" data-language="rust,ignore"><code>fn main() {}</code></pre>',
+	);
+	assertStringIncludes(html, '<span class="docs-code__lang">Rust</span>');
+});

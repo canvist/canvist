@@ -50,12 +50,60 @@ export function need<T extends Element>(root: ParentNode, selector: string): T {
 	return element;
 }
 
-/** Show `message` in a live region, as an error or a confirmation. */
+/**
+ * Show `message` in a live region, as an error or a confirmation.
+ * Keeps `role` static (avoiding AT role-mutation glitches) and varies an
+ * invisible suffix on repeated errors so screen readers re-announce without
+ * ever clearing `aria-describedby` text before `.focus()`.
+ */
 export function announce(
 	region: HTMLElement,
 	message: string,
 	tone: "info" | "error" = "info",
 ): void {
 	region.dataset["tone"] = tone;
+	if (region.textContent === message && message !== "") {
+		region.textContent = `${message}\u00a0`;
+		return;
+	}
 	region.textContent = message;
+}
+
+/** Clear a live message region without leaving a stale banner behind. */
+export function clearAnnouncement(region: HTMLElement): void {
+	delete region.dataset["tone"];
+	region.textContent = "";
+}
+
+/** Show an error message inside a data container with an inline retry action. */
+export function showRetryError(
+	target: HTMLElement,
+	message: string,
+	retry: () => void | Promise<void>,
+): void {
+	const hadFocus = target.contains(document.activeElement);
+	const button = h(
+		"button",
+		{ type: "button", class: "admin-retry" },
+		"Try again",
+	);
+	button.addEventListener("click", () => {
+		button.disabled = true;
+		button.setAttribute("aria-busy", "true");
+		button.textContent = "Retrying…";
+		void retry();
+	});
+	delete target.dataset["tone"];
+	const isLiveRegion = target.getAttribute("role") === "status" ||
+		target.getAttribute("role") === "alert" ||
+		target.hasAttribute("aria-live");
+	target.replaceChildren(
+		h(
+			"div",
+			{ class: "admin-error", role: isLiveRegion ? undefined : "alert" },
+			h("p", {}, message),
+			button,
+		),
+	);
+	if (hadFocus) button.focus();
 }

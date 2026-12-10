@@ -86,7 +86,7 @@ const titleId = `docs-toc-title-${variant}`;
 		if (next === current) return;
 		current = next;
 		for (const link of links) {
-			if (link.hash.slice(1) === next) link.setAttribute("aria-current", "true");
+			if (decodeURIComponent(link.hash.slice(1)) === next) link.setAttribute("aria-current", "true");
 			else link.removeAttribute("aria-current");
 		}
 	}
@@ -105,6 +105,10 @@ const titleId = `docs-toc-title-${variant}`;
 		measure();
 		addEventListener("scroll", schedule, { passive: true });
 		addEventListener("resize", remeasure, { passive: true });
+		const article = document.querySelector(".docs-article");
+		if (article && typeof ResizeObserver !== "undefined") {
+			new ResizeObserver(remeasure).observe(article);
+		}
 		void document.fonts.ready.then(remeasure);
 		update();
 	}

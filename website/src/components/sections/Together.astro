@@ -18,10 +18,18 @@
 				aria-label="Four carets, Ada, Kofi, Mei and you, type into the same sentence at once. Each insertion shifts the carets after it, and the sentence ends up as: Meet me at the big blue canvas tonight."
 			></canvas>
 			<figcaption class="room__caption">
-				<span class="room__log">
-					<span data-together-log>4 people in this document</span>
-					<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
-				</span>
+				<div class="room__status">
+					<span class="room__log">
+						<span data-together-log>4 people in this document</span>
+						<span class="room__sizer" aria-hidden="true">All four edits merged. Same text for everyone.</span>
+					</span>
+					<button class="room__replay" type="button" aria-disabled="true" data-playing data-together-replay>
+						<span class="room__replay-words">
+							<span class="room__replay-sizer" aria-hidden="true">Replaying…</span>
+							<span data-together-replay-label>Replay</span>
+						</span>
+					</button>
+				</div>
 				<span class="room__note">
 					Simulated here with canvist’s own CRDT, which ships in the <a href="/docs/guides/collaboration#which-release-has-native-sync" data-astro-prefetch>next release<span class="visually-hidden"> of canvist with native sync</span></a>. <a href="/docs/guides/collaboration#run-a-sync-server" data-astro-prefetch>Run a sync server yourself</a>, or join canvist Sync’s <a href="/services/sync" data-astro-prefetch>early access<span class="visually-hidden"> to canvist Sync</span></a>.
 				</span>
@@ -93,6 +101,69 @@
 		font-weight: var(--w-label);
 		letter-spacing: 0.012em;
 		color: var(--text-muted);
+	}
+
+	.room__status {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s-2) var(--s-4);
+	}
+
+	.room__replay {
+		display: none;
+		align-items: center;
+		min-height: 1.75rem;
+		padding: 0 var(--s-3);
+		border: 1px solid var(--line-strong);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--text);
+		font-size: var(--t-micro);
+		font-weight: var(--w-strong);
+		cursor: pointer;
+		transition:
+			opacity var(--dur-2) var(--ease-out),
+			color var(--dur-1) var(--ease-out),
+			border-color var(--dur-1) var(--ease-out),
+			transform var(--dur-1) var(--ease-out);
+	}
+
+	/* Space is reserved from first paint whenever motion is allowed: zero CLS, zero focus drop. */
+	:global(.motion-ok) .room__replay {
+		display: inline-flex;
+	}
+
+	.room__replay[data-playing] {
+		opacity: 0.55;
+		cursor: default;
+	}
+
+	.room__replay-words {
+		display: grid;
+		justify-items: center;
+	}
+
+	.room__replay-words > span {
+		grid-area: 1 / 1;
+	}
+
+	.room__replay-sizer {
+		visibility: hidden;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.room__replay:not([data-playing]):hover {
+			color: var(--accent);
+			border-color: var(--accent);
+		}
+	}
+
+	@media (pointer: coarse) {
+		.room__replay {
+			min-height: 2.75rem;
+		}
 	}
 
 	/* Links in muted copy: full text colour, strong, a solid underline (DESIGN.md). */

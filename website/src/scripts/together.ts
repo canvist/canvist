@@ -169,6 +169,9 @@ export function mountTogether(root: HTMLElement): void {
 		"[data-together-canvas]",
 	);
 	const log = root.querySelector<HTMLElement>("[data-together-log]");
+	const replay = root.querySelector<HTMLButtonElement>(
+		"[data-together-replay]",
+	);
 	const context = canvas?.getContext("2d");
 	if (!canvas || !log || !context) {
 		throw new Error("Together section markup is incomplete");
@@ -238,7 +241,7 @@ export function mountTogether(root: HTMLElement): void {
 		);
 		const fit = ((width - 2 * cachedPad) / widest) * 100;
 		cachedSize = Math.max(10, Math.min(26, fit));
-		ctx.font = `600 ${
+		ctx.font = `650 ${
 			Math.max(10, cachedSize * 0.52)
 		}px Bricolage, system-ui, sans-serif`;
 		cachedFlagWidths = new Map(
@@ -293,7 +296,7 @@ export function mountTogether(root: HTMLElement): void {
 		for (const [index, line] of LINES.entries()) {
 			if (index === SHARED_INDEX) continue;
 			const isTitle = index === 0;
-			ctx.font = `${isTitle ? 750 : 450} ${
+			ctx.font = `${isTitle ? 750 : 400} ${
 				isTitle ? size * 1.25 : size
 			}px Bricolage, system-ui, sans-serif`;
 			ctx.fillStyle = isTitle ? ink : muted;
@@ -302,7 +305,7 @@ export function mountTogether(root: HTMLElement): void {
 
 		const baseline = lineY(SHARED_INDEX);
 		const sharedFont = `560 ${size}px Bricolage, system-ui, sans-serif`;
-		const flagFont = `600 ${
+		const flagFont = `650 ${
 			Math.max(10, size * 0.52)
 		}px Bricolage, system-ui, sans-serif`;
 		ctx.font = sharedFont;
@@ -502,7 +505,10 @@ export function mountTogether(root: HTMLElement): void {
 					1,
 					Math.max(0, (now - mergedAt - REST_DELAY_MS) / REST_MS),
 				);
-				if (rest >= 1) resting = true;
+				if (rest >= 1) {
+					resting = true;
+					setReplayState(false);
+				}
 			} else if (elapsed > FINISHED_AT + HOLD_MS && !fading) {
 				// Fade out, start the sentence again, fade back in.
 				fading = true;
@@ -535,6 +541,40 @@ export function mountTogether(root: HTMLElement): void {
 		if (frame === 0 && !resting) frame = requestAnimationFrame(tick);
 	}
 
+	const replayLabel = root.querySelector<HTMLElement>(
+		"[data-together-replay-label]",
+	);
+
+	function setReplayState(playing: boolean): void {
+		if (!replay) return;
+		if (playing) {
+			replay.setAttribute("aria-disabled", "true");
+			replay.setAttribute("data-playing", "");
+			if (replayLabel) replayLabel.textContent = "Replaying…";
+		} else {
+			replay.removeAttribute("aria-disabled");
+			replay.removeAttribute("data-playing");
+			if (replayLabel) replayLabel.textContent = "Replay";
+		}
+	}
+
+	function replayRoom(): void {
+		if (!resting) return;
+		setReplayState(true);
+		room = freshRoom();
+		rest = 0;
+		mergedAt = undefined;
+		approach = 0;
+		approachStartedAt = undefined;
+		typingStartedAt = undefined;
+		landedAt = undefined;
+		resting = false;
+		painted = "";
+		writeLog("4 people in this document");
+		draw();
+		schedule();
+	}
+
 	refreshColors();
 	new ResizeObserver(resize).observe(canvas);
 	onColorSchemeChange(() => {
@@ -550,6 +590,8 @@ export function mountTogether(root: HTMLElement): void {
 		writeLog("All four edits merged. Same text for everyone.");
 		return;
 	}
+
+	replay?.addEventListener("click", replayRoom);
 
 	trackVisibility(canvas, (isVisible) => {
 		visible = isVisible;

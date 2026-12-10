@@ -247,4 +247,19 @@ export function flatten(groups: readonly DocsGroup[]): DocsLink[] {
 	return groups.flatMap((group) => group.links);
 }
 
+const QUICK_START_SERVER = /^quick-start\/(server-|ssr\.md$)/;
+const QUICK_START_PLATFORM = /^quick-start\/(?!readme\.md$)/;
+
+/**
+ * The sidebar section title a page sits under. The book's "Get started" part
+ * lists every platform and server under one heading; the sidebar, breadcrumb,
+ * and mobile menu button split it into Get started, Platforms, and Servers.
+ */
+export function sidebarGroupOf(link: Pick<DocsLink, "group" | "path">): string {
+	if (link.group !== "Get started") return link.group;
+	if (QUICK_START_SERVER.test(link.path)) return "Servers";
+	if (QUICK_START_PLATFORM.test(link.path)) return "Platforms";
+	return link.group;
+}
+
 export const EDIT_BASE = "https://github.com/canvist/canvist/edit/main/";

@@ -13,9 +13,12 @@ interface Props {
 	preloadMono?: boolean;
 	/** Where "Skip to content" lands; docs pages skip their sidebar too. */
 	skipTarget?: string;
+	/** Utility routes like /404 and /admin stay out of search indices. */
+	noindex?: boolean | string;
 }
 
-const { title, description, preloadMono = false, skipTarget = "#main" } = Astro.props;
+const { title, description, preloadMono = false, skipTarget = "#main", noindex = false } = Astro.props;
+const robotsContent = typeof noindex === "string" ? noindex : noindex ? "noindex" : undefined;
 const canonical = new URL(routePath(Astro.url.pathname), Astro.site);
 const ogImage = new URL("/og-image.png", Astro.site);
 const fullTitle = title === "canvist" ? "canvist: the editor that owns every pixel" : `${title} · canvist`;
@@ -28,7 +31,7 @@ const fullTitle = title === "canvist" ? "canvist: the editor that owns every pix
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>{fullTitle}</title>
 		<meta name="description" content={description} />
-		<link rel="canonical" href={canonical} />
+		{robotsContent ? <meta name="robots" content={robotsContent} /> : <link rel="canonical" href={canonical} />}
 		<meta name="color-scheme" content="light dark" />
 		<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
 		<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0b13" />
@@ -40,7 +43,7 @@ const fullTitle = title === "canvist" ? "canvist: the editor that owns every pix
 		<meta property="og:site_name" content="canvist" />
 		<meta property="og:title" content={fullTitle} />
 		<meta property="og:description" content={description} />
-		<meta property="og:url" content={canonical} />
+		{!noindex && <meta property="og:url" content={canonical} />}
 		<meta property="og:image" content={ogImage} />
 		<meta property="og:image:width" content="1200" />
 		<meta property="og:image:height" content="630" />
@@ -48,27 +51,24 @@ const fullTitle = title === "canvist" ? "canvist: the editor that owns every pix
 		<link rel="preload" href={bricolage} as="font" type="font/woff2" crossorigin />
 		{preloadMono && <link rel="preload" href={geistMono} as="font" type="font/woff2" crossorigin />}
 		<script is:inline>
-			// Runs before first paint: a pinned theme never flashes, and motion-only
-			// starting states (like the unpainted hero) apply before anything shows.
 			if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("motion-ok");
 			try {
 				const theme = localStorage.getItem("canvist-theme");
 				if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-			} catch {
-				// Storage can be blocked; the system theme still applies.
-			}
+			} catch {}
 		</script>
 		<slot name="head" />
 	</head>
 	<body>
 		<a class="skip-link" href={skipTarget}>Skip to content</a>
 		<SiteHeader />
-		<main id="main">
+		<main id="main" tabindex="-1">
 			<slot />
 		</main>
 		<SiteFooter />
 		<script>
 			import "../scripts/analytics.ts";
 		</script>
+		<slot name="scripts" />
 	</body>
 </html>

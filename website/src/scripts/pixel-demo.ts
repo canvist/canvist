@@ -185,26 +185,39 @@ export function mountPixelDemo(root: HTMLElement): void {
 
 	async function load(): Promise<LiveEditor> {
 		if (!element) throw new Error("Every-pixel section has no editor");
+		const hadFocusAtStart = document.activeElement === start;
 		root.dataset["state"] = "loading";
+		if (start) {
+			start.setAttribute("aria-disabled", "true");
+			start.setAttribute("aria-busy", "true");
+		}
 		const loaded = performance.now();
 		let live: LiveEditor;
 		try {
 			live = await loadEditor(element, colorScheme());
 		} catch (error) {
 			root.dataset["state"] = "error";
+			if (start) {
+				start.removeAttribute("aria-disabled");
+				start.removeAttribute("aria-busy");
+			}
 			if (startLabel) startLabel.textContent = "Try loading again";
 			if (status) {
 				status.textContent =
-					"The editor didn't load. Check your connection and try again.";
+					"The editor didn’t load. Check your connection and try again.";
 			}
 			loading = undefined;
 			throw error;
 		}
 		editor = live;
+		if (start) {
+			start.removeAttribute("aria-disabled");
+			start.removeAttribute("aria-busy");
+		}
 		// Ready hides the Load button; if it had keyboard focus (the visitor
 		// tabbed to it and the editor loaded itself), focus moves to the
 		// editor instead of falling to the page.
-		const hadFocus = document.activeElement === start;
+		const hadFocus = hadFocusAtStart || document.activeElement === start;
 		root.dataset["state"] = "ready";
 		if (hadFocus) live.focus();
 		root.dataset["loadMs"] = String(Math.round(performance.now() - loaded));
@@ -229,6 +242,7 @@ export function mountPixelDemo(root: HTMLElement): void {
 
 	/** Loads the editor if it hasn't yet, and gives it to the visitor. */
 	function takeOver(): void {
+		if (start?.getAttribute("aria-disabled") === "true" && loading) return;
 		handOver();
 		// Only here, in answer to the visitor: the longer label moves the
 		// button, which counts as a layout shift when nobody asked for it.

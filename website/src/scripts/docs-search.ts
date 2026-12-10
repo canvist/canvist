@@ -148,6 +148,9 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 	const list = required(dialog, "[role=listbox]", HTMLElement);
 	const status = required(dialog, "[data-docs-search-status]", HTMLElement);
 	const more = required(dialog, "[data-docs-search-more]", HTMLButtonElement);
+	const clear = dialog.querySelector<HTMLButtonElement>(
+		"[data-docs-search-clear]",
+	);
 	const idleMessage = status.textContent?.trim() ?? "";
 
 	let hits: HTMLAnchorElement[] = [];
@@ -159,7 +162,11 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 	// index on a slow connection), never on every keystroke.
 	let pending: ReturnType<typeof setTimeout> | undefined;
 
-	function setActive(index: number): void {
+	function syncClear(): void {
+		if (clear !== null) clear.hidden = input.value === "";
+	}
+
+	function setActive(index: number, scroll = false): void {
 		hits[active]?.setAttribute("aria-selected", "false");
 		active = hits.length === 0 ? -1 : (index + hits.length) % hits.length;
 		const hit = hits[active];
@@ -169,7 +176,7 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		}
 		hit.setAttribute("aria-selected", "true");
 		input.setAttribute("aria-activedescendant", hit.id);
-		hit.scrollIntoView({ block: "nearest" });
+		if (scroll) hit.scrollIntoView({ block: "nearest" });
 	}
 
 	function show(
@@ -181,6 +188,8 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		clearTimeout(pending);
 		status.textContent = message;
 		more.hidden = hidden === 0;
+		more.disabled = false;
+		more.removeAttribute("aria-busy");
 		// A number only when every result was read and it is the real total.
 		more.textContent = complete
 			? `Show all ${results.length + hidden}`
@@ -191,6 +200,8 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		active = -1;
 		setActive(0);
 	}
+
+	let renderedTerm = "";
 
 	function renderHit(hit: SearchHit, index: number): HTMLAnchorElement {
 		const link = document.createElement("a");
@@ -207,10 +218,13 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		link.setAttribute("aria-labelledby", heading.id);
 		heading.textContent = hit.title;
 		if (hit.section !== undefined) {
+			const sep = document.createElement("span");
+			sep.className = "visually-hidden";
+			sep.textContent = ", ";
 			const section = document.createElement("span");
 			section.className = "docs-search__hit-section";
 			section.textContent = hit.section;
-			heading.append(section);
+			heading.append(sep, section);
 		}
 		const excerpt = document.createElement("span");
 		excerpt.className = "docs-search__hit-excerpt";
@@ -219,15 +233,49 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		// Pagefind escapes the page text and adds only `<mark>` around matches.
 		excerpt.innerHTML = hit.excerpt;
 		link.append(heading, excerpt);
-		link.addEventListener("pointermove", () => {
-			if (active !== index) setActive(index);
+		link.addEventListener("pointermove", (event) => {
+			if (event.pointerType === "mouse" && active !== index) {
+				setActive(index, false);
+			}
 		});
 		return link;
 	}
 
+	// Same-page `#anchor` results don't reload the document, so close the modal
+	// before navigation runs and move focus to the target heading instead of
+	// letting dialog focus restoration pull back to the top bar.
+	list.addEventListener("click", (event) => {
+		if (!(event.target instanceof Element)) return;
+		const link = event.target.closest<HTMLAnchorElement>("a[role=option]");
+		if (link === null) return;
+		if (
+			event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+			event.button !== 0
+		) {
+			return;
+		}
+		const targetUrl = new URL(link.href, location.href);
+		const samePageHash = targetUrl.origin === location.origin &&
+			targetUrl.pathname === location.pathname &&
+			targetUrl.hash.length > 1;
+		if (dialog.open) dialog.close();
+		if (samePageHash) {
+			const id = decodeURIComponent(targetUrl.hash.slice(1));
+			requestAnimationFrame(() => {
+				const target = document.getElementById(id);
+				if (!target) return;
+				if (!target.hasAttribute("tabindex")) {
+					target.setAttribute("tabindex", "-1");
+				}
+				target.focus();
+			});
+		}
+	});
+
 	async function search(term: string): Promise<void> {
 		latest = term;
 		if (term === "") {
+			renderedTerm = "";
 			show(idleMessage);
 			return;
 		}
@@ -239,6 +287,7 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		try {
 			api = await loadPagefind();
 		} catch {
+			renderedTerm = term;
 			show(
 				import.meta.env.DEV
 					? "Search needs the Pagefind index, which only the production build creates. Run `deno task build`, then `deno task preview`."
@@ -261,6 +310,7 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		if (read === undefined) return;
 		const { pages, complete } = read;
 		const found = withBestBet(term, pages, limit);
+		renderedTerm = term;
 		if (found.length === 0) {
 			show(noMatchStatus(term), [FALLBACK_HIT]);
 			return;
@@ -275,23 +325,40 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 	}
 
 	more.addEventListener("click", async () => {
+		if (more.disabled) return;
 		const first = hits.length;
 		expanded = latest;
+		more.disabled = true;
+		more.setAttribute("aria-busy", "true");
+		more.textContent = "Loading…";
 		await search(latest);
 		// Back to the field, on the first row that was hidden.
 		input.focus();
-		setActive(first);
+		setActive(first, true);
+	});
+
+	clear?.addEventListener("click", () => {
+		input.value = "";
+		syncClear();
+		expanded = "";
+		void search("");
+		input.focus();
 	});
 
 	input.addEventListener("input", () => {
+		syncClear();
 		void search(input.value.trim());
 	});
 
 	input.addEventListener("keydown", (event) => {
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 			event.preventDefault();
-			setActive(active + (event.key === "ArrowDown" ? 1 : -1));
+			setActive(active + (event.key === "ArrowDown" ? 1 : -1), true);
 		} else if (event.key === "Enter") {
+			if (renderedTerm !== input.value.trim()) {
+				event.preventDefault();
+				return;
+			}
 			const hit = hits[active];
 			if (hit === undefined) return;
 			event.preventDefault();
@@ -299,11 +366,13 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 		}
 	});
 
+	syncClear();
 	// Whatever was typed while this module loaded.
 	if (input.value.trim() !== "") void search(input.value.trim());
 
 	return {
 		opened() {
+			syncClear();
 			// Start fetching the index while the reader types; `search` reports failures.
 			loadPagefind().catch(() => undefined);
 		},
@@ -311,8 +380,11 @@ export function mountDocsSearch(dialog: HTMLDialogElement): DocsSearch {
 			loadPagefind().catch(() => undefined);
 		},
 		run(term) {
-			input.value = term;
-			void search(term);
+			const clean = term.trim();
+			input.value = clean;
+			syncClear();
+			if (clean === latest && clean !== "") return;
+			void search(clean);
 		},
 	};
 }

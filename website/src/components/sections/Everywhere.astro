@@ -46,11 +46,7 @@ const doc = {
 				<span class="legend" aria-hidden="true"><span class="dot dot--preview"></span> in preview</span>
 				<a href="/docs/quick-start#whats-available-today" data-astro-prefetch>See what’s available on each platform</a>
 			</p>
-			<!--
-				A visible way to stop the tour (WCAG 2.2.2). It is in the layout from
-				the first paint whenever motion is allowed (`motion-ok`, set before
-				paint in Base.astro), so the script showing it never shifts the page.
-			-->
+			{/* Visible tour pause control (WCAG 2.2.2), reserved from first paint under .motion-ok. */}
 			<button type="button" class="tour-toggle" data-tour-toggle data-running>
 				<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" data-tour-icon="pause">
 					<path d="M3.5 2.5v7M8.5 2.5v7" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
@@ -58,7 +54,10 @@ const doc = {
 				<svg viewBox="0 0 12 12" aria-hidden="true" width="12" height="12" data-tour-icon="play">
 					<path d="M3.5 2.2v7.6L9.8 6Z" fill="currentColor"></path>
 				</svg>
-				<span data-tour-label>Pause the tour</span>
+				<span class="tour-toggle__label">
+					<span class="tour-toggle__sizer" aria-hidden="true">Pause the tour</span>
+					<span data-tour-label>Pause the tour</span>
+				</span>
 			</button>
 		</div>
 
@@ -71,7 +70,6 @@ const doc = {
 						role="tabpanel"
 						aria-labelledby={`host-tab-${platform.id}`}
 						data-device={platform.id}
-						data-active={index === 0 ? "" : undefined}
 						hidden={index === 0 ? undefined : true}
 					>
 						<div class="device__bar" aria-hidden="true">
@@ -153,8 +151,8 @@ const doc = {
 		font-weight: var(--w-strong);
 		cursor: pointer;
 		transition:
-			background-color var(--dur-2) var(--ease-wet),
-			color var(--dur-2) var(--ease-wet),
+			background-color var(--dur-2) var(--ease-out),
+			color var(--dur-2) var(--ease-out),
 			transform var(--dur-1) var(--ease-out);
 	}
 
@@ -206,6 +204,12 @@ const doc = {
 		min-block-size: 1.5rem;
 	}
 
+	@media (pointer: coarse) {
+		.everywhere__note a {
+			min-block-size: 2.75rem;
+		}
+	}
+
 	.tour-toggle {
 		justify-self: start;
 		display: none;
@@ -224,6 +228,18 @@ const doc = {
 			color var(--dur-1) var(--ease-out),
 			border-color var(--dur-1) var(--ease-out),
 			transform var(--dur-1) var(--ease-out);
+	}
+
+	.tour-toggle__label {
+		display: inline-grid;
+	}
+
+	.tour-toggle__label > span {
+		grid-area: 1 / 1;
+	}
+
+	.tour-toggle__sizer {
+		visibility: hidden;
 	}
 
 	:global(.motion-ok) .tour-toggle {
@@ -374,8 +390,8 @@ const doc = {
 	}
 
 	.device__screen {
-		/* Text scales with the screen, so every frame fits its document. */
-		container-type: size;
+		/* Inline-size container avoids Chromium's cqb=0 first-paint collapse inside aspect-ratio grids. */
+		container-type: inline-size;
 		min-height: 0;
 		border-radius: calc(0.875rem - 0.375rem);
 		/* The note follows the theme, as a real app on that platform would. */
@@ -392,10 +408,14 @@ const doc = {
 		display: grid;
 		align-content: start;
 		gap: 0.6em;
-		padding: 7cqmin;
-		/* Large enough that the document fills its frame, small enough to fit it. */
-		font-size: clamp(0.375rem, min(5.2cqi, 6.6cqb), 1.5rem);
+		padding: 4.2cqi 6.5cqi;
+		/* Every frame fixes its own aspect-ratio, so inline width strictly determines block room. */
+		font-size: clamp(0.75rem, 3.85cqi, 1.5rem);
 		line-height: 1.45;
+	}
+
+	.device:is([data-device="desktop"], [data-device="flutter"]) .doc {
+		font-size: clamp(0.75rem, 4.3cqi, 1.5rem);
 	}
 
 	/*
@@ -408,7 +428,8 @@ const doc = {
 		flex-direction: column;
 		block-size: 100%;
 		gap: 0.75em;
-		font-size: clamp(0.3rem, min(7.6cqi, 5.4cqb), 1.5rem);
+		padding: 7cqi;
+		font-size: clamp(0.625rem, 7.6cqi, 1.5rem);
 	}
 
 	/* The body is short display-size copy: balanced, so no short last line. */
@@ -432,8 +453,8 @@ const doc = {
 	 * instead of running its last line into the edge: the quote, a closing
 	 * flourish, is the line that goes.
 	 */
-	@container (max-height: 10rem) {
-		.doc__quote {
+	@container (max-width: 20rem) {
+		.device:not([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__quote {
 			display: none;
 		}
 	}
@@ -449,9 +470,9 @@ const doc = {
 	 * a third of a screen of nothing between the note and its bar: set the
 	 * note larger and let it run one line longer, as a real note would.
 	 */
-	@container (min-height: 22rem) {
+	@container (min-width: 11rem) {
 		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc {
-			font-size: clamp(0.5rem, min(8cqi, 4.6cqb), 1.5rem);
+			font-size: clamp(0.75rem, 8cqi, 1.5rem);
 		}
 
 		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__more {
@@ -543,5 +564,11 @@ const doc = {
 	.doc li[data-done]::before {
 		border-color: var(--accent);
 		background: var(--accent);
+	}
+
+	@media (forced-colors: active) {
+		.device {
+			border: 1px solid CanvasText;
+		}
 	}
 </style>

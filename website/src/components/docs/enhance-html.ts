@@ -228,7 +228,8 @@ function frameCode(html: string): string {
 			const diagram = BOX_DRAWING.test(source);
 			const pre = diagram ? describeDiagram(source) : source;
 			const language = /data-language="([^"]*)"/.exec(pre)?.[1] ?? "";
-			const name = diagram ? "Diagram" : (LANGUAGES[language] ?? "");
+			const baseLanguage = language.split(",")[0] ?? language;
+			const name = diagram ? "Diagram" : (LANGUAGES[baseLanguage] ?? "");
 			const head =
 				`<div class="docs-code__head" data-pagefind-ignore><span class="docs-code__lang">${name}</span></div>`;
 			// Search ranks code low, so a word in a sample doesn't outrank the

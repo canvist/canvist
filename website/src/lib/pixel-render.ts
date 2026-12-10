@@ -10,6 +10,7 @@ import {
 	pageColor,
 	silentMarkers,
 	themedCss,
+	tokenWeights,
 } from "./cv-doc-css.ts";
 import { PIXEL_CONTENT, pixelTheme, type Scheme } from "./pixel-document.ts";
 
@@ -51,7 +52,7 @@ async function render(wasm: WasmSource): Promise<PixelDocument> {
 	}
 	return {
 		html: namedDocument(light.html, "Sample document"),
-		css: silentMarkers(themedCss(light.css, dark.css)),
+		css: tokenWeights(silentMarkers(themedCss(light.css, dark.css))),
 		page: { light: pageColor(light.css), dark: pageColor(dark.css) },
 	};
 }

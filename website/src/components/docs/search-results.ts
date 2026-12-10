@@ -96,7 +96,7 @@ const BEST_BETS: readonly {
 			section: "Which release has native sync",
 			url: "/docs/guides/collaboration#which-release-has-native-sync",
 			excerpt:
-				"0.2.2 on the registries syncs through Yjs and y-websocket; canvist's own CRDT and the canvist-sync protocol ship in the next release.",
+				"0.2.2 on the registries syncs through Yjs and y-websocket; canvist’s own CRDT and the canvist-sync protocol ship in the next release.",
 		},
 	},
 	{
@@ -117,7 +117,7 @@ const BEST_BETS: readonly {
 			section: undefined,
 			url: "/docs/guides/web-input",
 			excerpt:
-				"Typing, composition and on-screen keyboards: a hidden textarea follows the caret, and Gboard's Unidentified keys arrive through beforeinput.",
+				"Typing, composition and on-screen keyboards: a hidden textarea follows the caret, and Gboard’s Unidentified keys arrive through beforeinput.",
 		},
 	},
 	{
