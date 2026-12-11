@@ -23,7 +23,9 @@ use axum::extract::Query;
 use axum::extract::Request;
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::HeaderValue;
 use axum::http::StatusCode;
+use axum::http::header::CACHE_CONTROL;
 use axum::http::header::CONTENT_TYPE;
 use axum::http::header::USER_AGENT;
 use axum::http::request::Parts;
@@ -271,10 +273,10 @@ fn is_trusted_proxy(address: IpAddr) -> bool {
 }
 
 /// Whether `address` is a loopback, private, link-local, or unspecified
-/// IPv4 address, or in the RFC 6598 shared space Railway's edge proxies use.
+/// IPv4 address, or in the RFC 6598 shared space used by cluster/edge proxies.
 fn is_local(address: Ipv4Addr) -> bool {
 	// 100.64.0.0/10: the carrier-grade NAT range, which no public client
-	// uses and Railway's edge connects from.
+	// uses and reverse/edge proxies connect from.
 	let [first, second, ..] = address.octets();
 	let shared = first == 100 && (second & 0b1100_0000) == 0b0100_0000;
 
@@ -366,22 +368,42 @@ async fn index() -> Json<JsonValue> {
 	}))
 }
 
-async fn health() -> &'static str {
-	"ok"
+async fn health() -> Response {
+	(
+		[(CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+		"ok",
+	)
+		.into_response()
 }
 
 async fn ready(State(app): State<SharedApp>) -> Response {
-	if app.is_shutting_down() {
-		return (StatusCode::SERVICE_UNAVAILABLE, "shutting down").into_response();
+	let mut failing = app.readiness().failing();
+
+	if app.is_shutting_down()
+		&& !failing
+			.iter()
+			.any(|name| name == leptoskit_axum::SHUTDOWN_CHECK)
+	{
+		failing.push(leptoskit_axum::SHUTDOWN_CHECK.to_owned());
 	}
 
-	match app.store.ping().await {
-		Ok(()) => "ready".into_response(),
-		Err(error) => {
-			tracing::warn!(%error, "readiness check failed");
-			(StatusCode::SERVICE_UNAVAILABLE, "store unavailable").into_response()
-		}
+	if let Err(error) = app.store.ping().await {
+		tracing::warn!(%error, "readiness check failed");
+		failing.push("database".to_owned());
 	}
+
+	let status = if failing.is_empty() {
+		StatusCode::OK
+	} else {
+		StatusCode::SERVICE_UNAVAILABLE
+	};
+	let body = json!({ "ready": failing.is_empty(), "failing": failing });
+	(
+		status,
+		[(CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+		Json(body),
+	)
+		.into_response()
 }
 
 #[derive(Debug, Deserialize)]

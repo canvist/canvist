@@ -1,0 +1,47 @@
+# Paths excluded when `lk cloud deploy` packs the repository root as a build
+# context for `services/cloud`, `services/dictation`, and `website`.
+#
+# Keeps build artifacts, platform-specific mobile/desktop directories, media,
+# and local signing/secret material out of uploaded source archives while
+# preserving every Cargo workspace member and asset the three Dockerfiles read.
+
+# Build outputs, caches, and dependencies
+**/target/
+**/node_modules/
+packages/*/dist/
+packages/*/wasm/
+packages/*/wasm-*/
+website/dist/
+website/.astro/
+website/test-results/
+website/playwright-report/
+website/lighthouse-reports/
+website/perf-reports/
+website/.lighthouseci/
+
+# Non-cloud platform trees and large media assets
+examples/react-native/
+examples/lynx/
+examples/web/
+platforms/android/
+platforms/apple/
+platforms/flutter/
+platforms/dart/lib/
+platforms/dart/test/
+platforms/dart_extensions/
+video/
+docs/internal/
+assets/demo/
+assets/footage/
+assets/screenshots/
+
+# Signing keys, keystores, and local secrets
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.asc
+.env
+.env.*

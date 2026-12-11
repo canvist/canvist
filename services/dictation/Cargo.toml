@@ -23,6 +23,7 @@ base64 = { workspace = true, features = ["std"] }
 canvist_dictation = { workspace = true }
 futures-util = { workspace = true, features = ["sink", "std"] }
 hmac = { workspace = true, features = ["std"] }
+leptoskit_axum = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls-tls-native-roots"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }

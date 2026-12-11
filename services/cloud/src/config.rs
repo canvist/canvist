@@ -83,8 +83,11 @@ const PAUSE_RECHECK_SECONDS: u64 = 30;
 const MAX_CONVERT_MEBIBYTES: usize = 8;
 const CONVERT_TIMEOUT_SECONDS: u64 = 10;
 const STRIPE_REPORT_SECONDS: u64 = 10;
-/// The port when `PORT` is unset; Railway always sets it.
+/// The port when `PORT` is unset; `LeptosKit` Cloud always sets it.
 const DEFAULT_PORT: u16 = 8080;
+/// Postgres pool connections per instance when `LEPTOSKIT_DB_MAX_CONNECTIONS`
+/// is unset.
+pub const DEFAULT_DATABASE_MAX_CONNECTIONS: usize = 16;
 /// The shortest token secret: 256 bits, HS256's key size.
 const MIN_TOKEN_SECRET_BYTES: usize = 32;
 
@@ -234,6 +237,8 @@ pub struct Config {
 	pub role: Role,
 	/// Postgres connection string; `None` keeps everything in memory.
 	pub database_url: Option<Secret>,
+	/// Maximum pooled Postgres connections per instance.
+	pub database_max_connections: usize,
 	/// The HMAC key that signs client tokens. At least 32 bytes.
 	pub token_secret: Secret,
 	/// A bearer token for `/v1/admin`, for scripts. Admin routes are off
@@ -260,6 +265,7 @@ impl Config {
 			bind: SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 0),
 			role: Role::All,
 			database_url: None,
+			database_max_connections: DEFAULT_DATABASE_MAX_CONNECTIONS,
 			token_secret: Secret::new(token_secret),
 			admin_token: None,
 			admin: AdminConfig::default(),
@@ -288,6 +294,18 @@ impl Config {
 			));
 		}
 
+		let database_max_connections = env.parse(
+			"LEPTOSKIT_DB_MAX_CONNECTIONS",
+			DEFAULT_DATABASE_MAX_CONNECTIONS,
+		)?;
+
+		if database_max_connections == 0 {
+			return Err(ConfigError::invalid(
+				"LEPTOSKIT_DB_MAX_CONNECTIONS",
+				"must be at least 1",
+			));
+		}
+
 		Ok(Self {
 			bind: SocketAddr::new(
 				env.parse("HOST", IpAddr::V6(Ipv6Addr::UNSPECIFIED))?,
@@ -295,6 +313,7 @@ impl Config {
 			),
 			role: env.parse("CANVIST_ROLE", Role::All)?,
 			database_url: env.get("DATABASE_URL").map(Secret::new),
+			database_max_connections,
 			token_secret: Secret::new(token_secret),
 			admin_token: env.get("CANVIST_ADMIN_TOKEN").map(Secret::new),
 			admin: admin_config(&env)?,
@@ -565,9 +584,16 @@ mod tests {
 	}
 
 	#[test]
-	fn railway_port_is_honoured() {
-		let config = config(&[SECRET, ("PORT", "4321")]).expect("valid");
-		assert_eq!(config.bind.port(), 4321);
-		assert_eq!(config.role, Role::All);
+	fn port_and_database_pool_size_are_honoured() {
+		let parsed = config(&[
+			SECRET,
+			("PORT", "4321"),
+			("LEPTOSKIT_DB_MAX_CONNECTIONS", "4"),
+		])
+		.expect("valid");
+		assert_eq!(parsed.bind.port(), 4321);
+		assert_eq!(parsed.role, Role::All);
+		assert_eq!(parsed.database_max_connections, 4);
+		assert!(config(&[SECRET, ("LEPTOSKIT_DB_MAX_CONNECTIONS", "0")]).is_err());
 	}
 }

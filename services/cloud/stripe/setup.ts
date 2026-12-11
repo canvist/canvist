@@ -11,9 +11,9 @@
  * The key comes from `STRIPE_SECRET_KEY`, or else from the Stripe CLI's
  * configured test-mode key. It refuses live keys and live accounts, and any
  * account whose name is not "canvist" unless `--account` names it. A new
- * webhook endpoint's signing secret goes straight into the Railway variable
- * `STRIPE_WEBHOOK_SECRET` of the `sync` service (`--railway-environment`,
- * default `staging`); secrets are never printed. See
+ * webhook endpoint's signing secret goes straight into the LeptosKit Cloud
+ * secret `STRIPE_WEBHOOK_SECRET` of `canvist-cloud` (`--environment`, default
+ * `staging`); secrets are never printed. See
  * `docs/internal/cloud/billing-operations.md`.
  */
 
@@ -31,23 +31,24 @@ import type { MeterSpec, PriceSpec, ProductSpec } from "./catalog.ts";
 import { type Json, Stripe } from "./stripe.ts";
 
 const STAGING_WEBHOOK =
-	"https://sync-staging-0f98.up.railway.app/v1/stripe/webhook";
+	"https://staging-canvist-cloud-canvist.apps.leptoskit.dev/v1/stripe/webhook";
 const ACCOUNT_NAME = "canvist";
 
 type Options = {
 	dryRun: boolean;
 	account?: string;
 	webhookUrl: string;
-	railwayEnvironment: string;
+	environment: string;
 };
 
 function options(): Options {
 	const args = parseArgs(Deno.args, {
 		boolean: ["dry-run"],
-		string: ["account", "webhook-url", "railway-environment"],
+		string: ["account", "webhook-url", "environment"],
+		alias: { e: "environment" },
 		default: {
 			"webhook-url": STAGING_WEBHOOK,
-			"railway-environment": "staging",
+			environment: "staging",
 		},
 	});
 
@@ -55,7 +56,7 @@ function options(): Options {
 		dryRun: args["dry-run"],
 		account: args.account,
 		webhookUrl: args["webhook-url"],
-		railwayEnvironment: args["railway-environment"],
+		environment: args.environment,
 	};
 }
 
@@ -270,19 +271,16 @@ async function ensurePrice(
 	return String(created.id);
 }
 
-/** Store a new endpoint's signing secret in Railway without printing it. */
+/** Store a new endpoint's signing secret in LeptosKit Cloud without printing it. */
 async function storeWebhookSecret(secret: string, environment: string) {
-	const command = new Deno.Command("railway", {
+	const command = new Deno.Command("lk", {
 		args: [
-			"variable",
+			"cloud",
+			"secret",
 			"set",
 			"STRIPE_WEBHOOK_SECRET",
-			"--stdin",
-			"--service",
-			"sync",
 			"--environment",
 			environment,
-			"--skip-deploys",
 		],
 		stdin: "piped",
 		stdout: "null",
@@ -295,8 +293,8 @@ async function storeWebhookSecret(secret: string, environment: string) {
 
 	console.log(
 		status.success
-			? `  stored the signing secret as STRIPE_WEBHOOK_SECRET on sync (${environment})`
-			: "  could not store the signing secret in Railway; roll it in the Stripe dashboard and set it by hand",
+			? `  stored the signing secret as STRIPE_WEBHOOK_SECRET in canvist-cloud (${environment})`
+			: "  could not store the signing secret in LeptosKit Cloud; roll it in the Stripe dashboard and set it with `lk cloud secret set STRIPE_WEBHOOK_SECRET`",
 	);
 }
 
@@ -329,7 +327,7 @@ async function ensureWebhook(
 	}, `create webhook endpoint ${options.webhookUrl}`);
 
 	if (typeof created.secret === "string") {
-		await storeWebhookSecret(created.secret, options.railwayEnvironment);
+		await storeWebhookSecret(created.secret, options.environment);
 	}
 
 	return String(created.id);

@@ -84,11 +84,24 @@ async fn browsers_pass_the_token_in_the_query() {
 async fn health_is_reported() {
 	let provider = deepgram(true).await;
 	let server = relay(provider.config(ProviderKind::Deepgram), |_| {}).await;
-	let response = reqwest::get(format!("http://{}/healthz", server.addr()))
+	let health = reqwest::get(format!("http://{}/healthz", server.addr()))
 		.await
 		.expect("responds");
+	assert_eq!(health.status(), 200);
+	assert_eq!(
+		health
+			.headers()
+			.get("cache-control")
+			.and_then(|value| value.to_str().ok()),
+		Some("no-store")
+	);
 
-	assert_eq!(response.status(), 200);
+	let ready = reqwest::get(format!("http://{}/readyz", server.addr()))
+		.await
+		.expect("responds");
+	assert_eq!(ready.status(), 200);
+	let body: serde_json::Value = ready.json().await.expect("json");
+	assert_eq!(body, serde_json::json!({ "ready": true, "failing": [] }));
 }
 
 #[tokio::test]

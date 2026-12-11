@@ -5,9 +5,8 @@
 #
 #   docker build -f website/Dockerfile .
 #
-# On Railway the `website` service sets `dockerfilePath` to website/Dockerfile
-# and builds from the repository root (Railway retired railway.json in favour
-# of a project-wide .railway/railway.ts, which is not set up yet).
+# On LeptosKit Cloud, `website/leptoskit.toml` sets `context = ".."` and
+# `dockerfile = "website/Dockerfile"` so the builder packs the repository root.
 
 # The landing page embeds the live editor (`@canvist/web`) and renders its
 # document at build time (`@canvist/ssr`), and the playground runs
@@ -80,13 +79,18 @@ COPY website .
 # a release commit rewrote them; relink again so the build resolves the
 # packages compiled above.
 RUN deno run --allow-read --allow-write ../tools/release/relink_workspace_deps.ts
-# Railway passes the service's public domain as a build variable, which sets
-# the canonical URL; SITE_URL overrides it.
-ARG RAILWAY_PUBLIC_DOMAIN
+# LeptosKit Cloud sets the public origin; SITE_URL overrides it.
+ARG LEPTOSKIT_PUBLIC_ORIGIN
 ARG SITE_URL
 RUN deno task build
 
 FROM caddy:2.11.6-alpine
+RUN adduser -D -u 10001 -H canvist
 COPY website/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /repo/website/dist /srv
+# Numeric UID:GID and writable /tmp XDG paths satisfy Kubernetes PodSecurity
+# (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`).
+ENV XDG_CONFIG_HOME=/tmp/caddy/config \
+	XDG_DATA_HOME=/tmp/caddy/data
+USER 10001:10001
 EXPOSE 8080

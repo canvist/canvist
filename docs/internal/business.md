@@ -28,8 +28,8 @@ The plan table lives in the user docs, at [`docs/src/cloud/billing.md`](../src/c
 
 OSI-licensed projects get Builder free. Companies with fewer than five people get 50% off for the first year.
 
-These prices are **not final**. They are published only after canvist Cloud measures real memory per document and Railway cost per MAD, and the owner approves them.
+These prices are **not final**. They are published only after canvist Cloud measures real memory per document and LeptosKit Cloud cost per MAD, and the owner approves them.
 
 ## Infrastructure
 
-Every hosted service runs on Railway. Each service builds from a Dockerfile in the repo: staging deploys every push to `main` and production deploys each app release, so nobody runs their own instance by hand. The marketing site, docs, Sync, and Convert are separate Railway services in one project, with staging and production environments.
+Every hosted service runs on LeptosKit Cloud (`leptoskit.workspace.toml`). Each app builds from a Dockerfile in the repo: staging deploys on pushes to `main` via `deploy-staging.yml` and production deploys each app release via `publish.yml`, so nobody runs their own instance by hand. The marketing site and docs (`canvist-website`), the dictation relay (`canvist-dictation`), and Sync + Convert (`canvist-cloud`, sharing managed Postgres) run as separate LeptosKit Cloud projects with staging and production environments.

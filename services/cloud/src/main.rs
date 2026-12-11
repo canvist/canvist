@@ -36,8 +36,8 @@ async fn main() -> ExitCode {
 }
 
 /// Log to stderr: JSON when `CANVIST_LOG_FORMAT=json` (the container
-/// default, which Railway parses), human-readable otherwise. `RUST_LOG`
-/// filters, defaulting to `info`.
+/// default, parsed by `LeptosKit` Cloud's log collector), human-readable
+/// otherwise. `RUST_LOG` filters, defaulting to `info`.
 fn init_tracing() {
 	let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 	let builder = tracing_subscriber::fmt()

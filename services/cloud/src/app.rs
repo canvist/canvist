@@ -64,6 +64,7 @@ pub struct App {
 	events: RateLimit,
 	/// Short-lived cache of verified API keys to avoid a store round-trip per REST request.
 	api_keys: Mutex<FxHashMap<KeyHash, (ProjectId, Environment, Instant)>>,
+	readiness: leptoskit_axum::Readiness,
 	shutdown: watch::Receiver<bool>,
 	sockets: TaskTracker,
 }
@@ -77,6 +78,7 @@ impl App {
 		config: Config,
 		store: Store,
 		(rooms, meter): (Rooms, Meter),
+		readiness: leptoskit_axum::Readiness,
 		shutdown: watch::Receiver<bool>,
 		sockets: TaskTracker,
 	) -> Self {
@@ -91,9 +93,15 @@ impl App {
 			store,
 			rooms,
 			meter,
+			readiness,
 			shutdown,
 			sockets,
 		}
+	}
+
+	/// Probe readiness shared with `leptoskit_axum::GracefulShutdown`.
+	pub fn readiness(&self) -> &leptoskit_axum::Readiness {
+		&self.readiness
 	}
 
 	/// A receiver that changes when the server begins shutting down.
@@ -103,7 +111,7 @@ impl App {
 
 	/// Whether the server is shutting down.
 	pub fn is_shutting_down(&self) -> bool {
-		*self.shutdown.borrow()
+		*self.shutdown.borrow() || !self.readiness.is_ready()
 	}
 
 	/// A token that keeps shutdown waiting while a socket task runs.

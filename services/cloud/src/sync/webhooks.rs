@@ -385,7 +385,7 @@ fn check_public_host(host: &str) -> Result<(), InvalidUrl> {
 
 	let host = host.trim_end_matches('.');
 	let private_name =
-		host == "localhost" || PRIVATE_SUFFIXES.iter().any(|suffix| host.ends_with(suffix));
+		!host.contains('.') || PRIVATE_SUFFIXES.iter().any(|suffix| host.ends_with(suffix));
 
 	if private_name {
 		Err(InvalidUrl("private host"))
@@ -394,9 +394,15 @@ fn check_public_host(host: &str) -> Result<(), InvalidUrl> {
 	}
 }
 
-/// Name suffixes that only resolve inside a private network; Railway's
-/// private network is `*.railway.internal`.
-const PRIVATE_SUFFIXES: [&str; 3] = [".localhost", ".internal", ".local"];
+/// Name suffixes that only resolve inside a private network, including
+/// Kubernetes / `LeptosKit` Cloud cluster DNS (`*.svc`, `*.cluster.local`).
+const PRIVATE_SUFFIXES: [&str; 5] = [
+	".localhost",
+	".internal",
+	".local",
+	".svc",
+	".cluster.local",
+];
 
 fn is_public(ip: IpAddr) -> bool {
 	match ip {
@@ -508,6 +514,9 @@ mod tests {
 		assert!(parse_url("https://[::1]/hook", false).is_err());
 		assert!(parse_url("https://postgres.railway.internal/", false).is_err());
 		assert!(parse_url("https://postgres.railway.internal./", false).is_err());
+		assert!(parse_url("https://postgres.default.svc/", false).is_err());
+		assert!(parse_url("https://postgres.default.svc.cluster.local/", false).is_err());
+		assert!(parse_url("https://convert/", false).is_err());
 		assert!(parse_url("https://localhost/", false).is_err());
 		assert!(parse_url("http://127.0.0.1:9000/hook", true).is_ok());
 		assert!(parse_url("ftp://example.com", true).is_err());

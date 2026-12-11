@@ -7,8 +7,8 @@
 #   one Cargo workspace version and one conformance suite, so they release in
 #   lockstep under tags like `v0.2.0`.
 # - `app`: the product people use (the website and canvist Cloud). It deploys
-#   to Railway and owns the user-facing changelog that the website renders at
-#   `/changelog`.
+#   to LeptosKit Cloud and owns the user-facing changelog that the website
+#   renders at `/changelog`.
 #
 # Run `mc check` to lint config and changesets, `mc preview` to see the next
 # release, and `mc help` for the commands defined at the bottom of this file.
@@ -743,7 +743,7 @@ versioned_files = [
 changelog = { path = "changelog.md", format = "keep_a_changelog", include = "all" }
 
 # =============================================================================
-# App: the website and canvist Cloud, deployed to Railway
+# App: the website and canvist Cloud, deployed to LeptosKit Cloud
 # =============================================================================
 
 [package.website]
@@ -752,8 +752,9 @@ type = "npm"
 publish = { enabled = false }
 changelog = false
 
-# canvist Cloud: one image that runs as the `sync` and `convert` Railway
-# services. It is versioned with the app, not the SDK.
+# canvist Cloud: one image that runs as the `app` (`sync`) process and the
+# `convert` companion service on LeptosKit Cloud. It is versioned with the app,
+# not the SDK.
 [package."rust:canvist_cloud"]
 path = "services/cloud"
 publish = { enabled = false }

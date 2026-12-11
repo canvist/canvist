@@ -2,10 +2,12 @@
  * A smoke test for a deployed canvist Cloud.
  *
  *   CANVIST_ADMIN_TOKEN=… deno run --allow-net --allow-env smoke.ts \
- *     https://sync.example.com https://convert.example.com
+ *     https://cloud.example.com
  *
- * On Railway, `railway run --service sync --environment staging deno run …`
- * supplies the admin token without printing it. The test creates a
+ * With Monosecret, `monosecret run -- deno run --allow-net --allow-env …`
+ * supplies the admin token without printing it. Pass a second URL if Convert
+ * is deployed on a separate host; on LeptosKit Cloud both share one origin
+ * (`/v1/convert` routes to the companion Convert process). The test creates a
  * throwaway project, syncs two stock y-websocket clients and a Hocuspocus
  * client through the relay, reads the document back over REST, converts
  * it, and checks usage. It prints one line per check and exits non-zero on

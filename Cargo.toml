@@ -76,18 +76,22 @@ hmac = { default-features = false, version = "^0.12" }
 insta = { default-features = false, version = "^1" }
 js-sys = { default-features = false, version = "^0.3" }
 kurbo = { default-features = false, version = "^0.13" }
+leptoskit_axum = { default-features = false, version = "^0.4" }
 log = { default-features = false, version = "^0.4" }
 playwright-rs = { default-features = false, version = "^0.20" }
 proptest = { default-features = false, version = "^1" }
 regex-lite = { default-features = false, version = "^0.1" }
 reqwest = { default-features = false, version = "^0.12" }
 rustc-hash = { default-features = false, version = "^2" }
+rustls = { default-features = false, version = "^0.23" }
+rustls-native-certs = { default-features = false, version = "^0.8" }
 serde = { default-features = false, version = "^1" }
 serde_json = { default-features = false, version = "^1" }
 sha2 = { default-features = false, version = "^0.10" }
 thiserror = { default-features = false, version = "^2" }
 tokio = { default-features = false, version = "^1" }
 tokio-postgres = { default-features = false, version = "^0.7" }
+tokio-postgres-rustls = { default-features = false, version = "^0.14" }
 tokio-tungstenite = { default-features = false, version = "^0.28" }
 tokio-util = { default-features = false, version = "^0.7" }
 tower = { default-features = false, version = "^0.5" }
@@ -99,6 +103,7 @@ uniffi = { default-features = false, version = "^0.32" }
 wasm-bindgen = { default-features = false, version = "^0.2" }
 wasm-bindgen-futures = { default-features = false, version = "^0.4" }
 web-sys = { default-features = false, version = "^0.3" }
+webpki-roots = { default-features = false, version = "^1" }
 
 # Internal crates
 canvist = { path = "./crates/canvist", version = "0.3.0" }
@@ -170,6 +175,9 @@ canvist_web = { path = "./crates/canvist_web", version = "0.3.0" }
 [patch.crates-io]
 canvist_headless = { path = "./crates/canvist_headless" }
 canvist_layout = { path = "./crates/canvist_layout" }
+# Track leptoskit's main branch until 0.5.0 is published on crates.io, then
+# bump `leptoskit_axum` to `^0.5` above and drop this patch.
+leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", branch = "main" }
 
 [workspace.metadata.bin]
 cargo-insta = { version = "1.46.3" }

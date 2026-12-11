@@ -167,6 +167,17 @@ impl Store {
 		Ok(Self::Postgres(PgStore::connect(url).await?))
 	}
 
+	/// Connect to Postgres at `url` with at most `max_connections` pooled
+	/// connections and run pending migrations.
+	pub async fn postgres_with_max_connections(
+		url: &str,
+		max_connections: usize,
+	) -> Result<Self, StoreError> {
+		Ok(Self::Postgres(
+			PgStore::connect_with_max_connections(url, max_connections).await?,
+		))
+	}
+
 	/// Whether the store answers.
 	pub async fn ping(&self) -> Result<(), StoreError> {
 		match self {
