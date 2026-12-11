@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the host CLIs CI used to take from devenv, pinned to the versions in
 # devenv.lock's nixpkgs (4fe25e12eb9f4c744966dd3de5a05246cf098601) and
-# ifiokjr/nixpkgs (9e95821c035cd977a2a9781bca5fe313a394f9cd).
+# ifiokjr/nixpkgs (9f72df62aa05078267c9646e344ff364555e2b7f).
 #
 # Linux x86_64 only: every job that calls this action runs on ubuntu-latest.
 set -euo pipefail
@@ -34,9 +34,9 @@ fetch() {
 install_monochange() {
 	local archive="${RUNNER_TEMP}/monochange.tar.gz"
 	fetch \
-		"https://github.com/monochange/monochange/releases/download/v0.21.0/monochange-x86_64-unknown-linux-musl-v0.21.0.tar.gz" \
+		"https://github.com/monochange/monochange/releases/download/v0.26.0/monochange-x86_64-unknown-linux-musl-v0.26.0.tar.gz" \
 		"$archive" \
-		"sha256-lrzUNXouiRZ1UQIspeEkMVVGVljyJ/ebKoff8z4GZVM="
+		"sha256-xY/8BZ06Oy/S2uMGslJjCY3wvhNPEvPRhRHd4EgjpWw="
 	tar -xzf "$archive" -C "$bin" monochange
 	chmod +x "$bin/monochange"
 	ln -sfn monochange "$bin/mc"
@@ -89,9 +89,9 @@ install_linters() {
 	install -m 755 "$RUNNER_TEMP/shellcheck-v0.11.0/shellcheck" "$bin/shellcheck"
 
 	fetch \
-		"https://github.com/ifiokjr/monostyle/releases/download/v0.3.28/monostyle-x86_64-unknown-linux-musl" \
+		"https://github.com/ifiokjr/monostyle/releases/download/v0.3.29/monostyle-x86_64-unknown-linux-musl" \
 		"$bin/monostyle" \
-		"sha256-fIY61lQBH6Gk0oDJJ4y/RRd7ANh52WZ9newqxCaBI+Q="
+		"sha256-0n8Dwpgc/u8iX4Zxlhhq+Lt71gRe5I3zyD8wmShAmK8="
 	chmod +x "$bin/monostyle"
 }
 

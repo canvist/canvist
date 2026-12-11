@@ -3,7 +3,7 @@ description: Install pinned monochange, formatters, and linters without Nix.
 
 inputs:
   monochange:
-    description: Install monochange 0.21.0 (mc)
+    description: Install monochange 0.26.0 (mc)
     required: false
     default: "false"
   format:
