@@ -69,6 +69,7 @@ export class DocumentPreview {
 	readonly #picker: HTMLSelectElement;
 	readonly #pickerLabel: HTMLElement;
 	readonly #id = nextPreview++;
+	readonly #schemeQuery = matchMedia("(prefers-color-scheme: dark)");
 	#editable: boolean;
 	#documents: readonly DocSnapshot[] = [];
 	#chosen: number | undefined;
@@ -129,7 +130,13 @@ export class DocumentPreview {
 		);
 		this.#hint.hidden = true;
 		root.append(bar, this.#hint, this.#panel);
+		document.addEventListener("canvist:theme", this.#onTheme);
+		this.#schemeQuery.addEventListener("change", this.#onTheme);
 	}
+
+	readonly #onTheme = () => {
+		if (this.#documents.length > 0) this.#render();
+	};
 
 	/** Shows the most recent of `documents`, or the one picked earlier if it's still there. */
 	show(documents: readonly DocSnapshot[]): void {
@@ -164,6 +171,8 @@ export class DocumentPreview {
 	}
 
 	destroy(): void {
+		document.removeEventListener("canvist:theme", this.#onTheme);
+		this.#schemeQuery.removeEventListener("change", this.#onTheme);
 		this.#editor?.editor.destroy();
 		this.#editor = undefined;
 		this.#root.replaceChildren();
@@ -210,8 +219,8 @@ export class DocumentPreview {
 		this.#panel.setAttribute("aria-labelledby", this.#tabs.get(view)!.id);
 		this.#panel.dataset["view"] = view;
 		this.#hint.hidden = !this.#editable || view !== "editor";
-		// The editor takes focus itself; the other views need the panel to.
-		this.#panel.tabIndex = view === "editor" ? -1 : 0;
+		// The editor and JSON/Markdown code blocks take focus themselves; HTML iframe view uses the panel.
+		this.#panel.tabIndex = view === "html" ? 0 : -1;
 		// One render at a time: the editor loads asynchronously the first time.
 		this.#rendering = this.#rendering.then(() =>
 			this.#renderView(view, snapshot)
@@ -222,7 +231,7 @@ export class DocumentPreview {
 				element(
 					"p",
 					"sandbox-preview__note",
-					`The editor couldn't start: ${String(error)}`,
+					`The editor couldn’t start: ${String(error)}`,
 				),
 			);
 		});
@@ -243,11 +252,13 @@ export class DocumentPreview {
 				return;
 			case "json":
 				this.#viewHost.replaceChildren(
-					source(JSON.stringify(shown.json, null, 2)),
+					source(JSON.stringify(shown.json, null, 2), "JSON export"),
 				);
 				return;
 			case "markdown":
-				this.#viewHost.replaceChildren(source(shown.markdown));
+				this.#viewHost.replaceChildren(
+					source(shown.markdown, "Markdown export"),
+				);
 		}
 	}
 
@@ -266,21 +277,29 @@ export class DocumentPreview {
 
 	async #paint(snapshot: DocSnapshot): Promise<void> {
 		const full = !isStarterKit(snapshot.extensions);
+		const scheme = pageScheme();
 		// Every editor has the core extensions; the rest are the ones the document used.
 		const key = `${full ? "full" : "web"}|${
 			[...snapshot.extensions].sort().join(",")
-		}|${pageScheme()}`;
-		const content = snapshot.json as Parameters<
-			Editor<Extensions>["setContent"]
-		>[0];
+		}|${scheme}`;
 		const current = this.#editor;
+		const sameSnapshot = current !== undefined && current.snapshot === snapshot;
+		const content = (
+			sameSnapshot ? current.editor.toJson() : snapshot.json
+		) as Parameters<Editor<Extensions>["setContent"]>[0];
 		if (current?.key === key) {
-			if (current.snapshot !== snapshot) {
+			if (!sameSnapshot) {
 				current.editor.setContent(content);
 				current.snapshot = snapshot;
 			}
 			return;
 		}
+		const prevSelection = sameSnapshot ? current.editor.selection : null;
+		const prevHost = this.#editorHost.firstElementChild as HTMLElement | null;
+		const hadFocus = sameSnapshot &&
+			prevHost !== null &&
+			prevHost.contains(document.activeElement);
+		const prevScrollTop = sameSnapshot && prevHost ? prevHost.scrollTop : 0;
 		current?.editor.destroy();
 		this.#editor = undefined;
 		const host = element("div", "");
@@ -304,10 +323,15 @@ export class DocumentPreview {
 		const editor = await createEditor(host, {
 			extensions,
 			content,
-			theme: { scheme: pageScheme() },
+			theme: { scheme },
 			label: "The document the code made",
 			editable: this.#editable,
 		});
+		if (prevSelection) {
+			editor.select(prevSelection.anchor, prevSelection.head);
+		}
+		host.scrollTop = prevScrollTop;
+		if (hadFocus) editor.focus();
 		this.#editor = {
 			editor: editor as unknown as Editor<Extensions>,
 			key,
@@ -328,22 +352,31 @@ function isStarterKit(extensions: readonly string[]): boolean {
 
 function htmlFrame(html: string): HTMLIFrameElement {
 	const frame = element("iframe", "sandbox-preview__html");
-	frame.title = "The document's HTML export";
+	frame.title = "The document’s HTML export";
 	// Same origin, so the page can fit the frame to its content; no scripts.
 	frame.setAttribute("sandbox", "allow-same-origin");
 	frame.srcdoc =
-		`<!doctype html><html><head>${HTML_PREVIEW_HEAD}</head><body>${html}</body></html>`;
+		`<!doctype html><html style="color-scheme:${pageScheme()}"><head>${HTML_PREVIEW_HEAD}</head><body>${html}</body></html>`;
 	frame.addEventListener("load", () => {
-		const height = frame.contentDocument?.documentElement.scrollHeight;
-		if (height) frame.style.height = `${height}px`;
+		const doc = frame.contentDocument;
+		const fit = () => {
+			const height = doc?.documentElement.scrollHeight;
+			if (height) frame.style.height = `${height}px`;
+		};
+		fit();
+		if (doc?.body) {
+			const observer = new ResizeObserver(fit);
+			observer.observe(doc.body);
+		}
 	});
 	return frame;
 }
 
-function source(text: string): HTMLPreElement {
+function source(text: string, label: string): HTMLPreElement {
 	const pre = element("pre", "sandbox-preview__source");
 	pre.textContent = text;
 	pre.tabIndex = 0;
+	pre.setAttribute("aria-label", label);
 	return pre;
 }
 

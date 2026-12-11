@@ -1,12 +1,11 @@
 ---
 import { services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
-import { GITHUB_URL } from "../../lib/brand.ts";
+import { GITHUB_MARK_PATH, GITHUB_URL } from "../../lib/brand.ts";
 
 /** Early-access projects are set up by hand, from an issue (docs/src/cloud/readme.md). */
 const earlyAccess = `${GITHUB_URL}/issues/new?title=${encodeURIComponent("Early access: canvist Cloud")}`;
-const githubMark =
-	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
+const githubMark = GITHUB_MARK_PATH;
 ---
 
 <Base
@@ -129,9 +128,6 @@ const githubMark =
 
 	.legend dt {
 		justify-self: start;
-	}
-
-	.legend dt {
 		color: var(--chip-fg);
 	}
 
@@ -146,8 +142,8 @@ const githubMark =
 		list-style: none;
 	}
 
-	/* Every row as tall as the tallest, so the stack keeps one rhythm. */
-	@media (min-width: 56rem) {
+	/* Every row as tall as the tallest once rows go side-by-side, keeping one rhythm. */
+	@media (min-width: 64.0625rem) {
 		.list {
 			grid-auto-rows: 1fr;
 		}
@@ -171,12 +167,17 @@ const githubMark =
 	}
 
 	/*
-	 * Side by side the rivet sits beside the name, so the row can be short;
+	 * Side by side the rivet sits centred beside the name, so the row can be short;
 	 * stacked, the name keeps the chip's own room under the rivet.
 	 */
-	@media (min-width: 64rem) {
+	@media (min-width: 64.0625rem) {
 		.list a {
 			padding-block-start: var(--s-6);
+		}
+
+		.list a::before {
+			top: 50%;
+			translate: 0 -50%;
 		}
 	}
 

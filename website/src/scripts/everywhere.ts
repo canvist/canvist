@@ -24,6 +24,7 @@ export function mountEverywhere(
 	let current = 0;
 	let userChose = false;
 	let timer: number | undefined;
+	let kickoff: number | undefined;
 	const toggle = root.querySelector<HTMLButtonElement>("[data-tour-toggle]");
 	const toggleLabel = toggle?.querySelector<HTMLElement>("[data-tour-label]");
 
@@ -41,6 +42,7 @@ export function mountEverywhere(
 
 	function choose(index: number, focus = false): void {
 		userChose = true;
+		clearTimeout(kickoff);
 		clearInterval(timer);
 		showRunning(false);
 		select(index, focus);
@@ -80,31 +82,45 @@ export function mountEverywhere(
 	let stopped = false;
 	let steps = 0;
 
-	function run(): void {
+	function advance(): void {
+		steps += 1;
+		select((current + 1) % platforms.length);
+		if (steps >= platforms.length) {
+			stopped = true;
+			run();
+		}
+	}
+
+	function run(prompt = false): void {
+		clearTimeout(kickoff);
 		clearInterval(timer);
 		showRunning(!stopped && !userChose);
 		if (!onScreen || held || stopped || userChose) return;
-		timer = window.setInterval(() => {
-			steps += 1;
-			select((current + 1) % platforms.length);
-			if (steps >= platforms.length) {
-				stopped = true;
-				run();
-			}
-		}, AUTO_ADVANCE_MS);
+		if (prompt) {
+			kickoff = window.setTimeout(() => {
+				if (!onScreen || held || stopped || userChose) return;
+				advance();
+				if (!stopped && !userChose) {
+					timer = window.setInterval(advance, AUTO_ADVANCE_MS);
+				}
+			}, 250);
+			return;
+		}
+		timer = window.setInterval(advance, AUTO_ADVANCE_MS);
 	}
 
 	if (toggle) {
 		toggle.hidden = false;
 		toggle.addEventListener("click", () => {
 			if (stopped || userChose) {
-				// Play: from the next host, once round again.
+				// Play: advance right away so the click gives visible feedback, then step round once.
 				stopped = false;
 				userChose = false;
 				steps = 0;
-			} else {
-				stopped = true;
+				run(true);
+				return;
 			}
+			stopped = true;
 			run();
 		});
 	}

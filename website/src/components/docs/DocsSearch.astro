@@ -5,7 +5,7 @@
  */
 ---
 
-<button class="docs-search-open" type="button" aria-haspopup="dialog" aria-controls="docs-search" aria-keyshortcuts="Control+K Meta+K" data-docs-search-open>
+<button class="docs-search-open" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="docs-search" aria-keyshortcuts="Control+K Meta+K" data-docs-search-open>
 	<svg class="docs-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
 		<circle cx="8.5" cy="8.5" r="5.75" fill="none" stroke="currentColor" stroke-width="1.75"></circle>
 		<path d="m13 13 4.25 4.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
@@ -35,6 +35,11 @@
 				enterkeyhint="go"
 				placeholder="Search the docs"
 			/>
+			<button class="docs-search__clear" type="button" hidden data-docs-search-clear aria-label="Clear search">
+				<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+					<path d="m6 6 8 8M14 6 6 14" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
+				</svg>
+			</button>
 			<button class="docs-search__close" type="button" data-docs-search-close>
 				<!-- The name holds what is seen: "Esc close search" with a keyboard, "close search" on touch. -->
 				<kbd>Esc</kbd>

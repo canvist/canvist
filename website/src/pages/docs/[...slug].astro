@@ -58,6 +58,7 @@ const { nav, link, html, headings, description, prev, next } = Astro.props;
 	editUrl={EDIT_BASE + link.source}
 	preloadBox={html.includes("docs-code--diagram")}
 	preloadSymbols={setsMonoSymbols(html)}
+	hasLiveSamples={html.includes("data-live=")}
 >
 	<Fragment set:html={html} />
 </DocsLayout>

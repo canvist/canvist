@@ -53,9 +53,12 @@ export class Sandbox {
 		Window,
 		{
 			peer: BrowserPeer;
+			usesCollab: boolean;
+			reloadTimer?: ReturnType<typeof setTimeout> | undefined;
 			onMessage: (message: FrameMessage, ports: readonly MessagePort[]) => void;
 		}
 	>();
+	readonly #schemeQuery = matchMedia("(prefers-color-scheme: dark)");
 	#worker: Worker | undefined;
 	#nextPeer = 1;
 	/** Frames fit their content's height, unless the page sizes them. */
@@ -68,6 +71,8 @@ export class Sandbox {
 		this.#onEvent = onEvent;
 		this.#fitFrames = options.fitFrames ?? false;
 		addEventListener("message", this.#onWindowMessage);
+		document.addEventListener("canvist:theme", this.#onTheme);
+		this.#schemeQuery.addEventListener("change", this.#onTheme);
 	}
 
 	/** Whether a server realm is running. */
@@ -112,9 +117,9 @@ export class Sandbox {
 	/** Runs browser code in a new frame inside `container`. */
 	addBrowser(container: HTMLElement, run: BrowserRun): BrowserPeer {
 		const frame = document.createElement("iframe");
-		const preload = importsOf(run.source).includes("@canvist/web")
-			? "#preload=web"
-			: "";
+		const imported = importsOf(run.source);
+		const usesCollab = imported.includes("@canvist/web/collab");
+		const preload = imported.includes("@canvist/web") ? "#preload=web" : "";
 		frame.src =
 			(run.params
 				? `${FRAME_URL}?${new URLSearchParams(run.params)}`
@@ -134,6 +139,8 @@ export class Sandbox {
 			remove: () => {
 				const target = frame.contentWindow;
 				if (target === null) return;
+				const entry = this.#frames.get(target);
+				if (entry?.reloadTimer !== undefined) clearTimeout(entry.reloadTimer);
 				this.#frames.delete(target);
 				// Let the frame close its sockets first, so servers see the peer leave.
 				const close: FrameCommand = { type: "close" };
@@ -147,6 +154,7 @@ export class Sandbox {
 
 		this.#frames.set(target, {
 			peer,
+			usesCollab,
 			onMessage: (message, ports) => {
 				switch (message.type) {
 					case "ready": {
@@ -194,6 +202,8 @@ export class Sandbox {
 		this.stopServer();
 		for (const { peer } of this.#frames.values()) peer.remove();
 		removeEventListener("message", this.#onWindowMessage);
+		document.removeEventListener("canvist:theme", this.#onTheme);
+		this.#schemeQuery.removeEventListener("change", this.#onTheme);
 	}
 
 	#route(dial: Dial, channel: MessagePort | undefined): void {
@@ -214,6 +224,22 @@ export class Sandbox {
 	): void {
 		worker.postMessage(command, transfer);
 	}
+
+	readonly #onTheme = () => {
+		const scheme = pageScheme();
+		const command: FrameCommand = { type: "scheme", scheme };
+		for (const [target, entry] of this.#frames) {
+			target.postMessage(command, location.origin);
+			if (!entry.usesCollab) continue;
+			if (entry.reloadTimer !== undefined) clearTimeout(entry.reloadTimer);
+			const close: FrameCommand = { type: "close" };
+			target.postMessage(close, location.origin);
+			entry.reloadTimer = setTimeout(() => {
+				entry.reloadTimer = undefined;
+				if (this.#frames.has(target)) target.location.reload();
+			}, FRAME_CLOSE_MS);
+		}
+	};
 
 	readonly #onWindowMessage = (event: MessageEvent<FrameMessage>) => {
 		// A frame's window comes from another realm, so `instanceof Window` is false for it.

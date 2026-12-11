@@ -14,7 +14,7 @@ const keystroke = findBudget(loadBudgets(repoPath("docs/src/guides/performance.m
 const pixel = await renderPixelDocument(readFileSync(repoPath("packages/canvist-ssr/wasm/canvist_ssr_bg.wasm")));
 
 // What loading the editor costs, measured from the module the page ships.
-const wasmBytes = gzipSync(readFileSync(repoPath("packages/canvist-web/wasm/canvist_web_bg.wasm"))).byteLength;
+const wasmBytes = gzipSync(readFileSync(repoPath("packages/canvist-web/wasm/canvist_web_bg.wasm")), { level: 9 }).byteLength;
 const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 ---
 
@@ -41,17 +41,16 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 			<div class="sheet__paper" style={`--pixel-page: light-dark(${pixel.page.light}, ${pixel.page.dark})`}>
 				<div class="sheet__editor" id="pixel-editor" data-pixel-editor set:html={pixel.html} />
 			</div>
-			<!--
-				One row under the sheet: the button that loads the editor, then, in the
-				same place, the timings. Both share one grid cell, so the swap never
-				moves anything.
-			-->
+			{/* One row under the sheet: Load button and timings share a grid cell so swapping never shifts layout. */}
 			<div class="sheet__foot">
 				<div class="sheet__load">
-					<button class="btn" type="button" data-pixel-start>
-						<span data-pixel-start-label>Load the editor</span>
+					<button class="btn sheet__start" type="button" data-pixel-start>
+						<span class="sheet__start-words">
+							<span class="sheet__start-sizer" aria-hidden="true">Loading the editor…</span>
+							<span data-pixel-start-label>Load the editor</span>
+						</span>
 					</button>
-					<p class="code-label" data-pixel-status>About {wasmKb} KB of WebAssembly</p>
+					<p class="code-label" role="status" data-pixel-status>About {wasmKb} KB of WebAssembly</p>
 				</div>
 				<p class="readout" data-pixel-readout>
 					<span class="readout__pair">
@@ -103,8 +102,10 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 		color: inherit;
 	}
 
-	.pixel__proof a:hover .pixel__claim {
-		text-decoration: underline;
+	@media (hover: hover) and (pointer: fine) {
+		.pixel__proof a:hover .pixel__claim {
+			text-decoration: underline;
+		}
 	}
 
 	.pixel__number {
@@ -133,7 +134,7 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	 */
 	.sheet__paper {
 		position: relative;
-		height: clamp(19rem, 29rem - 14vw, 26rem);
+		height: clamp(17rem, 25rem - 11vw, 22rem);
 		padding: clamp(var(--s-4), 2.4vw, var(--s-5));
 		border-radius: var(--r-2);
 		background: var(--pixel-page);
@@ -206,6 +207,19 @@ const wasmKb = Math.round(wasmBytes / 10_240) * 10;
 	.sheet[data-state="loading"] [data-pixel-start] {
 		opacity: 0.7;
 		pointer-events: none;
+	}
+
+	.sheet__start-words {
+		display: inline-grid;
+		justify-items: center;
+	}
+
+	.sheet__start-words > span {
+		grid-area: 1 / 1;
+	}
+
+	.sheet__start-sizer {
+		visibility: hidden;
 	}
 
 	/* The measurement prints itself in mono under the sheet: data, not decoration. */

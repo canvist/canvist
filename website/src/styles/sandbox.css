@@ -23,12 +23,34 @@
 	scrollbar-color: var(--line) transparent;
 }
 
+.cm-editor .cm-line {
+	overflow-wrap: anywhere;
+}
+
 .cm-editor .cm-content:focus-visible {
 	outline: none;
 }
 
 .cm-editor.cm-focused {
-	box-shadow: inset 0 0 0 2px var(--focus);
+	box-shadow: inset 0 0 0 3px var(--focus);
+}
+
+/* Styled keycaps shared by playground and docs live-sample keyboard hints. */
+.pg kbd,
+.docs-live kbd {
+	display: inline-grid;
+	place-items: center;
+	min-width: 1.6em;
+	padding: 0 0.35em;
+	border: 1px solid var(--line-strong);
+	border-bottom-width: 2px;
+	border-radius: 0.35em;
+	background: var(--page);
+	color: var(--text-muted);
+	font-family: var(--font-mono);
+	font-size: var(--t-micro);
+	line-height: 1.5;
+	letter-spacing: 0;
 }
 
 /* ---------- Console ---------- */
@@ -40,8 +62,9 @@
 	overflow: auto;
 	list-style: none;
 	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
 	line-height: 1.6;
+	letter-spacing: 0;
 	scrollbar-width: thin;
 }
 
@@ -53,6 +76,7 @@
 	display: flex;
 	gap: var(--s-2);
 	padding: 0.0625rem var(--s-3);
+	letter-spacing: 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -83,6 +107,9 @@
 }
 
 .sandbox-console__line {
+	display: inline-flex;
+	align-items: center;
+	min-height: 1.5rem;
 	padding: 0;
 	border: 0;
 	background: none;
@@ -114,11 +141,13 @@
 	gap: var(--s-2);
 	padding: var(--s-2) var(--s-3) 0;
 	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
+	letter-spacing: 0;
 }
 
 .sandbox-preview__tabs {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--s-1);
 }
 
@@ -130,13 +159,27 @@
 	background: none;
 	color: var(--text-muted);
 	font: inherit;
+	letter-spacing: 0;
 	cursor: pointer;
+	transition:
+		color var(--dur-1) var(--ease-out),
+		background-color var(--dur-1) var(--ease-out),
+		border-color var(--dur-1) var(--ease-out),
+		transform var(--dur-1) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.sandbox-preview__tab:not([aria-selected="true"]):hover {
+		background: color-mix(in oklab, var(--text) 7%, transparent);
+		color: var(--text);
+	}
 }
 
 .sandbox-preview__tab[aria-selected="true"] {
-	border-color: var(--line);
-	background: var(--surface);
-	color: var(--text);
+	border-color: var(--text);
+	background: var(--text);
+	color: var(--page);
+	font-weight: var(--w-strong);
 }
 
 .sandbox-preview__tab[hidden] {
@@ -155,7 +198,14 @@
 }
 
 .sandbox-preview__picker select {
+	min-height: 2rem;
+	padding: 0 var(--s-2);
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-1);
+	background: var(--page);
+	color: var(--text);
 	font: inherit;
+	letter-spacing: 0;
 }
 
 .sandbox-preview__panel {
@@ -163,8 +213,8 @@
 }
 
 .sandbox-preview__panel:focus-visible {
-	outline: 2px solid var(--focus);
-	outline-offset: -2px;
+	outline: 3px solid var(--focus);
+	outline-offset: -3px;
 }
 
 .sandbox-preview__editor {
@@ -187,8 +237,9 @@
 	border-radius: var(--r-1);
 	background: var(--surface);
 	font-family: var(--font-mono);
-	font-size: 0.75rem;
+	font-size: var(--t-micro);
 	line-height: 1.6;
+	letter-spacing: 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -215,6 +266,32 @@
 	display: block;
 	width: 100%;
 	border: 0;
-	background: var(--raised);
+	background: light-dark(var(--raised), var(--ink));
 	color-scheme: normal;
+}
+
+@media (pointer: coarse) {
+	.sandbox-preview__tab,
+	.sandbox-preview__picker select {
+		min-height: 2.75rem;
+	}
+
+	.sandbox-console__line {
+		min-height: 2.75rem;
+		padding-inline: var(--s-1);
+	}
+}
+
+@media (forced-colors: active) {
+	.cm-editor.cm-focused {
+		outline: 3px solid Highlight;
+		outline-offset: -3px;
+	}
+
+	.sandbox-preview__tab[aria-selected="true"] {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+		border-color: Highlight;
+	}
 }

@@ -10,7 +10,7 @@ web
 
 ## Stack
 
-Astro (static output, islands only where needed), Rive for the hero mark animation, GSAP for scroll choreography. Hosted on Railway as a service in the `canvist` project. The docs site will live in the same project later.
+Astro (static output, islands only where needed), Rive for the hero mark animation, CSS transitions for section arrivals (no GSAP). Hosted on Railway as a service in the `canvist` project; the docs site builds into the same site at `/docs` alongside the interactive `/playground` and private `/admin` console.
 
 ## Users
 
@@ -29,15 +29,15 @@ The only editor whose one Rust core renders the same document, pixel for pixel, 
 
 - Source: github.com/canvist/canvist. Docs source: `docs/src` (mdBook markdown). Design records: `docs/internal/architecture.md`. Budgets: `docs/src/guides/performance.md`. Business model: `docs/internal/business.md`; plans: `docs/src/cloud/billing.md`.
 - The web editor (`@canvist/web`, wasm) works today and runs live on the landing page.
-- canvist Cloud (Sync, Convert, History) is being built on Railway in the same project.
+- canvist Cloud (Sync and Convert in early access, History next) runs on Railway in the same project.
 
 ## Capabilities and Constraints
 
 - Licence: Unlicense. The editor, its server and every binding are free forever.
-- Hosted products: Sync (managed `canvist-sync` relay over canvist's own CRDT; building), Convert (REST conversions; building), History (snapshots, versions, diff, restore; next). Review, AI, Self-host Support and UI Kits are later.
+- Hosted products: Sync (managed `canvist-sync` relay over canvist's own CRDT; early access, live now), Convert (REST conversions; early access, live now), History (snapshots, named versions, restore; next). Review, AI, Self-host Support and UI Kits are later.
 - Billing is per monthly active document (MAD). Plans are **provisional**: Hobby $0 (1,000 MADs, hard cap), Builder $29/month or $24 annual (10,000, $2 per 1,000 over), Scale $349/month or $299 annual (150,000, $1.50 per 1,000 over), Enterprise from $2,000/month annual. OSI projects get Builder free; companies under five people get 50% off the first year. Prices must always be labelled preview or early access.
 - Self-hosting is first class: canvist deploys from the same public source and Dockerfile anyone can build (no prebuilt image or release binary is published yet).
-- No custom domain yet; the site lives on a Railway subdomain.
+- Hosted on Railway (`canvist.dev` / Railway deployment).
 
 ## Brand Commitments
 
@@ -50,7 +50,7 @@ The only editor whose one Rust core renders the same document, pixel for pixel, 
 ## Evidence on Hand
 
 - Benchmarks: the performance budget table in `docs/src/guides/performance.md` (budget and today's measurement per hot path). Reproduce a row with `cargo bench` in its crate.
-- Live editor: `@canvist/web` (`packages/canvist-web`, wasm, under 350 KB gzipped with the StarterKit).
+- Live editor: `@canvist/web` (`packages/canvist-web`, wasm, under 350 KB gzipped — currently about 300 KB with the StarterKit).
 - No customers, testimonials, logos, star counts or press exist. Do not fabricate any.
 - A Remotion demo video is being produced separately; the hero keeps a slot for it.
 

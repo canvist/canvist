@@ -42,7 +42,11 @@ export class ConsoleView {
 		this.#push(item);
 	}
 
-	error(error: RunError, label?: string): void {
+	error(
+		error: RunError,
+		label?: string,
+		onLine?: (line: number) => void,
+	): void {
 		const item = this.#item("error", label);
 		item.append(span("sandbox-console__text", error.message));
 		if (error.line !== undefined) {
@@ -51,7 +55,8 @@ export class ConsoleView {
 			button.type = "button";
 			button.className = "sandbox-console__line";
 			button.textContent = `line ${line}`;
-			button.addEventListener("click", () => this.#onLine?.(line));
+			const jump = onLine ?? this.#onLine;
+			button.addEventListener("click", () => jump?.(line));
 			item.append(" ", button);
 		}
 		this.#push(item);

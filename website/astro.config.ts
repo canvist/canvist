@@ -40,6 +40,12 @@ export default defineConfig({
 			themes: { light: canvistLight, dark: canvistDark },
 			defaultColor: false,
 			wrap: false,
+			langAlias: {
+				"rust,ignore": "rust",
+				"rust,no_run": "rust",
+				"rust,should_panic": "rust",
+				"rust,compile_fail": "rust",
+			},
 			transformers: [liveSamples],
 		},
 		processor: unified({ rehypePlugins: [rehypeDocsLinks] }),

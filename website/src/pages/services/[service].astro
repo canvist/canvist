@@ -4,7 +4,7 @@ import { Code } from "astro:components";
 import { plans } from "../../data/plans.ts";
 import { type Service, services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
-import { GITHUB_URL } from "../../lib/brand.ts";
+import { GITHUB_MARK_PATH, GITHUB_URL } from "../../lib/brand.ts";
 import { cloudDocsFor } from "../../lib/cloud-docs.ts";
 import { canvistDark, canvistLight } from "../../lib/code-theme.ts";
 
@@ -41,23 +41,27 @@ const priceLine: Record<string, string | undefined> = {
 		? `Free up to ${count.format(hobby.includedMads)} monthly active documents, then Builder at ${usd.format(builder.monthly)}\u00a0a\u00a0month.`
 		: undefined,
 	convert: builder?.conversionEach && scale?.conversionEach
-		? `${usd.format(builder.conversionEach)} a conversion on Builder, ${usd.format(scale.conversionEach)} on Scale.`
+		? `${usd.format(builder.conversionEach)} a conversion on Builder, ${usd.format(scale.conversionEach)} on Scale. Hobby conversions aren’t billed.`
 		: undefined,
 };
 const price = service.status === "next" ? undefined : priceLine[service.id];
 
 /** The GitHub mark (as in the site header): the button says where it goes. */
-const githubMark =
-	"M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z";
+const githubMark = GITHUB_MARK_PATH;
 ---
 
 <Base title={`canvist ${service.name}`} description={`canvist ${service.name}: ${service.summary}`} preloadMono>
 	<div class="deck service">
 		<section class="chip service__hero split" data-chip={index + 1} aria-labelledby="service-title">
 			<header class="service__head">
-				<p class="service__crumb"><a href="/services">Services</a> / {service.name}</p>
+				<nav class="service__crumb" aria-label="Breadcrumb">
+					<ol>
+						<li><a href="/services">Services</a></li>
+						<li aria-current="page">{service.name}</li>
+					</ol>
+				</nav>
 				<h1 id="service-title" class="page-title service__title">{service.name}</h1>
-				{/* After the name in reading order; drawn beside the breadcrumb. */}
+				{/* After the name in reading order; drawn beside the breadcrumb on desktop and under the name on phones. */}
 				<span class="status service__status" data-status={service.status === "next" ? "planned" : "building"}>
 					<span class="visually-hidden">Status:</span>
 					{service.statusText}
@@ -100,12 +104,15 @@ const githubMark =
 						<span class="service__lang" aria-hidden="true">{language}</span>
 						<span class="service__caption">{service.example.label}</span>
 					</figcaption>
-					{/* Outside the caption, so the figure's name stays the sample's label; shown once the clipboard is reachable. */}
+					{/* Outside the caption, so the figure's name stays the sample's label. */}
 					{
 						!provisional && (
 							<span class="service__tools">
 								<button type="button" class="service__copy" data-service-copy hidden>
-									<span data-word>Copy</span><span class="visually-hidden"> {language} code</span>
+									<span class="service__copy-words">
+										<span class="service__copy-sizer" aria-hidden="true">Selected</span>
+										<span class="service__copy-label" data-copy-label>Copy</span>
+									</span><span class="visually-hidden"> {language} code</span>
 								</button>
 								<span class="visually-hidden" role="status" data-copy-status></span>
 							</span>
@@ -166,34 +173,36 @@ const githubMark =
 			}
 		</nav>
 	</div>
-</Base>
-
-<script is:inline>
-	// The sample's Copy pill, as in the docs: "Copy" is shown, the language is read with it.
-	for (const button of document.querySelectorAll("[data-service-copy]")) {
-		if (!navigator.clipboard) continue;
-		const word = button.querySelector("[data-word]");
-		const status = button.parentElement.querySelector("[data-copy-status]");
-		const pre = button.closest("figure").querySelector("pre");
-		let reset;
-		button.hidden = false;
-		button.addEventListener("click", async () => {
-			let copied = true;
-			try {
-				await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
-			} catch {
-				copied = false;
-			}
-			word.textContent = copied ? "Copied" : "Copy failed";
-			status.textContent = copied ? "Code copied to clipboard" : "Could not copy the code";
-			clearTimeout(reset);
-			reset = setTimeout(() => {
-				word.textContent = "Copy";
-				status.textContent = "";
-			}, 1600);
-		});
+	{
+		!provisional && (
+			<script is:inline slot="scripts">
+				for (const button of document.querySelectorAll("[data-service-copy]")) {
+					const label = button.querySelector("[data-copy-label]");
+					const status = button.parentElement.querySelector("[data-copy-status]");
+					const pre = button.closest("figure").querySelector("pre");
+					let reset;
+					button.hidden = false;
+					button.addEventListener("click", async () => {
+						let copied = false;
+						try {
+							await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
+							copied = true;
+						} catch {
+							getSelection()?.selectAllChildren(pre);
+						}
+						if (label) label.textContent = copied ? "Copied" : "Selected";
+						if (status) status.textContent = copied ? "Code copied to clipboard" : "Code selected, ready to copy";
+						clearTimeout(reset);
+						reset = setTimeout(() => {
+							if (label) label.textContent = "Copy";
+							if (status) status.textContent = "";
+						}, 1600);
+					});
+				}
+			</script>
+		)
 	}
-</script>
+</Base>
 
 <style>
 	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
@@ -206,6 +215,7 @@ const githubMark =
 	 */
 	.service__hero {
 		align-items: start;
+		row-gap: var(--s-5);
 	}
 
 	/*
@@ -248,6 +258,14 @@ const githubMark =
 		justify-self: start;
 	}
 
+	@media (max-width: 40rem) {
+		.service__head {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-areas: "crumb" "title" "status";
+			gap: var(--s-2);
+		}
+	}
+
 	.service__lead {
 		display: grid;
 		align-content: start;
@@ -258,14 +276,38 @@ const githubMark =
 		margin-top: var(--s-2);
 	}
 
-	.service__crumb {
+	.service__crumb ol {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--s-2);
+		padding: 0;
+		list-style: none;
 		font-size: var(--t-small);
 		font-weight: var(--w-label);
 		color: var(--chip-muted);
 	}
 
+	.service__crumb li + li::before {
+		content: "/";
+		content: "/" / "";
+		margin-inline-end: var(--s-2);
+		color: color-mix(in oklab, var(--chip-muted) 65%, transparent);
+	}
+
 	.service__crumb a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2rem;
+		padding-inline: var(--s-1);
+		margin-inline: calc(var(--s-1) * -1);
 		color: var(--chip-fg);
+	}
+
+	@media (pointer: coarse) {
+		.service__crumb a {
+			min-height: 2.75rem;
+		}
 	}
 
 	.service__tagline {
@@ -329,7 +371,7 @@ const githubMark =
 		color: var(--chip-muted);
 	}
 
-	/* A link in muted copy takes the full text colour at 600, underlined (DESIGN.md). */
+	/* A link in muted copy takes the full text colour at --w-strong, underlined (DESIGN.md). */
 	.service__price a {
 		color: var(--chip-fg);
 		font-weight: var(--w-strong);
@@ -348,30 +390,37 @@ const githubMark =
 
 	.service__does {
 		display: grid;
-		gap: var(--s-3);
+		gap: var(--s-4);
 		padding: 0;
 		list-style: none;
 	}
 
 	.service__does li {
 		display: grid;
-		grid-template-columns: 1.25rem minmax(0, 1fr);
-		gap: var(--s-2);
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: baseline;
+		gap: var(--s-3);
 		font-size: var(--t-3);
 		line-height: 1.35;
 		/* Even lines at 24px, so none ends on a stub. */
 		text-wrap: balance;
 	}
 
-	/* The marker runs the full height of its item, however many lines it takes. */
+	/* Crisp Paint dots matching /pricing plan features (no coloured left-border stripes). */
 	.service__does li::before {
 		content: "";
-		width: 3px;
-		height: auto;
-		align-self: stretch;
-		margin-block: 0.2em;
-		border-radius: 2px;
+		width: 0.45em;
+		height: 0.45em;
+		border-radius: 50%;
 		background: var(--accent);
+		transform: translateY(-0.1em);
+	}
+
+	@media (forced-colors: active) {
+		.service__does li::before {
+			forced-color-adjust: none;
+			background: CanvasText;
+		}
 	}
 
 	/*
@@ -414,10 +463,11 @@ const githubMark =
 		--pill-pad: var(--s-3);
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
-		border: 1px solid var(--line);
+		border: 1px solid var(--line-card);
 		border-radius: var(--r-2);
-		background: var(--raised);
+		background: var(--surface-code-on-chip);
 		color: var(--text);
+		box-shadow: var(--shadow-sheet);
 		overflow: hidden;
 	}
 
@@ -429,7 +479,7 @@ const githubMark =
 		gap: var(--s-2);
 		min-height: 2.75rem;
 		padding: 6px var(--code-pad);
-		border-bottom: 1px solid var(--line);
+		border-bottom: 1px solid var(--line-card);
 		font-size: var(--t-micro);
 		font-weight: var(--w-label);
 		color: var(--text-muted);
@@ -456,6 +506,11 @@ const githubMark =
 	 * caption stays for screen readers, so the figure keeps its name.
 	 */
 	@media (max-width: 30rem) {
+		.service__example {
+			--code-pad: var(--s-3);
+			--pill-pad: var(--s-2);
+		}
+
 		.service__caption {
 			position: absolute;
 			width: 1px;
@@ -478,27 +533,46 @@ const githubMark =
 		display: flex;
 		align-items: center;
 		padding: 6px max(12px, calc(var(--code-pad) - var(--pill-pad) - 1px)) 6px 0;
-		border-bottom: 1px solid var(--line);
+		border-bottom: 1px solid var(--line-card);
 	}
 
 	.service__copy {
 		min-height: 2rem;
 		padding: 0 var(--pill-pad);
-		/* Edge as the docs pill's: the hairline in light, one step up in dark. */
-		border: 1px solid light-dark(var(--line), var(--line-strong));
+		border: 1px solid var(--line-strong);
 		border-radius: 999px;
-		background: var(--raised);
+		background: var(--surface-code-on-chip);
 		color: var(--text-muted);
 		font: inherit;
 		font-size: var(--t-micro);
 		font-weight: var(--w-label);
 		cursor: pointer;
-		transition: color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+		transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
+	}
+
+	/* Keep the focus ring inside the header bar so overflow: hidden never clips it. */
+	.service__copy:focus-visible {
+		outline-offset: 1px;
+	}
+
+	.service__copy-words {
+		display: grid;
+		justify-items: center;
+	}
+
+	.service__copy-sizer,
+	.service__copy-label {
+		grid-area: 1 / 1;
+	}
+
+	.service__copy-sizer {
+		visibility: hidden;
 	}
 
 	@media (hover: hover) and (pointer: fine) {
 		.service__copy:hover {
 			color: var(--accent);
+			border-color: var(--accent);
 		}
 	}
 
@@ -512,13 +586,14 @@ const githubMark =
 		grid-column: 1 / -1;
 		padding: var(--s-4) var(--code-pad);
 		/* The docs' scroll shadows: a soft edge on the side with more code. */
-		--code-bg: var(--raised);
+		--code-bg: var(--surface-code-on-chip);
 		--code-shade: color-mix(in oklab, var(--text) 18%, transparent);
+		--code-shade-w: 0.75rem;
 		background:
 			linear-gradient(to right, var(--code-bg) 30%, transparent) left / 2.5rem 100% no-repeat local,
 			linear-gradient(to left, var(--code-bg) 30%, transparent) right / 2.5rem 100% no-repeat local,
-			radial-gradient(farthest-side at 0 50%, var(--code-shade), transparent) left / 0.75rem 100% no-repeat scroll,
-			radial-gradient(farthest-side at 100% 50%, var(--code-shade), transparent) right / 0.75rem 100% no-repeat scroll,
+			radial-gradient(farthest-side at 0 50%, var(--code-shade), transparent) left / var(--code-shade-w) 100% no-repeat scroll,
+			radial-gradient(farthest-side at 100% 50%, var(--code-shade), transparent) right / var(--code-shade-w) 100% no-repeat scroll,
 			var(--code-bg);
 		color: light-dark(var(--shiki-light), var(--shiki-dark));
 		overflow-x: auto;
@@ -527,6 +602,14 @@ const githubMark =
 		tab-size: 2;
 		scrollbar-width: thin;
 		scrollbar-color: var(--line) transparent;
+	}
+
+	@media (max-width: 30rem) {
+		.service__example :global(.astro-code) {
+			font-size: var(--t-micro);
+			--code-shade: color-mix(in oklab, var(--text) 26%, transparent);
+			--code-shade-w: 1.5rem;
+		}
 	}
 
 	.service__example :global(.astro-code span[style*="--shiki-light"]) {
@@ -579,6 +662,18 @@ const githubMark =
 		font-weight: var(--w-strong);
 	}
 
+	.selfhost__links a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2rem;
+	}
+
+	@media (pointer: coarse), (max-width: 40rem) {
+		.selfhost__links a {
+			min-height: 2.75rem;
+		}
+	}
+
 	.service__others {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -598,7 +693,7 @@ const githubMark =
 		row-gap: var(--s-2);
 		align-content: start;
 		text-decoration: none;
-		transition: transform var(--dur-2) var(--ease-out);
+		transition: transform var(--dur-1) var(--ease-out);
 	}
 
 	.service__other-head {

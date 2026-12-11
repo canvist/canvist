@@ -12,20 +12,14 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 					<a class="btn cta__primary" href="/docs/quick-start" data-astro-prefetch data-capture="cta: get started">Start building</a>
 					<a class="btn btn--ghost" href={GITHUB_URL} data-capture="cta: star on github">Star on GitHub</a>
 				</div>
-				<!--
-					The one-line install, for anyone who already knows. The button is in
-					the layout from the first paint, and its three words share one cell,
-					so nothing moves when the script runs or the word changes; without a
-					clipboard it selects the command instead.
-				-->
+				{/* One-line install with zero-shift copy button and selection fallback. */}
 				<div class="install">
 					<span class="install__prompt" aria-hidden="true">$</span>
 					<code class="install__cmd" data-install-cmd>npm install <wbr />@canvist/web</code>
-					<button type="button" class="install__copy" data-install-copy data-state="copy">
+					<button type="button" class="install__copy" data-install-copy>
 						<span class="install__words">
-							<span data-word="copy">Copy</span>
-							<span data-word="copied">Copied</span>
-							<span data-word="selected">Selected</span>
+							<span class="install__sizer" aria-hidden="true">Selected</span>
+							<span data-install-word>Copy</span>
 						</span><span class="visually-hidden"> install command</span>
 					</button>
 					<span class="visually-hidden" role="status" data-install-status></span>
@@ -36,27 +30,26 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 </section>
 
 <script is:inline>
-	// Inline, so the landing spends no request on six lines.
 	(() => {
 		const button = document.querySelector("[data-install-copy]");
+		const word = button?.querySelector("[data-install-word]");
 		const command = document.querySelector("[data-install-cmd]");
 		const status = document.querySelector("[data-install-status]");
 		let reset;
 		button?.addEventListener("click", async () => {
-			if (!command || !status) return;
+			if (!command || !status || !word) return;
 			let copied = false;
 			try {
 				await navigator.clipboard.writeText(command.textContent ?? "");
 				copied = true;
 			} catch {
-				// No clipboard (an insecure origin or a refused permission): select it for a manual copy.
 				getSelection()?.selectAllChildren(command);
 			}
-			button.dataset.state = copied ? "copied" : "selected";
+			word.textContent = copied ? "Copied" : "Selected";
 			status.textContent = copied ? "Install command copied" : "Install command selected, ready to copy";
 			clearTimeout(reset);
 			reset = setTimeout(() => {
-				button.dataset.state = "copy";
+				word.textContent = "Copy";
 				status.textContent = "";
 			}, 1600);
 		});
@@ -215,13 +208,10 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 
 	.install__words > span {
 		grid-area: 1 / 1;
-		visibility: hidden;
 	}
 
-	.install__copy[data-state="copy"] [data-word="copy"],
-	.install__copy[data-state="copied"] [data-word="copied"],
-	.install__copy[data-state="selected"] [data-word="selected"] {
-		visibility: visible;
+	.install__sizer {
+		visibility: hidden;
 	}
 
 	@media (hover: hover) and (pointer: fine) {

@@ -133,8 +133,11 @@ export function mountPricing(scope: ParentNode): void {
 		cta.href = source.href;
 		cta.setAttribute("aria-label", source.getAttribute("aria-label") ?? "");
 		const onGithub = source.querySelector("svg") !== null;
-		const name = source.closest("[data-plan]")?.querySelector(".plan__name")
-			?.textContent?.trim();
+		const planCard = source.closest("[data-plan]");
+		const name = (
+			planCard?.querySelector("[data-plan-name]") ??
+				planCard?.querySelector(".plan__name")
+		)?.textContent?.trim();
 		const label = source.textContent?.trim() ?? "";
 		// "Early access" alone is vague away from its card, so name the plan.
 		ctaLabel.textContent = onGithub && name ? `${label} to ${name}` : label;
@@ -245,10 +248,10 @@ export function mountPricing(scope: ParentNode): void {
 					context,
 				);
 			}
-			row.toggleAttribute(
-				"data-best",
-				!result.contract && result.best?.plan.id === plan.id,
-			);
+			const isBest = !result.contract && result.best?.plan.id === plan.id;
+			row.toggleAttribute("data-best", isBest);
+			const bestNote = row.querySelector<HTMLElement>("[data-bar-best]");
+			if (bestNote) bestNote.textContent = isBest ? " (lowest cost)" : "";
 		}
 
 		for (const card of scope.querySelectorAll<HTMLElement>("[data-plan]")) {
@@ -257,6 +260,12 @@ export function mountPricing(scope: ParentNode): void {
 				? id === "enterprise"
 				: id === result.best?.plan.id;
 			card.toggleAttribute("data-highlighted", highlighted);
+			const pickedNote = card.querySelector<HTMLElement>("[data-plan-picked]");
+			if (pickedNote) {
+				pickedNote.textContent = highlighted
+					? " (recommended for your usage)"
+					: "";
+			}
 		}
 	}
 
@@ -342,7 +351,10 @@ export function mountPricing(scope: ParentNode): void {
 				),
 		);
 		button.addEventListener("keydown", (event) => {
-			if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+			if (
+				event.key !== "ArrowLeft" && event.key !== "ArrowRight" &&
+				event.key !== "ArrowUp" && event.key !== "ArrowDown"
+			) return;
 			event.preventDefault();
 			const next: Billing = billing === "annual" ? "monthly" : "annual";
 			setBilling(next);

@@ -6,7 +6,10 @@ import {
 	readExtensionList,
 	writeExtensionList,
 } from "../sandbox/extension-list.ts";
-import { takePlaygroundHandoff } from "../sandbox/handoff.ts";
+import {
+	clearPlaygroundHandoff,
+	takePlaygroundHandoff,
+} from "../sandbox/handoff.ts";
 import {
 	type BrowserPeer,
 	type RealmSource,
@@ -137,6 +140,7 @@ interface OpenFile {
 }
 
 interface Peer {
+	readonly slot: number;
 	readonly peer: BrowserPeer;
 	readonly element: HTMLElement;
 	readonly label: string;
@@ -161,8 +165,13 @@ export function mountPlayground(root: HTMLElement): void {
 	const peersSection = find<HTMLElement>("[data-peers-section]");
 	const peersGrid = find<HTMLElement>("[data-peers]");
 	const addPeerButton = find<HTMLButtonElement>("[data-add-peer]");
+	const runButton = find<HTMLButtonElement>("[data-run]");
+	const clearButton = find<HTMLButtonElement>("[data-clear]");
 	const serverDocSection = find<HTMLElement>("[data-server-doc-section]");
 	const serverDocHost = find<HTMLElement>("[data-server-doc]");
+	const extensionsPanel = find<HTMLElement>("[data-extensions]");
+	const extensionsToggle = find<HTMLButtonElement>("[data-extensions-toggle]");
+	const extensionsBody = find<HTMLElement>("[data-extensions-body]");
 	const extensionNote = find<HTMLElement>("[data-extensions-note]");
 	const extensionCount = find<HTMLElement>("[data-extensions-count]");
 	const examplePicker = find<HTMLFieldSetElement>(".pg-examples");
@@ -170,10 +179,18 @@ export function mountPlayground(root: HTMLElement): void {
 		...root.querySelectorAll<HTMLInputElement>('input[name="extension"]'),
 	];
 
-	const log = new ConsoleView(
-		find("[data-console]"),
-		(line) => focusLine(lastErrorFile, line),
-	);
+	extensionsToggle.addEventListener("click", () => {
+		const nextOpen = !extensionsPanel.hasAttribute("data-open");
+		extensionsPanel.toggleAttribute("data-open", nextOpen);
+		extensionsBody.hidden = !nextOpen;
+		extensionsToggle.setAttribute("aria-expanded", String(nextOpen));
+	});
+
+	const log = new ConsoleView(find("[data-console]"));
+	const syncClear = () => {
+		clearButton.disabled = log.empty;
+	};
+	syncClear();
 	let preview: DocumentPreview | undefined;
 	let previewLoading: Promise<DocumentPreview> | undefined;
 	let previewEditable = false;
@@ -201,7 +218,6 @@ export function mountPlayground(root: HTMLElement): void {
 	let peerCount = 0;
 	let runToken = 0;
 	let rerun: ReturnType<typeof setTimeout> | undefined;
-	let lastErrorFile: FileName = "server.ts";
 	let result = emptyResult();
 	let onListening: (() => void) | undefined;
 	let lastEvent = 0;
@@ -288,10 +304,15 @@ export function mountPlayground(root: HTMLElement): void {
 					: event.key === "ArrowLeft"
 					? -1
 					: 0;
-				if (step === 0) return;
+				if (step === 0 && event.key !== "Home" && event.key !== "End") return;
 				event.preventDefault();
 				const index = files.indexOf(open);
-				const target = files[(index + step + files.length) % files.length];
+				const nextIndex = event.key === "Home"
+					? 0
+					: event.key === "End"
+					? files.length - 1
+					: (index + step + files.length) % files.length;
+				const target = files[nextIndex];
 				if (target) {
 					select(target.name);
 					target.tab.focus();
@@ -349,7 +370,7 @@ export function mountPlayground(root: HTMLElement): void {
 			if (!editor) return;
 			editor.markLine(line);
 			const position = editor.view.state.doc.line(
-				Math.min(line, editor.view.state.doc.lines),
+				Math.max(1, Math.min(line, editor.view.state.doc.lines)),
 			).from;
 			editor.view.dispatch({
 				selection: { anchor: position },
@@ -364,6 +385,7 @@ export function mountPlayground(root: HTMLElement): void {
 		const next = EXAMPLES.find((candidate) => candidate.id === id) ??
 			handedOver;
 		if (next) {
+			if (next.id !== "docs") clearPlaygroundHandoff();
 			void load(next);
 			history.replaceState(
 				null,
@@ -380,6 +402,7 @@ export function mountPlayground(root: HTMLElement): void {
 		clearTimeout(rerun);
 		result = emptyResult();
 		log.clear();
+		syncClear();
 		preview?.clear();
 		serverDocSection.hidden = true;
 		ports.textContent = "";
@@ -446,9 +469,11 @@ export function mountPlayground(root: HTMLElement): void {
 			throw new Error("This example has no browser code");
 		}
 		emptyPeers?.remove();
-		const index = peers.length;
-		const label = `peer ${index + 1}`;
-		const color = PEER_COLORS[index % PEER_COLORS.length] ?? PEER_COLORS[0]!;
+		const used = new Set(peers.map((candidate) => candidate.slot));
+		let slot = 0;
+		while (used.has(slot) && slot < MAX_PEERS) slot++;
+		const label = `peer ${slot + 1}`;
+		const color = PEER_COLORS[slot % PEER_COLORS.length] ?? PEER_COLORS[0]!;
 		const shared = syncs();
 		const element = document.createElement("div");
 		element.className = "pg-peer";
@@ -456,11 +481,11 @@ export function mountPlayground(root: HTMLElement): void {
 		const head = document.createElement("div");
 		head.className = "pg-peer__head";
 		const name = document.createElement("span");
-		name.textContent = `Peer ${index + 1}`;
+		name.textContent = `Peer ${slot + 1}`;
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.textContent = "Remove";
-		remove.setAttribute("aria-label", `Remove peer ${index + 1}`);
+		remove.setAttribute("aria-label", `Remove peer ${slot + 1}`);
 		head.append(name, remove);
 		// A page with no sync server to share has no peers to tell apart or remove.
 		head.hidden = !shared;
@@ -472,11 +497,11 @@ export function mountPlayground(root: HTMLElement): void {
 			source: codeOf(client),
 			html: htmlFile ? codeOf(htmlFile) : "",
 			title: shared
-				? `Peer ${index + 1}: client.ts running`
+				? `Peer ${slot + 1}: client.ts running`
 				: "The page: client.ts running",
-			params: { name: `Peer ${index + 1}`, color },
+			params: { name: `Peer ${slot + 1}`, color },
 		});
-		const entry: Peer = { peer, element, label };
+		const entry: Peer = { slot, peer, element, label };
 		peers.push(entry);
 		remove.addEventListener("click", () => {
 			const at = peers.indexOf(entry);
@@ -560,21 +585,27 @@ export function mountPlayground(root: HTMLElement): void {
 
 	addPeerButton.addEventListener("click", () => {
 		if (peers.length < MAX_PEERS) {
+			const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches
+				? "auto"
+				: "smooth";
 			startPeer().frame.scrollIntoView({
 				block: "nearest",
-				behavior: "smooth",
+				behavior,
 			});
 		}
 		updatePeerButton();
 		recountPeers();
 	});
-	find<HTMLButtonElement>("[data-run]").addEventListener(
+	runButton.addEventListener(
 		"click",
 		() => void run(),
 	);
-	find<HTMLButtonElement>("[data-clear]").addEventListener(
+	clearButton.addEventListener(
 		"click",
-		() => log.clear(),
+		() => {
+			log.clear();
+			syncClear();
+		},
 	);
 
 	async function quiet(): Promise<void> {
@@ -598,6 +629,7 @@ export function mountPlayground(root: HTMLElement): void {
 		switch (event.type) {
 			case "log":
 				log.log(event.level, event.text, label);
+				syncClear();
 				result = {
 					...result,
 					logs: [...result.logs, {
@@ -629,8 +661,8 @@ export function mountPlayground(root: HTMLElement): void {
 	}
 
 	function failed(source: string, fileName: FileName, error: RunError): void {
-		log.error(error, source);
-		lastErrorFile = fileName;
+		log.error(error, source, (line) => focusLine(fileName, line));
+		syncClear();
 		const target = file(fileName);
 		if (target) markLineOf(target, error.line);
 		const entry = error.line === undefined
@@ -652,6 +684,8 @@ export function mountPlayground(root: HTMLElement): void {
 
 	function setState(state: "running" | "ok" | "error", text: string): void {
 		root.dataset["state"] = state;
+		runButton.toggleAttribute("data-running", state === "running");
+		runButton.setAttribute("aria-busy", String(state === "running"));
 		status.textContent = text;
 	}
 
@@ -743,6 +777,7 @@ export function mountPlayground(root: HTMLElement): void {
 
 	for (const checkbox of checkboxes) {
 		checkbox.addEventListener("change", () => {
+			const { managed } = managedFiles();
 			if (
 				setExtensions(
 					checkboxes.filter((candidate) => candidate.checked).map((candidate) =>
@@ -750,8 +785,9 @@ export function mountPlayground(root: HTMLElement): void {
 					),
 				)
 			) {
-				// If CodeMirror is not yet mounted for a modified file, schedule rerun.
-				if (files.every((open) => !open.editor)) {
+				// If CodeMirror is not yet mounted for any modified file, its onChange won't fire.
+				if (managed.some(({ open }) => !open.editor)) {
+					syncExtensions();
 					clearTimeout(rerun);
 					rerun = setTimeout(() => void run(), RERUN_DELAY_MS);
 				}

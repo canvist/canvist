@@ -22,11 +22,10 @@ export function savePlaygroundHandoff(handoff: PlaygroundHandoff): void {
 	}
 }
 
-/** The code handed over, once: reading it removes it. */
+/** Read the handed-over docs code without clearing it (survives tab refreshes). */
 export function takePlaygroundHandoff(): PlaygroundHandoff | undefined {
 	try {
 		const saved = sessionStorage.getItem(KEY);
-		sessionStorage.removeItem(KEY);
 		if (saved === null) return undefined;
 		const parsed: unknown = JSON.parse(saved);
 		if (typeof parsed !== "object" || parsed === null) return undefined;
@@ -39,4 +38,10 @@ export function takePlaygroundHandoff(): PlaygroundHandoff | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+export function clearPlaygroundHandoff(): void {
+	try {
+		sessionStorage.removeItem(KEY);
+	} catch {}
 }

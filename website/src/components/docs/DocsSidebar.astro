@@ -1,5 +1,5 @@
 ---
-import type { DocsGroup, DocsLink } from "../../lib/docs-nav.ts";
+import { type DocsGroup, type DocsLink, sidebarGroupOf } from "../../lib/docs-nav.ts";
 
 interface Props {
 	groups: readonly DocsGroup[];
@@ -20,8 +20,6 @@ interface Section {
 
 /** Reference groups long enough to fold. */
 const FOLDED = new Set(["Rust crates", "Packages"]);
-const SERVER = /^quick-start\/(server-|ssr\.md$)/;
-const PLATFORM = /^quick-start\/(?!readme\.md$)/;
 
 const links = (list: readonly DocsLink[], trim?: RegExp) =>
 	list.map((link) => ({ route: link.route, label: trim ? link.label.replace(trim, "") : link.label }));
@@ -35,9 +33,9 @@ const sections: Section[] = groups.flatMap((group): Section[] => {
 	if (group.title !== "Get started") {
 		return [{ title: group.title, links: links(group.links), fold: FOLDED.has(group.title) }];
 	}
-	const servers = group.links.filter((link) => SERVER.test(link.path));
-	const platforms = group.links.filter((link) => PLATFORM.test(link.path) && !SERVER.test(link.path));
-	const start = group.links.filter((link) => !PLATFORM.test(link.path));
+	const start = group.links.filter((link) => sidebarGroupOf(link) === group.title);
+	const platforms = group.links.filter((link) => sidebarGroupOf(link) === "Platforms");
+	const servers = group.links.filter((link) => sidebarGroupOf(link) === "Servers");
 	return [
 		{ title: group.title, links: links(start), fold: false },
 		{ title: "Platforms", links: links(platforms), fold: false },

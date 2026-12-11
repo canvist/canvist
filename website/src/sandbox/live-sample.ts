@@ -1,4 +1,4 @@
-import "../styles/sandbox.css";
+import sandboxCssUrl from "../styles/sandbox.css?url";
 import { ConsoleView } from "./console-view.ts";
 import { createCodeEditor } from "./editor.ts";
 import { expectedOutput } from "./expected.ts";
@@ -14,6 +14,18 @@ import type { RealmEvent } from "./protocol.ts";
  * Server samples run in a worker; browser samples run in a frame, against
  * the markup in the `html` sample before them.
  */
+
+// Attach sandbox styles once when live-sample.ts is dynamically loaded (on Run hover/focus/click),
+// keeping ~5.6 KB of unused sandbox CSS out of every static docs HTML page.
+if (
+	typeof document !== "undefined" &&
+	!document.querySelector(`link[href="${sandboxCssUrl}"]`)
+) {
+	const link = document.createElement("link");
+	link.rel = "stylesheet";
+	link.href = sandboxCssUrl;
+	document.head.append(link);
+}
 
 const RERUN_DELAY_MS = 600;
 const DEFAULT_MARKUP = '<div id="editor"></div>';
@@ -66,13 +78,24 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 	const preview = new DocumentPreview(previewHost, { editable: true });
 	const log = new ConsoleView(consoleHost, (line) => {
 		editor.markLine(line);
+		const clamped = Math.max(1, Math.min(line, editor.view.state.doc.lines));
+		const info = editor.view.state.doc.line(clamped);
+		editor.view.dispatch({
+			selection: { anchor: info.from },
+			scrollIntoView: true,
+		});
 		editor.view.focus();
 	});
 	let peer: BrowserPeer | undefined;
 	let run = 0;
 	let started = 0;
+	let runSettled = false;
 	let sawDocuments = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	const syncReset = () => {
+		reset.disabled = editor.value === original;
+	};
 
 	const editor = createCodeEditor(editorHost, {
 		doc: original,
@@ -82,13 +105,17 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 		onRun: () => start(),
 		onChange: (value) => {
 			pre.querySelector("code")!.textContent = value;
+			syncReset();
 			clearTimeout(timer);
 			timer = setTimeout(start, RERUN_DELAY_MS);
 		},
 	});
+	syncReset();
 
 	reset.addEventListener("click", () => {
+		if (reset.disabled) return;
 		editor.setValue(original);
+		syncReset();
 		start();
 	});
 	open.addEventListener("click", () => {
@@ -104,6 +131,7 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 		clearTimeout(timer);
 		run++;
 		started = performance.now();
+		runSettled = false;
 		sawDocuments = false;
 		log.clear();
 		editor.markLine(undefined);
@@ -131,6 +159,12 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 			case "uncaught":
 				log.error(event.error);
 				editor.markLine(event.error.line);
+				setStatus(
+					"error",
+					event.error.line === undefined
+						? "Failed"
+						: `Failed on line ${event.error.line}`,
+				);
 				return;
 			case "documents":
 				sawDocuments = true;
@@ -147,6 +181,8 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 	function settled(
 		error: { message: string; line?: number } | undefined,
 	): void {
+		if (runSettled) return;
+		runSettled = true;
 		const thisRun = run;
 		const elapsed = Math.round(performance.now() - started);
 		if (realm === "server" && !sawDocuments) preview.clear();

@@ -47,7 +47,7 @@ export const EXAMPLES: readonly PlaygroundExample[] = [
 		id: "extensions",
 		title: "Every extension",
 		summary:
-			`One document using all ${EXTENSION_COUNT} extensions, built by a server running in this tab, in an editor you can type in.`,
+			`One document using all ${EXTENSION_COUNT} extensions, built by a server running in this\u00a0tab, in an editor you can type in.`,
 		server: extensionsServer,
 		peers: 0,
 	},

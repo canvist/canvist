@@ -22,15 +22,20 @@ export function enhanceLiveSamples(): void {
 		const run = document.createElement("button");
 		run.type = "button";
 		run.className = "docs-run";
-		run.textContent = "Run";
-		run.setAttribute("aria-label", "Run this sample, and edit it live");
+		const runWord = document.createElement("span");
+		runWord.textContent = "Run";
+		const runDetail = document.createElement("span");
+		runDetail.className = "visually-hidden";
+		runDetail.textContent = " this sample, and edit it live";
+		run.append(runWord, runDetail);
 		// Start downloading as the pointer or focus arrives, so pressing feels instant.
 		const warm = () => void loadSandbox();
 		run.addEventListener("pointerenter", warm, { once: true });
 		run.addEventListener("focus", warm, { once: true });
 		run.addEventListener("click", async () => {
 			run.disabled = true;
-			run.textContent = "Loading…";
+			run.setAttribute("aria-busy", "true");
+			runWord.textContent = "Loading…";
 			try {
 				const { mountLiveSample } = await loadSandbox();
 				run.remove();
@@ -38,7 +43,8 @@ export function enhanceLiveSamples(): void {
 			} catch (error) {
 				console.error(error);
 				run.disabled = false;
-				run.textContent = "Retry";
+				run.removeAttribute("aria-busy");
+				runWord.textContent = "Retry";
 			}
 		});
 		// After Copy, so Run keeps the header's end.

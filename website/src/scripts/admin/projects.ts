@@ -17,10 +17,21 @@ function usage(project: Project): string {
 	return `${formatCount(project.active_documents)} of ${included}`;
 }
 
+function formatSubscription(status: string | null): string {
+	if (!status) return "None";
+	const clean = status.replaceAll("_", " ");
+	return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
 function row(project: Project, give: (project: Project) => void): HTMLElement {
+	const nameId = `project-name-${project.id}`;
 	const button = h(
 		"button",
-		{ type: "button", class: "link-button" },
+		{
+			type: "button",
+			class: "link-button",
+			"aria-describedby": nameId,
+		},
 		"Give a coupon",
 	);
 	const standing = h(
@@ -30,19 +41,44 @@ function row(project: Project, give: (project: Project) => void): HTMLElement {
 	);
 	button.addEventListener("click", () => give(project));
 
+	const subStatus = project.subscription_status;
+	const subAlert = subStatus === "past_due" || subStatus === "unpaid";
+
 	return h(
 		"tr",
-		{},
+		{ role: "row" },
 		h(
 			"th",
-			{ scope: "row" },
-			h("span", { class: "projects__name" }, project.name),
+			{ scope: "row", role: "rowheader" },
+			h("span", { id: nameId, class: "projects__name" }, project.name),
 			h("span", { class: "projects__id code-label" }, project.id),
 		),
-		h("td", { class: "projects__plan" }, project.plan),
-		h("td", {}, h("span", { class: "code-label" }, usage(project)), standing),
-		h("td", {}, project.subscription_status?.replace("_", " ") ?? "none"),
-		h("td", {}, button),
+		h(
+			"td",
+			{ role: "cell", class: "projects__plan", "data-label": "Plan" },
+			project.plan,
+		),
+		h(
+			"td",
+			{ role: "cell", "data-label": "Documents this month" },
+			h("span", { class: "code-label" }, usage(project)),
+			standing,
+		),
+		h(
+			"td",
+			{
+				role: "cell",
+				class: "projects__sub",
+				"data-label": "Subscription",
+				"data-alert": subAlert ? "true" : undefined,
+			},
+			formatSubscription(subStatus),
+		),
+		h(
+			"td",
+			{ role: "cell", class: "projects__action", "data-label": "Action" },
+			button,
+		),
 	);
 }
 
@@ -52,23 +88,35 @@ export function renderProjects(
 	projects: Project[],
 	give: (project: Project) => void,
 ): void {
+	delete target.dataset["tone"];
 	if (projects.length === 0) {
 		target.replaceChildren(h("p", { class: "empty" }, "No projects yet."));
 		return;
 	}
 
-	const titles = [
-		"Project",
-		"Plan",
-		"Documents this month",
-		"Subscription",
-		"",
-	];
 	const head = h(
 		"thead",
-		{},
-		h("tr", {}, ...titles.map((title) => h("th", { scope: "col" }, title))),
+		{ role: "rowgroup" },
+		h(
+			"tr",
+			{ role: "row" },
+			h("th", { scope: "col", role: "columnheader" }, "Project"),
+			h("th", { scope: "col", role: "columnheader" }, "Plan"),
+			h("th", { scope: "col", role: "columnheader" }, "Documents this month"),
+			h("th", { scope: "col", role: "columnheader" }, "Subscription"),
+			h(
+				"th",
+				{ scope: "col", role: "columnheader" },
+				h("span", { class: "visually-hidden" }, "Actions"),
+			),
+		),
 	);
-	const body = h("tbody", {}, ...projects.map((project) => row(project, give)));
-	target.replaceChildren(h("table", { class: "projects" }, head, body));
+	const body = h(
+		"tbody",
+		{ role: "rowgroup" },
+		...projects.map((project) => row(project, give)),
+	);
+	target.replaceChildren(
+		h("table", { class: "projects", role: "table" }, head, body),
+	);
 }

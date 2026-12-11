@@ -79,13 +79,11 @@ function field<T>(
 
 const isString = (value: unknown) => typeof value === "string";
 
-/** Who is signed in, or an `ApiError` (401 signed out, 404 not set up). */
-export async function currentAdmin(): Promise<string> {
-	return field<string>(
-		await call("GET", "/v1/admin/session"),
-		"admin",
-		isString,
-	);
+/** Who is signed in, `null` when signed out, or an `ApiError` (401 signed out, 404 not set up). */
+export async function currentAdmin(): Promise<string | null> {
+	const body = await call("GET", "/v1/admin/session");
+	if (body && body["admin"] === null) return null;
+	return field<string>(body, "admin", isString);
 }
 
 /** Ask for a sign-in link. The answer never says whether one was sent. */

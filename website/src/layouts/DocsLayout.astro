@@ -1,5 +1,6 @@
 ---
 import type { MarkdownHeading } from "astro";
+import Base from "./Base.astro";
 import "../styles/docs.css";
 import geistBox from "../fonts/geist-mono-box.woff2?url";
 import geistSymbols from "../fonts/geist-mono-symbols.woff2?url";
@@ -8,8 +9,7 @@ import DocsSearch from "../components/docs/DocsSearch.astro";
 import DocsSidebar from "../components/docs/DocsSidebar.astro";
 import DocsToc from "../components/docs/DocsToc.astro";
 import { splitAfterLede } from "../components/docs/enhance-html.ts";
-import type { DocsGroup, DocsLink } from "../lib/docs-nav.ts";
-import Base from "./Base.astro";
+import { type DocsGroup, type DocsLink, sidebarGroupOf } from "../lib/docs-nav.ts";
 
 interface Props {
 	title: string;
@@ -24,9 +24,24 @@ interface Props {
 	preloadBox?: boolean;
 	/** The page sets © ® ™ ± « » ½ ¼ ¾ ² ³ in code, so their glyphs load with the page. */
 	preloadSymbols?: boolean;
+	/** The page includes runnable live samples, so sandbox loaders should attach. */
+	hasLiveSamples?: boolean;
 }
 
-const { title, description, nav, current, headings, prev, next, editUrl, preloadBox = false, preloadSymbols = false } = Astro.props;
+const {
+	title,
+	description,
+	nav,
+	current,
+	headings,
+	prev,
+	next,
+	editUrl,
+	preloadBox = false,
+	preloadSymbols = false,
+	hasLiveSamples = false,
+} = Astro.props;
+const section = sidebarGroupOf(current);
 // The folded "On this page" list (narrow layouts) goes after the title and
 // lede, so the page's name comes first.
 const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
@@ -35,7 +50,6 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 <Base title={title} description={description} preloadMono skipTarget="#content">
 	<Fragment slot="head">
 		<script is:inline>
-			// Lets the CSS hide controls that need script, and show the sidebar inline without it.
 			document.documentElement.classList.add("docs-js");
 		</script>
 		{preloadBox && <link rel="preload" href={geistBox} as="font" type="font/woff2" crossorigin />}
@@ -50,13 +64,13 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 						<path d="M3 5.5h14M3 10h14M3 14.5h9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
 					</svg>
 					<span class="docs-menu__label">Menu</span>
-					<!-- Where the breadcrumb is hidden (phones, tablets), the button says which section this is. -->
-					<span class="docs-menu__section">{current.group}</span>
+					{/* Where the breadcrumb is hidden (phones, tablets), the button says which section this is. */}
+					<span class="docs-menu__section">{section}</span>
 				</button>
 				<nav class="docs-crumbs" aria-label="Breadcrumb">
 					<ol>
 						<li><a href="/docs">Docs</a></li>
-						<li><span>{current.group}</span></li>
+						<li><span>{section}</span></li>
 					</ol>
 				</nav>
 				<DocsSearch />
@@ -75,8 +89,6 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 					<Fragment set:html={body} />
 				</article>
 				<script is:inline>
-					// A product shot's dark twin follows a pinned theme, not only the
-					// system's; runs as the article parses, before the shots load.
 					(() => {
 						const point = () => {
 							const theme = document.documentElement.dataset.theme;
@@ -94,142 +106,170 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 		</div>
 
 		<dialog id="docs-drawer" class="docs-drawer" aria-label="Docs navigation">
-			<div class="docs-drawer__head">
-				<span class="docs-drawer__title">Docs</span>
-				<button class="docs-drawer__close" type="button" data-docs-drawer-close>
-					<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-						<path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
-					</svg>
-					<span class="visually-hidden">Close menu</span>
-				</button>
+			<div class="docs-drawer__panel" data-docs-drawer-panel>
+				<div class="docs-drawer__head">
+					<span class="docs-drawer__title">Docs</span>
+					<button class="docs-drawer__close" type="button" data-docs-drawer-close>
+						<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+							<path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"></path>
+						</svg>
+						<span class="visually-hidden">Close menu</span>
+					</button>
+				</div>
 			</div>
 		</dialog>
 
 		<p class="visually-hidden" role="status" data-docs-announce></p>
 	</div>
-</Base>
 
-<script>
-	import { copyTarget } from "../components/docs/code-name.ts";
-	import { actionsOf, enhanceLiveSamples } from "../scripts/docs-live.ts";
+	<Fragment slot="scripts">
+		<script>
+			import { copyTarget } from "../components/docs/code-name.ts";
+			import { copyWithFallback } from "../lib/copy.ts";
 
-	/**
-	 * Opens a scrolling nav at the page being read, without moving the window.
-	 * It starts at the page's group label when the page then lands in the top
-	 * two thirds; otherwise at a row a third of the way up. `inset` is what
-	 * covers the top of the scroller (the drawer's sticky header), so the top
-	 * edge always falls in a gap between rows, never through one.
-	 */
-	function openAt(scroller: HTMLElement, here: HTMLElement, inset: number, lead = 12): void {
-		const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
-		const at = (node: Element) => node.getBoundingClientRect().top - origin;
-		const view = scroller.clientHeight - inset;
-		const hereTop = at(here) - inset;
-		if (hereTop < view * 0.75) {
-			scroller.scrollTop = 0;
-			return;
-		}
-		const title = here.closest(".docs-nav__group")?.querySelector(".docs-nav__title");
-		let snap: number;
-		if (title && at(here) - at(title) < view * 0.66) {
-			snap = at(title) - inset - lead;
-		} else {
-			const target = hereTop - view / 3;
-			snap = 0;
-			for (const row of scroller.querySelectorAll(".docs-nav a, .docs-nav__title, .docs-nav__fold > summary")) {
-				const top = at(row) - inset - 4;
-				if (top <= target && top > snap) snap = top;
-			}
-		}
-		scroller.scrollTop = Math.max(0, snap);
-	}
-
-	const side = document.querySelector<HTMLElement>(".docs-sidebar");
-	const here = side?.querySelector<HTMLElement>('[aria-current="page"]');
-	// The sidebar's label lands where it rests unscrolled (its padding-top), so
-	// it stays level with the TOC's "On this page" on every page.
-	if (side && here && side.scrollHeight > side.clientHeight) {
-		openAt(side, here, 0, parseFloat(getComputedStyle(side).paddingTop) || 12);
-	}
-
-	// The small-screen drawer: a modal dialog, so focus and Escape come for free.
-	const menu = document.querySelector<HTMLButtonElement>("[data-docs-menu]");
-	const drawer = document.querySelector<HTMLDialogElement>("#docs-drawer");
-	if (menu && drawer) {
-		let populated = false;
-		menu.addEventListener("click", () => {
-			if (!populated) {
-				const nav = document.querySelector<HTMLElement>(".docs-sidebar .docs-nav");
-				if (nav) {
-					const clone = nav.cloneNode(true) as HTMLElement;
-					for (const node of clone.querySelectorAll("[id]")) {
-						node.id = node.id.replace(/^side-/, "drawer-");
-					}
-					for (const node of clone.querySelectorAll("[aria-labelledby]")) {
-						const labelledBy = node.getAttribute("aria-labelledby");
-						if (labelledBy) {
-							node.setAttribute("aria-labelledby", labelledBy.replace(/^side-/, "drawer-"));
-						}
-					}
-					drawer.append(clone);
+			function actionsOf(frame: HTMLElement): HTMLElement {
+				const head = frame.querySelector<HTMLElement>(":scope > .docs-code__head") ?? frame;
+				let actions = head.querySelector<HTMLElement>(":scope > .docs-code__actions");
+				if (actions === null) {
+					actions = document.createElement("div");
+					actions.className = "docs-code__actions";
+					head.append(actions);
 				}
-				populated = true;
+				return actions;
 			}
-			drawer.showModal();
-			menu.setAttribute("aria-expanded", "true");
-			const current = drawer.querySelector<HTMLElement>('[aria-current="page"]');
-			const head = drawer.querySelector<HTMLElement>(".docs-drawer__head");
-			if (current) openAt(drawer, current, head ? head.offsetHeight + 16 : 0);
-		});
-		drawer.addEventListener("close", () => menu.setAttribute("aria-expanded", "false"));
-		drawer.addEventListener("click", (event) => {
-			if (event.target === drawer) drawer.close();
-		});
-		drawer.querySelector("[data-docs-drawer-close]")?.addEventListener("click", () => drawer.close());
-		// The drawer is only for narrow screens; widening the window puts the sidebar back.
-		matchMedia("(min-width: 60rem)").addEventListener("change", (event) => {
-			if (event.matches) drawer.close();
-		});
-	}
 
-	// Copy buttons on code blocks, added only where the clipboard can be reached.
-	const announce = document.querySelector<HTMLElement>("[data-docs-announce]");
-	for (const frame of document.querySelectorAll<HTMLElement>(".docs-code")) {
-		const pre = frame.querySelector("pre");
-		if (!pre) continue;
-		const button = document.createElement("button");
-		button.type = "button";
-		button.className = "docs-copy";
-		// "Copy" is shown; the language is read with it ("Copy TypeScript code"),
-		// so the name always starts with the visible word. The language label
-		// then goes quiet, since the button already says it.
-		const lang = frame.querySelector<HTMLElement>(".docs-code__lang");
-		const word = document.createElement("span");
-		word.textContent = "Copy";
-		const target = document.createElement("span");
-		target.className = "visually-hidden";
-		target.textContent = ` ${copyTarget(lang?.textContent ?? "")}`;
-		button.append(word, target);
-		lang?.setAttribute("aria-hidden", "true");
-		let reset: number | undefined;
-		button.addEventListener("click", async () => {
-			let result: string;
-			try {
-				await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
-				result = "Copied";
-			} catch {
-				result = "Copy failed";
+			/**
+			 * Opens a scrolling nav at the page being read, without moving the window.
+			 * It starts at the page's group label when the page then lands in the top
+			 * two thirds; otherwise at a row a third of the way up. `inset` is what
+			 * covers the top of the scroller (the drawer's sticky header), so the top
+			 * edge always falls in a gap between rows, never through one.
+			 */
+			function openAt(scroller: HTMLElement, here: HTMLElement, inset: number, lead = 12): void {
+				const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+				const at = (node: Element) => node.getBoundingClientRect().top - origin;
+				const view = scroller.clientHeight - inset;
+				const hereTop = at(here) - inset;
+				if (hereTop < view * 0.75) {
+					scroller.scrollTop = 0;
+					return;
+				}
+				const title = here.closest(".docs-nav__group")?.querySelector(".docs-nav__title");
+				let snap: number;
+				if (title && at(here) - at(title) < view * 0.66) {
+					snap = at(title) - inset - lead;
+				} else {
+					const target = hereTop - view / 3;
+					snap = 0;
+					for (const row of scroller.querySelectorAll(".docs-nav a, .docs-nav__title, .docs-nav__fold > summary")) {
+						const top = at(row) - inset - 4;
+						if (top <= target && top > snap) snap = top;
+					}
+				}
+				scroller.scrollTop = Math.max(0, snap);
 			}
-			word.textContent = result;
-			if (announce) announce.textContent = result === "Copied" ? "Code copied to clipboard" : "Could not copy the code";
-			clearTimeout(reset);
-			reset = window.setTimeout(() => {
+
+			const side = document.querySelector<HTMLElement>(".docs-sidebar");
+			const here = side?.querySelector<HTMLElement>('[aria-current="page"]');
+			if (side && here && side.scrollHeight > side.clientHeight) {
+				openAt(side, here, 0, parseFloat(getComputedStyle(side).paddingTop) || 12);
+			}
+
+			// The small-screen drawer: a modal dialog, so focus and Escape come for free.
+			const menu = document.querySelector<HTMLButtonElement>("[data-docs-menu]");
+			const drawer = document.querySelector<HTMLDialogElement>("#docs-drawer");
+			const drawerPanel = drawer?.querySelector<HTMLElement>("[data-docs-drawer-panel]");
+			if (menu && drawer && drawerPanel) {
+				let populated = false;
+				menu.addEventListener("click", () => {
+					if (!populated) {
+						const nav = document.querySelector<HTMLElement>(".docs-sidebar .docs-nav");
+						if (nav) {
+							const clone = nav.cloneNode(true) as HTMLElement;
+							for (const node of clone.querySelectorAll("[id]")) {
+								node.id = node.id.replace(/^side-/, "drawer-");
+							}
+							for (const node of clone.querySelectorAll("[aria-labelledby]")) {
+								const labelledBy = node.getAttribute("aria-labelledby");
+								if (labelledBy) {
+									node.setAttribute("aria-labelledby", labelledBy.replace(/^side-/, "drawer-"));
+								}
+							}
+							drawerPanel.append(clone);
+						}
+						populated = true;
+					}
+					drawer.showModal();
+					menu.setAttribute("aria-expanded", "true");
+					const current = drawer.querySelector<HTMLElement>('[aria-current="page"]');
+					const head = drawer.querySelector<HTMLElement>(".docs-drawer__head");
+					if (current) openAt(drawer, current, head ? head.offsetHeight + 16 : 0);
+				});
+				drawer.addEventListener("close", () => menu.setAttribute("aria-expanded", "false"));
+				drawer.addEventListener("click", (event) => {
+					if (event.target === drawer) drawer.close();
+				});
+				drawer.querySelector("[data-docs-drawer-close]")?.addEventListener("click", () => drawer.close());
+				matchMedia("(min-width: 60rem)").addEventListener("change", (event) => {
+					if (event.matches) drawer.close();
+				});
+			}
+
+			// Copy buttons on code blocks, with selection fallback when the clipboard is unavailable.
+			const announce = document.querySelector<HTMLElement>("[data-docs-announce]");
+			let announceTimer: number | undefined;
+			function say(text: string): void {
+				if (!announce) return;
+				announce.textContent = "";
+				requestAnimationFrame(() => {
+					announce.textContent = text;
+				});
+				clearTimeout(announceTimer);
+				announceTimer = window.setTimeout(() => {
+					announce.textContent = "";
+				}, 1800);
+			}
+			for (const frame of document.querySelectorAll<HTMLElement>(".docs-code")) {
+				const pre = frame.querySelector("pre");
+				if (!pre) continue;
+				const button = document.createElement("button");
+				button.type = "button";
+				button.className = "docs-copy";
+				const lang = frame.querySelector<HTMLElement>(".docs-code__lang");
+				const words = document.createElement("span");
+				words.className = "docs-copy__word";
+				const word = document.createElement("span");
 				word.textContent = "Copy";
-			}, 1600);
-		});
-		actionsOf(frame).append(button);
-	}
+				const sizer = document.createElement("span");
+				sizer.setAttribute("aria-hidden", "true");
+				sizer.textContent = "Selected";
+				words.append(word, sizer);
+				const target = document.createElement("span");
+				target.className = "visually-hidden";
+				target.textContent = ` ${copyTarget(lang?.textContent ?? "")}`;
+				button.append(words, target);
+				lang?.setAttribute("aria-hidden", "true");
+				let reset: number | undefined;
+				button.addEventListener("click", async () => {
+					const outcome = await copyWithFallback(pre.innerText.replace(/\n$/, ""), pre);
+					word.textContent = outcome === "copied" ? "Copied" : "Selected";
+					say(outcome === "copied" ? "Code copied to clipboard" : "Code selected — press Ctrl+C or Cmd+C to copy");
+					clearTimeout(reset);
+					reset = window.setTimeout(() => {
+						word.textContent = "Copy";
+					}, 1600);
+				});
+				actionsOf(frame).append(button);
+			}
+		</script>
+		{
+			hasLiveSamples && (
+				<script>
+					import { enhanceLiveSamples } from "../scripts/docs-live.ts";
 
-	// Run buttons on samples that run in the browser, in the corner after Copy.
-	enhanceLiveSamples();
-</script>
+					enhanceLiveSamples();
+				</script>
+			)
+		}
+	</Fragment>
+</Base>

@@ -147,7 +147,9 @@ const theme = EditorView.theme({
 	// as a new statement.
 	".cm-lineWrapping > .cm-line": {
 		paddingLeft: "calc(6px + 2ch)",
+		paddingRight: "var(--s-3)",
 		textIndent: "-2ch",
+		overflowWrap: "anywhere",
 	},
 	".cm-line.cm-error-line": {
 		backgroundColor: "color-mix(in oklab, var(--error) 14%, transparent)",

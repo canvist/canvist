@@ -36,33 +36,126 @@ const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/exten
 	.map((title): [string, string] => [title.toLowerCase().replace(/[^a-z0-9 -]/g, "").trim().replace(/\s+/g, "-"), title]);
 ---
 
-<Base title="Not found" description="This page doesn’t exist.">
+<Base title="Not found" description="This page doesn’t exist." noindex>
 	<div class="deck lost">
 		<section class="lost__chip" aria-labelledby="lost-title" data-routes={JSON.stringify(routes)} data-extensions={JSON.stringify(extensions)}>
 			<h1 id="lost-title" class="page-title lost__title">This swatch is missing from the deck.</h1>
 			<p class="lost__lede">Nothing is painted here: the page you were after has moved, or never existed (error 404).</p>
 			<div class="lost__actions">
 				<a class="btn" href="/" data-lost-home>Back to the start</a>
-				<a class="btn btn--ghost" href="/docs#search" data-astro-prefetch data-lost-search>Search the docs</a>
+				<a class="btn btn--ghost" href="/docs?search" data-astro-prefetch data-lost-search>Search the docs</a>
 				<a class="lost__browse" href="/docs/quick-start" data-astro-prefetch>Pick your platform</a>
 			</div>
 		</section>
 	</div>
+	<Fragment slot="scripts">
+		<script>
+			import { isExternal, nearestRoute } from "../lib/nearest-route.ts";
+
+			// Recovery leads with the likeliest page: a near miss of a real address,
+			// then the docs search, already typed with that page's name or, for a
+			// docs address, the old page's words.
+			const chip = document.querySelector<HTMLElement>("[data-routes]");
+			const home = document.querySelector<HTMLAnchorElement>("[data-lost-home]");
+			const search = document.querySelector<HTMLAnchorElement>("[data-lost-search]");
+			const browse = document.querySelector<HTMLAnchorElement>(".lost__browse");
+			const inDocs = /^\/docs(\/|$)/.test(location.pathname);
+
+			if (chip && home && search) {
+				const routes = JSON.parse(chip.dataset["routes"] ?? "[]") as [string, string][];
+				const extensions = JSON.parse(chip.dataset["extensions"] ?? "[]") as [string, string][];
+				const guess = nearestRoute(location.pathname, routes, extensions);
+
+				// A missed docs address is most likely an old page name: search the docs
+				// for it, so the dialog opens with the words already typed.
+				const slug = /^\/docs\/(?:.*\/)?([^/]+)\/?$/.exec(location.pathname)?.[1];
+				if (slug) {
+					const words = decodeURIComponent(slug).replace(/\.html?$/, "").replace(/[-_]+/g, " ").trim();
+					if (words) search.href = `/docs?search=${encodeURIComponent(words)}`;
+				}
+
+				const plain = (link: HTMLAnchorElement) => {
+					link.className = "lost__browse";
+				};
+
+				if (guess) {
+					const [path, title] = guess;
+					const suggestion = document.createElement("a");
+					suggestion.className = "btn";
+					suggestion.href = path;
+					const away = isExternal(path);
+					suggestion.textContent = path.startsWith("mailto:") ? `Email ${title}` : `Go to ${title}`;
+					search.parentElement?.prepend(suggestion);
+					const lede = document.createElement("p");
+					lede.className = "lost__lede";
+					lede.append("Did you mean ");
+					const name = document.createElement("strong");
+					name.textContent = title;
+					lede.append(name, "?");
+					chip.querySelector(".lost__lede")?.after(lede);
+					// The search opens on the guessed page's name, and the guess and
+					// that search are the whole recovery: no third way into the docs.
+					const words = title.replace(/^the /, "");
+					// A guess of a whole page for a name it doesn't have keeps the search on that name.
+					const broad = path === "/docs/extensions" && slug;
+					browse?.remove();
+					if (away) {
+						// Off-site aliases (/contact, /security) offer no docs search (DESIGN.md).
+						search.remove();
+						suggestion.after(home);
+					} else {
+						if (path !== "/" && !broad) search.href = `/docs?search=${encodeURIComponent(words)}`;
+						search.after(home);
+					}
+					plain(home);
+				} else if (inDocs) {
+					search.className = "btn";
+					search.parentElement?.prepend(search);
+					if (browse) browse.className = "btn btn--ghost";
+					plain(home);
+				}
+			}
+		</script>
+	</Fragment>
 </Base>
 
 <style>
 	/* `.deck` (global.css) sets the width, gutter and chip gap, so chip edges meet the header on wide screens. */
 
 	.lost__chip {
+		position: relative;
 		display: grid;
 		gap: var(--s-5);
 		/* The dashed edge sits inside the chip, so the text keeps the deck's left edge. */
 		--lost-edge: 3px;
+		--rivet-inset: max(var(--s-3), calc(var(--chip-pad) * 0.42));
 		padding: calc(var(--chip-pad) - var(--lost-edge));
+		padding-top: max(
+			calc(var(--chip-pad) - var(--lost-edge)),
+			calc(var(--rivet-inset) + var(--rivet) + var(--s-5) - var(--lost-edge))
+		);
+		padding-block-end: clamp(var(--s-7), 7vw, var(--s-9));
 		border-radius: var(--r-chip);
-		border: var(--lost-edge) dashed var(--line);
-		min-height: 60vh;
+		border: var(--lost-edge) dashed light-dark(
+			color-mix(in oklab, var(--line-strong) 45%, var(--line)),
+			color-mix(in oklab, var(--line-strong) 55%, var(--line))
+		);
 		align-content: center;
+	}
+
+	/* A ghosted rivet hole for the swatch missing from the deck. */
+	.lost__chip::before {
+		content: "";
+		position: absolute;
+		top: calc(var(--rivet-inset) - var(--lost-edge));
+		left: calc(var(--rivet-inset) - var(--lost-edge));
+		width: var(--rivet);
+		height: var(--rivet);
+		border-radius: 50%;
+		border: 2px dashed light-dark(
+			color-mix(in oklab, var(--line-strong) 65%, var(--line)),
+			color-mix(in oklab, var(--line-strong) 75%, var(--line))
+		);
 	}
 
 	/* The type comes from `.page-title`; this title keeps a longer measure. */
@@ -70,11 +163,17 @@ const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/exten
 		max-width: 16ch;
 	}
 
-	.lost__lede {
+	/* Global: the script appends a second `.lost__lede` ("Did you mean …?") at runtime. */
+	.lost__chip :global(.lost__lede) {
 		font-size: var(--t-3);
 		line-height: 1.4;
 		max-width: 36ch;
 		color: var(--text-muted);
+	}
+
+	.lost__chip :global(.lost__lede strong) {
+		color: var(--text);
+		font-weight: var(--w-strong);
 	}
 
 	.lost__actions {
@@ -113,64 +212,3 @@ const extensions: [string, string][] = [...readFileSync(repoPath("docs/src/exten
 		}
 	}
 </style>
-
-<script>
-	import { isExternal, nearestRoute } from "../lib/nearest-route.ts";
-
-	// Recovery leads with the likeliest page: a near miss of a real address,
-	// then the docs search, already typed with that page's name or, for a
-	// docs address, the old page's words.
-	const chip = document.querySelector<HTMLElement>("[data-routes]");
-	const home = document.querySelector<HTMLAnchorElement>("[data-lost-home]");
-	const search = document.querySelector<HTMLAnchorElement>("[data-lost-search]");
-	const browse = document.querySelector<HTMLAnchorElement>(".lost__browse");
-	const inDocs = /^\/docs(\/|$)/.test(location.pathname);
-
-	if (chip && home && search) {
-		const routes = JSON.parse(chip.dataset["routes"] ?? "[]") as [string, string][];
-		const extensions = JSON.parse(chip.dataset["extensions"] ?? "[]") as [string, string][];
-		const guess = nearestRoute(location.pathname, routes, extensions);
-
-		// A missed docs address is most likely an old page name: search the docs
-		// for it, so the dialog opens with the words already typed.
-		const slug = /^\/docs\/(?:.*\/)?([^/]+)\/?$/.exec(location.pathname)?.[1];
-		if (slug) {
-			const words = decodeURIComponent(slug).replace(/\.html?$/, "").replace(/[-_]+/g, " ").trim();
-			if (words) search.href = `/docs#search=${encodeURIComponent(words)}`;
-		}
-
-		const plain = (link: HTMLAnchorElement) => {
-			link.className = "lost__browse";
-		};
-
-		if (guess) {
-			const [path, title] = guess;
-			const suggestion = document.createElement("a");
-			suggestion.className = "btn";
-			suggestion.href = path;
-			const away = isExternal(path);
-			suggestion.textContent = path.startsWith("mailto:") ? `Email ${title}` : `Go to ${title}`;
-			search.parentElement?.prepend(suggestion);
-			const lede = document.createElement("p");
-			lede.className = "lost__lede";
-			lede.append("Did you mean ");
-			const name = document.createElement("strong");
-			name.textContent = title;
-			lede.append(name, "?");
-			chip.querySelector(".lost__lede")?.after(lede);
-			// The search opens on the guessed page's name, and the guess and
-			// that search are the whole recovery: no third way into the docs.
-			const words = title.replace(/^the /, "");
-			// A guess of a whole page for a name it doesn't have keeps the search on that name.
-			const broad = path === "/docs/extensions" && slug;
-			if (path !== "/" && !broad && !away) search.href = `/docs#search=${encodeURIComponent(words)}`;
-			browse?.remove();
-			search.after(home);
-			plain(home);
-		} else if (inDocs) {
-			search.className = "btn";
-			search.parentElement?.prepend(search);
-			plain(home);
-		}
-	}
-</script>

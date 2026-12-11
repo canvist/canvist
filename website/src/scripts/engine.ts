@@ -11,7 +11,7 @@ import {
  * taking over from the document the page was built with.
  *
  * The section talks to this interface, so the editor's module (about
- * 340 KB of WebAssembly, gzipped) loads only when `loadEditor` is called.
+ * 300 KB of WebAssembly, gzipped) loads only when `loadEditor` is called.
  */
 export interface LiveEditor {
 	/** Inserts text at the caret, as if typed. */

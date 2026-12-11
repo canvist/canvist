@@ -83,8 +83,11 @@ export type WorkerCommand =
 	| { readonly type: "run"; readonly file: string; readonly source: string }
 	| Dial;
 
-/** What the page asks of a browser realm: to run its code, or to close its connections before it goes. */
-export type FrameCommand = FrameRun | { readonly type: "close" };
+/** What the page asks of a browser realm: to run its code, update its colour scheme, or close its connections before it goes. */
+export type FrameCommand =
+	| FrameRun
+	| { readonly type: "scheme"; readonly scheme: "light" | "dark" }
+	| { readonly type: "close" };
 
 export interface FrameRun {
 	readonly type: "run";

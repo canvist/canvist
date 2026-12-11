@@ -319,9 +319,10 @@ const heroLockup = lockup.replace(
 	}
 
 	/* Short laptop screens: a tighter stack keeps the buttons in view. */
-	@media (max-height: 50rem) and (min-width: 56rem) {
+	@media (max-height: 50rem) and (min-width: 56.0625rem) {
 		.hero {
 			padding-top: max(calc(var(--rivet-inset) + var(--rivet) + var(--s-3)), calc(var(--chip-pad) * 0.6));
+			padding-bottom: var(--s-6);
 		}
 
 		.hero__grid {

@@ -41,17 +41,90 @@ Object.assign(window, {
 /** The page's colour scheme, from its run command. */
 let scheme: "light" | "dark" = "light";
 
+interface SwappableEditor {
+	readonly element: HTMLElement;
+	readonly create: (
+		element: HTMLElement,
+		options: Record<string, unknown>,
+	) => Promise<unknown>;
+	readonly options: { theme?: Record<string, unknown>; [key: string]: unknown };
+	current: Record<string, unknown>;
+	readonly listeners: Map<
+		(...args: unknown[]) => void,
+		(() => void) | undefined
+	>;
+	destroyed: boolean;
+}
+
+const swappableEditors = new Set<SwappableEditor>();
+let swapping = Promise.resolve();
+
+async function swapAllSchemes(nextScheme: "light" | "dark"): Promise<void> {
+	for (const entry of swappableEditors) {
+		if (entry.destroyed) continue;
+		if (entry.options.theme?.["scheme"] !== undefined) continue;
+		const old = entry.current;
+		const toJson = old["toJson"];
+		const destroy = old["destroy"];
+		if (typeof toJson !== "function" || typeof destroy !== "function") continue;
+		const content = toJson.call(old);
+		const selection = old["selection"] as
+			| { anchor: unknown; head: unknown }
+			| null
+			| undefined;
+		const hadFocus = entry.element.contains(document.activeElement);
+		const caretShown = Boolean(old["focused"]);
+		const scrollTop = entry.element.scrollTop;
+		destroy.call(old);
+		const fresh = (await entry.create(entry.element, {
+			...entry.options,
+			content,
+			theme: { scheme: nextScheme, ...entry.options.theme },
+		})) as Record<string, unknown>;
+		entry.current = fresh;
+		fitMirror(entry.element);
+		if (selection && typeof fresh["select"] === "function") {
+			(fresh["select"] as (a: unknown, h: unknown) => void)(
+				selection.anchor,
+				selection.head,
+			);
+		}
+		entry.element.scrollTop = scrollTop;
+		if (hadFocus && typeof fresh["focus"] === "function") {
+			(fresh["focus"] as () => void)();
+		} else if (typeof fresh["setFocused"] === "function") {
+			(fresh["setFocused"] as (on: boolean) => void)(caretShown);
+		}
+		const subscribe = fresh["subscribe"];
+		if (typeof subscribe === "function") {
+			for (const [listener] of entry.listeners) {
+				const unsub = (subscribe as (fn: (...a: unknown[]) => void) => unknown)
+					.call(fresh, listener);
+				entry.listeners.set(
+					listener,
+					typeof unsub === "function" ? (unsub as () => void) : undefined,
+				);
+			}
+		}
+	}
+}
+
 /**
  * Editors in a sample paint in the reader's light or dark scheme, as the
  * site around them does; a sample that passes `theme.scheme` keeps its own.
- * An app passes `theme: { scheme }` itself. Each editor's screen-reader copy
- * is fitted under the page's headings, as the preview's is.
+ * Non-collab editors swap themes in place without reloading the frame,
+ * preserving unsaved edits, selection, focus, and scroll position.
  */
 function followScheme(
 	module: Record<string, unknown>,
+	swappable = true,
 ): Record<string, unknown> {
 	const create = module["createEditor"];
 	if (typeof create !== "function") return module;
+	const createFn = create as (
+		element: HTMLElement,
+		options: Record<string, unknown>,
+	) => Promise<unknown>;
 	// The entry's WebAssembly loader (`load`, or `loadCollab` for collab).
 	const loader = module["load"] ?? module["loadCollab"];
 	return {
@@ -68,20 +141,75 @@ function followScheme(
 					await loader();
 					await yieldToMain();
 				}
-				const editor: unknown = await create(element, {
+				const editor = (await createFn(element, {
 					...options,
 					theme: { scheme, ...options.theme },
-				});
+				})) as Record<string, unknown>;
 				fitMirror(element);
-				return editor;
+				if (!swappable || typeof editor !== "object" || editor === null) {
+					return editor;
+				}
+				const entry: SwappableEditor = {
+					element,
+					create: createFn,
+					options,
+					current: editor,
+					listeners: new Map(),
+					destroyed: false,
+				};
+				swappableEditors.add(entry);
+				return new Proxy(editor, {
+					get(_target, prop) {
+						if (prop === "subscribe") {
+							return (listener: (...args: unknown[]) => void) => {
+								const fn = entry.current["subscribe"];
+								const unsub = typeof fn === "function"
+									? (fn as (f: (...a: unknown[]) => void) => unknown).call(
+										entry.current,
+										listener,
+									)
+									: undefined;
+								entry.listeners.set(
+									listener,
+									typeof unsub === "function"
+										? (unsub as () => void)
+										: undefined,
+								);
+								return () => {
+									const currentUnsub = entry.listeners.get(listener);
+									entry.listeners.delete(listener);
+									currentUnsub?.();
+								};
+							};
+						}
+						if (prop === "destroy") {
+							return () => {
+								entry.destroyed = true;
+								swappableEditors.delete(entry);
+								const fn = entry.current["destroy"];
+								if (typeof fn === "function") return fn.call(entry.current);
+							};
+						}
+						const value = Reflect.get(entry.current, prop, entry.current);
+						return typeof value === "function"
+							? value.bind(entry.current)
+							: value;
+					},
+					set(_target, prop, value) {
+						return Reflect.set(entry.current, prop, value, entry.current);
+					},
+				});
 			}),
 	};
 }
 
 const LOADERS: Record<BrowserModule, () => Promise<unknown>> = {
-	"@canvist/web": () => import("@canvist/web").then(followScheme),
-	"@canvist/web/collab": () => import("@canvist/web/collab").then(followScheme),
-	"@canvist/web/full": () => import("@canvist/web/full").then(followScheme),
+	"@canvist/web": () =>
+		import("@canvist/web").then((m) => followScheme(m, true)),
+	"@canvist/web/collab": () =>
+		import("@canvist/web/collab").then((m) => followScheme(m, false)),
+	"@canvist/web/full": () =>
+		import("@canvist/web/full").then((m) => followScheme(m, true)),
 	"@canvist/web/menus": () => import("@canvist/web/menus"),
 	"@canvist/headless": () => import("@canvist/headless"),
 	"@canvist/headless/full": () => import("@canvist/headless/full"),
@@ -113,6 +241,12 @@ window.addEventListener("message", (event: MessageEvent<FrameCommand>) => {
 	// Only the embedding page, on this site, may run code here, and only once.
 	if (event.source !== parentWindow || event.origin !== location.origin) return;
 	const command = event.data;
+	if (command.type === "scheme") {
+		scheme = command.scheme;
+		document.documentElement.style.colorScheme = command.scheme;
+		swapping = swapping.then(() => swapAllSchemes(command.scheme));
+		return;
+	}
 	if (command.type === "close") {
 		// Going away, as a closing tab does: servers hear each socket close.
 		for (const socket of sockets) socket.close(1001, "The peer left");
