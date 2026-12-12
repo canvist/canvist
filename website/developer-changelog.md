@@ -2,6 +2,25 @@
 
 Deployment, infrastructure, and implementation notes for the website and canvist Cloud. The user-facing changelog lives at `/changelog` on the website.
 
+## 0.1.5 (2026-12-12)
+
+Grouped release for `app`.
+
+### 🚀 Feature
+
+#### Migrate hosted services and website deployment to LeptosKit Cloud
+
+_Packages:_ 🟠 _rust:canvist_cloud_, 🟠 _website_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #313](https://github.com/canvist/canvist/pull/313)
+
+Port `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).
+
+- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.
+- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.
+- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.
+- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`.
+
 ## 0.1.4 (2026-12-09)
 
 Grouped release for `app`.
