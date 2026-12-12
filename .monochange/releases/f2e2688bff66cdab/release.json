@@ -1,0 +1,5369 @@
+{
+	"schema_version": "0.12",
+	"kind": "monochange.releaseRecord",
+	"created_at": "2026-12-12T08:34:58Z",
+	"command": "release",
+	"version": null,
+	"versions": {
+		"app": "0.1.5",
+		"sdk": "0.3.1"
+	},
+	"release_targets": [
+		{
+			"id": "app",
+			"kind": "group",
+			"version": "0.1.5",
+			"version_format": "namespaced",
+			"tag": true,
+			"release": true,
+			"tag_name": "app/v0.1.5",
+			"rendered_title": "canvist app 0.1.5",
+			"rendered_changelog_title": "0.1.5 (2026-12-12)",
+			"members": [
+				"rust:canvist_cloud",
+				"website"
+			]
+		},
+		{
+			"id": "sdk",
+			"kind": "group",
+			"version": "0.3.1",
+			"version_format": "primary",
+			"tag": true,
+			"release": true,
+			"tag_name": "v0.3.1",
+			"rendered_title": "canvist 0.3.1",
+			"rendered_changelog_title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+			"members": [
+				"@canvist/extension-audio",
+				"@canvist/extension-blockquote",
+				"@canvist/extension-bold",
+				"@canvist/extension-callout",
+				"@canvist/extension-character-count",
+				"@canvist/extension-clear-formatting",
+				"@canvist/extension-code",
+				"@canvist/extension-code-block",
+				"@canvist/extension-comments",
+				"@canvist/extension-conditional",
+				"@canvist/extension-details",
+				"@canvist/extension-drag-handle",
+				"@canvist/extension-emoji",
+				"@canvist/extension-file",
+				"@canvist/extension-find-and-replace",
+				"@canvist/extension-hard-break",
+				"@canvist/extension-hashtag",
+				"@canvist/extension-heading",
+				"@canvist/extension-highlight",
+				"@canvist/extension-history",
+				"@canvist/extension-horizontal-rule",
+				"@canvist/extension-image",
+				"@canvist/extension-ink",
+				"@canvist/extension-italic",
+				"@canvist/extension-kinetic",
+				"@canvist/extension-link",
+				"@canvist/extension-list",
+				"@canvist/extension-mathematics",
+				"@canvist/extension-mention",
+				"@canvist/extension-placeholder",
+				"@canvist/extension-strike",
+				"@canvist/extension-subscript",
+				"@canvist/extension-superscript",
+				"@canvist/extension-table",
+				"@canvist/extension-table-of-contents",
+				"@canvist/extension-text-align",
+				"@canvist/extension-text-style",
+				"@canvist/extension-trailing-node",
+				"@canvist/extension-twitch",
+				"@canvist/extension-typography",
+				"@canvist/extension-underline",
+				"@canvist/extension-youtube",
+				"@canvist/canvas",
+				"@canvist/collab",
+				"@canvist/core",
+				"@canvist/headless",
+				"@canvist/scene",
+				"@canvist/ssr",
+				"@canvist/lynx",
+				"@canvist/react",
+				"@canvist/react-native",
+				"@canvist/vue",
+				"@canvist/web",
+				"dart:canvist",
+				"dart:canvist_extensions",
+				"rust:canvist",
+				"rust:canvist_canvas",
+				"rust:canvist_canvas_wasm",
+				"rust:canvist_collab",
+				"rust:canvist_core",
+				"rust:canvist_crdt",
+				"rust:canvist_desktop",
+				"rust:canvist_dictation",
+				"rust:canvist_dictation_relay",
+				"rust:canvist_extensions",
+				"rust:canvist_extension_audio",
+				"rust:canvist_extension_blockquote",
+				"rust:canvist_extension_bold",
+				"rust:canvist_extension_callout",
+				"rust:canvist_extension_character_count",
+				"rust:canvist_extension_clear_formatting",
+				"rust:canvist_extension_clipboard",
+				"rust:canvist_extension_code",
+				"rust:canvist_extension_code_block",
+				"rust:canvist_extension_comments",
+				"rust:canvist_extension_conditional",
+				"rust:canvist_extension_details",
+				"rust:canvist_extension_document",
+				"rust:canvist_extension_drag_handle",
+				"rust:canvist_extension_emoji",
+				"rust:canvist_extension_file",
+				"rust:canvist_extension_find_and_replace",
+				"rust:canvist_extension_hard_break",
+				"rust:canvist_extension_hashtag",
+				"rust:canvist_extension_heading",
+				"rust:canvist_extension_highlight",
+				"rust:canvist_extension_history",
+				"rust:canvist_extension_horizontal_rule",
+				"rust:canvist_extension_image",
+				"rust:canvist_extension_ink",
+				"rust:canvist_extension_italic",
+				"rust:canvist_extension_kinetic",
+				"rust:canvist_extension_link",
+				"rust:canvist_extension_list",
+				"rust:canvist_extension_markdown_reveal",
+				"rust:canvist_extension_mathematics",
+				"rust:canvist_extension_media",
+				"rust:canvist_extension_mention",
+				"rust:canvist_extension_paragraph",
+				"rust:canvist_extension_placeholder",
+				"rust:canvist_extension_strike",
+				"rust:canvist_extension_subscript",
+				"rust:canvist_extension_suggestion",
+				"rust:canvist_extension_superscript",
+				"rust:canvist_extension_table",
+				"rust:canvist_extension_table_of_contents",
+				"rust:canvist_extension_text_align",
+				"rust:canvist_extension_text_style",
+				"rust:canvist_extension_trailing_node",
+				"rust:canvist_extension_twitch",
+				"rust:canvist_extension_typography",
+				"rust:canvist_extension_underline",
+				"rust:canvist_extension_youtube",
+				"rust:canvist_ffi",
+				"canvist_flutter",
+				"rust:canvist_headless",
+				"rust:canvist_headless_wasm",
+				"rust:canvist_layout",
+				"rust:canvist_model",
+				"rust:canvist_paint",
+				"rust:canvist_scene",
+				"rust:canvist_web"
+			]
+		}
+	],
+	"released_packages": [
+		"@canvist/canvas",
+		"@canvist/collab",
+		"@canvist/core",
+		"@canvist/extension-audio",
+		"@canvist/extension-blockquote",
+		"@canvist/extension-bold",
+		"@canvist/extension-callout",
+		"@canvist/extension-character-count",
+		"@canvist/extension-clear-formatting",
+		"@canvist/extension-code",
+		"@canvist/extension-code-block",
+		"@canvist/extension-comments",
+		"@canvist/extension-conditional",
+		"@canvist/extension-details",
+		"@canvist/extension-drag-handle",
+		"@canvist/extension-emoji",
+		"@canvist/extension-file",
+		"@canvist/extension-find-and-replace",
+		"@canvist/extension-hard-break",
+		"@canvist/extension-hashtag",
+		"@canvist/extension-heading",
+		"@canvist/extension-highlight",
+		"@canvist/extension-history",
+		"@canvist/extension-horizontal-rule",
+		"@canvist/extension-image",
+		"@canvist/extension-ink",
+		"@canvist/extension-italic",
+		"@canvist/extension-kinetic",
+		"@canvist/extension-link",
+		"@canvist/extension-list",
+		"@canvist/extension-mathematics",
+		"@canvist/extension-mention",
+		"@canvist/extension-placeholder",
+		"@canvist/extension-strike",
+		"@canvist/extension-subscript",
+		"@canvist/extension-superscript",
+		"@canvist/extension-table",
+		"@canvist/extension-table-of-contents",
+		"@canvist/extension-text-align",
+		"@canvist/extension-text-style",
+		"@canvist/extension-trailing-node",
+		"@canvist/extension-twitch",
+		"@canvist/extension-typography",
+		"@canvist/extension-underline",
+		"@canvist/extension-youtube",
+		"@canvist/headless",
+		"@canvist/lynx",
+		"@canvist/react",
+		"@canvist/react-native",
+		"@canvist/scene",
+		"@canvist/ssr",
+		"@canvist/vue",
+		"@canvist/web",
+		"@canvist/website",
+		"canvist",
+		"canvist_canvas",
+		"canvist_canvas_wasm",
+		"canvist_cloud",
+		"canvist_collab",
+		"canvist_core",
+		"canvist_crdt",
+		"canvist_desktop",
+		"canvist_dictation",
+		"canvist_dictation_relay",
+		"canvist_extension_audio",
+		"canvist_extension_blockquote",
+		"canvist_extension_bold",
+		"canvist_extension_callout",
+		"canvist_extension_character_count",
+		"canvist_extension_clear_formatting",
+		"canvist_extension_clipboard",
+		"canvist_extension_code",
+		"canvist_extension_code_block",
+		"canvist_extension_comments",
+		"canvist_extension_conditional",
+		"canvist_extension_details",
+		"canvist_extension_document",
+		"canvist_extension_drag_handle",
+		"canvist_extension_emoji",
+		"canvist_extension_file",
+		"canvist_extension_find_and_replace",
+		"canvist_extension_hard_break",
+		"canvist_extension_hashtag",
+		"canvist_extension_heading",
+		"canvist_extension_highlight",
+		"canvist_extension_history",
+		"canvist_extension_horizontal_rule",
+		"canvist_extension_image",
+		"canvist_extension_ink",
+		"canvist_extension_italic",
+		"canvist_extension_kinetic",
+		"canvist_extension_link",
+		"canvist_extension_list",
+		"canvist_extension_markdown_reveal",
+		"canvist_extension_mathematics",
+		"canvist_extension_media",
+		"canvist_extension_mention",
+		"canvist_extension_paragraph",
+		"canvist_extension_placeholder",
+		"canvist_extension_strike",
+		"canvist_extension_subscript",
+		"canvist_extension_suggestion",
+		"canvist_extension_superscript",
+		"canvist_extension_table",
+		"canvist_extension_table_of_contents",
+		"canvist_extension_text_align",
+		"canvist_extension_text_style",
+		"canvist_extension_trailing_node",
+		"canvist_extension_twitch",
+		"canvist_extension_typography",
+		"canvist_extension_underline",
+		"canvist_extension_youtube",
+		"canvist_extensions",
+		"canvist_ffi",
+		"canvist_flutter",
+		"canvist_headless",
+		"canvist_headless_wasm",
+		"canvist_layout",
+		"canvist_model",
+		"canvist_paint",
+		"canvist_scene",
+		"canvist_web"
+	],
+	"changed_files": [
+		"Cargo.lock",
+		"Cargo.toml",
+		"changelog.md",
+		"crates/canvist/Cargo.toml",
+		"crates/canvist/changelog.md",
+		"crates/canvist_canvas/Cargo.toml",
+		"crates/canvist_canvas/changelog.md",
+		"crates/canvist_canvas_wasm/Cargo.toml",
+		"crates/canvist_collab/Cargo.toml",
+		"crates/canvist_collab/changelog.md",
+		"crates/canvist_core/Cargo.toml",
+		"crates/canvist_core/changelog.md",
+		"crates/canvist_crdt/Cargo.toml",
+		"crates/canvist_crdt/changelog.md",
+		"crates/canvist_desktop/Cargo.toml",
+		"crates/canvist_desktop/changelog.md",
+		"crates/canvist_dictation/Cargo.toml",
+		"crates/canvist_dictation/changelog.md",
+		"crates/canvist_extensions/Cargo.toml",
+		"crates/canvist_extensions/changelog.md",
+		"crates/canvist_ffi/Cargo.toml",
+		"crates/canvist_headless/Cargo.toml",
+		"crates/canvist_headless/changelog.md",
+		"crates/canvist_headless_wasm/Cargo.toml",
+		"crates/canvist_layout/Cargo.toml",
+		"crates/canvist_layout/changelog.md",
+		"crates/canvist_model/Cargo.toml",
+		"crates/canvist_model/changelog.md",
+		"crates/canvist_paint/Cargo.toml",
+		"crates/canvist_paint/changelog.md",
+		"crates/canvist_scene/Cargo.toml",
+		"crates/canvist_scene/changelog.md",
+		"crates/canvist_web/Cargo.toml",
+		"crates/extensions/audio/Cargo.toml",
+		"crates/extensions/audio/changelog.md",
+		"crates/extensions/blockquote/Cargo.toml",
+		"crates/extensions/blockquote/changelog.md",
+		"crates/extensions/bold/Cargo.toml",
+		"crates/extensions/bold/changelog.md",
+		"crates/extensions/callout/Cargo.toml",
+		"crates/extensions/callout/changelog.md",
+		"crates/extensions/character_count/Cargo.toml",
+		"crates/extensions/character_count/changelog.md",
+		"crates/extensions/clear_formatting/Cargo.toml",
+		"crates/extensions/clear_formatting/changelog.md",
+		"crates/extensions/clipboard/Cargo.toml",
+		"crates/extensions/clipboard/changelog.md",
+		"crates/extensions/code/Cargo.toml",
+		"crates/extensions/code/changelog.md",
+		"crates/extensions/code_block/Cargo.toml",
+		"crates/extensions/code_block/changelog.md",
+		"crates/extensions/comments/Cargo.toml",
+		"crates/extensions/comments/changelog.md",
+		"crates/extensions/conditional/Cargo.toml",
+		"crates/extensions/conditional/changelog.md",
+		"crates/extensions/details/Cargo.toml",
+		"crates/extensions/details/changelog.md",
+		"crates/extensions/document/Cargo.toml",
+		"crates/extensions/document/changelog.md",
+		"crates/extensions/drag_handle/Cargo.toml",
+		"crates/extensions/drag_handle/changelog.md",
+		"crates/extensions/emoji/Cargo.toml",
+		"crates/extensions/emoji/changelog.md",
+		"crates/extensions/file/Cargo.toml",
+		"crates/extensions/file/changelog.md",
+		"crates/extensions/find_and_replace/Cargo.toml",
+		"crates/extensions/find_and_replace/changelog.md",
+		"crates/extensions/hard_break/Cargo.toml",
+		"crates/extensions/hard_break/changelog.md",
+		"crates/extensions/hashtag/Cargo.toml",
+		"crates/extensions/hashtag/changelog.md",
+		"crates/extensions/heading/Cargo.toml",
+		"crates/extensions/heading/changelog.md",
+		"crates/extensions/highlight/Cargo.toml",
+		"crates/extensions/highlight/changelog.md",
+		"crates/extensions/history/Cargo.toml",
+		"crates/extensions/history/changelog.md",
+		"crates/extensions/horizontal_rule/Cargo.toml",
+		"crates/extensions/horizontal_rule/changelog.md",
+		"crates/extensions/image/Cargo.toml",
+		"crates/extensions/image/changelog.md",
+		"crates/extensions/ink/Cargo.toml",
+		"crates/extensions/ink/changelog.md",
+		"crates/extensions/italic/Cargo.toml",
+		"crates/extensions/italic/changelog.md",
+		"crates/extensions/kinetic/Cargo.toml",
+		"crates/extensions/kinetic/changelog.md",
+		"crates/extensions/link/Cargo.toml",
+		"crates/extensions/link/changelog.md",
+		"crates/extensions/list/Cargo.toml",
+		"crates/extensions/list/changelog.md",
+		"crates/extensions/markdown_reveal/Cargo.toml",
+		"crates/extensions/markdown_reveal/changelog.md",
+		"crates/extensions/mathematics/Cargo.toml",
+		"crates/extensions/mathematics/changelog.md",
+		"crates/extensions/media/Cargo.toml",
+		"crates/extensions/media/changelog.md",
+		"crates/extensions/mention/Cargo.toml",
+		"crates/extensions/mention/changelog.md",
+		"crates/extensions/paragraph/Cargo.toml",
+		"crates/extensions/paragraph/changelog.md",
+		"crates/extensions/placeholder/Cargo.toml",
+		"crates/extensions/placeholder/changelog.md",
+		"crates/extensions/strike/Cargo.toml",
+		"crates/extensions/strike/changelog.md",
+		"crates/extensions/subscript/Cargo.toml",
+		"crates/extensions/subscript/changelog.md",
+		"crates/extensions/suggestion/Cargo.toml",
+		"crates/extensions/suggestion/changelog.md",
+		"crates/extensions/superscript/Cargo.toml",
+		"crates/extensions/superscript/changelog.md",
+		"crates/extensions/table/Cargo.toml",
+		"crates/extensions/table/changelog.md",
+		"crates/extensions/table_of_contents/Cargo.toml",
+		"crates/extensions/table_of_contents/changelog.md",
+		"crates/extensions/text_align/Cargo.toml",
+		"crates/extensions/text_align/changelog.md",
+		"crates/extensions/text_style/Cargo.toml",
+		"crates/extensions/text_style/changelog.md",
+		"crates/extensions/trailing_node/Cargo.toml",
+		"crates/extensions/trailing_node/changelog.md",
+		"crates/extensions/twitch/Cargo.toml",
+		"crates/extensions/twitch/changelog.md",
+		"crates/extensions/typography/Cargo.toml",
+		"crates/extensions/typography/changelog.md",
+		"crates/extensions/underline/Cargo.toml",
+		"crates/extensions/underline/changelog.md",
+		"crates/extensions/youtube/Cargo.toml",
+		"crates/extensions/youtube/changelog.md",
+		"packages/canvist-canvas/changelog.md",
+		"packages/canvist-canvas/package-lock.json",
+		"packages/canvist-canvas/package.json",
+		"packages/canvist-collab/changelog.md",
+		"packages/canvist-collab/package-lock.json",
+		"packages/canvist-collab/package.json",
+		"packages/canvist-core/changelog.md",
+		"packages/canvist-core/package-lock.json",
+		"packages/canvist-core/package.json",
+		"packages/canvist-headless/changelog.md",
+		"packages/canvist-headless/package-lock.json",
+		"packages/canvist-headless/package.json",
+		"packages/canvist-lynx/changelog.md",
+		"packages/canvist-lynx/package-lock.json",
+		"packages/canvist-lynx/package.json",
+		"packages/canvist-react/changelog.md",
+		"packages/canvist-react/package-lock.json",
+		"packages/canvist-react/package.json",
+		"packages/canvist-react-native/changelog.md",
+		"packages/canvist-react-native/package-lock.json",
+		"packages/canvist-react-native/package.json",
+		"packages/canvist-scene/changelog.md",
+		"packages/canvist-scene/package-lock.json",
+		"packages/canvist-scene/package.json",
+		"packages/canvist-ssr/changelog.md",
+		"packages/canvist-ssr/package-lock.json",
+		"packages/canvist-ssr/package.json",
+		"packages/canvist-vue/changelog.md",
+		"packages/canvist-vue/package-lock.json",
+		"packages/canvist-vue/package.json",
+		"packages/canvist-web/changelog.md",
+		"packages/canvist-web/package-lock.json",
+		"packages/canvist-web/package.json",
+		"packages/extensions/audio/changelog.md",
+		"packages/extensions/audio/package.json",
+		"packages/extensions/blockquote/changelog.md",
+		"packages/extensions/blockquote/package.json",
+		"packages/extensions/bold/changelog.md",
+		"packages/extensions/bold/package.json",
+		"packages/extensions/callout/changelog.md",
+		"packages/extensions/callout/package.json",
+		"packages/extensions/character-count/changelog.md",
+		"packages/extensions/character-count/package.json",
+		"packages/extensions/clear-formatting/changelog.md",
+		"packages/extensions/clear-formatting/package.json",
+		"packages/extensions/code/changelog.md",
+		"packages/extensions/code/package.json",
+		"packages/extensions/code-block/changelog.md",
+		"packages/extensions/code-block/package.json",
+		"packages/extensions/comments/changelog.md",
+		"packages/extensions/comments/package.json",
+		"packages/extensions/conditional/changelog.md",
+		"packages/extensions/conditional/package.json",
+		"packages/extensions/details/changelog.md",
+		"packages/extensions/details/package.json",
+		"packages/extensions/drag-handle/changelog.md",
+		"packages/extensions/drag-handle/package.json",
+		"packages/extensions/emoji/changelog.md",
+		"packages/extensions/emoji/package.json",
+		"packages/extensions/file/changelog.md",
+		"packages/extensions/file/package.json",
+		"packages/extensions/find-and-replace/changelog.md",
+		"packages/extensions/find-and-replace/package.json",
+		"packages/extensions/hard-break/changelog.md",
+		"packages/extensions/hard-break/package.json",
+		"packages/extensions/hashtag/changelog.md",
+		"packages/extensions/hashtag/package.json",
+		"packages/extensions/heading/changelog.md",
+		"packages/extensions/heading/package.json",
+		"packages/extensions/highlight/changelog.md",
+		"packages/extensions/highlight/package.json",
+		"packages/extensions/history/changelog.md",
+		"packages/extensions/history/package.json",
+		"packages/extensions/horizontal-rule/changelog.md",
+		"packages/extensions/horizontal-rule/package.json",
+		"packages/extensions/image/changelog.md",
+		"packages/extensions/image/package.json",
+		"packages/extensions/ink/changelog.md",
+		"packages/extensions/ink/package.json",
+		"packages/extensions/italic/changelog.md",
+		"packages/extensions/italic/package.json",
+		"packages/extensions/kinetic/changelog.md",
+		"packages/extensions/kinetic/package.json",
+		"packages/extensions/link/changelog.md",
+		"packages/extensions/link/package.json",
+		"packages/extensions/list/changelog.md",
+		"packages/extensions/list/package.json",
+		"packages/extensions/mathematics/changelog.md",
+		"packages/extensions/mathematics/package.json",
+		"packages/extensions/mention/changelog.md",
+		"packages/extensions/mention/package.json",
+		"packages/extensions/placeholder/changelog.md",
+		"packages/extensions/placeholder/package.json",
+		"packages/extensions/strike/changelog.md",
+		"packages/extensions/strike/package.json",
+		"packages/extensions/subscript/changelog.md",
+		"packages/extensions/subscript/package.json",
+		"packages/extensions/superscript/changelog.md",
+		"packages/extensions/superscript/package.json",
+		"packages/extensions/table/changelog.md",
+		"packages/extensions/table/package.json",
+		"packages/extensions/table-of-contents/changelog.md",
+		"packages/extensions/table-of-contents/package.json",
+		"packages/extensions/text-align/changelog.md",
+		"packages/extensions/text-align/package.json",
+		"packages/extensions/text-style/changelog.md",
+		"packages/extensions/text-style/package.json",
+		"packages/extensions/trailing-node/changelog.md",
+		"packages/extensions/trailing-node/package.json",
+		"packages/extensions/twitch/changelog.md",
+		"packages/extensions/twitch/package.json",
+		"packages/extensions/typography/changelog.md",
+		"packages/extensions/typography/package.json",
+		"packages/extensions/underline/changelog.md",
+		"packages/extensions/underline/package.json",
+		"packages/extensions/youtube/changelog.md",
+		"packages/extensions/youtube/package.json",
+		"platforms/android/gradle.properties",
+		"platforms/dart/CHANGELOG.md",
+		"platforms/dart/pubspec.yaml",
+		"platforms/dart/rust/Cargo.toml",
+		"platforms/dart_extensions/CHANGELOG.md",
+		"platforms/dart_extensions/pubspec.yaml",
+		"platforms/flutter/CHANGELOG.md",
+		"platforms/flutter/pubspec.yaml",
+		"services/cloud/Cargo.toml",
+		"services/dictation/Cargo.toml",
+		"website/developer-changelog.md",
+		"website/package.json",
+		"website/src/content/changelog/0.1.5.json"
+	],
+	"package_publications": [
+		{
+			"package": "@canvist/canvas",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/collab",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/core",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-audio",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-blockquote",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-bold",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-callout",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-character-count",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-clear-formatting",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-code",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-code-block",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-comments",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-conditional",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-details",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-drag-handle",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-emoji",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-file",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-find-and-replace",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-hard-break",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-hashtag",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-heading",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-highlight",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-history",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-horizontal-rule",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-image",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-ink",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-italic",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-kinetic",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-link",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-list",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-mathematics",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-mention",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-placeholder",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-strike",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-subscript",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-superscript",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-table",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-table-of-contents",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-text-align",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-text-style",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-trailing-node",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-twitch",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-typography",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-underline",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/extension-youtube",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/headless",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/lynx",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/react",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/react-native",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/scene",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/ssr",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/vue",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "@canvist/web",
+			"ecosystem": "npm",
+			"registry": "npm",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			},
+			"attestations": {
+				"require_registry_provenance": true
+			}
+		},
+		{
+			"package": "canvist_flutter",
+			"ecosystem": "dart",
+			"registry": "pub_dev",
+			"version": "0.3.1",
+			"mode": "external",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "dart:canvist",
+			"ecosystem": "dart",
+			"registry": "pub_dev",
+			"version": "0.3.1",
+			"mode": "external",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "dart:canvist_extensions",
+			"ecosystem": "dart",
+			"registry": "pub_dev",
+			"version": "0.3.1",
+			"mode": "external",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_canvas",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_collab",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_core",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_crdt",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_desktop",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_dictation",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_dictation_relay",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_audio",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_blockquote",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_bold",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_callout",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_character_count",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_clear_formatting",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_clipboard",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_code",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_code_block",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_comments",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_conditional",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_details",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_document",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_drag_handle",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_emoji",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_file",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_find_and_replace",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_hard_break",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_hashtag",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_heading",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_highlight",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_history",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_horizontal_rule",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_image",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_ink",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_italic",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_kinetic",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_link",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_list",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_markdown_reveal",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_mathematics",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_media",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_mention",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_paragraph",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_placeholder",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_strike",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_subscript",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_suggestion",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_superscript",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_table",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_table_of_contents",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_text_align",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_text_style",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_trailing_node",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_twitch",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_typography",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_underline",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extension_youtube",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_extensions",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_headless",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_layout",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_model",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_paint",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		},
+		{
+			"package": "rust:canvist_scene",
+			"ecosystem": "cargo",
+			"registry": "crates_io",
+			"version": "0.3.1",
+			"mode": "builtin",
+			"trusted_publishing": {
+				"enabled": true,
+				"mode": "required",
+				"repository": "canvist/canvist",
+				"workflow": "publish.yml",
+				"environment": "publisher"
+			}
+		}
+	],
+	"updated_changelogs": [
+		"changelog.md",
+		"crates/canvist/changelog.md",
+		"crates/canvist_canvas/changelog.md",
+		"crates/canvist_collab/changelog.md",
+		"crates/canvist_core/changelog.md",
+		"crates/canvist_crdt/changelog.md",
+		"crates/canvist_desktop/changelog.md",
+		"crates/canvist_dictation/changelog.md",
+		"crates/canvist_extensions/changelog.md",
+		"crates/canvist_headless/changelog.md",
+		"crates/canvist_layout/changelog.md",
+		"crates/canvist_model/changelog.md",
+		"crates/canvist_paint/changelog.md",
+		"crates/canvist_scene/changelog.md",
+		"crates/extensions/audio/changelog.md",
+		"crates/extensions/blockquote/changelog.md",
+		"crates/extensions/bold/changelog.md",
+		"crates/extensions/callout/changelog.md",
+		"crates/extensions/character_count/changelog.md",
+		"crates/extensions/clear_formatting/changelog.md",
+		"crates/extensions/clipboard/changelog.md",
+		"crates/extensions/code/changelog.md",
+		"crates/extensions/code_block/changelog.md",
+		"crates/extensions/comments/changelog.md",
+		"crates/extensions/conditional/changelog.md",
+		"crates/extensions/details/changelog.md",
+		"crates/extensions/document/changelog.md",
+		"crates/extensions/drag_handle/changelog.md",
+		"crates/extensions/emoji/changelog.md",
+		"crates/extensions/file/changelog.md",
+		"crates/extensions/find_and_replace/changelog.md",
+		"crates/extensions/hard_break/changelog.md",
+		"crates/extensions/hashtag/changelog.md",
+		"crates/extensions/heading/changelog.md",
+		"crates/extensions/highlight/changelog.md",
+		"crates/extensions/history/changelog.md",
+		"crates/extensions/horizontal_rule/changelog.md",
+		"crates/extensions/image/changelog.md",
+		"crates/extensions/ink/changelog.md",
+		"crates/extensions/italic/changelog.md",
+		"crates/extensions/kinetic/changelog.md",
+		"crates/extensions/link/changelog.md",
+		"crates/extensions/list/changelog.md",
+		"crates/extensions/markdown_reveal/changelog.md",
+		"crates/extensions/mathematics/changelog.md",
+		"crates/extensions/media/changelog.md",
+		"crates/extensions/mention/changelog.md",
+		"crates/extensions/paragraph/changelog.md",
+		"crates/extensions/placeholder/changelog.md",
+		"crates/extensions/strike/changelog.md",
+		"crates/extensions/subscript/changelog.md",
+		"crates/extensions/suggestion/changelog.md",
+		"crates/extensions/superscript/changelog.md",
+		"crates/extensions/table/changelog.md",
+		"crates/extensions/table_of_contents/changelog.md",
+		"crates/extensions/text_align/changelog.md",
+		"crates/extensions/text_style/changelog.md",
+		"crates/extensions/trailing_node/changelog.md",
+		"crates/extensions/twitch/changelog.md",
+		"crates/extensions/typography/changelog.md",
+		"crates/extensions/underline/changelog.md",
+		"crates/extensions/youtube/changelog.md",
+		"packages/canvist-canvas/changelog.md",
+		"packages/canvist-collab/changelog.md",
+		"packages/canvist-core/changelog.md",
+		"packages/canvist-headless/changelog.md",
+		"packages/canvist-lynx/changelog.md",
+		"packages/canvist-react/changelog.md",
+		"packages/canvist-react-native/changelog.md",
+		"packages/canvist-scene/changelog.md",
+		"packages/canvist-ssr/changelog.md",
+		"packages/canvist-vue/changelog.md",
+		"packages/canvist-web/changelog.md",
+		"packages/extensions/audio/changelog.md",
+		"packages/extensions/blockquote/changelog.md",
+		"packages/extensions/bold/changelog.md",
+		"packages/extensions/callout/changelog.md",
+		"packages/extensions/character-count/changelog.md",
+		"packages/extensions/clear-formatting/changelog.md",
+		"packages/extensions/code/changelog.md",
+		"packages/extensions/code-block/changelog.md",
+		"packages/extensions/comments/changelog.md",
+		"packages/extensions/conditional/changelog.md",
+		"packages/extensions/details/changelog.md",
+		"packages/extensions/drag-handle/changelog.md",
+		"packages/extensions/emoji/changelog.md",
+		"packages/extensions/file/changelog.md",
+		"packages/extensions/find-and-replace/changelog.md",
+		"packages/extensions/hard-break/changelog.md",
+		"packages/extensions/hashtag/changelog.md",
+		"packages/extensions/heading/changelog.md",
+		"packages/extensions/highlight/changelog.md",
+		"packages/extensions/history/changelog.md",
+		"packages/extensions/horizontal-rule/changelog.md",
+		"packages/extensions/image/changelog.md",
+		"packages/extensions/ink/changelog.md",
+		"packages/extensions/italic/changelog.md",
+		"packages/extensions/kinetic/changelog.md",
+		"packages/extensions/link/changelog.md",
+		"packages/extensions/list/changelog.md",
+		"packages/extensions/mathematics/changelog.md",
+		"packages/extensions/mention/changelog.md",
+		"packages/extensions/placeholder/changelog.md",
+		"packages/extensions/strike/changelog.md",
+		"packages/extensions/subscript/changelog.md",
+		"packages/extensions/superscript/changelog.md",
+		"packages/extensions/table/changelog.md",
+		"packages/extensions/table-of-contents/changelog.md",
+		"packages/extensions/text-align/changelog.md",
+		"packages/extensions/text-style/changelog.md",
+		"packages/extensions/trailing-node/changelog.md",
+		"packages/extensions/twitch/changelog.md",
+		"packages/extensions/typography/changelog.md",
+		"packages/extensions/underline/changelog.md",
+		"packages/extensions/youtube/changelog.md",
+		"platforms/dart/CHANGELOG.md",
+		"platforms/dart_extensions/CHANGELOG.md",
+		"platforms/flutter/CHANGELOG.md",
+		"website/developer-changelog.md",
+		"website/src/content/changelog/0.1.5.json"
+	],
+	"deleted_changesets": [
+		".changeset/migrate-to-leptoskit-cloud.md",
+		".changeset/website-design-council-round-4.md"
+	],
+	"changesets": [
+		{
+			"path": ".changeset/migrate-to-leptoskit-cloud.md",
+			"summary": "Migrate hosted services and website deployment to LeptosKit Cloud",
+			"details": "Port `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).\n\n- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.\n- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.\n- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.\n- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`.",
+			"targets": [
+				{
+					"id": "rust:canvist_cloud",
+					"kind": "package",
+					"bump": "minor",
+					"origin": "direct-change",
+					"evidence_refs": [],
+					"change_type": "feat"
+				},
+				{
+					"id": "rust:canvist_dictation_relay",
+					"kind": "package",
+					"bump": "minor",
+					"origin": "direct-change",
+					"evidence_refs": [],
+					"change_type": "feat"
+				},
+				{
+					"id": "website",
+					"kind": "package",
+					"bump": "minor",
+					"origin": "direct-change",
+					"evidence_refs": [],
+					"change_type": "change"
+				}
+			],
+			"context": {
+				"provider": "github",
+				"host": "github.com",
+				"capabilities": {
+					"commit_web_urls": true,
+					"actor_profiles": true,
+					"review_request_lookup": true,
+					"related_issues": true,
+					"issue_comments": true
+				},
+				"introduced": {
+					"actor": {
+						"provider": "github",
+						"host": "github.com",
+						"id": null,
+						"login": "ifiokjr",
+						"display_name": "ifiokjr",
+						"url": "https://github.com/ifiokjr",
+						"source": "review_request_author"
+					},
+					"commit": {
+						"provider": "github",
+						"host": "github.com",
+						"sha": "0e5a22f0ac6baa16c7a97eb03d74021ae8d804f5",
+						"short_sha": "0e5a22f",
+						"url": "https://github.com/canvist/canvist/commit/0e5a22f0ac6baa16c7a97eb03d74021ae8d804f5",
+						"authored_at": "2026-12-12T08:32:33Z",
+						"committed_at": "2026-12-12T08:32:33Z",
+						"author_name": "Ifiok Jr.",
+						"author_email": "1160934+ifiokjr@users.noreply.github.com"
+					},
+					"review_request": {
+						"provider": "github",
+						"host": "github.com",
+						"kind": "pull_request",
+						"id": "#313",
+						"title": "feat(cloud): migrate hosted services and website from Railway to LeptosKit Cloud",
+						"url": "https://github.com/canvist/canvist/pull/313",
+						"author": {
+							"provider": "github",
+							"host": "github.com",
+							"id": null,
+							"login": "ifiokjr",
+							"display_name": "ifiokjr",
+							"url": "https://github.com/ifiokjr",
+							"source": "review_request_author"
+						}
+					}
+				},
+				"last_updated": {
+					"actor": {
+						"provider": "github",
+						"host": "github.com",
+						"id": null,
+						"login": "ifiokjr",
+						"display_name": "ifiokjr",
+						"url": "https://github.com/ifiokjr",
+						"source": "review_request_author"
+					},
+					"commit": {
+						"provider": "github",
+						"host": "github.com",
+						"sha": "0e5a22f0ac6baa16c7a97eb03d74021ae8d804f5",
+						"short_sha": "0e5a22f",
+						"url": "https://github.com/canvist/canvist/commit/0e5a22f0ac6baa16c7a97eb03d74021ae8d804f5",
+						"authored_at": "2026-12-12T08:32:33Z",
+						"committed_at": "2026-12-12T08:32:33Z",
+						"author_name": "Ifiok Jr.",
+						"author_email": "1160934+ifiokjr@users.noreply.github.com"
+					},
+					"review_request": {
+						"provider": "github",
+						"host": "github.com",
+						"kind": "pull_request",
+						"id": "#313",
+						"title": "feat(cloud): migrate hosted services and website from Railway to LeptosKit Cloud",
+						"url": "https://github.com/canvist/canvist/pull/313",
+						"author": {
+							"provider": "github",
+							"host": "github.com",
+							"id": null,
+							"login": "ifiokjr",
+							"display_name": "ifiokjr",
+							"url": "https://github.com/ifiokjr",
+							"source": "review_request_author"
+						}
+					}
+				},
+				"related_issues": []
+			}
+		},
+		{
+			"path": ".changeset/website-design-council-round-4.md",
+			"summary": "Polish dark surfaces, docs search, playground and admin tools across the website",
+			"details": "A four-round design council review refined visual hierarchy, typography, dark-mode surface elevation, keyboard and screen-reader accessibility, and interactive controls across every route on canvist.dev.\n\n##### User impact\n\n- **Landing, pricing and services:** hero spacing fits laptops cleanly without clipping interactive demos, dark cards use distinct elevated surfaces, pricing calculator controls and copy actions announce clearly, and service tables scroll smoothly on narrow screens.\n- **Docs and search:** sidebar active indicators, search modal focus and hit highlights, keyboard-shortcut keycaps, inline code chips, and heading copy actions are sharper in both light and dark modes, with an XML sitemap and `robots.txt` added for indexing.\n- **Playground:** the example picker, extensions disclosure, theme syncing, and jump links use clearer states and accessible labels on desktop and mobile.\n- **Admin console:** sign-in, analytics charts, coupon presets and per-code copy actions, and responsive mobile project cards match the site's design system and contrast standards.",
+			"targets": [
+				{
+					"id": "app",
+					"kind": "group",
+					"bump": "minor",
+					"origin": "direct-change",
+					"evidence_refs": [],
+					"change_type": "user_change"
+				}
+			],
+			"context": {
+				"provider": "github",
+				"host": "github.com",
+				"capabilities": {
+					"commit_web_urls": true,
+					"actor_profiles": true,
+					"review_request_lookup": true,
+					"related_issues": true,
+					"issue_comments": true
+				},
+				"introduced": {
+					"actor": {
+						"provider": "github",
+						"host": "github.com",
+						"id": null,
+						"login": "ifiokjr",
+						"display_name": "ifiokjr",
+						"url": "https://github.com/ifiokjr",
+						"source": "review_request_author"
+					},
+					"commit": {
+						"provider": "github",
+						"host": "github.com",
+						"sha": "31fed252e70f9f99c66b38b1f896bd67b80be24e",
+						"short_sha": "31fed25",
+						"url": "https://github.com/canvist/canvist/commit/31fed252e70f9f99c66b38b1f896bd67b80be24e",
+						"authored_at": "2026-12-11T07:46:49Z",
+						"committed_at": "2026-12-11T07:46:49Z",
+						"author_name": "Ifiok Jr.",
+						"author_email": "1160934+ifiokjr@users.noreply.github.com"
+					},
+					"review_request": {
+						"provider": "github",
+						"host": "github.com",
+						"kind": "pull_request",
+						"id": "#309",
+						"title": "feat(website): design council polish across all routes (9.84/10)",
+						"url": "https://github.com/canvist/canvist/pull/309",
+						"author": {
+							"provider": "github",
+							"host": "github.com",
+							"id": null,
+							"login": "ifiokjr",
+							"display_name": "ifiokjr",
+							"url": "https://github.com/ifiokjr",
+							"source": "review_request_author"
+						}
+					}
+				},
+				"last_updated": {
+					"actor": {
+						"provider": "github",
+						"host": "github.com",
+						"id": null,
+						"login": "ifiokjr",
+						"display_name": "ifiokjr",
+						"url": "https://github.com/ifiokjr",
+						"source": "review_request_author"
+					},
+					"commit": {
+						"provider": "github",
+						"host": "github.com",
+						"sha": "31fed252e70f9f99c66b38b1f896bd67b80be24e",
+						"short_sha": "31fed25",
+						"url": "https://github.com/canvist/canvist/commit/31fed252e70f9f99c66b38b1f896bd67b80be24e",
+						"authored_at": "2026-12-11T07:46:49Z",
+						"committed_at": "2026-12-11T07:46:49Z",
+						"author_name": "Ifiok Jr.",
+						"author_email": "1160934+ifiokjr@users.noreply.github.com"
+					},
+					"review_request": {
+						"provider": "github",
+						"host": "github.com",
+						"kind": "pull_request",
+						"id": "#309",
+						"title": "feat(website): design council polish across all routes (9.84/10)",
+						"url": "https://github.com/canvist/canvist/pull/309",
+						"author": {
+							"provider": "github",
+							"host": "github.com",
+							"id": null,
+							"login": "ifiokjr",
+							"display_name": "ifiokjr",
+							"url": "https://github.com/ifiokjr",
+							"source": "review_request_author"
+						}
+					}
+				},
+				"related_issues": []
+			}
+		}
+	],
+	"changelogs": [
+		{
+			"owner_id": "sdk",
+			"owner_kind": "group",
+			"output": "default",
+			"stream": "default",
+			"path": "changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [
+					"Grouped release for `sdk`."
+				],
+				"sections": [
+					{
+						"title": "🚀 Feature",
+						"collapsed": false,
+						"entries": [
+							"#### Migrate hosted services and website deployment to LeptosKit Cloud\n\n_Packages:_ 🟠 _rust:canvist_dictation_relay_\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #313](https://github.com/canvist/canvist/pull/313)\n\nPort `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).\n\n- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.\n- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.\n- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.\n- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`."
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\nGrouped release for `sdk`.\n\n### 🚀 Feature\n\n#### Migrate hosted services and website deployment to LeptosKit Cloud\n\n_Packages:_ 🟠 _rust:canvist_dictation_relay_\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #313](https://github.com/canvist/canvist/pull/313)\n\nPort `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).\n\n- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.\n- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.\n- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.\n- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`."
+		},
+		{
+			"owner_id": "rust:canvist",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_canvas",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_canvas/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_canvas` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_canvas` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_collab",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_collab/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_collab` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_collab` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_core",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_core/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_core` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_core` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_crdt",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_crdt/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_crdt` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_crdt` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_desktop",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_desktop/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_desktop` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_desktop` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_dictation",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_dictation/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_dictation` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_dictation` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extensions",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_extensions/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extensions` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extensions` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_headless",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_headless/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_headless` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_headless` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_layout",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_layout/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_layout` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_layout` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_model",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_model/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_model` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_model` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_paint",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_paint/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_paint` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_paint` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_scene",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/canvist_scene/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_scene` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_scene` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_audio",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/audio/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_audio` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_audio` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_blockquote",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/blockquote/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_blockquote` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_blockquote` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_bold",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/bold/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_bold` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_bold` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_callout",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/callout/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_callout` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_callout` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_character_count",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/character_count/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_character_count` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_character_count` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_clear_formatting",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/clear_formatting/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_clear_formatting` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_clear_formatting` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_clipboard",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/clipboard/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_clipboard` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_clipboard` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_code",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/code/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_code` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_code` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_code_block",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/code_block/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_code_block` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_code_block` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_comments",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/comments/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_comments` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_comments` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_conditional",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/conditional/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_conditional` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_conditional` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_details",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/details/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_details` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_details` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_document",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/document/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_document` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_document` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_drag_handle",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/drag_handle/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_drag_handle` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_drag_handle` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_emoji",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/emoji/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_emoji` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_emoji` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_file",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/file/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_file` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_file` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_find_and_replace",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/find_and_replace/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_find_and_replace` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_find_and_replace` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_hard_break",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/hard_break/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_hard_break` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_hard_break` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_hashtag",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/hashtag/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_hashtag` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_hashtag` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_heading",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/heading/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_heading` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_heading` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_highlight",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/highlight/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_highlight` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_highlight` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_history",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/history/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_history` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_history` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_horizontal_rule",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/horizontal_rule/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_horizontal_rule` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_horizontal_rule` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_image",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/image/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_image` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_image` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_ink",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/ink/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_ink` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_ink` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_italic",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/italic/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_italic` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_italic` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_kinetic",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/kinetic/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_kinetic` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_kinetic` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_link",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/link/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_link` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_link` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_list",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/list/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_list` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_list` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_markdown_reveal",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/markdown_reveal/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_markdown_reveal` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_markdown_reveal` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_mathematics",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/mathematics/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_mathematics` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_mathematics` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_media",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/media/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_media` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_media` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_mention",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/mention/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_mention` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_mention` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_paragraph",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/paragraph/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_paragraph` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_paragraph` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_placeholder",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/placeholder/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_placeholder` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_placeholder` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_strike",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/strike/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_strike` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_strike` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_subscript",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/subscript/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_subscript` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_subscript` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_suggestion",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/suggestion/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_suggestion` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_suggestion` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_superscript",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/superscript/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_superscript` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_superscript` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_table",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/table/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_table` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_table` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_table_of_contents",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/table_of_contents/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_table_of_contents` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_table_of_contents` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_text_align",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/text_align/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_text_align` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_text_align` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_text_style",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/text_style/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_text_style` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_text_style` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_trailing_node",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/trailing_node/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_trailing_node` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_trailing_node` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_twitch",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/twitch/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_twitch` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_twitch` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_typography",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/typography/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_typography` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_typography` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_underline",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/underline/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_underline` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_underline` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "rust:canvist_extension_youtube",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "crates/extensions/youtube/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extension_youtube` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extension_youtube` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/canvas",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-canvas/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/canvas` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/canvas` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/collab",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-collab/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/collab` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/collab` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/core",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-core/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/core` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/core` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/headless",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-headless/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/headless` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/headless` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/lynx",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-lynx/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/lynx` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/lynx` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/react",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-react/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/react` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/react` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/react-native",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-react-native/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/react-native` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/react-native` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/scene",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-scene/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/scene` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/scene` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/ssr",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-ssr/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/ssr` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/ssr` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/vue",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-vue/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/vue` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/vue` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/web",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/canvist-web/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/web` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/web` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-audio",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/audio/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-audio` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-audio` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-blockquote",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/blockquote/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-blockquote` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-blockquote` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-bold",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/bold/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-bold` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-bold` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-callout",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/callout/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-callout` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-callout` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-character-count",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/character-count/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-character-count` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-character-count` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-clear-formatting",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/clear-formatting/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-clear-formatting` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-clear-formatting` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-code",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/code/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-code` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-code` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-code-block",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/code-block/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-code-block` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-code-block` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-comments",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/comments/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-comments` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-comments` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-conditional",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/conditional/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-conditional` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-conditional` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-details",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/details/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-details` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-details` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-drag-handle",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/drag-handle/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-drag-handle` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-drag-handle` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-emoji",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/emoji/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-emoji` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-emoji` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-file",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/file/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-file` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-file` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-find-and-replace",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/find-and-replace/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-find-and-replace` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-find-and-replace` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-hard-break",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/hard-break/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-hard-break` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-hard-break` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-hashtag",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/hashtag/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-hashtag` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-hashtag` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-heading",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/heading/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-heading` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-heading` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-highlight",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/highlight/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-highlight` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-highlight` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-history",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/history/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-history` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-history` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-horizontal-rule",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/horizontal-rule/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-horizontal-rule` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-horizontal-rule` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-image",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/image/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-image` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-image` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-ink",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/ink/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-ink` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-ink` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-italic",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/italic/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-italic` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-italic` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-kinetic",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/kinetic/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-kinetic` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-kinetic` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-link",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/link/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-link` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-link` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-list",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/list/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-list` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-list` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-mathematics",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/mathematics/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-mathematics` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-mathematics` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-mention",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/mention/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-mention` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-mention` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-placeholder",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/placeholder/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-placeholder` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-placeholder` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-strike",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/strike/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-strike` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-strike` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-subscript",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/subscript/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-subscript` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-subscript` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-superscript",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/superscript/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-superscript` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-superscript` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-table",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/table/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-table` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-table` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-table-of-contents",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/table-of-contents/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-table-of-contents` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-table-of-contents` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-text-align",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/text-align/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-text-align` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-text-align` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-text-style",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/text-style/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-text-style` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-text-style` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-trailing-node",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/trailing-node/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-trailing-node` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-trailing-node` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-twitch",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/twitch/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-twitch` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-twitch` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-typography",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/typography/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-typography` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-typography` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-underline",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/underline/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-underline` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-underline` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "@canvist/extension-youtube",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "packages/extensions/youtube/changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `@canvist/extension-youtube` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `@canvist/extension-youtube` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "dart:canvist",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "platforms/dart/CHANGELOG.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "dart:canvist_extensions",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "platforms/dart_extensions/CHANGELOG.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_extensions` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_extensions` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "canvist_flutter",
+			"owner_kind": "package",
+			"output": "default",
+			"stream": "default",
+			"path": "platforms/flutter/CHANGELOG.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "[0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)",
+				"summary": [],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"- **No package-specific changes were recorded; `canvist_flutter` was updated to 0.3.1 as part of group `sdk`.**"
+						]
+					}
+				]
+			},
+			"rendered": "## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)\n\n### Changed\n\n- **No package-specific changes were recorded; `canvist_flutter` was updated to 0.3.1 as part of group `sdk`.**"
+		},
+		{
+			"owner_id": "app",
+			"owner_kind": "group",
+			"output": "app_developer",
+			"stream": "default",
+			"path": "website/developer-changelog.md",
+			"format": "keep_a_changelog",
+			"notes": {
+				"title": "0.1.5 (2026-12-12)",
+				"summary": [
+					"Grouped release for `app`."
+				],
+				"sections": [
+					{
+						"title": "🚀 Feature",
+						"collapsed": false,
+						"entries": [
+							"#### Migrate hosted services and website deployment to LeptosKit Cloud\n\n_Packages:_ 🟠 _rust:canvist_cloud_, 🟠 _website_\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #313](https://github.com/canvist/canvist/pull/313)\n\nPort `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).\n\n- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.\n- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.\n- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.\n- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`."
+						]
+					}
+				]
+			},
+			"rendered": "## 0.1.5 (2026-12-12)\n\nGrouped release for `app`.\n\n### 🚀 Feature\n\n#### Migrate hosted services and website deployment to LeptosKit Cloud\n\n_Packages:_ 🟠 _rust:canvist_cloud_, 🟠 _website_\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #313](https://github.com/canvist/canvist/pull/313)\n\nPort `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).\n\n- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.\n- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.\n- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.\n- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`."
+		},
+		{
+			"owner_id": "app",
+			"owner_kind": "group",
+			"output": "website",
+			"stream": "user",
+			"path": "website/src/content/changelog/0.1.5.json",
+			"format": "json",
+			"notes": {
+				"title": "0.1.5 (2026-12-12)",
+				"summary": [
+					"Grouped release for `app`."
+				],
+				"sections": [
+					{
+						"title": "Changed",
+						"collapsed": false,
+						"entries": [
+							"#### Polish dark surfaces, docs search, playground and admin tools across the website\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #309](https://github.com/canvist/canvist/pull/309)\n\nA four-round design council review refined visual hierarchy, typography, dark-mode surface elevation, keyboard and screen-reader accessibility, and interactive controls across every route on canvist.dev.\n\n##### User impact\n\n- **Landing, pricing and services:** hero spacing fits laptops cleanly without clipping interactive demos, dark cards use distinct elevated surfaces, pricing calculator controls and copy actions announce clearly, and service tables scroll smoothly on narrow screens.\n- **Docs and search:** sidebar active indicators, search modal focus and hit highlights, keyboard-shortcut keycaps, inline code chips, and heading copy actions are sharper in both light and dark modes, with an XML sitemap and `robots.txt` added for indexing.\n- **Playground:** the example picker, extensions disclosure, theme syncing, and jump links use clearer states and accessible labels on desktop and mobile.\n- **Admin console:** sign-in, analytics charts, coupon presets and per-code copy actions, and responsive mobile project cards match the site's design system and contrast standards."
+						]
+					}
+				]
+			},
+			"rendered": "{\n  \"title\": \"0.1.5 (2026-12-12)\",\n  \"summary\": [\n    \"Grouped release for `app`.\"\n  ],\n  \"sections\": [\n    {\n      \"title\": \"Changed\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Polish dark surfaces, docs search, playground and admin tools across the website\",\n          \"details_markdown\": \"A four-round design council review refined visual hierarchy, typography, dark-mode surface elevation, keyboard and screen-reader accessibility, and interactive controls across every route on canvist.dev.\\n\\n##### User impact\\n\\n- **Landing, pricing and services:** hero spacing fits laptops cleanly without clipping interactive demos, dark cards use distinct elevated surfaces, pricing calculator controls and copy actions announce clearly, and service tables scroll smoothly on narrow screens.\\n- **Docs and search:** sidebar active indicators, search modal focus and hit highlights, keyboard-shortcut keycaps, inline code chips, and heading copy actions are sharper in both light and dark modes, with an XML sitemap and `robots.txt` added for indexing.\\n- **Playground:** the example picker, extensions disclosure, theme syncing, and jump links use clearer states and accessible labels on desktop and mobile.\\n- **Admin console:** sign-in, analytics charts, coupon presets and per-code copy actions, and responsive mobile project cards match the site's design system and contrast standards.\",\n          \"change_type\": \"user_change\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/website-design-council-round-4.md\",\n            \"changeset_path\": \".changeset/website-design-council-round-4.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #309\",\n              \"url\": \"https://github.com/canvist/canvist/pull/309\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"31fed25\",\n              \"url\": \"https://github.com/canvist/canvist/commit/31fed252e70f9f99c66b38b1f896bd67b80be24e\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}"
+		}
+	],
+	"provider": {
+		"kind": "github",
+		"owner": "canvist",
+		"repo": "canvist",
+		"host": null
+	}
+}

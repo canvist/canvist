@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-12)
+
+### Changed
+
+- **No package-specific changes were recorded; `canvist_extensions` was updated to 0.3.1 as part of group `sdk`.**
+
 ## [0.3.0](https://github.com/canvist/canvist/releases/tag/v0.3.0) (2026-12-09)
 
 ### Changed
