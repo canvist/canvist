@@ -138,16 +138,17 @@ deno task stripe:setup                    # creates or updates, then prints ever
 
 It uses `STRIPE_SECRET_KEY` when set, or else the Stripe CLI's test-mode key. It refuses to run unless the key is a test key, the account is in test mode, and the account's display or business name is "canvist" (or `--account acct_…` names it). `--webhook-url` overrides the endpoint, which defaults to staging's `sync`.
 
-When it creates the webhook endpoint, Stripe returns the endpoint's signing secret once. The script pipes it straight into Railway as `STRIPE_WEBHOOK_SECRET` on `sync` in `staging` (`--railway-environment` to change), never printing it. If that fails, roll the secret in the Stripe dashboard and set it as below.
+When it creates the webhook endpoint, Stripe returns the endpoint's signing secret once. The script pipes it straight into LeptosKit Cloud as `STRIPE_WEBHOOK_SECRET` in `canvist-cloud`'s `staging` environment (`--environment` to change), never printing it. If that fails, roll the secret in the Stripe dashboard and set it as below.
 
-## Keys in Railway
+## Keys in LeptosKit Cloud
 
-Set the staging test key on `sync` only, from stdin, so it is never echoed, saved in shell history, or committed. One reporter per database is enough, and `convert` needs no key: its conversions are counted in the shared database.
+Set the staging test key in `canvist-cloud` from stdin, so it is never echoed, saved in shell history, or committed. Secrets in LeptosKit Cloud are environment-scoped; the server starts the Stripe usage reporter only when `CANVIST_ROLE` serves Sync, so companion Convert replicas never run duplicate reporters even when sharing environment secrets.
 
 ```sh
-railway variable set STRIPE_SECRET_KEY --stdin --service sync --environment staging --skip-deploys
+cd services/cloud
+lk cloud secret set STRIPE_SECRET_KEY -e staging
 ```
 
-Prefer a restricted key (`rk_test_…`) with write access to Billing Meter Events, Checkout Sessions, Customer Portal Sessions, and Subscriptions, and read access to Prices, SetupIntents, and Customer Portal configurations. The webhook secret works the same way (`STRIPE_WEBHOOK_SECRET`), if the setup script could not store it. Redeploy `sync` afterwards so it reads them.
+Prefer a restricted key (`rk_test_…`) with write access to Billing Meter Events, Checkout Sessions, Customer Portal Sessions, and Subscriptions, and read access to Prices, SetupIntents, and Customer Portal configurations. The webhook secret works the same way (`lk cloud secret set STRIPE_WEBHOOK_SECRET -e staging`), if the setup script could not store it. Deploy `canvist-cloud` afterwards (`lk cloud deploy -e staging`) so the new secret takes effect.
 
 **Production stays without Stripe keys** until the owner approves live billing. Live billing then needs live keys, which the server refuses today; lifting that check is a deliberate change of its own.

@@ -14,7 +14,7 @@
 //!   the website.
 //!
 //! The same binary serves every route group; `CANVIST_ROLE` picks which, so
-//! Railway can scale each product as its own service from one image.
+//! `LeptosKit` Cloud can scale each product as its own process from one image.
 //!
 //! ```no_run
 //! use canvist_cloud::Config;

@@ -1,14 +1,16 @@
 //! Starting and stopping the relay.
 //!
-//! Shutdown is graceful: `/healthz` turns to 503 and new sessions are
-//! refused, and every open session finishes as if its client had sent
-//! `stop`, so drafts become finals before the socket closes with 1012
-//! (service restart).
+//! Shutdown is graceful: `/readyz` turns to 503 so the platform stops routing
+//! new sessions, new upgrades are refused, and every open session finishes as
+//! if its client had sent `stop`, so drafts become finals before the socket
+//! closes with 1012 (service restart).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use leptoskit_axum::GracefulShutdown;
+use leptoskit_axum::Readiness;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -45,6 +47,7 @@ pub enum StartError {
 #[derive(Debug)]
 pub struct Server {
 	addr: SocketAddr,
+	readiness: Readiness,
 	stop: watch::Sender<bool>,
 	task: JoinHandle<()>,
 }
@@ -65,6 +68,7 @@ impl Server {
 		let listener = TcpListener::bind(config.bind).await?;
 		let addr = listener.local_addr()?;
 		let (stop, stopped) = watch::channel(false);
+		let readiness = Readiness::new();
 		let sessions = TaskTracker::new();
 		let drain = config.limits.finish_timeout
 			+ config
@@ -84,12 +88,25 @@ impl Server {
 			config,
 			signer,
 			polisher,
+			readiness.clone(),
 			stopped.clone(),
 			sessions.clone(),
 		));
-		let task = tokio::spawn(run(app, listener, stopped, sessions, drain));
+		let task = tokio::spawn(run(
+			app,
+			listener,
+			readiness.clone(),
+			stopped,
+			sessions,
+			drain,
+		));
 
-		Ok(Self { addr, stop, task })
+		Ok(Self {
+			addr,
+			readiness,
+			stop,
+			task,
+		})
 	}
 
 	/// Where the relay listens.
@@ -99,6 +116,7 @@ impl Server {
 
 	/// Shut down gracefully: finish open sessions, then stop.
 	pub async fn shutdown(self) {
+		self.readiness.shut_down();
 		let _ = self.stop.send(true);
 
 		if let Err(error) = self.task.await {
@@ -106,10 +124,13 @@ impl Server {
 		}
 	}
 
-	/// Run until SIGTERM or Ctrl-C, then shut down gracefully.
+	/// Run until SIGTERM or Ctrl-C, failing readiness first for the platform
+	/// drain window before closing open sessions.
 	pub async fn run_until_signal(self) {
-		wait_for_signal().await;
+		leptoskit_axum::shutdown_signal().await;
 		tracing::info!("shutting down");
+		self.readiness.shut_down();
+		tokio::time::sleep(GracefulShutdown::DEFAULT_DRAIN_DELAY).await;
 		self.shutdown().await;
 	}
 }
@@ -117,15 +138,19 @@ impl Server {
 async fn run(
 	app: SharedApp,
 	listener: TcpListener,
+	readiness: Readiness,
 	mut stopped: watch::Receiver<bool>,
 	sessions: TaskTracker,
 	drain: Duration,
 ) {
-	let served = axum::serve(listener, app::router(app))
-		.with_graceful_shutdown(async move {
+	let shutdown = GracefulShutdown::new()
+		.readiness(&readiness)
+		.drain_delay(Duration::ZERO)
+		.grace_period(GracefulShutdown::DEFAULT_GRACE_PERIOD)
+		.signal(async move {
 			let _ = stopped.wait_for(|stopping| *stopping).await;
-		})
-		.await;
+		});
+	let served = leptoskit_axum::serve_listener_with(listener, app::router(app), shutdown).await;
 
 	if let Err(error) = served {
 		tracing::error!(%error, "the HTTP server failed");
@@ -138,31 +163,4 @@ async fn run(
 	}
 
 	tracing::info!("shutdown complete");
-}
-
-async fn wait_for_signal() {
-	let interrupt = async {
-		let _ = tokio::signal::ctrl_c().await;
-	};
-
-	#[cfg(unix)]
-	let terminate = async {
-		match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-			Ok(mut signal) => {
-				signal.recv().await;
-			}
-			Err(error) => {
-				tracing::error!(%error, "cannot listen for SIGTERM");
-				std::future::pending::<()>().await;
-			}
-		}
-	};
-
-	#[cfg(not(unix))]
-	let terminate = std::future::pending::<()>();
-
-	tokio::select! {
-		() = interrupt => {}
-		() = terminate => {}
-	}
 }

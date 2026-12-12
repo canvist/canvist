@@ -6,7 +6,7 @@ This is the plan for billing canvist Cloud through Stripe. It records what Strip
 
 ## The business
 
-- **Product.** canvist is an open-source (Unlicense) canvas-rendered rich-text editor. It earns money only from hosted services on Railway: **Sync** (a multi-tenant y-sync relay), **Convert** (JSON, HTML, Markdown, and text conversion), and later **History**.
+- **Product.** canvist is an open-source (Unlicense) canvas-rendered rich-text editor. It earns money only from hosted services on LeptosKit Cloud: **Sync** (a multi-tenant y-sync relay), **Convert** (JSON, HTML, Markdown, and text conversion), and later **History**.
 - **Customers.** Developers and companies who embed the editor. Mostly B2B, worldwide, paying by card.
 - **Pricing.** Per monthly active document (MAD), with flat monthly or annual base fees, a free tier with a hard cap, and metered overage. Prices are provisional until the owner approves them ([business model](../business.md)).
 
@@ -117,7 +117,7 @@ Threshold monitoring only counts live-mode sales, so its clock starts at the fir
 - **Server (`sync`)**: a restricted test key with write access to Billing Meter Events, Checkout Sessions, Customer Portal Sessions, and Subscriptions, and read access to Prices, SetupIntents (for annual checkouts), and Customer Portal configurations. The server refuses live keys outright.
 - **Setup script**: a full test-mode key from the Stripe CLI or `STRIPE_SECRET_KEY`. It refuses live keys and any account not named "canvist".
 - **Webhook signing secret**: `STRIPE_WEBHOOK_SECRET` on `sync`.
-- All of them live only in Railway variables (set from stdin) or Monosecret, never in the repository or logs. Production has none until the owner approves live billing.
+- All of them live only in LeptosKit Cloud secrets (`lk cloud secret set`, read from stdin) or Monosecret, never in the repository or logs. Production has none until the owner approves live billing.
 
 ## Testing
 

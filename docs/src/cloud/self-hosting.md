@@ -60,7 +60,7 @@ Nothing about sessions is stored. Removing an address from `CANVIST_ADMIN_EMAILS
 
 Links go out through [Resend](https://resend.com) (`RESEND_API_KEY`, `CANVIST_MAIL_FROM`). When `CANVIST_ADMIN_URL` is on `localhost`, the server writes them to its log instead. Anywhere else it refuses to start without a mailer.
 
-The website's Caddy server proxies `/v1/admin` and `/v1/events` to the cloud service at `CANVIST_CLOUD_URL`, so the dashboard and its cookie stay on one origin. It trusts `X-Forwarded-For` only from private ranges and Railway's shared `100.64.0.0/10` range (`trusted_proxies static private_ranges 100.64.0.0/10`, parsed right to left with `trusted_proxies_strict`), and forwards only the visitor's address to the rate limiter. `deno task dev` proxies to `http://localhost:8080`.
+The website's Caddy server proxies `/v1/admin` and `/v1/events` to the cloud service at `CANVIST_CLOUD_URL`, so the dashboard and its cookie stay on one origin. It trusts `X-Forwarded-For` only from private ranges and the RFC 6598 shared `100.64.0.0/10` proxy range (`trusted_proxies static private_ranges 100.64.0.0/10`, parsed right to left with `trusted_proxies_strict`), rewrites `Host` to `{upstream_hostport}` for HTTPS upstreams, and forwards only the visitor's address to the rate limiter. `deno task dev` proxies to `http://localhost:8080`.
 
 ### Coupons
 
@@ -112,37 +112,38 @@ Then follow [Sync](./sync.md) and [Convert](./convert.md) with `localhost:8080` 
 
 ## Configuration
 
-| Variable                        | Default                   | Meaning                                                                                           |
-| ------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `CANVIST_TOKEN_SECRET`          | required                  | HMAC key for client tokens, at least 32 bytes. Rotating it signs everyone out.                    |
-| `DATABASE_URL`                  | memory                    | Postgres connection string. Connections are unencrypted: use a private network or a TLS proxy.    |
-| `CANVIST_ADMIN_TOKEN`           | off                       | Bearer token for `/v1/admin`, for scripts.                                                        |
-| `CANVIST_ADMIN_EMAILS`          | off                       | Comma-separated addresses that may sign in to the admin dashboard.                                |
-| `CANVIST_ADMIN_URL`             | required with emails      | The dashboard's address, such as `https://canvist.dev/admin`. Sign-in links point at it.          |
-| `RESEND_API_KEY`                | off                       | Sends sign-in links through Resend. Required with emails unless the dashboard is on `localhost`.  |
-| `CANVIST_MAIL_FROM`             | required with Resend      | The sender, such as `canvist <admin@canvist.dev>`, on a domain verified with Resend.              |
-| `HOST`, `PORT`                  | `::`, `8080`              | Where to listen. `::` accepts IPv4 and IPv6.                                                      |
-| `CANVIST_ROLE`                  | `all`                     | `all`, `sync`, or `convert`: which route groups this instance serves.                             |
-| `CANVIST_IDLE_EVICTION_SECONDS` | `60`                      | How long a document with no connections stays in memory.                                          |
-| `CANVIST_FLUSH_INTERVAL_MS`     | `250`                     | How often changes are written to Postgres.                                                        |
-| `CANVIST_COMPACT_AFTER_UPDATES` | `200`                     | Update rows after which a document is folded into a snapshot.                                     |
-| `CANVIST_MAX_MESSAGE_BYTES`     | `1048576`                 | The largest WebSocket message and REST body.                                                      |
-| `CANVIST_MAX_DOCUMENT_BYTES`    | `16777216`                | The largest document, as encoded CRDT state.                                                      |
-| `CANVIST_WEBHOOK_DEBOUNCE_MS`   | `2000`                    | Quiet time before a `document.updated` webhook.                                                   |
-| `CANVIST_WEBHOOK_MAX_WAIT_MS`   | `30000`                   | The longest a webhook waits while changes keep coming.                                            |
-| `CANVIST_WEBHOOK_ALLOW_PRIVATE` | `false`                   | Allow HTTP and private hosts as webhook targets, inside your network.                             |
-| `CANVIST_CONVERT_MAX_BYTES`     | `8388608`                 | The largest conversion request.                                                                   |
-| `CANVIST_CONVERT_TIMEOUT_MS`    | `10000`                   | The longest a conversion may run before the request gives up.                                     |
-| `CANVIST_CONVERT_CONCURRENCY`   | twice the CPUs            | Conversions running at once.                                                                      |
-| `CANVIST_PAUSE_RECHECK_SECONDS` | `30`                      | How often a session paused by a full free plan checks again.                                      |
-| `STRIPE_SECRET_KEY`             | off                       | A Stripe **test-mode** key (`sk_test_` or `rk_test_`); live keys are refused.                     |
-| `STRIPE_WEBHOOK_SECRET`         | off                       | The Stripe webhook endpoint's signing secret; with the key, turns on `POST /v1/stripe/webhook`.   |
-| `STRIPE_METER_EVENT`            | `canvist_active_document` | The monthly active document meter's event name.                                                   |
-| `STRIPE_CONVERSION_METER_EVENT` | `canvist_conversion`      | The conversion meter's event name.                                                                |
-| `STRIPE_REPORT_INTERVAL_MS`     | `10000`                   | How often unreported usage is sent to Stripe.                                                     |
-| `STRIPE_AUTOMATIC_TAX`          | `false`                   | Calculate tax in Checkout. Only with a head office address and an active Stripe Tax registration. |
-| `CANVIST_LOG_FORMAT`            | text                      | `json` for structured logs.                                                                       |
-| `RUST_LOG`                      | `info`                    | Log filter, such as `canvist_cloud=debug`.                                                        |
+| Variable                        | Default                   | Meaning                                                                                                                                  |
+| ------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `CANVIST_TOKEN_SECRET`          | required                  | HMAC key for client tokens, at least 32 bytes. Rotating it signs everyone out.                                                           |
+| `DATABASE_URL`                  | memory                    | Postgres connection string. Uses rustls TLS unless `sslmode=disable`; trusts webpki, system roots, and `sslrootcert=` / `PGSSLROOTCERT`. |
+| `LEPTOSKIT_DB_MAX_CONNECTIONS`  | `16`                      | Maximum pooled Postgres connections per instance (injected automatically on LeptosKit Cloud).                                            |
+| `CANVIST_ADMIN_TOKEN`           | off                       | Bearer token for `/v1/admin`, for scripts.                                                                                               |
+| `CANVIST_ADMIN_EMAILS`          | off                       | Comma-separated addresses that may sign in to the admin dashboard.                                                                       |
+| `CANVIST_ADMIN_URL`             | required with emails      | The dashboard's address, such as `https://canvist.dev/admin`. Sign-in links point at it.                                                 |
+| `RESEND_API_KEY`                | off                       | Sends sign-in links through Resend. Required with emails unless the dashboard is on `localhost`.                                         |
+| `CANVIST_MAIL_FROM`             | required with Resend      | The sender, such as `canvist <admin@canvist.dev>`, on a domain verified with Resend.                                                     |
+| `HOST`, `PORT`                  | `::`, `8080`              | Where to listen. `::` accepts IPv4 and IPv6.                                                                                             |
+| `CANVIST_ROLE`                  | `all`                     | `all`, `sync`, or `convert`: which route groups this instance serves.                                                                    |
+| `CANVIST_IDLE_EVICTION_SECONDS` | `60`                      | How long a document with no connections stays in memory.                                                                                 |
+| `CANVIST_FLUSH_INTERVAL_MS`     | `250`                     | How often changes are written to Postgres.                                                                                               |
+| `CANVIST_COMPACT_AFTER_UPDATES` | `200`                     | Update rows after which a document is folded into a snapshot.                                                                            |
+| `CANVIST_MAX_MESSAGE_BYTES`     | `1048576`                 | The largest WebSocket message and REST body.                                                                                             |
+| `CANVIST_MAX_DOCUMENT_BYTES`    | `16777216`                | The largest document, as encoded CRDT state.                                                                                             |
+| `CANVIST_WEBHOOK_DEBOUNCE_MS`   | `2000`                    | Quiet time before a `document.updated` webhook.                                                                                          |
+| `CANVIST_WEBHOOK_MAX_WAIT_MS`   | `30000`                   | The longest a webhook waits while changes keep coming.                                                                                   |
+| `CANVIST_WEBHOOK_ALLOW_PRIVATE` | `false`                   | Allow HTTP and private hosts as webhook targets, inside your network.                                                                    |
+| `CANVIST_CONVERT_MAX_BYTES`     | `8388608`                 | The largest conversion request.                                                                                                          |
+| `CANVIST_CONVERT_TIMEOUT_MS`    | `10000`                   | The longest a conversion may run before the request gives up.                                                                            |
+| `CANVIST_CONVERT_CONCURRENCY`   | twice the CPUs            | Conversions running at once.                                                                                                             |
+| `CANVIST_PAUSE_RECHECK_SECONDS` | `30`                      | How often a session paused by a full free plan checks again.                                                                             |
+| `STRIPE_SECRET_KEY`             | off                       | A Stripe **test-mode** key (`sk_test_` or `rk_test_`); live keys are refused.                                                            |
+| `STRIPE_WEBHOOK_SECRET`         | off                       | The Stripe webhook endpoint's signing secret; with the key, turns on `POST /v1/stripe/webhook`.                                          |
+| `STRIPE_METER_EVENT`            | `canvist_active_document` | The monthly active document meter's event name.                                                                                          |
+| `STRIPE_CONVERSION_METER_EVENT` | `canvist_conversion`      | The conversion meter's event name.                                                                                                       |
+| `STRIPE_REPORT_INTERVAL_MS`     | `10000`                   | How often unreported usage is sent to Stripe.                                                                                            |
+| `STRIPE_AUTOMATIC_TAX`          | `false`                   | Calculate tax in Checkout. Only with a head office address and an active Stripe Tax registration.                                        |
+| `CANVIST_LOG_FORMAT`            | text                      | `json` for structured logs.                                                                                                              |
+| `RUST_LOG`                      | `info`                    | Log filter, such as `canvist_cloud=debug`.                                                                                               |
 
 To bill your own customers through Stripe, set the `STRIPE_*` variables on one service per database. Test-mode keys only: the server refuses live keys.
 

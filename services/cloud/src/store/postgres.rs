@@ -1,16 +1,22 @@
 //! The Postgres store.
 //!
-//! Connections come from a small `deadpool` pool. Railway's Postgres is
-//! reached over its private network, so connections are unencrypted; put a
-//! TLS-terminating proxy in front when the database is elsewhere.
+//! Connections come from a `deadpool` pool sized from
+//! `LEPTOSKIT_DB_MAX_CONNECTIONS` (default 16). Connections use rustls TLS
+//! unless the URL specifies `sslmode=disable`, trusting webpki roots, system
+//! roots, and any custom CA bundle named by `sslrootcert=` or `PGSSLROOTCERT`
+//! (such as `LeptosKit` Cloud's managed `CloudNativePG` cluster CA).
 
+use std::path::Path;
+use std::path::PathBuf;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use deadpool_postgres::Manager;
 use deadpool_postgres::ManagerConfig;
 use deadpool_postgres::Pool;
 use deadpool_postgres::RecyclingMethod;
 use tokio_postgres::NoTls;
+use tokio_postgres::config::SslMode;
 
 use super::Admit;
 use super::Appended;
@@ -28,6 +34,7 @@ use crate::analytics::Event;
 use crate::analytics::report::Period;
 use crate::auth::KeyHash;
 use crate::auth::NewApiKey;
+use crate::config::DEFAULT_DATABASE_MAX_CONNECTIONS;
 use crate::metering::Month;
 use crate::metering::Plan;
 use crate::metering::Subscription;
@@ -44,10 +51,6 @@ const MIGRATIONS: &[(i32, &str)] = &[
 	(3, include_str!("../../migrations/0003_billing.sql")),
 	(4, include_str!("../../migrations/0004_analytics.sql")),
 ];
-
-/// Connections per instance. Railway's smallest Postgres allows 100, so
-/// several replicas fit.
-const POOL_SIZE: usize = 16;
 
 /// An arbitrary, fixed key for the advisory lock that serializes
 /// migrations across replicas.
@@ -66,18 +69,29 @@ impl std::fmt::Debug for PgStore {
 }
 
 impl PgStore {
-	/// Connect to `url` and migrate.
+	/// Connect to `url` with the default pool size and migrate.
 	pub async fn connect(url: &str) -> Result<Self, StoreError> {
-		let config = tokio_postgres::Config::from_str(url)?;
-		let manager = Manager::from_config(
-			config,
-			NoTls,
-			ManagerConfig {
-				recycling_method: RecyclingMethod::Fast,
-			},
-		);
+		Self::connect_with_max_connections(url, DEFAULT_DATABASE_MAX_CONNECTIONS).await
+	}
+
+	/// Connect to `url` with at most `max_connections` pooled connections and
+	/// migrate.
+	pub async fn connect_with_max_connections(
+		url: &str,
+		max_connections: usize,
+	) -> Result<Self, StoreError> {
+		let parsed = parse_url(url)?;
+		let manager_config = ManagerConfig {
+			recycling_method: RecyclingMethod::Fast,
+		};
+		let manager = if parsed.config.get_ssl_mode() == SslMode::Disable {
+			Manager::from_config(parsed.config, NoTls, manager_config)
+		} else {
+			let connector = tls_connector(parsed.root_cert.as_deref())?;
+			Manager::from_config(parsed.config, connector, manager_config)
+		};
 		let pool = Pool::builder(manager)
-			.max_size(POOL_SIZE)
+			.max_size(max_connections.max(1))
 			.build()
 			.map_err(|error| StoreError::Config(error.to_string()))?;
 		let store = Self { pool };
@@ -1084,5 +1098,208 @@ fn document_ids(key: &DocumentKey) -> DocumentIds<'_> {
 		project: key.project.as_str(),
 		environment: key.environment.as_str(),
 		name: key.name.as_str(),
+	}
+}
+
+struct ParsedUrl {
+	config: tokio_postgres::Config,
+	root_cert: Option<PathBuf>,
+}
+
+fn parse_url(url: &str) -> Result<ParsedUrl, StoreError> {
+	let (clean_url, from_url) = extract_sslrootcert(url);
+	let config = tokio_postgres::Config::from_str(&clean_url)?;
+	let root_cert = from_url
+		.or_else(|| {
+			std::env::var_os("PGSSLROOTCERT")
+				.filter(|value| !value.is_empty())
+				.map(PathBuf::from)
+		})
+		.filter(|path| path.as_os_str() != "system");
+	Ok(ParsedUrl { config, root_cert })
+}
+
+/// Strip `sslrootcert=...` from a Postgres URI query string (which
+/// `tokio-postgres` does not parse itself) and return the cleaned URI plus
+/// the decoded certificate path if present.
+fn extract_sslrootcert(url: &str) -> (String, Option<PathBuf>) {
+	let Some((prefix, rest)) = url.split_once('?') else {
+		return (url.to_owned(), None);
+	};
+	let (query, fragment) = match rest.split_once('#') {
+		Some((q, f)) => (q, Some(f)),
+		None => (rest, None),
+	};
+	let mut kept = Vec::new();
+	let mut root_cert = None;
+
+	for pair in query.split('&') {
+		if pair.is_empty() {
+			continue;
+		}
+
+		if let Some(raw_value) = pair.strip_prefix("sslrootcert=") {
+			let decoded = percent_decode(raw_value);
+
+			if !decoded.is_empty() {
+				root_cert = Some(PathBuf::from(decoded));
+			}
+		} else {
+			kept.push(pair);
+		}
+	}
+
+	let mut rebuilt = prefix.to_owned();
+
+	if !kept.is_empty() {
+		rebuilt.push('?');
+		rebuilt.push_str(&kept.join("&"));
+	}
+
+	if let Some(fragment) = fragment {
+		rebuilt.push('#');
+		rebuilt.push_str(fragment);
+	}
+
+	(rebuilt, root_cert)
+}
+
+fn percent_decode(input: &str) -> String {
+	let bytes = input.as_bytes();
+	let mut out = Vec::with_capacity(bytes.len());
+	let mut index = 0;
+
+	while index < bytes.len() {
+		if bytes[index] == b'%'
+			&& index + 2 < bytes.len()
+			&& let (Some(high), Some(low)) =
+				(hex_nibble(bytes[index + 1]), hex_nibble(bytes[index + 2]))
+		{
+			out.push((high << 4) | low);
+			index += 3;
+			continue;
+		}
+
+		out.push(bytes[index]);
+		index += 1;
+	}
+
+	String::from_utf8_lossy(&out).into_owned()
+}
+
+const fn hex_nibble(byte: u8) -> Option<u8> {
+	match byte {
+		b'0'..=b'9' => Some(byte - b'0'),
+		b'a'..=b'f' => Some(byte - b'a' + 10),
+		b'A'..=b'F' => Some(byte - b'A' + 10),
+		_ => None,
+	}
+}
+
+fn tls_connector(
+	root_cert: Option<&Path>,
+) -> Result<tokio_postgres_rustls::MakeRustlsConnect, StoreError> {
+	let mut roots = rustls::RootCertStore::empty();
+	roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
+	let native = rustls_native_certs::load_native_certs();
+
+	for cert in native.certs {
+		let _ = roots.add(cert);
+	}
+
+	if let Some(path) = root_cert {
+		add_pem_roots(&mut roots, path)?;
+	}
+
+	let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+		rustls::crypto::ring::default_provider(),
+	))
+	.with_safe_default_protocol_versions()
+	.map_err(|error| StoreError::Config(error.to_string()))?
+	.with_root_certificates(roots)
+	.with_no_client_auth();
+
+	Ok(tokio_postgres_rustls::MakeRustlsConnect::new(config))
+}
+
+fn add_pem_roots(roots: &mut rustls::RootCertStore, path: &Path) -> Result<(), StoreError> {
+	use rustls::pki_types::CertificateDer;
+	use rustls::pki_types::pem::PemObject as _;
+
+	let bytes = std::fs::read(path).map_err(|error| {
+		StoreError::Config(format!(
+			"could not read Postgres CA bundle `{}`: {error}",
+			path.display()
+		))
+	})?;
+	let mut added = 0usize;
+
+	for item in CertificateDer::pem_slice_iter(&bytes) {
+		let cert = item.map_err(|error| {
+			StoreError::Config(format!(
+				"could not parse Postgres CA bundle `{}`: {error}",
+				path.display()
+			))
+		})?;
+		roots.add(cert).map_err(|error| {
+			StoreError::Config(format!(
+				"could not trust certificate in `{}`: {error}",
+				path.display()
+			))
+		})?;
+		added += 1;
+	}
+
+	if added == 0 {
+		return Err(StoreError::Config(format!(
+			"Postgres CA bundle `{}` contains no PEM certificates",
+			path.display()
+		)));
+	}
+
+	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn extract_sslrootcert_strips_param_and_decodes_path() {
+		let (clean, cert) = extract_sslrootcert(
+			"postgres://app:pw@db.svc:5432/cloud?sslmode=require&sslrootcert=%2Fetc%2Fpg%2Fca.crt&\
+			 application_name=canvist",
+		);
+		assert_eq!(
+			clean,
+			"postgres://app:pw@db.svc:5432/cloud?sslmode=require&application_name=canvist"
+		);
+		assert_eq!(cert, Some(PathBuf::from("/etc/pg/ca.crt")));
+
+		let (unchanged, none) =
+			extract_sslrootcert("postgres://app:pw@db.svc:5432/cloud?sslmode=require");
+		assert_eq!(
+			unchanged,
+			"postgres://app:pw@db.svc:5432/cloud?sslmode=require"
+		);
+		assert_eq!(none, None);
+	}
+
+	#[test]
+	fn ssl_mode_respects_disable_and_require() {
+		let disabled =
+			parse_url("postgres://app:pw@127.0.0.1:5432/cloud?sslmode=disable").expect("parse");
+		assert_eq!(disabled.config.get_ssl_mode(), SslMode::Disable);
+
+		let required =
+			parse_url("postgres://app:pw@db-pooler:5432/cloud?sslmode=require").expect("parse");
+		assert_eq!(required.config.get_ssl_mode(), SslMode::Require);
+	}
+
+	#[test]
+	fn tls_connector_builds_and_rejects_missing_ca_bundle() {
+		assert!(tls_connector(None).is_ok());
+		assert!(tls_connector(Some(Path::new("/nonexistent/ca.pem"))).is_err());
 	}
 }

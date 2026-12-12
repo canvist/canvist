@@ -1,0 +1,64 @@
+name: setup-leptoskit
+description: Install the leptoskit CLI (`lk`) from leptoskit/leptoskit (cached by commit SHA).
+
+inputs:
+  ref:
+    description: >-
+      Git branch or tag of leptoskit/leptoskit to install `lk` from. Switch to
+      `v0.5.0` (or the published release binary) once leptoskit 0.5.0 ships.
+    required: false
+    default: "main"
+
+runs:
+  using: composite
+  steps:
+    - name: resolve leptoskit revision
+      id: rev
+      shell: bash
+      env:
+        LK_REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        sha="$(git ls-remote https://github.com/leptoskit/leptoskit "refs/tags/${LK_REF}^{}" "refs/tags/${LK_REF}" "refs/heads/${LK_REF}" | head -n 1 | awk '{print $1}')"
+        if [ -z "$sha" ]; then
+          echo "::error::Could not resolve leptoskit ref '${LK_REF}'." >&2
+          exit 1
+        fi
+        echo "sha=$sha" >> "$GITHUB_OUTPUT"
+        echo "Resolved leptoskit/leptoskit@${LK_REF} to ${sha}"
+
+    - name: restore cached lk binary
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/bin/lk
+        key: lk-${{ runner.os }}-${{ runner.arch }}-${{ steps.rev.outputs.sha }}
+
+    - name: setup rust for building lk
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: setup-leptoskit-lk
+        free-disk: "false"
+
+    - name: install lk from leptoskit/leptoskit
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        LK_SHA: ${{ steps.rev.outputs.sha }}
+      run: |
+        set -euo pipefail
+        mkdir -p "${HOME}/.local/bin"
+        cargo install --locked \
+          --git https://github.com/leptoskit/leptoskit \
+          --rev "${LK_SHA}" \
+          --root "${HOME}/.local" \
+          leptoskit_cli \
+          --bin lk
+
+    - name: expose lk on PATH
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "${HOME}/.local/bin" >> "${GITHUB_PATH:?}"
+        "${HOME}/.local/bin/lk" --version

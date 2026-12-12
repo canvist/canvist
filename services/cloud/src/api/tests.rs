@@ -303,7 +303,7 @@ async fn the_last_forwarded_entry_wins_only_behind_a_local_proxy() {
 	assert_eq!(
 		client_address(&forwarded, Some(edge)).await,
 		IpAddr::from([203, 0, 113, 7]),
-		"and Railway's edge on the shared 100.64.0.0/10 range"
+		"and edge proxies on the shared 100.64.0.0/10 range"
 	);
 	assert_eq!(
 		client_address(&forwarded, Some(public)).await,

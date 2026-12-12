@@ -24,7 +24,8 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& useradd --system --uid 10001 --no-create-home canvist
 COPY --from=build /usr/local/bin/canvist-dictation /usr/local/bin/canvist-dictation
-USER canvist
+# Numeric UID:GID satisfies Kubernetes PodSecurity `runAsNonRoot: true`.
+USER 10001:10001
 ENV CANVIST_LOG_FORMAT=json \
 	PORT=8080
 EXPOSE 8080

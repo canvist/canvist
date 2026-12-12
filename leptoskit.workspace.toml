@@ -1,0 +1,18 @@
+# Workspace composition for Canvist's independently deployed LeptosKit Cloud
+# applications. Validate with `lk workspace check` and inspect with
+# `lk workspace explain`.
+
+format_version = 1
+
+[applications.cloud]
+path = "services/cloud"
+kind = "server"
+
+[applications.dictation]
+path = "services/dictation"
+kind = "server"
+
+[applications.website]
+path = "website"
+kind = "landing"
+depends-on = ["cloud"]

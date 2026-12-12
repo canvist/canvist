@@ -1,0 +1,98 @@
+name: deploy-staging
+
+# Deploys the staging environments on LeptosKit Cloud whenever `main` changes
+# any hosted service, website source, or workspace manifest. Production deploys
+# only from `app/v*` releases via `publish.yml`.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "leptoskit.workspace.toml"
+      - ".leptoskitignore"
+      - "crates/**"
+      - "packages/**"
+      - "docs/src/**"
+      - "assets/brand/**"
+      - "changelog.md"
+      - "services/cloud/**"
+      - "services/dictation/**"
+      - "website/**"
+      - "tools/release/relink_workspace_deps.ts"
+      - "tools/wasm/**"
+      - ".github/workflows/deploy-staging.yml"
+      - ".github/actions/setup-leptoskit/**"
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Which LeptosKit Cloud app to deploy to staging."
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - cloud
+          - dictation
+          - website
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy staging to LeptosKit Cloud
+    if: github.repository_owner == 'canvist'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    steps:
+      - name: checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: require LeptosKit Cloud token
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${LEPTOSKIT_CLOUD_TOKEN:-}" ]; then
+            echo "::error::Configure LEPTOSKIT_CLOUD_TOKEN in the staging GitHub environment." >&2
+            exit 1
+          fi
+
+      - name: setup leptoskit CLI
+        uses: ./.github/actions/setup-leptoskit
+
+      - name: validate leptoskit workspace
+        run: lk workspace check
+
+      - name: deploy canvist-cloud (staging)
+        if: (inputs.app || 'all') == 'all' || inputs.app == 'cloud'
+        working-directory: services/cloud
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+        run: lk cloud deploy -e staging
+
+      - name: deploy canvist-dictation (staging)
+        if: (inputs.app || 'all') == 'all' || inputs.app == 'dictation'
+        working-directory: services/dictation
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+        run: lk cloud deploy -e staging
+
+      - name: deploy canvist-website (staging)
+        if: (inputs.app || 'all') == 'all' || inputs.app == 'website'
+        working-directory: website
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+        run: lk cloud deploy -e staging

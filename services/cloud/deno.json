@@ -1,6 +1,6 @@
 {
 	"tasks": {
-		"stripe:setup": "deno run --allow-net=api.stripe.com --allow-env=STRIPE_SECRET_KEY --allow-run=stripe,railway stripe/setup.ts",
+		"stripe:setup": "deno run --allow-net=api.stripe.com --allow-env=STRIPE_SECRET_KEY,LEPTOSKIT_CLOUD_TOKEN,LEPTOSKIT_CLOUD_URL --allow-run=stripe,lk stripe/setup.ts",
 		"stripe:test": "deno test --allow-read=src stripe/"
 	},
 	"imports": {

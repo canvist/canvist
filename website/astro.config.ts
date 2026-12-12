@@ -9,14 +9,15 @@ import { rehypeDocsLinks } from "./src/lib/rehype-docs-links.ts";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /**
- * The public origin, used for canonical URLs and Open Graph images. Railway
- * passes `RAILWAY_PUBLIC_DOMAIN` to the build; `SITE_URL` overrides it.
+ * The public origin, used for canonical URLs and Open Graph images. LeptosKit
+ * Cloud passes `LEPTOSKIT_PUBLIC_ORIGIN` (an `https://…` origin); `SITE_URL`
+ * overrides it.
  */
 function siteUrl(): string {
 	const explicit = process.env["SITE_URL"];
 	if (explicit) return explicit;
-	const railway = process.env["RAILWAY_PUBLIC_DOMAIN"];
-	if (railway) return `https://${railway}`;
+	const origin = process.env["LEPTOSKIT_PUBLIC_ORIGIN"];
+	if (origin) return origin;
 	// A build without either (local, CI) still points canonical URLs, Open
 	// Graph images and llms.txt at the real site rather than a dev server.
 	return "https://canvist.dev";

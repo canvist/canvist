@@ -46,8 +46,15 @@ on:
       - "platforms/android/gradle.properties"
       - "platforms/android/gradle/libs.versions.toml"
       - "platforms/apple/**"
+      - "leptoskit.workspace.toml"
+      - ".leptoskitignore"
+      - ".github/actions/setup-leptoskit/**"
       - "services/cloud/Dockerfile"
+      - "services/cloud/leptoskit.toml"
+      - "services/dictation/Dockerfile"
+      - "services/dictation/leptoskit.toml"
       - "website/Dockerfile"
+      - "website/leptoskit.toml"
 
 permissions:
   contents: read
@@ -803,11 +810,11 @@ jobs:
           publish_package platforms/dart_extensions canvist_extensions dart
           publish_package platforms/flutter canvist_flutter flutter
 
-  # Railway deploys the app itself: staging follows `main`, and production
-  # follows the `production` branch, which the `release` job moves once an
-  # `app/v*` tag has shipped. The dry run builds the images Railway would
-  # build: the website, and canvist Cloud's one image for `sync` and
-  # `convert`. A real run has nothing to build and skips this job.
+  # LeptosKit Cloud deploys the hosted apps (`canvist-cloud`, `canvist-dictation`,
+  # and `canvist-website`). Staging deploys on pushes to `main` via
+  # `deploy-staging.yml`; production deploys from `app/v*` tags in the `release`
+  # job below. Dry runs build all three Docker images from the repository root
+  # to confirm the container builds stay green before release.
   deploy:
     name: build the ${{ matrix.service }} image
     needs: plan
@@ -822,6 +829,8 @@ jobs:
             dockerfile: website/Dockerfile
           - service: cloud
             dockerfile: services/cloud/Dockerfile
+          - service: dictation
+            dockerfile: services/dictation/Dockerfile
     steps:
       - name: checkout release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -833,7 +842,8 @@ jobs:
         run: docker build --file "${{ matrix.dockerfile }}" --tag "canvist-${{ matrix.service }}:dry-run" .
 
   # Publish the drafted GitHub release once everything for its tag shipped,
-  # and for an `app/v*` tag, deploy it to production first.
+  # and for an `app/v*` tag, deploy all three apps to LeptosKit Cloud
+  # production first.
   release:
     name: publish the GitHub release
     needs: [
@@ -854,43 +864,63 @@ jobs:
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     environment: publisher
     permissions:
       contents: write
     steps:
-      # Railway deploys production from the `production` branch, so moving it
-      # to the release commit is the production deploy. It runs only after
-      # every other job for the tag succeeded, and before the draft is
-      # published, so a failed deploy leaves the release a draft. Only
-      # fast-forwards: an older release run after a newer one leaves the
-      # branch alone, and a branch that has diverged fails the release
-      # instead of being overwritten.
-      - name: move production to the release
+      - name: checkout release
+        if: needs.plan.outputs.app == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: require LeptosKit Cloud token
         if: needs.plan.outputs.app == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ needs.plan.outputs.sha }}
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
         run: |
           set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY"
-          if ! gh api "$api/git/ref/heads/production" > /dev/null 2>&1; then
-            gh api -X POST "$api/git/refs" -f ref=refs/heads/production -f sha="$SHA" > /dev/null
-            echo "Created production at $SHA"
-            exit 0
+          if [ -z "${LEPTOSKIT_CLOUD_TOKEN:-}" ]; then
+            echo "::error::Configure LEPTOSKIT_CLOUD_TOKEN in the publisher environment before releasing the app." >&2
+            exit 1
           fi
-          status="$(gh api "$api/compare/production...$SHA" --jq .status)"
-          case "$status" in
-            ahead)
-              gh api -X PATCH "$api/git/refs/heads/production" -f sha="$SHA" -F force=false > /dev/null
-              echo "Moved production to $SHA"
-              ;;
-            identical | behind) echo "production already contains $SHA" ;;
-            *)
-              echo "::error::production has diverged from $SHA ($status); fix the branch, then re-run this job." >&2
-              exit 1
-              ;;
-          esac
+
+      - name: setup leptoskit CLI
+        if: needs.plan.outputs.app == 'true'
+        uses: ./.github/actions/setup-leptoskit
+
+      - name: validate leptoskit workspace
+        if: needs.plan.outputs.app == 'true'
+        run: lk workspace check
+
+      # Deploy backend services before the website so any new API routes are
+      # live before the site starts calling them. A failed deploy leaves the
+      # GitHub release as a draft.
+      - name: deploy canvist-cloud (production)
+        if: needs.plan.outputs.app == 'true'
+        working-directory: services/cloud
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+        run: lk cloud deploy -e production
+
+      - name: deploy canvist-dictation (production)
+        if: needs.plan.outputs.app == 'true'
+        working-directory: services/dictation
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+        run: lk cloud deploy -e production
+
+      - name: deploy canvist-website (production)
+        if: needs.plan.outputs.app == 'true'
+        working-directory: website
+        env:
+          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+        run: lk cloud deploy -e production
 
       - name: publish the draft
         env:

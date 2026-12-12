@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
+use leptoskit_axum::GracefulShutdown;
+use leptoskit_axum::Readiness;
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -71,7 +73,8 @@ impl Server {
 	/// memory when it is unset.
 	pub async fn start(config: Config) -> Result<Self, StartError> {
 		let store = if let Some(url) = &config.database_url {
-			Store::postgres(url.expose()).await?
+			Store::postgres_with_max_connections(url.expose(), config.database_max_connections)
+				.await?
 		} else {
 			tracing::warn!(
 				"DATABASE_URL is unset; documents live in memory and are lost on restart"
@@ -87,6 +90,7 @@ impl Server {
 		let listener = TcpListener::bind(config.bind).await?;
 		let addr = listener.local_addr()?;
 		let (stop, stopped) = watch::channel(false);
+		let readiness = Readiness::new();
 
 		let (webhooks, worker) = Webhooks::start(store.clone(), config.sync.webhook_allow_private);
 		let meter = Meter::new(store.clone());
@@ -96,17 +100,31 @@ impl Server {
 			config,
 			store,
 			(rooms, meter),
+			readiness.clone(),
 			stopped.clone(),
 			sockets.clone(),
 		));
+		// Only the Sync role owns the single-replica Stripe usage reporter so
+		// companion Convert replicas sharing environment secrets do not race.
+		let stripe = app
+			.config
+			.role
+			.serves_sync()
+			.then(|| app.stripe.clone())
+			.flatten()
+			.map(|client| UsageReporter::start(client, app.store.clone()));
 		let workers = Workers {
 			webhooks: worker,
-			stripe: app
-				.stripe
-				.clone()
-				.map(|client| UsageReporter::start(client, app.store.clone())),
+			stripe,
 		};
-		let task = tokio::spawn(run(app.clone(), listener, stopped, sockets, workers));
+		let task = tokio::spawn(run(
+			app.clone(),
+			listener,
+			readiness,
+			stopped,
+			sockets,
+			workers,
+		));
 		tracing::info!(%addr, role = ?app.config.role, "canvist cloud listening");
 		Ok(Self {
 			addr,
@@ -128,15 +146,19 @@ impl Server {
 
 	/// Shut down gracefully.
 	pub async fn shutdown(self) -> ShutdownReport {
+		self.app.readiness().shut_down();
 		let _ = self.stop.send(true);
 		drop(self.app);
 		self.task.await.unwrap_or_default()
 	}
 
-	/// Run until SIGTERM or Ctrl-C, then shut down gracefully.
+	/// Run until SIGTERM or Ctrl-C, failing readiness first for the platform
+	/// drain window before closing sockets and flushing state.
 	pub async fn run_until_signal(self) -> ShutdownReport {
-		wait_for_signal().await;
+		leptoskit_axum::shutdown_signal().await;
 		tracing::info!("shutting down");
+		self.app.readiness().shut_down();
+		tokio::time::sleep(GracefulShutdown::DEFAULT_DRAIN_DELAY).await;
 		self.shutdown().await
 	}
 }
@@ -144,27 +166,35 @@ impl Server {
 async fn run(
 	app: SharedApp,
 	listener: TcpListener,
+	readiness: Readiness,
 	stopped: watch::Receiver<bool>,
 	sockets: TaskTracker,
 	workers: Workers,
 ) -> ShutdownReport {
-	let flush = tokio::spawn(flush_loop(app.clone(), stopped.clone()));
+	let flush = app
+		.config
+		.role
+		.serves_sync()
+		.then(|| tokio::spawn(flush_loop(app.clone(), stopped.clone())));
 	let router = api::router(app.clone());
 	let mut until_stopped = stopped.clone();
-	let served = axum::serve(
-		listener,
-		router.into_make_service_with_connect_info::<SocketAddr>(),
-	)
-	.with_graceful_shutdown(async move {
-		let _ = until_stopped.wait_for(|stopping| *stopping).await;
-	})
-	.await;
+	let shutdown = GracefulShutdown::new()
+		.readiness(&readiness)
+		.drain_delay(Duration::ZERO)
+		.grace_period(GracefulShutdown::DEFAULT_GRACE_PERIOD)
+		.signal(async move {
+			let _ = until_stopped.wait_for(|stopping| *stopping).await;
+		});
+	let served = leptoskit_axum::serve_listener_with(listener, router, shutdown).await;
 
 	if let Err(error) = served {
 		tracing::error!(%error, "the HTTP server failed");
 	}
 
-	let _ = flush.await;
+	if let Some(flush) = flush {
+		let _ = flush.await;
+	}
+
 	sockets.close();
 
 	if tokio::time::timeout(SOCKET_DRAIN, sockets.wait())
@@ -195,32 +225,5 @@ async fn flush_loop(app: SharedApp, mut stopped: watch::Receiver<bool>) {
 			_ = interval.tick() => app.rooms.tick(Instant::now()).await,
 			_ = stopped.changed() => break,
 		}
-	}
-}
-
-async fn wait_for_signal() {
-	let interrupt = async {
-		let _ = tokio::signal::ctrl_c().await;
-	};
-
-	#[cfg(unix)]
-	let terminate = async {
-		match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-			Ok(mut signal) => {
-				signal.recv().await;
-			}
-			Err(error) => {
-				tracing::error!(%error, "cannot listen for SIGTERM");
-				std::future::pending::<()>().await;
-			}
-		}
-	};
-
-	#[cfg(not(unix))]
-	let terminate = std::future::pending::<()>();
-
-	tokio::select! {
-		() = interrupt => {}
-		() = terminate => {}
 	}
 }

@@ -7,9 +7,9 @@
 //!
 //! Convert is a route group of the same binary as Sync rather than its own
 //! codebase: it shares the credentials, the store, and the usage counters,
-//! and exporting a stored document needs Sync's documents. Railway still
-//! runs it as its own service (`CANVIST_ROLE=convert`), so its CPU-bound
-//! load scales apart from Sync's connections.
+//! and exporting a stored document needs Sync's documents. `LeptosKit` Cloud
+//! runs it as its own companion service (`CANVIST_ROLE=convert`), so its
+//! CPU-bound load scales apart from Sync's connections.
 
 use std::sync::Arc;
 

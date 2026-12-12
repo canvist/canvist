@@ -58,4 +58,5 @@ highlight = "all"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+# Temporary until leptoskit 0.5.0 is published on crates.io and [patch.crates-io] is removed.
+allow-git = ["https://github.com/leptoskit/leptoskit"]

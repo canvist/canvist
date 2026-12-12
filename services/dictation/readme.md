@@ -42,7 +42,8 @@ cargo run --release -p canvist_dictation_relay
 It listens on `PORT` (8080) and serves:
 
 - `GET /v1/dictation`: the dictation WebSocket.
-- `GET /healthz`: 200 while serving, 503 once shutdown begins.
+- `GET /healthz`: `200 ok` (`Cache-Control: no-store`) while the process is up.
+- `GET /readyz`: `200 {"ready":true,"failing":[]}` while accepting sessions, `503 {"ready":false,"failing":["shutdown"]}` once shutdown begins.
 
 Or build the container from the repository root:
 

@@ -36,6 +36,8 @@ pub struct App {
 	signer: TokenSigner,
 	/// The polish pass, when one is configured.
 	pub polisher: Option<Polisher>,
+	/// Probe readiness shared with `leptoskit_axum::GracefulShutdown`.
+	readiness: leptoskit_axum::Readiness,
 	/// Turns `true` when the relay starts shutting down.
 	pub stopped: watch::Receiver<bool>,
 	sessions: TaskTracker,
@@ -50,6 +52,7 @@ impl App {
 		config: Config,
 		signer: TokenSigner,
 		polisher: Option<Polisher>,
+		readiness: leptoskit_axum::Readiness,
 		stopped: watch::Receiver<bool>,
 		sessions: TaskTracker,
 	) -> Self {
@@ -57,9 +60,15 @@ impl App {
 			config,
 			signer,
 			polisher,
+			readiness,
 			stopped,
 			sessions,
 		}
+	}
+
+	/// Probe readiness shared with `leptoskit_axum::GracefulShutdown`.
+	pub fn readiness(&self) -> &leptoskit_axum::Readiness {
+		&self.readiness
 	}
 
 	/// Verify the token in `headers` or the `token` query parameter.
@@ -74,11 +83,12 @@ impl App {
 	}
 }
 
-/// The relay's routes: `GET /v1/dictation` and `GET /healthz`.
+/// The relay's routes: `GET /v1/dictation`, `GET /healthz`, and `GET /readyz`.
 pub fn router(app: SharedApp) -> Router {
+	let readiness = app.readiness().clone();
 	Router::new()
 		.route(canvist_dictation::PATH, get(dictation))
-		.route("/healthz", get(healthz))
+		.merge(readiness.routes())
 		.with_state(app)
 }
 
@@ -91,7 +101,7 @@ async fn dictation(
 	headers: HeaderMap,
 	upgrade: WebSocketUpgrade,
 ) -> Response {
-	if *app.stopped.borrow() {
+	if *app.stopped.borrow() || !app.readiness.is_ready() {
 		return StatusCode::SERVICE_UNAVAILABLE.into_response();
 	}
 
@@ -105,13 +115,4 @@ async fn dictation(
 		.max_message_size(max_message)
 		.max_frame_size(max_message)
 		.on_upgrade(move |socket| sessions.track_future(session::run(app, socket, auth)))
-}
-
-/// 200 while serving, 503 once shutdown begins.
-async fn healthz(State(app): State<SharedApp>) -> StatusCode {
-	if *app.stopped.borrow() {
-		StatusCode::SERVICE_UNAVAILABLE
-	} else {
-		StatusCode::OK
-	}
 }

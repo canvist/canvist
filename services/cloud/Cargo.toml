@@ -28,18 +28,23 @@ deadpool-postgres = { workspace = true, features = ["rt_tokio_1"] }
 futures-util = { workspace = true, features = ["sink", "std"] }
 getrandom = { workspace = true, features = ["std"] }
 hmac = { workspace = true, features = ["std"] }
+leptoskit_axum = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls-tls-native-roots"] }
 rustc-hash = { workspace = true }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls-native-certs = { workspace = true }
 serde = { workspace = true, features = ["derive", "rc", "std"] }
 serde_json = { workspace = true, features = ["raw_value", "std"] }
 sha2 = { workspace = true, features = ["std"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-postgres = { workspace = true, features = ["runtime"] }
+tokio-postgres-rustls = { workspace = true }
 tokio-util = { workspace = true, features = ["rt"] }
 tower-http = { workspace = true, features = ["compression-br", "compression-gzip", "trace"] }
 tracing = { workspace = true, features = ["std"] }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt", "json", "std"] }
+webpki-roots = { workspace = true }
 
 [dev-dependencies]
 canvist_model = { workspace = true }
