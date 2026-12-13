@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::config::Delivery;
+use crate::config::ResendConfig;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -19,32 +20,53 @@ pub enum MailError {
 	Refused(u16),
 }
 
-/// Sends sign-in links the way the configuration says.
 #[derive(Clone, Debug)]
-pub struct Mailer {
-	delivery: Delivery,
+struct ResendDelivery {
+	config: ResendConfig,
 	http: reqwest::Client,
 }
 
+#[derive(Clone, Debug)]
+enum MailDelivery {
+	Log,
+	Resend(Box<ResendDelivery>),
+}
+
+/// Sends sign-in links the way the configuration says.
+#[derive(Clone, Debug)]
+pub struct Mailer {
+	delivery: MailDelivery,
+}
+
 impl Mailer {
-	/// A mailer for `delivery`.
-	pub fn new(delivery: Delivery) -> Self {
-		let http = reqwest::Client::builder()
-			.timeout(TIMEOUT)
-			.build()
-			.expect("the mail client configuration is valid");
-		Self { delivery, http }
+	/// A mailer for `delivery`, reusing `http` when delivering over Resend.
+	/// `Delivery::Log` never constructs an HTTP client or TLS pool.
+	pub fn with_client(delivery: Delivery, http: Option<reqwest::Client>) -> Self {
+		let delivery = match delivery {
+			Delivery::Log => MailDelivery::Log,
+			Delivery::Resend(config) => {
+				let http = http.unwrap_or_else(|| {
+					reqwest::Client::builder()
+						.timeout(TIMEOUT)
+						.build()
+						.expect("the mail client configuration is valid")
+				});
+				MailDelivery::Resend(Box::new(ResendDelivery { config, http }))
+			}
+		};
+
+		Self { delivery }
 	}
 
 	/// Send `link`, which signs `to` in, to `to`.
 	pub async fn send_sign_in(&self, to: &str, link: &str) -> Result<(), MailError> {
-		let resend = match &self.delivery {
-			Delivery::Log => {
+		let (resend, http) = match &self.delivery {
+			MailDelivery::Log => {
 				// Only reachable when the dashboard is on localhost.
 				tracing::warn!(to, link, "admin sign-in link (logged, not emailed)");
 				return Ok(());
 			}
-			Delivery::Resend(resend) => resend,
+			MailDelivery::Resend(delivery) => (&delivery.config, &delivery.http),
 		};
 		let text = format!(
 			"Sign in to the canvist admin dashboard:\n\n{link}\n\nThe link works for 15 minutes. \
@@ -56,8 +78,7 @@ impl Mailer {
 			 this email.</p>",
 			link = escape(link)
 		);
-		let response = self
-			.http
+		let response = http
 			.post(format!("{}/emails", resend.api_base))
 			.bearer_auth(resend.api_key.expose())
 			.json(&json!({

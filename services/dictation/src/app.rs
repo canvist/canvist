@@ -1,6 +1,5 @@
 //! Shared state and the HTTP routes.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -13,7 +12,9 @@ use axum::http::header::AUTHORIZATION;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use axum::routing::get;
+use serde::Deserialize;
 use tokio::sync::watch;
+use tokio_tungstenite::Connector;
 use tokio_util::task::TaskTracker;
 
 use crate::auth;
@@ -28,19 +29,42 @@ use crate::session;
 /// slightly oversized frame still gets a `limit` error.
 const FRAME_SLACK_BYTES: usize = 4 * 1024;
 
+/// Query parameters accepted on the WebSocket upgrade route.
+#[derive(Deserialize)]
+struct TokenQuery {
+	token: Option<String>,
+}
+
 /// What every session shares.
-#[derive(Debug)]
 pub struct App {
 	/// The configuration the relay started with.
 	pub config: Config,
 	signer: TokenSigner,
 	/// The polish pass, when one is configured.
 	pub polisher: Option<Polisher>,
+	/// Optional shared TLS connector reused across provider WebSocket handshakes
+	/// instead of reloading system CA roots per session.
+	pub connector: Option<Connector>,
 	/// Probe readiness shared with `leptoskit_axum::GracefulShutdown`.
 	readiness: leptoskit_axum::Readiness,
 	/// Turns `true` when the relay starts shutting down.
 	pub stopped: watch::Receiver<bool>,
 	sessions: TaskTracker,
+}
+
+impl std::fmt::Debug for App {
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		formatter
+			.debug_struct("App")
+			.field("config", &self.config)
+			.field("signer", &self.signer)
+			.field("polisher", &self.polisher)
+			.field("connector", &self.connector.is_some())
+			.field("readiness", &self.readiness)
+			.field("stopped", &self.stopped)
+			.field("sessions", &self.sessions)
+			.finish()
+	}
 }
 
 /// The state handlers share.
@@ -60,6 +84,7 @@ impl App {
 			config,
 			signer,
 			polisher,
+			connector: None,
 			readiness,
 			stopped,
 			sessions,
@@ -97,7 +122,7 @@ pub fn router(app: SharedApp) -> Router {
 /// status of a failed WebSocket handshake.
 async fn dictation(
 	State(app): State<SharedApp>,
-	Query(query): Query<HashMap<String, String>>,
+	Query(query): Query<TokenQuery>,
 	headers: HeaderMap,
 	upgrade: WebSocketUpgrade,
 ) -> Response {
@@ -105,7 +130,7 @@ async fn dictation(
 		return StatusCode::SERVICE_UNAVAILABLE.into_response();
 	}
 
-	let auth = app.authenticate(&headers, query.get("token").map(String::as_str));
+	let auth = app.authenticate(&headers, query.token.as_deref());
 	let sessions = app.sessions.clone();
 	let max_message = app.config.limits.max_frame_bytes + FRAME_SLACK_BYTES;
 

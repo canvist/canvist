@@ -27,7 +27,10 @@ pub const MIN_SECRET_BYTES: usize = 32;
 /// Clock skew tolerated when checking `exp`, in seconds.
 pub const LEEWAY_SECONDS: u64 = 5;
 
+#[cfg(test)]
 const HEADER: &str = r#"{"alg":"HS256","typ":"JWT"}"#;
+/// Base64url encoding of `{"alg":"HS256","typ":"JWT"}` without padding.
+const HEADER_B64: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
 
 /// The claims inside a client token.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,20 +106,18 @@ impl TokenSigner {
 
 	/// Sign `claims` as a compact JWT.
 	pub fn sign(&self, claims: &Claims) -> String {
-		let payload = serde_json::json!({
-			"sub": claims.sub,
-			"scope": claims.scope,
-			"iat": claims.iat,
-			"exp": claims.exp,
-		});
-		let signing_input = format!(
-			"{}.{}",
-			URL_SAFE_NO_PAD.encode(HEADER),
-			URL_SAFE_NO_PAD.encode(payload.to_string())
-		);
-		let signature = URL_SAFE_NO_PAD.encode(self.mac(&signing_input).finalize().into_bytes());
-
-		format!("{signing_input}.{signature}")
+		let payload = serde_json::to_vec(claims).expect("claims always serialize");
+		// Base64url without padding expands 3 bytes into 4; 32-byte SHA-256
+		// signature encodes into 43 bytes.
+		let payload_b64_len = (payload.len() * 4).div_ceil(3);
+		let mut token = String::with_capacity(HEADER_B64.len() + 1 + payload_b64_len + 1 + 43);
+		token.push_str(HEADER_B64);
+		token.push('.');
+		URL_SAFE_NO_PAD.encode_string(&payload, &mut token);
+		let signature = self.mac(&token).finalize().into_bytes();
+		token.push('.');
+		URL_SAFE_NO_PAD.encode_string(signature, &mut token);
+		token
 	}
 
 	/// Verify `token` at `now` (Unix seconds) and return its claims.
@@ -185,16 +186,25 @@ pub fn mint_token(secret: &str, subject: &str, ttl: Duration) -> Result<String, 
 /// Whether a JWT header names HS256. Pinning `alg` means a key can never be
 /// read as some other algorithm's.
 fn is_hs256(header: &str) -> bool {
+	if header == HEADER_B64 {
+		return true;
+	}
+
 	#[derive(Deserialize)]
-	struct Header {
-		alg: String,
+	struct Header<'a> {
+		#[serde(borrow)]
+		alg: std::borrow::Cow<'a, str>,
 	}
 
 	URL_SAFE_NO_PAD
 		.decode(header)
 		.ok()
-		.and_then(|bytes| serde_json::from_slice::<Header>(&bytes).ok())
-		.is_some_and(|header| header.alg == "HS256")
+		.and_then(|bytes| {
+			serde_json::from_slice::<Header<'_>>(&bytes)
+				.ok()
+				.map(|header| header.alg == "HS256")
+		})
+		.unwrap_or(false)
 }
 
 /// The current time in Unix seconds.
@@ -323,5 +333,15 @@ mod tests {
 		assert_eq!(bearer("bearer  tok "), Some("tok"));
 		assert_eq!(bearer("Basic abc"), None);
 		assert_eq!(bearer("Bearer "), None);
+	}
+
+	#[test]
+	fn static_header_matches_encoded_constant() {
+		assert_eq!(URL_SAFE_NO_PAD.encode(HEADER), HEADER_B64);
+		assert!(is_hs256(HEADER_B64));
+		assert!(is_hs256(
+			&URL_SAFE_NO_PAD.encode(r#"{"typ":"JWT","alg":"HS256"}"#)
+		));
+		assert!(!is_hs256(&URL_SAFE_NO_PAD.encode(r#"{"alg":"none"}"#)));
 	}
 }

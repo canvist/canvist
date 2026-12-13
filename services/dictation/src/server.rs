@@ -84,14 +84,16 @@ impl Server {
 			"canvist dictation relay listening"
 		);
 
-		let app = Arc::new(App::new(
+		let mut app = App::new(
 			config,
 			signer,
 			polisher,
 			readiness.clone(),
 			stopped.clone(),
 			sessions.clone(),
-		));
+		);
+		app.connector = Some(shared_tls_connector());
+		let app = Arc::new(app);
 		let task = tokio::spawn(run(
 			app,
 			listener,
@@ -163,4 +165,17 @@ async fn run(
 	}
 
 	tracing::info!("shutdown complete");
+}
+
+fn shared_tls_connector() -> tokio_tungstenite::Connector {
+	let mut roots = rustls::RootCertStore::empty();
+	roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+	let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+		rustls::crypto::ring::default_provider(),
+	))
+	.with_safe_default_protocol_versions()
+	.expect("ring TLS provider supports default protocol versions")
+	.with_root_certificates(roots)
+	.with_no_client_auth();
+	tokio_tungstenite::Connector::Rustls(Arc::new(config))
 }

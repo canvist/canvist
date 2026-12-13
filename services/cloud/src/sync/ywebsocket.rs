@@ -254,12 +254,12 @@ impl Connection {
 			greeting.push(
 				self.session
 					.room()
-					.step2(&canvist_crdt::VersionVector::default()),
+					.step2_async(canvist_crdt::VersionVector::default())
+					.await,
 			);
 		}
 
-		self.send_batch(greeting.into_iter().map(axum::body::Bytes::from_owner))
-			.await
+		self.send_batch(greeting).await
 	}
 
 	async fn send(&mut self, bytes: impl Into<axum::body::Bytes>) -> Result<(), End> {
@@ -331,7 +331,7 @@ impl Connection {
 			// only prove liveness.
 			Some(Ok(_)) => return Ok(()),
 		};
-		let Ok(replies) = self.session.handle_with_step1(&bytes, false) else {
+		let Ok(replies) = self.session.handle_with_step1_async(&bytes, false).await else {
 			return Err(End::Close(codes::INVALID, "malformed message"));
 		};
 

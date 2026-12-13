@@ -7,19 +7,22 @@
 //! compacting them into a snapshot. Rooms are counted in and out under the
 //! registry lock, so a room is never evicted while a peer is joining it.
 
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::Mutex;
-use std::sync::MutexGuard;
+use std::sync::RwLock;
+use std::sync::RwLockReadGuard;
+use std::sync::RwLockWriteGuard;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use axum::body::Bytes;
 use futures_util::StreamExt;
 use futures_util::stream;
+use rustc_hash::FxHashMap;
 
 use super::room::Membership;
 use super::room::Room;
+use super::room::TickAction;
 use super::webhooks::Webhooks;
 use crate::config::SyncConfig;
 use crate::names::DocumentKey;
@@ -30,8 +33,8 @@ use crate::store::StoreError;
 struct Claim<'a> {
 	room: &'a Arc<Room>,
 	_guard: tokio::sync::MutexGuard<'a, ()>,
-	pending: Vec<Vec<u8>>,
-	rows: Vec<Vec<u8>>,
+	pending: Vec<Bytes>,
+	rows: Vec<Bytes>,
 }
 
 /// Rooms persisted at once by the flush loop.
@@ -40,7 +43,7 @@ const FLUSH_CONCURRENCY: usize = 16;
 /// The registry of loaded rooms.
 #[derive(Debug)]
 pub struct Rooms {
-	loaded: Mutex<HashMap<DocumentKey, Arc<Room>>>,
+	loaded: RwLock<FxHashMap<DocumentKey, Arc<Room>>>,
 	store: Store,
 	config: SyncConfig,
 	webhooks: Webhooks,
@@ -59,7 +62,7 @@ impl Rooms {
 	/// An empty registry.
 	pub fn new(store: Store, config: SyncConfig, webhooks: Webhooks) -> Self {
 		Self {
-			loaded: Mutex::default(),
+			loaded: RwLock::default(),
 			store,
 			config,
 			webhooks,
@@ -76,16 +79,26 @@ impl Rooms {
 		&self.store
 	}
 
-	fn lock(&self) -> MutexGuard<'_, HashMap<DocumentKey, Arc<Room>>> {
+	fn read(&self) -> RwLockReadGuard<'_, FxHashMap<DocumentKey, Arc<Room>>> {
 		self.loaded
-			.lock()
+			.read()
+			.unwrap_or_else(std::sync::PoisonError::into_inner)
+	}
+
+	fn write(&self) -> RwLockWriteGuard<'_, FxHashMap<DocumentKey, Arc<Room>>> {
+		self.loaded
+			.write()
 			.unwrap_or_else(std::sync::PoisonError::into_inner)
 	}
 
 	/// Join the room for `key`, loading it from the store if needed.
 	pub async fn join(&self, key: &DocumentKey) -> Result<(Arc<Room>, Membership), StoreError> {
-		let (room, membership) = {
-			let mut rooms = self.lock();
+		let existing = {
+			let rooms = self.read();
+			rooms.get(key).map(|room| (Arc::clone(room), room.join()))
+		};
+		let (room, membership) = existing.unwrap_or_else(|| {
+			let mut rooms = self.write();
 			let room = rooms
 				.entry(key.clone())
 				.or_insert_with(|| Arc::new(Room::new(key.clone())))
@@ -93,7 +106,7 @@ impl Rooms {
 			let membership = room.join();
 
 			(room, membership)
-		};
+		});
 
 		if let Err(error) = room.load(&self.store).await {
 			room.leave(membership.peer);
@@ -105,7 +118,7 @@ impl Rooms {
 
 	/// The room for `key`, if it is loaded.
 	pub fn get(&self, key: &DocumentKey) -> Option<Arc<Room>> {
-		self.lock().get(key).cloned()
+		self.read().get(key).cloned()
 	}
 
 	/// Close and unload `key`'s room without persisting it, waiting for
@@ -130,7 +143,7 @@ impl Rooms {
 	}
 
 	fn remove_if_same(&self, key: &DocumentKey, room: &Arc<Room>) -> bool {
-		let mut rooms = self.lock();
+		let mut rooms = self.write();
 		let same = rooms
 			.get(key)
 			.is_some_and(|loaded| Arc::ptr_eq(loaded, room));
@@ -144,7 +157,7 @@ impl Rooms {
 
 	/// Loaded rooms and their peers.
 	pub fn stats(&self) -> RoomStats {
-		let rooms = self.lock();
+		let rooms = self.read();
 		RoomStats {
 			rooms: rooms.len(),
 			peers: rooms.values().map(|room| room.peers()).sum(),
@@ -152,7 +165,7 @@ impl Rooms {
 	}
 
 	fn snapshot(&self) -> Vec<Arc<Room>> {
-		self.lock().values().cloned().collect()
+		self.read().values().cloned().collect()
 	}
 
 	/// One pass of the flush loop at `now`. A room that has never held
@@ -160,40 +173,66 @@ impl Rooms {
 	/// out the idle eviction, so opens of unwritten names cannot pile up
 	/// empty rooms.
 	pub async fn tick(&self, now: Instant) {
-		let (idle, active): (Vec<_>, Vec<_>) = self.snapshot().into_iter().partition(|room| {
-			room.is_idle(now, self.config.idle_eviction) || room.is_evictable_unwritten()
-		});
+		let mut idle = Vec::new();
+		let mut dirty = Vec::new();
+		let mut due_webhooks = Vec::new();
 
-		stream::iter(idle)
-			.for_each_concurrent(
-				FLUSH_CONCURRENCY,
-				|room| async move { self.evict(&room).await },
-			)
-			.await;
-		self.flush(&active).await;
-
-		for room in &active {
-			let due = room.take_due_changes(
+		for room in self.snapshot() {
+			match room.inspect_tick(
 				now,
+				self.config.idle_eviction,
 				self.config.webhook_debounce,
 				self.config.webhook_max_wait,
-			);
+			) {
+				TickAction::Evict => idle.push(room),
+				TickAction::Active {
+					dirty: is_dirty,
+					due_changes,
+				} => {
+					if let Some(changes) = due_changes {
+						due_webhooks.push((Arc::clone(&room), changes));
+					}
 
-			if let Some(changes) = due {
-				self.webhooks.notify(room.key(), &changes);
+					if is_dirty {
+						dirty.push(room);
+					}
+				}
 			}
+		}
+
+		if !idle.is_empty() {
+			stream::iter(idle)
+				.for_each_concurrent(
+					FLUSH_CONCURRENCY,
+					|room| async move { self.evict(&room).await },
+				)
+				.await;
+		}
+
+		if !dirty.is_empty() {
+			self.flush_claimed(&dirty).await;
+		}
+
+		for (room, changes) in due_webhooks {
+			self.webhooks.notify(room.key(), &changes);
 		}
 	}
 
 	/// Write every dirty room's queued updates in one store transaction, so
 	/// the store sees a constant four writes a second however many documents
 	/// are being edited, then compact the rooms that crossed the threshold.
+	#[cfg(test)]
 	async fn flush(&self, rooms: &[Arc<Room>]) {
-		let claims: Vec<Claim<'_>> = rooms
+		let dirty: Vec<Arc<Room>> = rooms
 			.iter()
 			.filter(|room| room.is_dirty())
-			.filter_map(Self::claim_for_flush)
+			.cloned()
 			.collect();
+		self.flush_claimed(&dirty).await;
+	}
+
+	async fn flush_claimed(&self, rooms: &[Arc<Room>]) {
+		let claims: Vec<Claim<'_>> = rooms.iter().filter_map(Self::claim_for_flush).collect();
 
 		if claims.is_empty() {
 			return;
@@ -205,7 +244,7 @@ impl Rooms {
 				claim
 					.rows
 					.iter()
-					.map(|row| (claim.room.key(), row.as_slice()))
+					.map(|row| (claim.room.key(), row.as_ref()))
 			})
 			.collect();
 
@@ -279,7 +318,7 @@ impl Rooms {
 			self.webhooks.notify(room.key(), &changes);
 		}
 
-		let mut rooms = self.lock();
+		let mut rooms = self.write();
 		let unchanged = room.peers() == 0 && !room.is_dirty();
 
 		if unchanged
@@ -454,7 +493,7 @@ mod tests {
 		);
 
 		let batch: Vec<(&DocumentKey, &[u8])> =
-			rows.iter().map(|row| (&key, row.as_slice())).collect();
+			rows.iter().map(|row| (&key, row.as_ref())).collect();
 		store.append_batch(&batch).await.expect("appends");
 		room.compact(&store).await.expect("compacts");
 		drop(claim);
@@ -504,7 +543,7 @@ mod tests {
 		);
 
 		let batch: Vec<(&DocumentKey, &[u8])> =
-			rows.iter().map(|row| (&key, row.as_slice())).collect();
+			rows.iter().map(|row| (&key, row.as_ref())).collect();
 		let appended = store.append_batch(&batch).await.expect("appends");
 
 		if let Some(appended_rows) = appended.get(&key) {

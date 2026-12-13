@@ -24,11 +24,6 @@ pub fn step2(update: Vec<u8>) -> Vec<u8> {
 	encode_message(&SyncMessage::SyncStep2(update))
 }
 
-/// An incremental document update.
-pub fn update(update: Vec<u8>) -> Vec<u8> {
-	encode_message(&SyncMessage::Update(update))
-}
-
 /// An incremental document update, encoded directly from a slice without cloning.
 pub fn update_bytes(update: &[u8]) -> axum::body::Bytes {
 	// `canvist-sync` v1 direct envelope: "CVSY", version 1, doc_len 0, MSG_UPDATE (3),

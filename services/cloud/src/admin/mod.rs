@@ -130,10 +130,17 @@ pub struct Admins {
 
 impl Admins {
 	/// Admin authentication as `config` sets it up.
+	#[cfg(test)]
 	pub fn new(config: &Config) -> Self {
+		Self::with_http_client(config, None)
+	}
+
+	/// Admin authentication as `config` sets it up, sharing `http` with other
+	/// outbound clients when email delivery uses Resend.
+	pub fn with_http_client(config: &Config, http: Option<reqwest::Client>) -> Self {
 		Self {
 			signer: TokenSigner::derived(config.token_secret.expose(), "canvist admin"),
-			mailer: Mailer::new(config.admin.delivery.clone()),
+			mailer: Mailer::with_client(config.admin.delivery.clone(), http),
 			config: config.admin.clone(),
 			token: config.admin_token.clone(),
 			sent: Mutex::default(),

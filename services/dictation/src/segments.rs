@@ -6,6 +6,7 @@
 //! earlier segment's final is sent. Once a segment is final, or its final is
 //! waiting or being polished, later drafts of it are dropped.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -101,17 +102,39 @@ impl Segments {
 	/// last [`MAX_CONTEXT_CHARS`] characters.
 	pub fn context_before(&self, segment: u32, before_caret: &str) -> String {
 		let mut context = String::from(before_caret);
-		let pending = self
-			.ready
-			.range(..segment)
-			.chain(self.drafts.range(..segment))
-			.collect::<BTreeMap<_, _>>();
+		push_text(&mut context, &self.written);
 
-		for text in std::iter::once(&self.written).chain(pending.into_values()) {
-			push_text(&mut context, text);
+		let mut ready = self.ready.range(..segment).peekable();
+		let mut drafts = self.drafts.range(..segment).peekable();
+
+		loop {
+			let next = match (ready.peek(), drafts.peek()) {
+				(Some(&(ready_id, _)), Some(&(draft_id, _))) => {
+					match ready_id.cmp(draft_id) {
+						Ordering::Less => ready.next(),
+						Ordering::Greater => drafts.next(),
+						Ordering::Equal => {
+							let _ = ready.next();
+							drafts.next()
+						}
+					}
+				}
+				(Some(_), None) => ready.next(),
+				(None, Some(_)) => drafts.next(),
+				(None, None) => break,
+			};
+
+			if let Some((_, text)) = next {
+				push_text(&mut context, text);
+			}
 		}
 
-		tail(&context, MAX_CONTEXT_CHARS).to_owned()
+		let start = tail_start(&context, MAX_CONTEXT_CHARS);
+		if start > 0 {
+			context.drain(..start);
+		}
+
+		context
 	}
 
 	fn is_closed(&self, segment: u32) -> bool {
@@ -126,7 +149,10 @@ impl Segments {
 
 		while let Some(text) = self.ready.remove(&self.next_final) {
 			push_text(&mut self.written, &text);
-			self.written = tail(&self.written, MAX_CONTEXT_CHARS).to_owned();
+			let start = tail_start(&self.written, MAX_CONTEXT_CHARS);
+			if start > 0 {
+				self.written.drain(..start);
+			}
 			finals.push(RelayMessage::Final {
 				segment: self.next_final,
 				text,
@@ -151,15 +177,21 @@ fn push_text(buffer: &mut String, text: &str) {
 	buffer.push_str(text);
 }
 
+/// Byte offset where the last `count` characters of `text` begin.
+fn tail_start(text: &str, count: usize) -> usize {
+	if count == 0 {
+		return text.len();
+	}
+
+	text.char_indices()
+		.rev()
+		.nth(count - 1)
+		.map_or(0, |(index, _)| index)
+}
+
 /// The last `count` characters of `text`.
 pub fn tail(text: &str, count: usize) -> &str {
-	let skip = text.chars().count().saturating_sub(count);
-	let start = text
-		.char_indices()
-		.nth(skip)
-		.map_or(text.len(), |(index, _)| index);
-
-	&text[start..]
+	&text[tail_start(text, count)..]
 }
 
 #[cfg(test)]

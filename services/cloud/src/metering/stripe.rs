@@ -83,6 +83,11 @@ impl StripeClient {
 			.build()
 			.expect("the Stripe client configuration is valid");
 
+		Self::with_client(config, http)
+	}
+
+	/// A client for `config` sharing an existing HTTP client pool.
+	pub fn with_client(config: StripeConfig, http: reqwest::Client) -> Self {
 		Self { http, config }
 	}
 

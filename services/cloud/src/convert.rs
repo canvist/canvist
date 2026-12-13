@@ -12,6 +12,7 @@
 //! CPU-bound load scales apart from Sync's connections.
 
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use axum::http::StatusCode;
 use canvist_headless::Engine;
@@ -74,9 +75,13 @@ enum Source {
 }
 
 /// Runs conversions under the instance's limits.
+///
+/// The `StarterKit` engine is constructed lazily on first conversion so
+/// `CANVIST_ROLE=sync` replicas that never export formatted documents avoid
+/// eagerly building and holding the schema and extension registry.
 #[derive(Clone)]
 pub struct Converter {
-	engine: Engine<StarterKitHandles>,
+	engine: Arc<OnceLock<Engine<StarterKitHandles>>>,
 	permits: Arc<Semaphore>,
 	config: ConvertConfig,
 }
@@ -98,10 +103,10 @@ impl std::fmt::Debug for Converter {
 }
 
 impl Converter {
-	/// A converter with the StarterKit engine.
+	/// A converter with a lazily initialized `StarterKit` engine.
 	pub fn new(config: ConvertConfig) -> Self {
 		Self {
-			engine: Engine::starter_kit(),
+			engine: Arc::new(OnceLock::new()),
 			permits: Arc::new(Semaphore::new(config.concurrency)),
 			config,
 		}
@@ -155,9 +160,10 @@ impl Conversion<'_> {
 	/// the timeout, bounds the load.
 	async fn run(self, source: Source, to: Format) -> Result<ConvertResponse, ApiError> {
 		let permit = self.permit;
-		let engine = self.converter.engine.clone();
+		let engine_cell = Arc::clone(&self.converter.engine);
 		let work = tokio::task::spawn_blocking(move || {
-			let output = convert_blocking(&engine, source, to);
+			let engine = engine_cell.get_or_init(Engine::starter_kit);
+			let output = convert_blocking(engine, source, to);
 			drop(permit);
 			output
 		});

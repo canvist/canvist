@@ -192,7 +192,7 @@ pub trait Expiring {
 /// links and sessions under a [derived](Self::derived) key.
 #[derive(Clone)]
 pub struct TokenSigner {
-	key: Vec<u8>,
+	mac: Hmac<Sha256>,
 }
 
 impl std::fmt::Debug for TokenSigner {
@@ -201,13 +201,17 @@ impl std::fmt::Debug for TokenSigner {
 	}
 }
 
+#[cfg(test)]
 const HEADER: &str = r#"{"alg":"HS256","typ":"JWT"}"#;
+/// Base64url encoding of `{"alg":"HS256","typ":"JWT"}` without padding.
+const HEADER_B64: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
 
 impl TokenSigner {
 	/// A signer keyed by `secret`.
 	pub fn new(secret: &str) -> Self {
 		Self {
-			key: secret.as_bytes().to_vec(),
+			mac: Hmac::<Sha256>::new_from_slice(secret.as_bytes())
+				.expect("HMAC accepts keys of any length"),
 		}
 	}
 
@@ -217,19 +221,26 @@ impl TokenSigner {
 		let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes())
 			.expect("HMAC accepts keys of any length");
 		mac.update(purpose.as_bytes());
+		let derived = mac.finalize().into_bytes();
 		Self {
-			key: mac.finalize().into_bytes().to_vec(),
+			mac: Hmac::<Sha256>::new_from_slice(&derived).expect("HMAC accepts keys of any length"),
 		}
 	}
 
 	/// Sign `claims` as a compact JWT.
 	pub fn sign(&self, claims: &impl Serialize) -> String {
-		let header = URL_SAFE_NO_PAD.encode(HEADER);
-		let payload =
-			URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("claims always serialize"));
-		let signing_input = format!("{header}.{payload}");
-		let signature = URL_SAFE_NO_PAD.encode(self.mac(&signing_input).finalize().into_bytes());
-		format!("{signing_input}.{signature}")
+		let payload = serde_json::to_vec(claims).expect("claims always serialize");
+		// Base64url without padding expands 3 bytes into 4; 32-byte SHA-256
+		// signature encodes into 43 bytes.
+		let payload_b64_len = (payload.len() * 4).div_ceil(3);
+		let mut token = String::with_capacity(HEADER_B64.len() + 1 + payload_b64_len + 1 + 43);
+		token.push_str(HEADER_B64);
+		token.push('.');
+		URL_SAFE_NO_PAD.encode_string(&payload, &mut token);
+		let signature = self.mac(&token).finalize().into_bytes();
+		token.push('.');
+		URL_SAFE_NO_PAD.encode_string(signature, &mut token);
+		token
 	}
 
 	/// Verify a client `token` at `now` (Unix seconds) and return its claims.
@@ -270,8 +281,7 @@ impl TokenSigner {
 	}
 
 	fn mac(&self, input: &str) -> Hmac<Sha256> {
-		let mut mac =
-			Hmac::<Sha256>::new_from_slice(&self.key).expect("HMAC accepts keys of any length");
+		let mut mac = self.mac.clone();
 		mac.update(input.as_bytes());
 		mac
 	}
@@ -281,16 +291,25 @@ impl TokenSigner {
 /// only headers we signed reach this, but `alg` is still pinned so a key
 /// can never be read as some other algorithm's.
 fn is_hs256(header: &str) -> bool {
+	if header == HEADER_B64 {
+		return true;
+	}
+
 	#[derive(Deserialize)]
-	struct Header {
-		alg: String,
+	struct Header<'a> {
+		#[serde(borrow)]
+		alg: std::borrow::Cow<'a, str>,
 	}
 
 	URL_SAFE_NO_PAD
 		.decode(header)
 		.ok()
-		.and_then(|bytes| serde_json::from_slice::<Header>(&bytes).ok())
-		.is_some_and(|header| header.alg == "HS256")
+		.and_then(|bytes| {
+			serde_json::from_slice::<Header<'_>>(&bytes)
+				.ok()
+				.map(|header| header.alg == "HS256")
+		})
+		.unwrap_or(false)
 }
 
 /// The current time in Unix seconds.
@@ -456,5 +475,15 @@ mod tests {
 	fn secrets_compare_by_value() {
 		assert!(secrets_match("abc", "abc"));
 		assert!(!secrets_match("abc", "abd"));
+	}
+
+	#[test]
+	fn static_header_matches_encoded_constant() {
+		assert_eq!(URL_SAFE_NO_PAD.encode(HEADER), HEADER_B64);
+		assert!(is_hs256(HEADER_B64));
+		assert!(is_hs256(
+			&URL_SAFE_NO_PAD.encode(r#"{"typ":"JWT","alg":"HS256"}"#)
+		));
+		assert!(!is_hs256(&URL_SAFE_NO_PAD.encode(r#"{"alg":"none"}"#)));
 	}
 }

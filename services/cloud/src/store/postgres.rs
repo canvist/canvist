@@ -368,15 +368,7 @@ impl PgStore {
 
 		// Single-query fast path: check project terms and active status together
 		// without BEGIN/COMMIT round-trips.
-		let fast_stmt = client
-			.prepare_cached(&format!(
-				"SELECT {TERMS_COLUMNS}, EXISTS(
-					SELECT 1 FROM active_documents
-					WHERE project_id = $1 AND environment = $2 AND month = $3 AND name = $4
-				)
-				FROM projects WHERE id = $1"
-			))
-			.await?;
+		let fast_stmt = client.prepare_cached(ADMIT_FAST_SQL).await?;
 		let fast_row = client
 			.query_opt(&fast_stmt, &row)
 			.await?
@@ -885,20 +877,9 @@ impl PgStore {
 		limit: usize,
 	) -> Result<Vec<ProjectSummary>, StoreError> {
 		let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-		let rows = self
-			.pool
-			.get()
-			.await?
-			.query(
-				&format!(
-					"SELECT {TERMS_COLUMNS}, id, name,
-						COALESCE((SELECT sum(active_documents) FROM usage
-							WHERE usage.project_id = projects.id AND usage.month = $1), 0)::bigint
-					FROM projects ORDER BY created_at DESC LIMIT $2"
-				),
-				&[&month.to_string(), &limit],
-			)
-			.await?;
+		let client = self.pool.get().await?;
+		let stmt = client.prepare_cached(LIST_PROJECTS_SQL).await?;
+		let rows = client.query(&stmt, &[&month.to_string(), &limit]).await?;
 
 		Ok(rows
 			.iter()
@@ -920,15 +901,17 @@ impl PgStore {
 			events.iter().map(field).collect()
 		};
 		let times: Vec<i64> = events.iter().map(|event| event.at).collect();
-		let properties: Vec<String> = events
+		let owned_properties: Vec<Option<String>> = events
 			.iter()
 			.map(|event| {
-				if event.properties.is_empty() {
-					"{}".to_owned()
-				} else {
-					serde_json::to_string(&event.properties).unwrap_or_else(|_| "{}".to_owned())
-				}
+				(!event.properties.is_empty())
+					.then(|| serde_json::to_string(&event.properties).ok())
+					.flatten()
 			})
+			.collect();
+		let properties: Vec<&str> = owned_properties
+			.iter()
+			.map(|props| props.as_deref().unwrap_or("{}"))
 			.collect();
 		let client = self.pool.get().await?;
 		let stmt = client
@@ -1016,8 +999,32 @@ impl PgStore {
 }
 
 /// The columns [`terms_from`] reads, first in a query.
-const TERMS_COLUMNS: &str =
-	"plan, included_documents, stripe_customer, stripe_subscription, subscription_status";
+macro_rules! terms_columns {
+	() => {
+		"plan, included_documents, stripe_customer, stripe_subscription, subscription_status"
+	};
+}
+
+const ADMIT_FAST_SQL: &str = concat!(
+	"SELECT ",
+	terms_columns!(),
+	", EXISTS(
+		SELECT 1 FROM active_documents
+		WHERE project_id = $1 AND environment = $2 AND month = $3 AND name = $4
+	)
+	FROM projects WHERE id = $1"
+);
+
+const LIST_PROJECTS_SQL: &str = concat!(
+	"SELECT ",
+	terms_columns!(),
+	", id, name,
+		COALESCE((SELECT sum(active_documents) FROM usage
+			WHERE usage.project_id = projects.id AND usage.month = $1), 0)::bigint
+	FROM projects ORDER BY created_at DESC LIMIT $2"
+);
+
+const READ_TERMS_SQL: &str = concat!("SELECT ", terms_columns!(), " FROM projects WHERE id = $1");
 
 /// `project`'s terms, read through any client or transaction.
 async fn read_terms(
@@ -1025,17 +1032,14 @@ async fn read_terms(
 	project: &ProjectId,
 ) -> Result<Terms, StoreError> {
 	let row = client
-		.query_opt(
-			&format!("SELECT {TERMS_COLUMNS} FROM projects WHERE id = $1"),
-			&[&project.as_str()],
-		)
+		.query_opt(READ_TERMS_SQL, &[&project.as_str()])
 		.await?
 		.ok_or(StoreError::UnknownProject)?;
 
 	Ok(terms_from(&row))
 }
 
-/// The terms in a row that starts with [`TERMS_COLUMNS`].
+/// The terms in a row that starts with [`terms_columns!`].
 fn terms_from(row: &tokio_postgres::Row) -> Terms {
 	let plan: String = row.get(0);
 	let included: Option<i64> = row.get(1);

@@ -10,19 +10,36 @@
 
 use std::time::Duration;
 
+use serde::Deserialize;
 use serde_json::json;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::handshake::client::Request;
 
 use super::Adapter;
+use super::ErrorField;
+use super::OptStr;
 use super::Outbox;
 use super::ProviderError;
 use super::append_audio_json;
-use super::error_message;
+use super::format_error_message;
 use super::request;
 use crate::audio::encode_pcm16_into;
 use crate::config::ProviderConfig;
 use crate::config::Secret;
+
+#[derive(Deserialize)]
+struct Incoming<'a> {
+	#[serde(rename = "type", default, borrow)]
+	kind: OptStr<'a>,
+	#[serde(default, borrow)]
+	delta: OptStr<'a>,
+	#[serde(default, borrow)]
+	error: ErrorField<'a>,
+	#[serde(default, borrow)]
+	message: OptStr<'a>,
+	#[serde(default, borrow)]
+	description: OptStr<'a>,
+}
 
 /// A vLLM realtime session.
 #[derive(Debug)]
@@ -94,6 +111,10 @@ impl Adapter for Vllm {
 		out.send(&json!({ "type": "input_audio_buffer.commit" }));
 	}
 
+	fn needs_decoded_samples(&self) -> bool {
+		false
+	}
+
 	fn audio(&mut self, samples: &[i16], out: &mut Outbox) {
 		encode_pcm16_into(samples, &mut self.pcm_buf);
 		append_audio_json(&self.pcm_buf, out);
@@ -113,16 +134,22 @@ impl Adapter for Vllm {
 	}
 
 	fn receive(&mut self, text: &str, out: &mut Outbox) -> Result<(), ProviderError> {
-		let event: serde_json::Value =
+		let event: Incoming<'_> =
 			serde_json::from_str(text).map_err(|_| ProviderError::Malformed)?;
 
-		match event["type"].as_str().unwrap_or_default() {
-			"transcription.delta" => self.delta(event["delta"].as_str().unwrap_or_default(), out),
+		match event.kind.as_str() {
+			"transcription.delta" => self.delta(event.delta.as_str(), out),
 			"transcription.done" => {
 				self.close_segment(out);
 				self.done = self.finishing;
 			}
-			"error" => return Err(ProviderError::Remote(error_message(&event))),
+			"error" => {
+				return Err(ProviderError::Remote(format_error_message(
+					&event.error,
+					&event.message,
+					&event.description,
+				)));
+			}
 			_ => {}
 		}
 
