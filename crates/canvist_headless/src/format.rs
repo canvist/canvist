@@ -124,41 +124,34 @@ fn whole(doc: &Document) -> Slice {
 /// A document holding the slice's blocks, with ids allocated in document
 /// order. The codecs give slices placeholder ids.
 fn from_slice(schema: &Arc<Schema>, client: u32, slice: Slice) -> Result<Document, HeadlessError> {
-	let mut doc = Document::empty(schema.clone(), client);
-	let raw = slice.into_blocks();
-	let mut blocks = Vec::with_capacity(raw.len());
+	let mut blocks = slice.into_blocks();
 
-	for tree in raw {
-		blocks.push(with_fresh_ids(&mut doc, tree)?);
+	if blocks.is_empty() {
+		return Ok(Document::empty(schema.clone(), client));
 	}
 
-	if !blocks.is_empty() {
-		// Reconstruct via `Document::from_trees` reusing the ids just allocated
-		// so we never clone every block through `Transaction::step`.
-		return Ok(Document::from_trees(schema.clone(), client, blocks)?);
+	let mut ids = canvist_model::IdGenerator::new(client);
+
+	for tree in &mut blocks {
+		assign_fresh_ids(&mut ids, tree)?;
 	}
 
-	Ok(doc)
+	Ok(Document::from_trees(schema.clone(), client, blocks)?)
 }
 
-fn with_fresh_ids(doc: &mut Document, tree: BlockTree) -> Result<BlockTree, HeadlessError> {
-	let id = doc.allocate_id()?;
-	let content = match tree.content {
-		TreeContent::Blocks(children) => {
-			let mut next = Vec::with_capacity(children.len());
+fn assign_fresh_ids(
+	ids: &mut canvist_model::IdGenerator,
+	tree: &mut BlockTree,
+) -> Result<(), HeadlessError> {
+	tree.id = ids
+		.next_id()
+		.ok_or(canvist_model::StepError::IdsExhausted)?;
 
-			for child in children {
-				next.push(with_fresh_ids(doc, child)?);
-			}
-
-			TreeContent::Blocks(next)
+	if let TreeContent::Blocks(children) = &mut tree.content {
+		for child in children {
+			assign_fresh_ids(ids, child)?;
 		}
-		content => content,
-	};
+	}
 
-	Ok(BlockTree {
-		id,
-		content,
-		..tree
-	})
+	Ok(())
 }

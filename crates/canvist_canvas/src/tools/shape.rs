@@ -91,13 +91,13 @@ impl ShapeTool {
 					prop: Prop::Size(rect.size().to_vec2()),
 				},
 			];
-			canvas.apply(steps, true)?;
+			canvas.apply_quiet(steps, true)?;
 		} else {
 			let (parent, to_parent) = target_parent(canvas, rect.center());
 			let props = self.props(canvas, rect, to_parent);
 			let kind = self.kind.clone();
 
-			let (node, _) = canvas.edit(false, |transaction| {
+			let node = canvas.edit_quiet(false, |transaction| {
 				transaction.insert(parent, None, &kind, props)
 			})?;
 			canvas.selection_mut().set([node]);
@@ -203,22 +203,23 @@ pub fn drag_rect(start: Point, current: Point, modifiers: Modifiers) -> Rect {
 pub(crate) fn target_parent(canvas: &CanvasState, point: Point) -> (NodeId, Affine) {
 	let scene = canvas.scene();
 	let index = canvas.index();
-	let frame = index
+	let candidates = index
 		.query(Rect::from_center_size(point, (0.0, 0.0)))
 		.filter(|&id| matches!(scene.kind(id), Some(NodeKind::Frame | NodeKind::Component)))
 		.filter(|&id| scene.node(id).is_some_and(|node| node.props().visible))
 		.filter(|&id| {
 			index.get(id).is_some_and(|geometry| {
-				geometry.outline.as_ref().is_some_and(|outline| {
-					crate::geometry::contains(
-						outline,
-						canvist_scene::FillRule::NonZero,
-						geometry.world.inverse() * point,
-					)
-				})
+				geometry.outline_contains(
+					canvist_scene::FillRule::NonZero,
+					geometry.world.inverse() * point,
+				)
 			})
-		})
-		.max_by(|&a, &b| crate::hit::paint_order(scene, a, b));
+		});
+	let frame = if index.has_paint_order() {
+		candidates.max_by_key(|&id| index.paint_order_of(id).unwrap_or(0))
+	} else {
+		candidates.max_by(|&a, &b| crate::hit::paint_order(scene, a, b))
+	};
 
 	match frame.and_then(|id| index.get(id).map(|geometry| (id, geometry.world.inverse()))) {
 		Some(found) => found,

@@ -102,6 +102,11 @@ pub(crate) struct Session {
 	/// What the platform shows now, for the next frame's damage.
 	painted: Option<DisplayList>,
 	full_repaint: bool,
+	/// Whether the viewport or document layout may have unmeasured blocks.
+	layout_dirty: bool,
+	/// Selection whose anchor/head blocks were already ensured since the last
+	/// layout invalidation.
+	laid_out_selection: Option<TextSelection>,
 }
 
 impl Session {
@@ -140,6 +145,8 @@ impl Session {
 			started: Instant::now(),
 			painted: None,
 			full_repaint: true,
+			layout_dirty: true,
+			laid_out_selection: None,
 		})
 	}
 
@@ -164,6 +171,8 @@ impl Session {
 
 		self.painted = None;
 		self.full_repaint = true;
+		self.layout_dirty = true;
+		self.laid_out_selection = None;
 	}
 
 	/// Change the document through the editor, with the wall clock (so
@@ -194,9 +203,18 @@ impl Session {
 
 		if !commits.is_empty() {
 			self.region = None;
+			self.layout_dirty = true;
+			self.laid_out_selection = None;
 		}
 
-		self.layout.set_provisional(self.provisional());
+		let next_provisional = self.provisional();
+
+		if self.layout.provisional() != next_provisional.as_ref() {
+			self.layout.set_provisional(next_provisional);
+			self.layout_dirty = true;
+			self.laid_out_selection = None;
+		}
+
 		self.caret_on = true;
 	}
 
@@ -500,24 +518,100 @@ impl Session {
 	/// breaks its contract fails the next frame instead.
 	pub(crate) fn lay_out(&mut self, offsets: &[u32]) {
 		let selection = self.selection();
-		let mut spans = vec![(self.top, self.top + self.height)];
 
-		for &offset in offsets.iter().chain([&selection.anchor, &selection.head]) {
-			let block = self
-				.point(offset)
-				.and_then(|point| self.layout.block_rect(point.block));
-			spans.extend(block.map(|rect| (rect.y, rect.y + rect.height)));
+		if !self.layout_dirty && self.laid_out_selection == Some(selection) {
+			for &offset in offsets {
+				if let Some(point) = self.point(offset)
+					&& self.layout.line_count(point.block).is_none()
+					&& let Some(rect) = self.layout.block_rect(point.block)
+					&& self
+						.layout
+						.ensure(
+							self.doc.document(),
+							&mut self.measurer,
+							rect.y,
+							rect.y + rect.height,
+						)
+						.is_err()
+				{
+					return;
+				}
+			}
+
+			return;
 		}
 
-		for (top, bottom) in spans {
-			let laid_out = self
-				.layout
-				.ensure(self.doc.document(), &mut self.measurer, top, bottom);
+		let viewport_top = self.top;
+		let viewport_bottom = self.top + self.height;
 
-			if laid_out.is_err() {
+		if self.layout_dirty
+			&& self
+				.layout
+				.ensure(
+					self.doc.document(),
+					&mut self.measurer,
+					viewport_top,
+					viewport_bottom,
+				)
+				.is_err()
+		{
+			return;
+		}
+
+		// Stack buffer holds the selection endpoints plus up to 2 caller offsets
+		// without heap allocation.
+		let mut blocks = [None; 4];
+		let mut count = 0usize;
+
+		for &offset in offsets.iter().chain([&selection.anchor, &selection.head]) {
+			let Some(point) = self.point(offset) else {
+				continue;
+			};
+
+			if self.layout.line_count(point.block).is_some() {
+				continue;
+			}
+
+			if blocks[..count].contains(&Some(point.block)) {
+				continue;
+			}
+
+			if count < blocks.len() {
+				blocks[count] = Some(point.block);
+				count += 1;
+			} else if let Some(rect) = self.layout.block_rect(point.block)
+				&& self
+					.layout
+					.ensure(
+						self.doc.document(),
+						&mut self.measurer,
+						rect.y,
+						rect.y + rect.height,
+					)
+					.is_err()
+			{
 				return;
 			}
 		}
+
+		for block in blocks[..count].iter().flatten() {
+			if let Some(rect) = self.layout.block_rect(*block)
+				&& self
+					.layout
+					.ensure(
+						self.doc.document(),
+						&mut self.measurer,
+						rect.y,
+						rect.y + rect.height,
+					)
+					.is_err()
+			{
+				return;
+			}
+		}
+
+		self.layout_dirty = false;
+		self.laid_out_selection = Some(selection);
 	}
 
 	/// The caret rectangle at `offset`. At the selection's head the caret
@@ -558,9 +652,16 @@ impl Session {
 		if width.to_bits() != self.layout.options().width.to_bits() {
 			self.layout.set_width(self.doc.document(), width);
 			self.full_repaint = true;
+			self.layout_dirty = true;
+			self.laid_out_selection = None;
 		}
 
-		self.height = finite_or_zero(height).max(0.0);
+		let height = finite_or_zero(height).max(0.0);
+
+		if height.to_bits() != self.height.to_bits() {
+			self.height = height;
+			self.layout_dirty = true;
+		}
 	}
 
 	pub(crate) fn set_scroll(&mut self, top: f32) {
@@ -569,6 +670,7 @@ impl Session {
 		if top.to_bits() != self.top.to_bits() {
 			self.top = top;
 			self.full_repaint = true;
+			self.layout_dirty = true;
 		}
 	}
 
@@ -591,6 +693,8 @@ impl Session {
 		self.layout
 			.set_theme(self.doc.document(), self.theme.clone());
 		self.full_repaint = true;
+		self.layout_dirty = true;
+		self.laid_out_selection = None;
 		Ok(())
 	}
 
@@ -598,6 +702,8 @@ impl Session {
 	pub(crate) fn forget_measurements(&mut self) {
 		self.layout.forget_measurements();
 		self.full_repaint = true;
+		self.layout_dirty = true;
+		self.laid_out_selection = None;
 	}
 
 	pub(crate) fn height(&self) -> f32 {

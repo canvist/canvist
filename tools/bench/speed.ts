@@ -144,6 +144,22 @@ function compile(root: string, suite: Suite): string {
 	return benchExecutable(output, suite.bench);
 }
 
+/** Unique filename for a suite binary so benches in different crates never collide. */
+function binaryName(suite: Suite): string {
+	return `${suite.package}__${suite.bench}`;
+}
+
+/** Locates a built suite binary, falling back to the legacy bare bench name for older caches. */
+function resolveBinary(dir: string, suite: Suite): string | undefined {
+	const qualified = join(dir, binaryName(suite));
+	if (existsSync(qualified)) return qualified;
+
+	const legacy = join(dir, suite.bench);
+	if (existsSync(legacy)) return legacy;
+
+	return undefined;
+}
+
 /**
  * Builds each suite on its own, so features one suite enables never change
  * another suite's binary: the base and the head always build the same thing.
@@ -163,7 +179,7 @@ function build(): void {
 			continue;
 		}
 
-		copyFileSync(compile(root, suite), join(out, suite.bench));
+		copyFileSync(compile(root, suite), join(out, binaryName(suite)));
 	}
 }
 
@@ -252,8 +268,13 @@ function sample(
 			if (suite.metric === "instructions" && round > 0) continue;
 
 			const binaries = order
-				.map((side) => ({ side, binary: join(directories[side], suite.bench) }))
-				.filter(({ binary }) => existsSync(binary));
+				.map((side) => ({
+					side,
+					binary: resolveBinary(directories[side], suite),
+				}))
+				.filter((entry): entry is { side: Side; binary: string } =>
+					entry.binary !== undefined
+				);
 
 			for (const { side, binary } of binaries) {
 				record(samples, side, runSuite(binary, suite, crateDirectory(suite)));
@@ -268,13 +289,21 @@ function sample(
 	}
 }
 
-/** The suites that hold a benchmark judged as regressed. */
+/**
+ * The timing suites that hold a benchmark judged as regressed. Instruction-count
+ * suites are deterministic under callgrind, so confirmation reruns measure
+ * nothing and are skipped.
+ */
 function suspects(rows: readonly SpeedRow[]): Suite[] {
-	const regressed = rows.filter((row) => row.verdict === "regressed").map((
-		row,
-	) => row.id.split("/")[0]);
+	const regressed = new Set(
+		rows
+			.filter((row) => row.verdict === "regressed")
+			.map((row) => row.id.split("/")[0]),
+	);
 
-	return config.suites.filter((suite) => regressed.includes(suite.bench));
+	return config.suites.filter(
+		(suite) => suite.metric !== "instructions" && regressed.has(suite.bench),
+	);
 }
 
 function notes(rounds: number, confirmed: readonly Suite[]): string[] {
@@ -324,9 +353,10 @@ async function publish(markdown: string): Promise<void> {
 }
 
 /**
- * Runs and judges the selected suites. A suite with a suspected regression
- * runs `confirmRounds` more times and is judged again on all its runs, so a
- * burst of runner noise in the first rounds can't fail the check alone.
+ * Runs and judges the selected suites. A timing suite with a suspected
+ * regression runs `confirmRounds` more times and is judged again on all its
+ * runs, so a burst of runner noise in the first rounds can't fail the check
+ * alone.
  */
 async function compare(): Promise<void> {
 	const rounds = values.rounds === undefined
@@ -334,9 +364,12 @@ async function compare(): Promise<void> {
 		: Number(values.rounds);
 	const samples: Recorded = new Map();
 	sample(samples, selectedSuites(), rounds);
-	const confirmed = suspects(judgeAll(samples, config));
-	sample(samples, confirmed, config.confirmRounds);
-	const rows = judgeAll(samples, config);
+	let rows = judgeAll(samples, config);
+	const confirmed = suspects(rows);
+	if (confirmed.length > 0) {
+		sample(samples, confirmed, config.confirmRounds);
+		rows = judgeAll(samples, config);
+	}
 
 	if (values.out !== undefined) {
 		writeFileSync(

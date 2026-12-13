@@ -47,21 +47,21 @@ impl DocumentLayout {
 	/// the same range first.
 	#[must_use]
 	pub fn display_list(&self, options: &DisplayOptions) -> DisplayList {
-		let mut builder = Builder::new(self, options);
-		let rows: Vec<usize> = self.rows_between(options.top, options.bottom).collect();
+		let rows = self.row_range_between(options.top, options.bottom);
+		let mut builder = Builder::new(self, options, rows.len());
 
-		builder.containers(&rows);
+		builder.containers(rows.clone());
 
-		for &index in &rows {
+		for index in rows.clone() {
 			builder.row_background(index);
 		}
 
-		for &index in &rows {
+		for index in rows.clone() {
 			builder.inline_backgrounds(index);
 		}
 
 		for (range, color) in &options.highlights {
-			builder.selection(range, *color, RectKind::Range);
+			builder.selection(range, *color, RectKind::Range, rows.clone());
 		}
 
 		if let Some(selection) = &options.selection {
@@ -69,14 +69,15 @@ impl DocumentLayout {
 				selection,
 				self.theme().chrome().selection,
 				RectKind::Selection,
+				rows.clone(),
 			);
 		}
 
-		for &index in &rows {
+		for index in rows.clone() {
 			builder.row_content(index);
 		}
 
-		builder.placeholders(&rows, &options.placeholders);
+		builder.placeholders(rows, &options.placeholders);
 		builder.finish(options.caret)
 	}
 }
@@ -122,7 +123,7 @@ struct Builder<'a> {
 impl<'a> Builder<'a> {
 	/// An empty list carrying `layout`'s fonts, bounded by the full document
 	/// width between `options.top` and `options.bottom`.
-	fn new(layout: &'a DocumentLayout, options: &'a DisplayOptions) -> Self {
+	fn new(layout: &'a DocumentLayout, options: &'a DisplayOptions, row_count: usize) -> Self {
 		let height = options.bottom - options.top;
 		let bounds = Rect::new(0.0, options.top, layout.options().width, height);
 
@@ -130,7 +131,7 @@ impl<'a> Builder<'a> {
 			layout,
 			list: DisplayList {
 				fonts: layout.cache().fonts().fonts().to_vec(),
-				items: Vec::new(),
+				items: Vec::with_capacity(row_count.saturating_mul(4)),
 				bounds,
 				animated: false,
 				points: Vec::new(),
@@ -184,7 +185,7 @@ impl Builder<'_> {
 
 	/// Backgrounds and borders of every container enclosing a visible row,
 	/// outermost first.
-	fn containers(&mut self, rows: &[usize]) {
+	fn containers(&mut self, rows: Range<usize>) {
 		let layout = self.layout;
 
 		if layout.spans().is_empty() {
@@ -288,6 +289,15 @@ impl Builder<'_> {
 		}
 	}
 
+	/// The visible vertical bounds `(top, bottom)` when culling is active, or
+	/// `None` for a degenerate empty viewport.
+	fn cull_bounds(&self) -> Option<(f32, f32)> {
+		let top = self.list.bounds.y;
+		let bottom = top + self.list.bounds.height;
+
+		(bottom > top).then_some((top, bottom))
+	}
+
 	/// Inline backgrounds of row `index`, such as inline code, painted below
 	/// all text so neighbouring pieces never cover each other's glyphs.
 	fn inline_backgrounds(&mut self, index: usize) {
@@ -306,8 +316,22 @@ impl Builder<'_> {
 		}
 
 		let origin = layout.origin(index);
+		let cull = self.cull_bounds();
+		let first = match cull {
+			Some((top, _)) => {
+				text.lines
+					.partition_point(|line| origin.y + line.top + line.height <= top)
+			}
+			None => 0,
+		};
 
-		for line in &text.lines {
+		for line in &text.lines[first..] {
+			if let Some((_, bottom)) = cull
+				&& origin.y + line.top >= bottom
+			{
+				break;
+			}
+
 			let backgrounds = line
 				.pieces
 				.iter()
@@ -319,8 +343,22 @@ impl Builder<'_> {
 		}
 	}
 
-	fn selection(&mut self, selection: &Selection, color: Color, kind: RectKind) {
-		for rect in self.layout.selection_rects(selection) {
+	fn selection(
+		&mut self,
+		selection: &Selection,
+		color: Color,
+		kind: RectKind,
+		rows: Range<usize>,
+	) {
+		let cull = self.cull_bounds();
+
+		for rect in self.layout.selection_rects_in_rows(selection, rows) {
+			if let Some((top, bottom)) = cull
+				&& (rect.y >= bottom || rect.y + rect.height <= top)
+			{
+				continue;
+			}
+
 			self.list.items.push(DisplayItem::Rect {
 				rect,
 				color,
@@ -344,9 +382,26 @@ impl Builder<'_> {
 		let (fades, animated) = fade::fades(row.block, text, self.settling, self.time);
 		self.list.animated |= animated;
 
-		for (index, line) in text.lines.iter().enumerate() {
+		let cull = self.cull_bounds();
+		let first = match cull {
+			Some((top, _)) => {
+				text.lines
+					.partition_point(|line| origin.y + line.top + line.height <= top)
+			}
+			None => 0,
+		};
+
+		for (offset, line) in text.lines[first..].iter().enumerate() {
+			if let Some((_, bottom)) = cull
+				&& origin.y + line.top >= bottom
+			{
+				break;
+			}
+
+			let line_index = first + offset;
+
 			for piece in &line.pieces {
-				self.piece(row.block, text, (index, line), piece, origin, &fades);
+				self.piece(row.block, text, (line_index, line), piece, origin, &fades);
 			}
 		}
 	}
@@ -409,7 +464,7 @@ impl Builder<'_> {
 
 		let run = TextRun {
 			block,
-			source,
+			source: Arc::clone(source),
 			range,
 			font: style.font,
 			x,
@@ -484,14 +539,14 @@ impl Builder<'_> {
 	/// and laid out. The text starts at the block's left edge on its first
 	/// line, in the block's text colour at [`PLACEHOLDER_ALPHA`]. It is not
 	/// measured, so its width is the block's.
-	fn placeholders(&mut self, rows: &[usize], placeholders: &[(BlockId, Arc<str>)]) {
+	fn placeholders(&mut self, rows: Range<usize>, placeholders: &[(BlockId, Arc<str>)]) {
 		if placeholders.is_empty() {
 			return;
 		}
 
 		let layout = self.layout;
 
-		for &index in rows {
+		for index in rows {
 			let row = &layout.rows()[index];
 			let Some((_, text)) = placeholders.iter().find(|(block, _)| *block == row.block) else {
 				continue;
@@ -526,32 +581,44 @@ impl Builder<'_> {
 	/// `x`.
 	fn decorations(&mut self, block: BlockId, style: &RunStyle, x: f32, baseline: f32, width: f32) {
 		let decorations = style.style.decorations;
+
+		if !decorations.underline && !decorations.strike && !decorations.squiggle {
+			return;
+		}
+
 		let size = style.style.font.size;
 		let thickness = (size * DECORATION_THICKNESS).max(1.0);
 		let color = decorations.color.unwrap_or(style.style.color);
-		let lines = [
-			(
-				decorations.underline,
-				DecorationKind::Underline,
-				baseline + size * UNDERLINE_OFFSET,
-			),
-			(
-				decorations.strike,
-				DecorationKind::Strike,
-				baseline - size * STRIKE_OFFSET,
-			),
-			(
-				decorations.squiggle,
-				DecorationKind::Squiggle,
-				baseline + size * SQUIGGLE_OFFSET,
-			),
-		];
 
-		for (_, kind, y) in lines.into_iter().filter(|line| line.0) {
+		if decorations.underline {
 			self.foreground.push(DisplayItem::Decoration {
-				kind,
+				kind: DecorationKind::Underline,
 				x,
-				y,
+				y: baseline + size * UNDERLINE_OFFSET,
+				width,
+				thickness,
+				color,
+				block,
+			});
+		}
+
+		if decorations.strike {
+			self.foreground.push(DisplayItem::Decoration {
+				kind: DecorationKind::Strike,
+				x,
+				y: baseline - size * STRIKE_OFFSET,
+				width,
+				thickness,
+				color,
+				block,
+			});
+		}
+
+		if decorations.squiggle {
+			self.foreground.push(DisplayItem::Decoration {
+				kind: DecorationKind::Squiggle,
+				x,
+				y: baseline + size * SQUIGGLE_OFFSET,
 				width,
 				thickness,
 				color,
@@ -692,10 +759,10 @@ impl Builder<'_> {
 /// Every container enclosing one of `rows`, by span index. Spans are
 /// numbered in document order, so ascending order puts outer containers
 /// first.
-fn visible_spans(layout: &DocumentLayout, rows: &[usize]) -> Vec<u32> {
+fn visible_spans(layout: &DocumentLayout, rows: Range<usize>) -> Vec<u32> {
 	let mut visible = Vec::new();
 
-	for &index in rows {
+	for index in rows {
 		let mut span = layout.rows()[index].span;
 
 		// Stop at the first container already seen: its ancestors are too.
@@ -747,13 +814,13 @@ fn piece_background(
 	Some((rect, color))
 }
 
-/// The text `piece` draws, as a `range` of a shared `source`, and its style.
+/// The text `piece` draws, as a `range` of a borrowed `source`, and its style.
 /// Embeds draw their label. Whitespace-only text, tabs, breaks, and
 /// unlabelled embeds draw no text.
 fn run_source<'a>(
 	text: &'a TextLayout,
 	piece: &Piece,
-) -> Option<(Arc<str>, Range<u32>, &'a RunStyle)> {
+) -> Option<(&'a Arc<str>, Range<u32>, &'a RunStyle)> {
 	let item = &text.items[piece.item as usize];
 
 	match &item.kind {
@@ -763,17 +830,13 @@ fn run_source<'a>(
 				.all(|byte| byte == b' ');
 			let style = &text.styles[item.style as usize];
 
-			(!blank).then(|| (text.text.clone(), piece.range.clone(), style))
+			(!blank).then(|| (&text.text, piece.range.clone(), style))
 		}
 		ItemKind::Embed(embed) => {
 			embed.label.as_ref().map(|label| {
 				let range = 0..label.text.len() as u32;
 
-				(
-					label.text.clone(),
-					range,
-					&text.styles[label.style as usize],
-				)
+				(&label.text, range, &text.styles[label.style as usize])
 			})
 		}
 		ItemKind::Tab | ItemKind::Break => None,

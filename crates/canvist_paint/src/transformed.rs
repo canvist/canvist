@@ -10,6 +10,9 @@ use crate::painter::Draw;
 use crate::painter::Image;
 use crate::painter::Layer;
 use crate::painter::Painter;
+use crate::painter::RectDraw;
+use crate::painter::RectLayer;
+use crate::painter::RoundedRectDraw;
 use crate::painter::Text;
 
 /// Forwards every call to `inner` with `transform` applied first.
@@ -76,6 +79,47 @@ impl<P: Painter + ?Sized> Painter for Transformed<'_, P> {
 		self.inner.shadow(&BoxShadow {
 			transform: self.transform * shadow.transform,
 			..*shadow
+		});
+	}
+
+	fn fill_rect(&mut self, draw: &RectDraw<'_>) {
+		self.inner.fill_rect(&RectDraw {
+			transform: self.transform * draw.transform,
+			..*draw
+		});
+	}
+
+	fn stroke_rect(&mut self, draw: &RectDraw<'_>, style: &kurbo::Stroke) {
+		self.inner.stroke_rect(
+			&RectDraw {
+				transform: self.transform * draw.transform,
+				..*draw
+			},
+			style,
+		);
+	}
+
+	fn fill_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>) {
+		self.inner.fill_rounded_rect(&RoundedRectDraw {
+			transform: self.transform * draw.transform,
+			..*draw
+		});
+	}
+
+	fn stroke_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>, style: &kurbo::Stroke) {
+		self.inner.stroke_rounded_rect(
+			&RoundedRectDraw {
+				transform: self.transform * draw.transform,
+				..*draw
+			},
+			style,
+		);
+	}
+
+	fn push_layer_rect(&mut self, layer: &RectLayer) {
+		self.inner.push_layer_rect(&RectLayer {
+			transform: self.transform * layer.transform,
+			..*layer
 		});
 	}
 }

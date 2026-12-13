@@ -10,12 +10,17 @@ use canvist_layout::TextRun;
 use kurbo::Affine;
 use kurbo::BezPath;
 use kurbo::Rect;
+use kurbo::RoundedRect;
+use kurbo::Shape as _;
 use kurbo::Stroke;
 use peniko::BlendMode;
 use peniko::Brush;
 use peniko::Color;
 use peniko::Fill;
 use peniko::ImageData;
+
+/// Flattening tolerance used by default [`Painter`] rect/rounded-rect fallbacks.
+const DEFAULT_TOLERANCE: f64 = 0.1;
 
 /// A path to fill or stroke, where it goes, and what paints it.
 #[derive(Clone, Copy, Debug)]
@@ -31,6 +36,32 @@ pub struct Draw<'a> {
 	pub brush_transform: Option<Affine>,
 }
 
+/// An axis-aligned rectangle to fill or stroke, where it goes, and what paints it.
+#[derive(Clone, Copy, Debug)]
+pub struct RectDraw<'a> {
+	/// The rectangle, in its own coordinates.
+	pub rect: Rect,
+	/// Maps the rectangle to the screen.
+	pub transform: Affine,
+	/// What paints it.
+	pub brush: &'a Brush,
+	/// Maps the brush's coordinates into the rectangle's, before `transform`.
+	pub brush_transform: Option<Affine>,
+}
+
+/// A rounded rectangle to fill or stroke, where it goes, and what paints it.
+#[derive(Clone, Copy, Debug)]
+pub struct RoundedRectDraw<'a> {
+	/// The rounded rectangle, in its own coordinates.
+	pub rect: RoundedRect,
+	/// Maps the rounded rectangle to the screen.
+	pub transform: Affine,
+	/// What paints it.
+	pub brush: &'a Brush,
+	/// Maps the brush's coordinates into the rectangle's, before `transform`.
+	pub brush_transform: Option<Affine>,
+}
+
 /// A compositing layer: everything drawn until the matching
 /// [`Painter::pop_layer`] is clipped, blended, and faded together.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +69,19 @@ pub struct Layer<'a> {
 	/// The clip outline, or `None` for no clip.
 	pub clip: Option<&'a BezPath>,
 	/// Maps the clip outline to the screen.
+	pub transform: Affine,
+	/// How the layer blends with what is below it.
+	pub blend: BlendMode,
+	/// The layer's opacity.
+	pub alpha: f32,
+}
+
+/// A compositing layer clipped to an optional axis-aligned rectangle.
+#[derive(Clone, Copy, Debug)]
+pub struct RectLayer {
+	/// The clip rectangle, or `None` for no clip.
+	pub clip: Option<Rect>,
+	/// Maps the clip rectangle to the screen.
 	pub transform: Affine,
 	/// How the layer blends with what is below it.
 	pub blend: BlendMode,
@@ -109,4 +153,71 @@ pub trait Painter {
 
 	/// Draw a blurred rounded rectangle.
 	fn shadow(&mut self, shadow: &BoxShadow);
+
+	/// Fill `draw.rect` without allocating a [`BezPath`].
+	fn fill_rect(&mut self, draw: &RectDraw<'_>) {
+		let path = draw.rect.to_path(DEFAULT_TOLERANCE);
+		self.fill(
+			&Draw {
+				path: &path,
+				transform: draw.transform,
+				brush: draw.brush,
+				brush_transform: draw.brush_transform,
+			},
+			Fill::NonZero,
+		);
+	}
+
+	/// Stroke `draw.rect` with `style` without allocating a [`BezPath`].
+	fn stroke_rect(&mut self, draw: &RectDraw<'_>, style: &Stroke) {
+		let path = draw.rect.to_path(DEFAULT_TOLERANCE);
+		self.stroke(
+			&Draw {
+				path: &path,
+				transform: draw.transform,
+				brush: draw.brush,
+				brush_transform: draw.brush_transform,
+			},
+			style,
+		);
+	}
+
+	/// Fill `draw.rect` (a rounded rectangle) without allocating a [`BezPath`].
+	fn fill_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>) {
+		let path = draw.rect.to_path(DEFAULT_TOLERANCE);
+		self.fill(
+			&Draw {
+				path: &path,
+				transform: draw.transform,
+				brush: draw.brush,
+				brush_transform: draw.brush_transform,
+			},
+			Fill::NonZero,
+		);
+	}
+
+	/// Stroke `draw.rect` (a rounded rectangle) with `style`.
+	fn stroke_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>, style: &Stroke) {
+		let path = draw.rect.to_path(DEFAULT_TOLERANCE);
+		self.stroke(
+			&Draw {
+				path: &path,
+				transform: draw.transform,
+				brush: draw.brush,
+				brush_transform: draw.brush_transform,
+			},
+			style,
+		);
+	}
+
+	/// Start a layer clipped to an optional axis-aligned rectangle.
+	fn push_layer_rect(&mut self, layer: &RectLayer) {
+		let clip = layer.clip.map(|rect| rect.to_path(DEFAULT_TOLERANCE));
+		self.push_layer(&Layer {
+			clip: clip.as_ref(),
+			transform: layer.transform,
+			blend: layer.blend,
+			alpha: layer.alpha,
+		});
+	}
 }

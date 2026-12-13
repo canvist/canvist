@@ -246,6 +246,165 @@ impl DocumentLayout {
 			.map(|row| Caret::new(Point::new(row.block, 0)))
 	}
 
+	/// The byte range and document-coordinate bounding rectangle of every
+	/// laid-out visual line of text block `block`, in a single pass without
+	/// constructing per-line [`Selection`]s.
+	#[must_use]
+	pub fn line_rects(&self, block: BlockId) -> Option<Vec<(Range<u32>, Rect)>> {
+		let index = self.row_index(block)?;
+		let layout = self.rows()[index].layout.as_ref()?;
+		let origin = self.origin(index);
+		let caret_width = self.theme().chrome().caret_width;
+		let mut out = Vec::with_capacity(layout.lines.len());
+
+		for (line_index, line) in layout.lines.iter().enumerate() {
+			let doc_start = layout.in_document(line.range.start);
+			let doc_end = layout.in_document(line.range.end);
+			let top = origin.y + line.top;
+
+			let rect = if layout.inserted.is_empty() && !line.pieces.is_empty() {
+				let mut min_x = f32::INFINITY;
+				let mut max_x = f32::NEG_INFINITY;
+
+				for piece in &line.pieces {
+					min_x = min_x.min(piece.x);
+					max_x = max_x.max(piece.x + piece.width);
+				}
+
+				Rect::new(origin.x + min_x, top, (max_x - min_x).max(0.0), line.height)
+			} else if !layout.inserted.is_empty() {
+				let from = layout.laid_out(doc_start);
+				let to = layout.laid_out(doc_end);
+				let spans = layout.spans(line_index, from, to);
+
+				if let Some((left, right)) = spans
+					.into_iter()
+					.reduce(|(a0, a1), (b0, b1)| (a0.min(b0), a1.max(b1)))
+				{
+					Rect::new(origin.x + left, top, right - left, line.height)
+				} else {
+					let x = layout.caret_x(
+						line_index,
+						layout.laid_out_caret(doc_start, Affinity::Downstream),
+						Affinity::Downstream,
+					);
+					Rect::new(
+						origin.x + x - caret_width / 2.0,
+						top,
+						caret_width,
+						line.height,
+					)
+				}
+			} else {
+				let x = layout.caret_x(line_index, line.range.start, Affinity::Downstream);
+				Rect::new(
+					origin.x + x - caret_width / 2.0,
+					top,
+					caret_width,
+					line.height,
+				)
+			};
+
+			out.push((doc_start..doc_end, rect));
+		}
+
+		Some(out)
+	}
+
+	/// Collect per-grapheme byte offsets, UTF-8 lengths, visual x positions
+	/// (relative to the line's starting edge), and widths for visual line
+	/// `line_index` of `block` in a single `O(graphemes)` pass over the line's
+	/// pieces, returning `(doc_range, line_rect)`.
+	///
+	/// Returns `None` if `block` is not a laid-out text block or `line_index`
+	/// is out of range.
+	pub fn line_grapheme_metrics(
+		&self,
+		block: BlockId,
+		line_index: usize,
+		doc_text: &str,
+		out: &mut crate::LineGraphemes,
+	) -> Option<(Range<u32>, Rect)> {
+		let index = self.row_index(block)?;
+		let layout = self.rows()[index].layout.as_ref()?;
+		let origin = self.origin(index);
+		let caret_width = self.theme().chrome().caret_width;
+		let (range, start_x, end_x, line_top, line_height) =
+			layout.collect_line_graphemes(line_index, doc_text, out)?;
+		let start_left = origin.x + start_x - caret_width / 2.0;
+		let end_left = origin.x + end_x - caret_width / 2.0;
+		let rect = Rect::new(
+			start_left.min(end_left),
+			origin.y + line_top,
+			(end_left - start_left).abs().max(caret_width),
+			line_height,
+		);
+
+		Some((range, rect))
+	}
+
+	/// Selection rectangles intersected with `rows`, avoiding scanning blocks
+	/// outside a display list's viewport.
+	pub(crate) fn selection_rects_in_rows(
+		&self,
+		selection: &Selection,
+		rows: Range<usize>,
+	) -> Vec<Rect> {
+		if rows.is_empty() {
+			return Vec::new();
+		}
+
+		match *selection {
+			Selection::Text { anchor, head } => {
+				let Some((anchor_row, head_row)) =
+					self.row_index(anchor.block).zip(self.row_index(head.block))
+				else {
+					return Vec::new();
+				};
+
+				let anchor = (anchor_row, anchor.offset);
+				let head = (head_row, head.offset);
+				let start = anchor.min(head);
+				let end = anchor.max(head);
+				let first = start.0.max(rows.start);
+				let last = end.0.min(rows.end - 1);
+
+				if first > last {
+					return Vec::new();
+				}
+
+				let mut rects = Vec::new();
+
+				for index in first..=last {
+					self.push_row_selection_rects(&mut rects, index, start, end);
+				}
+
+				rects
+			}
+			Selection::Blocks { anchor, head } => {
+				let range = |id| {
+					if let Some(index) = self.row_index(id) {
+						return Some((index, index));
+					}
+
+					let span = &self.spans()[self.span_index(id)?];
+					Some((span.first_row as usize, span.last_row as usize))
+				};
+				let (Some(a), Some(b)) = (range(anchor), range(head)) else {
+					return Vec::new();
+				};
+				let first = a.0.min(b.0).max(rows.start);
+				let last = a.1.max(b.1).min(rows.end - 1);
+
+				if first > last {
+					return Vec::new();
+				}
+
+				(first..=last).map(|index| self.row_rect(index)).collect()
+			}
+		}
+	}
+
 	/// The top-left of row `index`'s content box.
 	pub(crate) fn origin(&self, index: usize) -> Origin {
 		let row = &self.rows()[index];

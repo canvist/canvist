@@ -95,6 +95,14 @@ pub fn default_theme_options() -> ThemeOptions {
 	ThemeOptions::default()
 }
 
+/// Format `value` as compact JSON using `canvist_model::write_json_value` so
+/// the FFI library never pulls in `serde_json::Value`'s serializer.
+fn json_string(value: &Json) -> String {
+	let mut out = String::new();
+	canvist_headless::canvist_model::write_json_value(value, &mut out);
+	out
+}
+
 /// The metadata of every extension `extensions` names, plus the ones every
 /// editor has, as JSON: names, nodes, commands, and queries with their
 /// arguments. The typed handles are generated from it.
@@ -105,7 +113,7 @@ pub fn default_theme_options() -> ThemeOptions {
 )]
 pub fn extension_metadata(extensions: Vec<String>) -> Result<String> {
 	let engine = canvist_headless::Engine::named(&extensions)?;
-	Ok(engine.metadata().to_string())
+	Ok(json_string(engine.metadata()))
 }
 
 #[uniffi::export]
@@ -144,7 +152,7 @@ impl Editor {
 
 	/// The registered extensions' metadata as JSON.
 	pub fn metadata(&self) -> String {
-		self.lock().engine().metadata().to_string()
+		json_string(self.lock().engine().metadata())
 	}
 
 	/// Run `command` from a typed handle. Returns whether it applied.
@@ -167,7 +175,7 @@ impl Editor {
 	pub fn query(&self, name: &str, args: &str) -> Result<String> {
 		let args: Json =
 			serde_json::from_str(args).map_err(|error| CanvistError::invalid_args(name, error))?;
-		Ok(self.lock().doc.query(name, &args)?.to_string())
+		Ok(json_string(&self.lock().doc.query(name, &args)?))
 	}
 
 	/// Run the binding for a key press, named as DOM `KeyboardEvent.key`

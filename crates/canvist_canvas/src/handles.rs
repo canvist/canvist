@@ -79,19 +79,26 @@ impl Default for HandleStyle {
 
 /// The eight resize squares in screen space: corners first, then edges.
 #[must_use]
-pub fn squares(frame: &Frame, camera: &Camera, style: &HandleStyle) -> Vec<(Handle, Rect)> {
-	(0..4)
-		.map(Handle::Corner)
-		.chain((0..4).map(Handle::Edge))
-		.map(|handle| {
-			let unit = handle.unit();
-			let center = camera.to_screen(frame.point(unit.x, unit.y));
-			(
-				handle,
-				Rect::from_center_size(center, (style.size, style.size)),
-			)
-		})
-		.collect()
+pub fn squares(frame: &Frame, camera: &Camera, style: &HandleStyle) -> [(Handle, Rect); 8] {
+	const HANDLES: [Handle; 8] = [
+		Handle::Corner(0),
+		Handle::Corner(1),
+		Handle::Corner(2),
+		Handle::Corner(3),
+		Handle::Edge(0),
+		Handle::Edge(1),
+		Handle::Edge(2),
+		Handle::Edge(3),
+	];
+
+	HANDLES.map(|handle| {
+		let unit = handle.unit();
+		let center = camera.to_screen(frame.point(unit.x, unit.y));
+		(
+			handle,
+			Rect::from_center_size(center, (style.size, style.size)),
+		)
+	})
 }
 
 /// The handle under screen point `point`, if any: squares first, then edges,

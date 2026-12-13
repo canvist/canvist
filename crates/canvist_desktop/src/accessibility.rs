@@ -27,8 +27,7 @@ use canvist_headless::canvist_model::BlockId;
 use canvist_headless::canvist_model::Point;
 use canvist_headless::canvist_model::Selection;
 use canvist_headless::canvist_model::Value;
-use canvist_layout::Affinity;
-use canvist_layout::Caret;
+use canvist_layout::LineGraphemes;
 use canvist_layout::Rect;
 use kurbo::Affine;
 use rustc_hash::FxHashMap;
@@ -54,39 +53,16 @@ struct RunInfo {
 	offsets: Vec<u32>,
 }
 
-/// One visual line of a text block, to describe as a text run.
-struct Line<'a> {
-	block: BlockId,
-	/// The whole block's text.
-	text: &'a str,
-	/// The line's byte range of `text`.
-	range: Range<u32>,
-	/// Whether the line ends the block.
-	last: bool,
-}
-
-/// Each grapheme's byte offset, UTF-8 length, position, and width, as
-/// AccessKit describes a text run's characters.
-#[derive(Default)]
-struct Graphemes {
-	offsets: Vec<u32>,
-	lengths: Vec<u8>,
-	positions: Vec<f32>,
-	widths: Vec<f32>,
-}
-
-impl Graphemes {
-	/// Add the line break that ends a block: one more character, of no
-	/// width, where the last one ends.
-	fn push_break(&mut self) {
-		let end = match (self.positions.last(), self.widths.last()) {
-			(Some(position), Some(width)) => position + width,
-			_ => 0.0,
-		};
-		self.lengths.push(1);
-		self.positions.push(end);
-		self.widths.push(0.0);
-	}
+/// Add the line break that ends a block: one more character, of no width,
+/// where the last one ends.
+fn push_break(graphemes: &mut LineGraphemes) {
+	let end = match (graphemes.positions.last(), graphemes.widths.last()) {
+		(Some(position), Some(width)) => position + width,
+		_ => 0.0,
+	};
+	graphemes.lengths.push(1);
+	graphemes.positions.push(end);
+	graphemes.widths.push(0.0);
 }
 
 /// Stable node ids for blocks and lines, and the runs last described.
@@ -95,6 +71,8 @@ pub(crate) struct Accessibility {
 	ids: FxHashMap<(BlockId, u32), NodeId>,
 	next: u64,
 	runs: FxHashMap<NodeId, RunInfo>,
+	/// Document version at which `ids` was last pruned for deleted blocks.
+	pruned_version: u64,
 }
 
 impl Accessibility {
@@ -185,10 +163,21 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		editor.add_action(Action::SetTextSelection);
 		editor.add_action(Action::ReplaceSelectedText);
 
-		self.a11y.runs.clear();
-		let mut children = Vec::new();
+		let doc_version = self.doc.document().version();
 
-		for block in self.described_blocks() {
+		if self.a11y.pruned_version != doc_version {
+			let doc = self.doc.document();
+			self.a11y
+				.ids
+				.retain(|&(block, _), _| doc.block(block).is_some());
+			self.a11y.pruned_version = doc_version;
+		}
+
+		self.a11y.runs.clear();
+		let blocks = self.described_blocks();
+		let mut children = Vec::with_capacity(blocks.len());
+
+		for block in blocks {
 			if let Some(id) = self.describe_block(block, to_window, nodes) {
 				children.push(id);
 			}
@@ -272,32 +261,68 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		to_window: Affine,
 		nodes: &mut Vec<(NodeId, Node)>,
 	) -> Option<NodeId> {
-		let text = self.doc.document().inline(block)?.as_str().to_owned();
 		let mut node = self.block_node(block, to_window)?;
-		let whole = 0..text.len() as u32;
-		let lines = self
-			.layout
-			.line_ranges(block)
-			.unwrap_or_else(|| std::iter::once(whole).collect());
-		let count = lines.len();
+		let (view_left, view_top) = self.to_view(0.0, 0.0);
+		let text = self.doc.document().inline(block)?.as_str();
+		let layout = &self.layout;
+		let a11y = &mut self.a11y;
+		let line_count = layout.line_count(block);
+		let count = line_count.unwrap_or(1).max(1);
 		let mut children = Vec::with_capacity(count);
 
-		for (index, range) in lines.into_iter().enumerate() {
-			let id = self.a11y.id(block, index as u32 + 1);
-			let line = Line {
-				block,
-				text: &text,
-				range,
-				last: index + 1 == count,
-			};
-			let (run, info) = self.describe_line(&line, to_window);
+		if let Some(count) = line_count.filter(|&count| count > 0) {
+			for index in 0..count {
+				let mut graphemes = LineGraphemes::default();
+				let Some((range, rect)) =
+					layout.line_grapheme_metrics(block, index, text, &mut graphemes)
+				else {
+					continue;
+				};
+				let id = a11y.id(block, index as u32 + 1);
+				let last = index + 1 == count;
+				let line_text = text
+					.get(range.start as usize..range.end as usize)
+					.unwrap_or_default();
+				let view_rect = Rect::new(
+					rect.x + view_left,
+					rect.y + view_top,
+					rect.width,
+					rect.height,
+				);
+				let (run, info) = build_line_run(
+					block,
+					line_text,
+					range,
+					last,
+					graphemes,
+					Some(bounds(to_window, view_rect)),
+				);
+				nodes.push((id, run));
+				a11y.runs.insert(id, info);
+				children.push(id);
+			}
+		} else {
+			let range = 0..text.len() as u32;
+			let mut graphemes = LineGraphemes::default();
+
+			for (offset, grapheme) in text.grapheme_indices(true) {
+				graphemes.offsets.push(offset as u32);
+				graphemes
+					.lengths
+					.push(grapheme.len().min(usize::from(u8::MAX)) as u8);
+				graphemes.positions.push(0.0);
+				graphemes.widths.push(0.0);
+			}
+
+			let id = a11y.id(block, 1);
+			let (run, info) = build_line_run(block, text, range, true, graphemes, None);
 			nodes.push((id, run));
-			self.a11y.runs.insert(id, info);
+			a11y.runs.insert(id, info);
 			children.push(id);
 		}
 
 		node.set_children(children);
-		let id = self.a11y.id(block, 0);
+		let id = a11y.id(block, 0);
 		nodes.push((id, node));
 		Some(id)
 	}
@@ -329,95 +354,6 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		}
 
 		Some(node)
-	}
-
-	/// One line's text run: its text, grapheme lengths, word starts, and
-	/// each grapheme's position and width from layout.
-	fn describe_line(&self, line: &Line<'_>, to_window: Affine) -> (Node, RunInfo) {
-		let text = line
-			.text
-			.get(line.range.start as usize..line.range.end as usize)
-			.unwrap_or_default();
-		let mut graphemes = self.graphemes(line.block, text, line.range.start);
-		graphemes.offsets.push(line.range.end);
-		let mut value = text.to_owned();
-
-		// A block ends in a hard break, which counts as one more character.
-		if line.last {
-			value.push('\n');
-			graphemes.push_break();
-		}
-
-		let mut node = Node::new(Role::TextRun);
-		node.set_word_starts(word_starts(text));
-		node.set_value(value);
-		node.set_character_lengths(graphemes.lengths);
-		node.set_character_positions(graphemes.positions);
-		node.set_character_widths(graphemes.widths);
-
-		if let Some(rect) = self.line_rect(line.block, &line.range) {
-			node.set_bounds(bounds(to_window, self.to_view_rect(rect)));
-		}
-
-		let info = RunInfo {
-			block: line.block,
-			offsets: graphemes.offsets,
-		};
-		(node, info)
-	}
-
-	/// Where each grapheme of `text`, starting at byte `start` of `block`,
-	/// is drawn, relative to the first.
-	fn graphemes(&self, block: BlockId, text: &str, start: u32) -> Graphemes {
-		let mut graphemes = Graphemes::default();
-		let mut queries = Vec::with_capacity(text.len() * 2 + 1);
-		queries.push((start, Affinity::Downstream));
-
-		for (offset, grapheme) in text.grapheme_indices(true) {
-			let from = start + offset as u32;
-			let to = from + grapheme.len() as u32;
-			graphemes.offsets.push(from);
-			graphemes
-				.lengths
-				.push(grapheme.len().min(usize::from(u8::MAX)) as u8);
-			// Upstream keeps a character that ends the line on this line.
-			queries.push((from, Affinity::Downstream));
-			queries.push((to, Affinity::Upstream));
-		}
-
-		let mut xs = Vec::with_capacity(queries.len());
-		self.layout.caret_xs_in_block(block, queries, &mut xs);
-
-		let left_edge = xs[0];
-		let count = graphemes.offsets.len();
-		graphemes.positions.reserve(count);
-		graphemes.widths.reserve(count);
-
-		for pair in xs[1..].chunks_exact(2) {
-			let (left, right) = (pair[0], pair[1]);
-			graphemes.positions.push(left.min(right) - left_edge);
-			graphemes.widths.push((right - left).abs());
-		}
-
-		graphemes
-	}
-
-	/// The rectangle a line covers, from the carets at its ends.
-	fn line_rect(&self, block: BlockId, range: &Range<u32>) -> Option<Rect> {
-		let start = self
-			.layout
-			.caret_rect(Caret::new(Point::new(block, range.start)))?;
-		let end = self.layout.caret_rect(Caret::with_affinity(
-			Point::new(block, range.end),
-			Affinity::Upstream,
-		))?;
-		let left = start.x.min(end.x);
-		Some(Rect::new(
-			left,
-			start.y,
-			(end.x - start.x).abs().max(start.width),
-			start.height,
-		))
 	}
 
 	/// Whether `block` is the text of a task item, and if so whether the
@@ -459,17 +395,74 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 	}
 }
 
-/// The character indexes where words start in `line`.
-fn word_starts(line: &str) -> Vec<u8> {
-	let mut starts = Vec::new();
-	let mut characters = 0usize;
+/// Assemble one AccessKit `TextRun` node and its [`RunInfo`] from pre-computed
+/// grapheme metrics.
+fn build_line_run(
+	block: BlockId,
+	text: &str,
+	range: Range<u32>,
+	last: bool,
+	mut graphemes: LineGraphemes,
+	line_bounds: Option<accesskit::Rect>,
+) -> (Node, RunInfo) {
+	let starts = word_starts_with_offsets(text, range.start, &graphemes.offsets);
+	graphemes.offsets.push(range.end);
 
-	for (offset, word) in line.split_word_bound_indices() {
-		if word.chars().any(char::is_alphanumeric) {
-			starts.push(characters.min(usize::from(u8::MAX)) as u8);
+	let mut value = String::with_capacity(text.len() + usize::from(last));
+	value.push_str(text);
+
+	// A block ends in a hard break, which counts as one more character.
+	if last {
+		value.push('\n');
+		push_break(&mut graphemes);
+	}
+
+	let mut node = Node::new(Role::TextRun);
+	node.set_word_starts(starts);
+	node.set_value(value);
+	node.set_character_lengths(graphemes.lengths);
+	node.set_character_positions(graphemes.positions);
+	node.set_character_widths(graphemes.widths);
+
+	if let Some(rect) = line_bounds {
+		node.set_bounds(rect);
+	}
+
+	let info = RunInfo {
+		block,
+		offsets: graphemes.offsets,
+	};
+	(node, info)
+}
+
+/// The character indexes where words start in `line`, mapping byte offsets
+/// through pre-computed grapheme `offsets` (relative to `base`) without a
+/// second UAX #29 grapheme pass.
+fn word_starts_with_offsets(line: &str, base: u32, offsets: &[u32]) -> Vec<u8> {
+	let mut starts = Vec::new();
+
+	if line.is_ascii() && !line.as_bytes().contains(&b'\r') {
+		for (offset, word) in line.split_word_bound_indices() {
+			if word.as_bytes().iter().any(u8::is_ascii_alphanumeric) {
+				starts.push(offset.min(usize::from(u8::MAX)) as u8);
+			}
 		}
 
-		characters += line[offset..offset + word.len()].graphemes(true).count();
+		return starts;
+	}
+
+	let mut grapheme_idx = 0usize;
+
+	for (offset, word) in line.split_word_bound_indices() {
+		let target = base + offset as u32;
+
+		while grapheme_idx < offsets.len() && offsets[grapheme_idx] < target {
+			grapheme_idx += 1;
+		}
+
+		if word.chars().any(char::is_alphanumeric) {
+			starts.push(grapheme_idx.min(usize::from(u8::MAX)) as u8);
+		}
 	}
 
 	starts
@@ -489,6 +482,14 @@ fn bounds(to_window: Affine, rect: Rect) -> accesskit::Rect {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	fn word_starts(line: &str) -> Vec<u8> {
+		let offsets: Vec<u32> = line
+			.grapheme_indices(true)
+			.map(|(offset, _)| offset as u32)
+			.collect();
+		word_starts_with_offsets(line, 0, &offsets)
+	}
 
 	#[test]
 	fn words_start_at_letters() {

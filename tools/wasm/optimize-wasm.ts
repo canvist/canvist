@@ -14,11 +14,12 @@
  * @module
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CONVERGE_MAX_RAW_BYTES = 2_500_000;
+const MIN_NATIVE_WASM_OPT_VERSION = 132;
 
 const args = process.argv.slice(2);
 const enableSimd = args.includes("--simd");
@@ -34,7 +35,60 @@ if (!targetArg) {
 
 const modulePath = resolve(process.cwd(), targetArg);
 
+function wasmOptVersion(binary: string): number | undefined {
+	try {
+		const output = execFileSync(binary, ["--version"], {
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		});
+		const match = /\bversion\s+(\d+)/i.exec(output);
+		return match ? Number(match[1]) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function findNativeWasmOptOnPath(): string | undefined {
+	const pathEnv = process.env.PATH ?? "";
+	const names = process.platform === "win32"
+		? ["wasm-opt.exe", "wasm-opt"]
+		: ["wasm-opt"];
+
+	for (const rawDir of pathEnv.split(delimiter)) {
+		if (!rawDir) continue;
+		// Skip JS-emulated binaryen shims that pnpm/npm prepend to PATH.
+		if (rawDir.split(/[\\/]/).includes("node_modules")) continue;
+
+		for (const name of names) {
+			const candidate = join(rawDir, name);
+			try {
+				if (!statSync(candidate).isFile()) continue;
+				accessSync(candidate, constants.X_OK);
+			} catch {
+				continue;
+			}
+
+			const version = wasmOptVersion(candidate);
+			if (version !== undefined && version >= MIN_NATIVE_WASM_OPT_VERSION) {
+				return candidate;
+			}
+		}
+	}
+
+	return undefined;
+}
+
 function resolveWasmOpt(): string {
+	const override = process.env.WASM_OPT?.trim();
+	if (override) {
+		return override;
+	}
+
+	const native = findNativeWasmOptOnPath();
+	if (native) {
+		return native;
+	}
+
 	const candidates = [
 		resolve(process.cwd(), "node_modules/.bin/wasm-opt"),
 		fileURLToPath(

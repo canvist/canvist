@@ -80,7 +80,7 @@ fn join_name(join: StrokeJoin) -> &'static str {
 
 pub(super) fn color(value: &Json) -> Decoded<Color> {
 	let text = string(value)?;
-	Color::parse_hex(text).ok_or_else(|| format!("expected a #rrggbbaa colour, found {value}"))
+	Color::parse_hex(text).ok_or_else(|| format!("expected a #rrggbbaa colour, found `{text}`"))
 }
 
 pub(super) fn paints_to_json(paints: &[Paint]) -> Json {

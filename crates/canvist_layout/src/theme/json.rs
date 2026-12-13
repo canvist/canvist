@@ -59,9 +59,9 @@ fn scheme(theme: &Json) -> Result<Option<ColorScheme>, String> {
 		Some("light") => Ok(Some(ColorScheme::Light)),
 		Some("dark") => Ok(Some(ColorScheme::Dark)),
 		Some(other) => {
-			Err(format!(
-				"theme.scheme must be \"light\" or \"dark\", not {other:?}"
-			))
+			let mut message = String::from("theme.scheme must be \"light\" or \"dark\", not ");
+			canvist_model::write_json_str(other, &mut message);
+			Err(message)
 		}
 	}
 }

@@ -9,6 +9,7 @@ use kurbo::Affine;
 use kurbo::BezPath;
 use kurbo::Circle;
 use kurbo::Line;
+use kurbo::Rect;
 use kurbo::Shape as _;
 use kurbo::Stroke;
 use peniko::Brush;
@@ -17,6 +18,7 @@ use peniko::Fill;
 
 use crate::painter::Draw;
 use crate::painter::Painter;
+use crate::painter::RectDraw;
 
 /// Colours and widths for the default chrome.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,18 +89,16 @@ fn paint_item<P: Painter + ?Sized>(painter: &mut P, item: &OverlayItem, style: &
 			stroke(painter, path, &accent, &Stroke::new(width));
 		}
 		OverlayItem::Handle { rect, .. } => {
-			let square = rect.to_path(TOLERANCE);
-			fill(painter, &square, &Brush::Solid(style.handle_fill));
-			stroke(painter, &square, &accent, &line);
+			fill_rect(painter, *rect, &Brush::Solid(style.handle_fill));
+			stroke_rect(painter, *rect, &accent, &line);
 		}
 		OverlayItem::Marquee { rect } => {
-			let area = rect.to_path(TOLERANCE);
-			fill(
+			fill_rect(
 				painter,
-				&area,
+				*rect,
 				&Brush::Solid(style.accent.multiply_alpha(MARQUEE_ALPHA)),
 			);
-			stroke(painter, &area, &accent, &line);
+			stroke_rect(painter, *rect, &accent, &line);
 		}
 		OverlayItem::Guide { from, to } => {
 			stroke(
@@ -149,6 +149,27 @@ fn stroke<P: Painter + ?Sized>(painter: &mut P, path: &BezPath, brush: &Brush, s
 	painter.stroke(
 		&Draw {
 			path,
+			transform: Affine::IDENTITY,
+			brush,
+			brush_transform: None,
+		},
+		style,
+	);
+}
+
+fn fill_rect<P: Painter + ?Sized>(painter: &mut P, rect: Rect, brush: &Brush) {
+	painter.fill_rect(&RectDraw {
+		rect,
+		transform: Affine::IDENTITY,
+		brush,
+		brush_transform: None,
+	});
+}
+
+fn stroke_rect<P: Painter + ?Sized>(painter: &mut P, rect: Rect, brush: &Brush, style: &Stroke) {
+	painter.stroke_rect(
+		&RectDraw {
+			rect,
 			transform: Affine::IDENTITY,
 			brush,
 			brush_transform: None,

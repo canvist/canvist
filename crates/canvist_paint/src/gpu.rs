@@ -2,12 +2,9 @@
 //! DX12 natively. This module encodes a `vello::Scene`; the host owns the
 //! wgpu device and surface and renders the scene with `vello::Renderer`.
 
-use std::sync::Arc;
-
 use kurbo::Affine;
 use kurbo::Diagonal2;
-use kurbo::Shape as _;
-use peniko::Blob;
+use kurbo::Rect;
 use peniko::Fill;
 use peniko::ImageBrush;
 use rustc_hash::FxHashMap;
@@ -19,13 +16,16 @@ use crate::painter::Draw;
 use crate::painter::Image;
 use crate::painter::Layer;
 use crate::painter::Painter;
+use crate::painter::RectDraw;
+use crate::painter::RectLayer;
+use crate::painter::RoundedRectDraw;
 use crate::painter::Text;
 use crate::text::Shaper;
 
 /// Half the side of the clip an unclipped layer uses, in screen pixels.
 const UNBOUNDED: f64 = 1e9;
-/// Flattening tolerance for that clip.
-const TOLERANCE: f64 = 0.1;
+/// Clip rectangle for unclipped layers.
+const UNBOUNDED_RECT: Rect = Rect::new(-UNBOUNDED, -UNBOUNDED, UNBOUNDED, UNBOUNDED);
 
 /// Encodes painter calls into a `vello::Scene`.
 pub struct VelloPainter {
@@ -50,9 +50,16 @@ impl VelloPainter {
 	/// An empty painter.
 	#[must_use]
 	pub fn new() -> Self {
+		Self::with_shaper(Shaper::new())
+	}
+
+	/// An empty painter using `shaper` directly, avoiding constructing and
+	/// discarding a default shaper.
+	#[must_use]
+	pub fn with_shaper(shaper: Shaper) -> Self {
 		Self {
 			scene: Scene::new(),
-			shaper: Shaper::new(),
+			shaper,
 			images: FxHashMap::default(),
 		}
 	}
@@ -95,19 +102,85 @@ impl Painter for VelloPainter {
 		);
 	}
 
+	fn fill_rect(&mut self, draw: &RectDraw<'_>) {
+		self.scene.fill(
+			Fill::NonZero,
+			draw.transform,
+			draw.brush,
+			draw.brush_transform,
+			&draw.rect,
+		);
+	}
+
+	fn stroke_rect(&mut self, draw: &RectDraw<'_>, style: &kurbo::Stroke) {
+		self.scene.stroke(
+			style,
+			draw.transform,
+			draw.brush,
+			draw.brush_transform,
+			&draw.rect,
+		);
+	}
+
+	fn fill_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>) {
+		self.scene.fill(
+			Fill::NonZero,
+			draw.transform,
+			draw.brush,
+			draw.brush_transform,
+			&draw.rect,
+		);
+	}
+
+	fn stroke_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>, style: &kurbo::Stroke) {
+		self.scene.stroke(
+			style,
+			draw.transform,
+			draw.brush,
+			draw.brush_transform,
+			&draw.rect,
+		);
+	}
+
 	fn push_layer(&mut self, layer: &Layer<'_>) {
 		// vello layers always clip; an unclipped layer clips to everything.
-		let everything;
-		let (clip, transform) = if let Some(clip) = layer.clip {
-			(clip, layer.transform)
+		if let Some(clip) = layer.clip {
+			self.scene.push_layer(
+				Fill::NonZero,
+				layer.blend,
+				layer.alpha,
+				layer.transform,
+				clip,
+			);
 		} else {
-			everything =
-				kurbo::Rect::new(-UNBOUNDED, -UNBOUNDED, UNBOUNDED, UNBOUNDED).to_path(TOLERANCE);
-			(&everything, Affine::IDENTITY)
-		};
+			self.scene.push_layer(
+				Fill::NonZero,
+				layer.blend,
+				layer.alpha,
+				Affine::IDENTITY,
+				&UNBOUNDED_RECT,
+			);
+		}
+	}
 
-		self.scene
-			.push_layer(Fill::NonZero, layer.blend, layer.alpha, transform, clip);
+	fn push_layer_rect(&mut self, layer: &RectLayer) {
+		if let Some(clip) = layer.clip {
+			self.scene.push_layer(
+				Fill::NonZero,
+				layer.blend,
+				layer.alpha,
+				layer.transform,
+				&clip,
+			);
+		} else {
+			self.scene.push_layer(
+				Fill::NonZero,
+				layer.blend,
+				layer.alpha,
+				Affine::IDENTITY,
+				&UNBOUNDED_RECT,
+			);
+		}
 	}
 
 	fn pop_layer(&mut self) {
@@ -115,16 +188,15 @@ impl Painter for VelloPainter {
 	}
 
 	fn image(&mut self, image: &Image<'_>) {
-		// vello keys its image atlas by blob id, so reuse one blob per asset.
-		let data = self
-			.images
-			.entry(image.asset.to_owned())
-			.or_insert_with(|| {
-				let mut data = image.data.clone();
-				data.data = Blob::new(Arc::new(image.data.data.data().to_vec()));
-				data
-			})
-			.clone();
+		// vello keys its image atlas by blob id, so reuse one ImageData (and
+		// its underlying Arc/Blob) per asset without copying the pixel buffer.
+		let data = if let Some(cached) = self.images.get(image.asset) {
+			cached.clone()
+		} else {
+			let cached = image.data.clone();
+			self.images.insert(image.asset.to_owned(), cached.clone());
+			cached
+		};
 		let brush = ImageBrush::new(data).with_alpha(image.alpha);
 		self.scene.draw_image(&brush, image.transform);
 	}

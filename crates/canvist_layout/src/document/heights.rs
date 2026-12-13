@@ -30,11 +30,12 @@ impl Heights {
 
 		let tree_len = self.values.len() + 1;
 		self.tree.clear();
-		self.tree.resize(tree_len, 0);
+		self.tree
+			.reserve(tree_len.saturating_sub(self.tree.capacity()));
+		self.tree.push(0);
+		self.tree.extend_from_slice(&self.values);
 
-		for (index, &value) in self.values.iter().enumerate() {
-			let node = index + 1;
-			self.tree[node] += value;
+		for node in 1..tree_len {
 			let parent = node + lowest_bit(node);
 
 			if parent < tree_len {
@@ -44,7 +45,6 @@ impl Heights {
 	}
 
 	/// The extent of row `index`.
-	#[cfg(test)]
 	pub(crate) fn get(&self, index: usize) -> i64 {
 		self.values.get(index).copied().unwrap_or(0)
 	}

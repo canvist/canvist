@@ -159,7 +159,7 @@
 			"build": [
 				{
 					"cwd": ".",
-					"run": "cargo build --locked --release -p canvist_ffi --lib"
+					"run": "cargo build --locked --profile ffi-release -p canvist_ffi --lib && strip --strip-unneeded target/ffi-release/libcanvist_ffi.so"
 				}
 			]
 		},
@@ -424,7 +424,7 @@
 			"name": "libcanvist_ffi, Linux x86_64",
 			"group": "ffi",
 			"files": [
-				"target/release/libcanvist_ffi.so"
+				"target/ffi-release/libcanvist_ffi.so"
 			],
 			"metrics": [
 				"raw",
@@ -450,7 +450,7 @@
 			"name": "libcanvist_ffi.a, aarch64-apple-ios",
 			"group": "apple",
 			"files": [
-				"target/aarch64-apple-ios/release/libcanvist_ffi.a"
+				"target/aarch64-apple-ios/ffi-release/libcanvist_ffi.a"
 			],
 			"metrics": [
 				"raw",

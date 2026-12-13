@@ -90,6 +90,7 @@ pub use extension::CommandFn;
 pub use extension::Registration;
 pub use extension::ToolId;
 pub use extension::TypedCanvasExtension;
+pub use geometry::Outline;
 pub use handles::Handle;
 pub use handles::HandleStyle;
 pub use hit::MarqueeMode;

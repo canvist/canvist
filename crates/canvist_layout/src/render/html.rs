@@ -278,14 +278,19 @@ impl Writer<'_> {
 		);
 
 		for line in &drawing.strokes {
-			let color = line
-				.color
-				.map_or_else(|| "currentColor".to_owned(), |color| color.to_string());
+			self.out.push_str("<path d=\"");
+			super::write_stroke_path(&mut self.out, &line.points);
+			self.out.push_str("\" fill=\"none\" stroke=\"");
+
+			if let Some(color) = line.color {
+				let _ = write!(self.out, "{color}");
+			} else {
+				self.out.push_str("currentColor");
+			}
+
 			let _ = write!(
 				self.out,
-				"<path d=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" \
-				 stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
-				super::stroke_path(&line.points),
+				"\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
 				num(line.width.unwrap_or(stroke))
 			);
 		}

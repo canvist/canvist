@@ -12,6 +12,9 @@ use crate::painter::Draw;
 use crate::painter::Image;
 use crate::painter::Layer;
 use crate::painter::Painter;
+use crate::painter::RectDraw;
+use crate::painter::RectLayer;
+use crate::painter::RoundedRectDraw;
 use crate::painter::Text;
 
 /// One recorded painter call, with its screen bounds.
@@ -128,5 +131,44 @@ impl Painter for Recorder {
 
 	fn shadow(&mut self, shadow: &BoxShadow) {
 		self.ops.push(PaintOp::Shadow(*shadow));
+	}
+
+	fn fill_rect(&mut self, draw: &RectDraw<'_>) {
+		self.ops.push(PaintOp::Fill {
+			bounds: draw.transform.transform_rect_bbox(draw.rect),
+			brush: draw.brush.clone(),
+			rule: Fill::NonZero,
+		});
+	}
+
+	fn stroke_rect(&mut self, draw: &RectDraw<'_>, style: &kurbo::Stroke) {
+		self.ops.push(PaintOp::Stroke {
+			bounds: draw.transform.transform_rect_bbox(draw.rect),
+			brush: draw.brush.clone(),
+			width: style.width,
+		});
+	}
+
+	fn fill_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>) {
+		self.ops.push(PaintOp::Fill {
+			bounds: draw.transform.transform_rect_bbox(draw.rect.rect()),
+			brush: draw.brush.clone(),
+			rule: Fill::NonZero,
+		});
+	}
+
+	fn stroke_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>, style: &kurbo::Stroke) {
+		self.ops.push(PaintOp::Stroke {
+			bounds: draw.transform.transform_rect_bbox(draw.rect.rect()),
+			brush: draw.brush.clone(),
+			width: style.width,
+		});
+	}
+
+	fn push_layer_rect(&mut self, layer: &RectLayer) {
+		self.ops.push(PaintOp::PushLayer {
+			clips: layer.clip.is_some(),
+			alpha: layer.alpha,
+		});
 	}
 }

@@ -37,16 +37,38 @@ impl Position {
 	}
 }
 
+struct PathDisplay<'a>(&'a [u32]);
+
+impl std::fmt::Display for PathDisplay<'_> {
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		formatter.write_str("[")?;
+
+		for (index, &segment) in self.0.iter().enumerate() {
+			if index > 0 {
+				formatter.write_str(", ")?;
+			}
+
+			write!(formatter, "{segment}")?;
+		}
+
+		formatter.write_str("]")
+	}
+}
+
 /// The text block `position` names, and the point in it.
 pub(crate) fn resolve(doc: &Document, position: &Position) -> Result<Point, HeadlessError> {
 	let block = block_at(doc, &position.path)?;
 	let text = doc.inline(block).ok_or_else(|| {
-		HeadlessError::InvalidPosition(format!("{:?} is not a text block", position.path))
+		HeadlessError::InvalidPosition(format!(
+			"{} is not a text block",
+			PathDisplay(&position.path)
+		))
 	})?;
 	let offset = utf16_to_utf8(text.as_str(), position.offset).ok_or_else(|| {
 		HeadlessError::InvalidPosition(format!(
-			"offset {} does not fit the text of {:?}",
-			position.offset, position.path
+			"offset {} does not fit the text of {}",
+			position.offset,
+			PathDisplay(&position.path)
 		))
 	})?;
 
@@ -61,12 +83,12 @@ pub(crate) fn locate(doc: &Document, point: Point) -> Option<Position> {
 
 	Some(Position {
 		path: path_of(doc, point.block)?,
-		offset: before.encode_utf16().count() as u32,
+		offset: utf8_to_utf16(before),
 	})
 }
 
 fn block_at(doc: &Document, path: &[u32]) -> Result<BlockId, HeadlessError> {
-	let missing = || HeadlessError::InvalidPosition(format!("no block at {path:?}"));
+	let missing = || HeadlessError::InvalidPosition(format!("no block at {}", PathDisplay(path)));
 	let mut parent = None;
 
 	for &index in path {
@@ -93,9 +115,22 @@ fn path_of(doc: &Document, block: BlockId) -> Option<Vec<u32>> {
 	Some(path)
 }
 
+/// The UTF-16 code-unit length of `text`.
+fn utf8_to_utf16(text: &str) -> u32 {
+	if text.is_ascii() {
+		return text.len() as u32;
+	}
+
+	text.encode_utf16().count() as u32
+}
+
 /// The UTF-8 offset in `text` of `units` UTF-16 code units, or `None` when
 /// it is past the end or splits a surrogate pair.
 fn utf16_to_utf8(text: &str, units: u32) -> Option<u32> {
+	if text.is_ascii() {
+		return (units as usize <= text.len()).then_some(units);
+	}
+
 	let mut counted = 0;
 
 	for (byte, character) in text.char_indices() {

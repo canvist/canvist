@@ -56,34 +56,59 @@ pub(crate) fn soft_breaks(text: &str, override_fn: Option<BreakOverride>) -> Vec
 	breaks
 }
 
-/// Apply a host's break override to every pair of adjacent characters.
+/// Apply a host's break override to every pair of adjacent characters in a
+/// single `O(n)` two-pointer merge pass, allocating only when an override
+/// actually changes the break list.
 fn apply_override(text: &str, breaks: &mut Vec<u32>, override_fn: BreakOverride) {
 	let mut before_before = None;
 	let mut chars = text.char_indices().peekable();
-	let mut changed = Vec::new();
+	let mut idx = 0usize;
+	let mut out: Option<Vec<u32>> = None;
 
 	while let Some((_, before)) = chars.next() {
 		let Some(&(offset, after)) = chars.peek() else {
 			break;
 		};
 
+		let offset = offset as u32;
+		let start_idx = idx;
+
+		while breaks.get(idx).is_some_and(|&b| b < offset) {
+			idx += 1;
+		}
+
+		if let Some(merged) = &mut out {
+			merged.extend_from_slice(&breaks[start_idx..idx]);
+		}
+
 		let decision = (!is_newline(before)).then(|| override_fn(before_before, before, after));
 
 		if let Some(allow) = decision.flatten() {
-			changed.push((offset as u32, allow));
+			let present = breaks.get(idx) == Some(&offset);
+
+			if allow && !present {
+				let merged = out.get_or_insert_with(|| {
+					let mut merged = Vec::with_capacity(breaks.len() + 8);
+					merged.extend_from_slice(&breaks[..idx]);
+					merged
+				});
+				merged.push(offset);
+			} else if !allow && present {
+				out.get_or_insert_with(|| {
+					let mut merged = Vec::with_capacity(breaks.len());
+					merged.extend_from_slice(&breaks[..idx]);
+					merged
+				});
+				idx += 1;
+			}
 		}
 
 		before_before = Some(before);
 	}
 
-	for (offset, allow) in changed {
-		match (breaks.binary_search(&offset), allow) {
-			(Err(index), true) => breaks.insert(index, offset),
-			(Ok(index), false) => {
-				breaks.remove(index);
-			}
-			_ => {}
-		}
+	if let Some(mut merged) = out {
+		merged.extend_from_slice(&breaks[idx..]);
+		*breaks = merged;
 	}
 }
 

@@ -32,12 +32,16 @@ pub enum MarqueeMode {
 #[must_use]
 pub fn hit_test(scene: &Scene, index: &SceneIndex, point: Point, tolerance: f64) -> Option<NodeId> {
 	let probe = Rect::from_center_size(point, (2.0 * tolerance, 2.0 * tolerance));
-
-	index
+	let candidates = index
 		.query(probe)
 		.filter(|&id| interactive(scene, id) && hits(scene, index, id, point, tolerance))
-		.filter(|&id| unclipped(scene, index, id, point))
-		.max_by(|&a, &b| paint_order(scene, a, b))
+		.filter(|&id| unclipped(scene, index, id, point));
+
+	if index.has_paint_order() {
+		candidates.max_by_key(|&id| index.paint_order_of(id).unwrap_or(0))
+	} else {
+		candidates.max_by(|&a, &b| paint_order(scene, a, b))
+	}
 }
 
 /// What clicking `hit` selects: the hit node itself when `deep`, otherwise
@@ -86,7 +90,7 @@ pub fn marquee(scene: &Scene, index: &SceneIndex, rect: Rect, mode: MarqueeMode)
 		.collect();
 	// Drop targets inside other targets before sorting, so the sort only
 	// sees what is picked.
-	let picked: Vec<NodeId> = targets
+	let mut picked: Vec<NodeId> = targets
 		.iter()
 		.copied()
 		.filter(|&id| {
@@ -96,9 +100,23 @@ pub fn marquee(scene: &Scene, index: &SceneIndex, rect: Rect, mode: MarqueeMode)
 		})
 		.collect();
 
+	if index.has_paint_order() {
+		#[cfg(not(target_arch = "wasm32"))]
+		picked.sort_unstable_by_key(|&id| index.paint_order_of(id).unwrap_or(u32::MAX));
+
+		#[cfg(target_arch = "wasm32")]
+		canvist_scene::sort::sort_unstable_by(&mut picked, |&left, &right| {
+			index
+				.paint_order_of(left)
+				.unwrap_or(u32::MAX)
+				.cmp(&index.paint_order_of(right).unwrap_or(u32::MAX))
+		});
+
+		return picked;
+	}
+
 	#[cfg(not(target_arch = "wasm32"))]
 	{
-		let mut picked = picked;
 		picked.sort_by_cached_key(|&id| order_key(scene, id));
 		picked
 	}
@@ -129,9 +147,11 @@ fn hits(scene: &Scene, index: &SceneIndex, id: NodeId, point: Point, tolerance: 
 	else {
 		return false;
 	};
-	let Some(outline) = &found.outline else {
+
+	if found.outline.is_none() {
 		return false;
-	};
+	}
+
 	let local = found.world.inverse() * point;
 	let props = node.props();
 	let solid = matches!(
@@ -145,18 +165,20 @@ fn hits(scene: &Scene, index: &SceneIndex, id: NodeId, point: Point, tolerance: 
 
 	let filled = solid || props.fills.iter().any(|paint| paint.visible);
 
-	if filled && geometry::contains(outline, geometry::fill_rule(node), local) {
+	if filled && found.outline_contains(geometry::fill_rule(node), local) {
 		return true;
 	}
 
-	let stroked = props.strokes.iter().any(|paint| paint.visible);
+	let stroked = !props.strokes.is_empty() && props.strokes.iter().any(|paint| paint.visible);
 	let reach = if stroked {
 		props.stroke.width / 2.0
 	} else {
 		0.0
 	};
 
-	geometry::distance_to_outline(outline, local) <= reach + tolerance
+	found
+		.outline_distance(local)
+		.is_some_and(|distance| distance <= reach + tolerance)
 }
 
 /// Whether every clipping ancestor contains `point`.
@@ -169,10 +191,12 @@ fn unclipped(scene: &Scene, index: &SceneIndex, id: NodeId, point: Point) -> boo
 		}
 
 		index.get(ancestor).is_none_or(|found| {
-			found.outline.as_ref().is_none_or(|outline| {
-				let local = found.world.inverse() * point;
-				geometry::contains(outline, canvist_scene::FillRule::NonZero, local)
-			})
+			if found.outline.is_none() {
+				return true;
+			}
+
+			let local = found.world.inverse() * point;
+			found.outline_contains(canvist_scene::FillRule::NonZero, local)
 		})
 	})
 }

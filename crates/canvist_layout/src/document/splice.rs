@@ -196,10 +196,12 @@ impl DocumentLayout {
 
 		for row in &previous {
 			self.flat.row_of.remove(&row.block);
+			self.flat.free_row_slots.push(row.key);
 		}
 
 		for span in &self.flat.spans[origin.span..origin.span + spans] {
 			self.flat.span_of.remove(&span.block);
+			self.flat.free_span_slots.push(span.key);
 		}
 
 		previous
@@ -250,37 +252,28 @@ impl DocumentLayout {
 
 	/// Replace the `replaced` old rows at the origin with the chunk's,
 	/// translating their local span indices and keys into the document's.
-	fn place_rows(&mut self, origin: Origin, replaced: usize, rows: Vec<Row>) {
-		let key_base = self.flat.row_slots.len() as u32;
-		let count = rows.len();
-		let translated = rows.into_iter().enumerate().map(|(index, mut row)| {
-			row.key = key_base + index as u32;
+	fn place_rows(&mut self, origin: Origin, replaced: usize, mut rows: Vec<Row>) {
+		for row in &mut rows {
+			row.key = self.flat.alloc_row_slot();
 			row.span = row.span.map(|span| span + origin.span as u32);
 			row.table = row.table.map(|table| table + origin.span as u32);
-			row
-		});
+			self.flat.row_of.insert(row.block, row.key);
+		}
 
 		self.flat
 			.rows
-			.splice(origin.row..origin.row + replaced, translated);
-		self.flat.row_slots.resize(key_base as usize + count, 0);
-
-		for row in &self.flat.rows[origin.row..origin.row + count] {
-			self.flat.row_of.insert(row.block, row.key);
-		}
+			.splice(origin.row..origin.row + replaced, rows);
 	}
 
 	/// Replace the `replaced` old spans at the origin with the chunk's,
 	/// translating their row and parent indices and keys into the document's.
-	fn place_spans(&mut self, origin: Origin, replaced: usize, spans: Vec<Span>) {
+	fn place_spans(&mut self, origin: Origin, replaced: usize, mut spans: Vec<Span>) {
 		if replaced == 0 && spans.is_empty() {
 			return;
 		}
 
-		let key_base = self.flat.span_slots.len() as u32;
-		let count = spans.len();
-		let translated = spans.into_iter().enumerate().map(|(index, mut span)| {
-			span.key = key_base + index as u32;
+		for span in &mut spans {
+			span.key = self.flat.alloc_span_slot();
 			span.first_row += origin.row as u32;
 			span.last_row += origin.row as u32;
 			span.parent = span.parent.map(|parent| parent + origin.span as u32);
@@ -289,17 +282,12 @@ impl DocumentLayout {
 				*table += origin.span as u32;
 			}
 
-			span
-		});
+			self.flat.span_of.insert(span.block, span.key);
+		}
 
 		self.flat
 			.spans
-			.splice(origin.span..origin.span + replaced, translated);
-		self.flat.span_slots.resize(key_base as usize + count, 0);
-
-		for span in &self.flat.spans[origin.span..origin.span + count] {
-			self.flat.span_of.insert(span.block, span.key);
-		}
+			.splice(origin.span..origin.span + replaced, spans);
 	}
 
 	/// Shift the indices held by the rows and spans after the chunk by

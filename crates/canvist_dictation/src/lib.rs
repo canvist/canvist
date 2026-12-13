@@ -103,14 +103,14 @@ impl ClientMessage {
 		};
 		let mut json = String::from(r#"{"type":"start""#);
 
-		// Fields in the order the derive writes them, each value escaped
-		// by serde_json.
+		// Fields in the order the derive writes them, escaped directly so
+		// native clients never pull in serde_json's Value serializer.
 		for (name, value) in [("language", language), ("context", context)] {
 			if let Some(value) = value {
 				json.push_str(",\"");
 				json.push_str(name);
 				json.push_str("\":");
-				json.push_str(&serde_json::Value::from(value.as_str()).to_string());
+				push_json_str(&mut json, value);
 			}
 		}
 
@@ -126,6 +126,58 @@ impl ClientMessage {
 	pub fn from_json(text: &str) -> serde_json::Result<Self> {
 		serde_json::from_str(text)
 	}
+}
+
+/// Append `value` as a JSON string literal matching `serde_json`'s escaping.
+fn push_json_str(out: &mut String, value: &str) {
+	const HEX: &[u8; 16] = b"0123456789abcdef";
+
+	out.push('"');
+	let bytes = value.as_bytes();
+	let mut start = 0;
+
+	for (i, &b) in bytes.iter().enumerate() {
+		let esc = match b {
+			b'"' => "\\\"",
+			b'\\' => "\\\\",
+			0x08 => "\\b",
+			0x0c => "\\f",
+			b'\n' => "\\n",
+			b'\r' => "\\r",
+			b'\t' => "\\t",
+			0x00..=0x1f => {
+				if start < i {
+					out.push_str(&value[start..i]);
+				}
+
+				let seq = [
+					b'\\',
+					b'u',
+					b'0',
+					b'0',
+					HEX[usize::from(b >> 4)],
+					HEX[usize::from(b & 0x0f)],
+				];
+				out.push_str(std::str::from_utf8(&seq).unwrap_or_default());
+				start = i + 1;
+				continue;
+			}
+			_ => continue,
+		};
+
+		if start < i {
+			out.push_str(&value[start..i]);
+		}
+
+		out.push_str(esc);
+		start = i + 1;
+	}
+
+	if start < value.len() {
+		out.push_str(&value[start..]);
+	}
+
+	out.push('"');
 }
 
 /// A message from the relay to the client, sent as JSON text.

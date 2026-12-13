@@ -183,9 +183,9 @@ canvist_extension_twitch = { workspace = true, optional = true }
 canvist_extension_typography = { workspace = true, optional = true }
 canvist_extension_underline = { workspace = true, optional = true }
 canvist_extension_youtube = { workspace = true, optional = true }
-canvist_model = { workspace = true }
 
 [dev-dependencies]
+canvist_model = { workspace = true }
 divan = { workspace = true }
 insta = { workspace = true, features = ["json"] }
 proptest = { workspace = true, features = ["std"] }

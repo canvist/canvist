@@ -228,6 +228,8 @@ pub struct StrokeStyle {
 	pub dashes: Arc<[f64]>,
 }
 
+static EMPTY_DASHES: std::sync::LazyLock<Arc<[f64]>> = std::sync::LazyLock::new(|| Arc::from([]));
+
 impl Default for StrokeStyle {
 	fn default() -> Self {
 		Self {
@@ -236,7 +238,7 @@ impl Default for StrokeStyle {
 			cap: StrokeCap::Butt,
 			join: StrokeJoin::Miter,
 			miter_limit: 4.0,
-			dashes: Arc::new([]),
+			dashes: Arc::clone(&EMPTY_DASHES),
 		}
 	}
 }

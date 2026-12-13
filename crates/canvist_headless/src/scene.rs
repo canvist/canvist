@@ -393,9 +393,6 @@ impl SceneDoc {
 		#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 		let (width, height) = (framing.size.width as u32, framing.size.height as u32);
 		let mut painter = CpuPainter::new(width, height)?;
-		painter
-			.shaper_mut()
-			.register_font(canvist_paint::BUNDLED_FONT.to_vec());
 		self.paint(&mut painter, &framing);
 		Ok(painter.render_png()?)
 	}

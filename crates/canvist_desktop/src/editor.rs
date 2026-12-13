@@ -134,7 +134,8 @@ pub struct DesktopEditor<Handles = StarterKitHandles> {
 	pub(crate) now: Duration,
 	pub(crate) pointer: PointerState,
 	pub(crate) a11y: Accessibility,
-	pub(crate) cpu_shaper: std::sync::Mutex<Option<(u64, canvist_paint::Shaper)>>,
+	pub(crate) cpu_painter:
+		std::sync::Mutex<Option<Box<(u64, canvist_paint::CpuPainter, canvist_paint::Pixmap)>>>,
 	#[cfg(feature = "collab")]
 	pub(crate) joining: crate::collab::Joining,
 }
@@ -187,7 +188,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 			now: Duration::ZERO,
 			pointer: PointerState::default(),
 			a11y: Accessibility::default(),
-			cpu_shaper: std::sync::Mutex::new(None),
+			cpu_painter: std::sync::Mutex::new(None),
 			#[cfg(feature = "collab")]
 			joining: crate::collab::Joining::default(),
 		}
@@ -359,18 +360,11 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 	/// Lay out the viewport, scroll the caret into view after edits, and
 	/// build the display list that [`DesktopEditor::paint`] draws.
 	pub fn frame(&mut self, now: Duration) -> DesktopResult<FrameInfo> {
-		self.now = self.now.max(now);
-		let mut info = self.ensure_viewport()?;
-
-		if std::mem::take(&mut self.reveal) {
-			self.reveal_caret(&mut info)?;
-		}
-
-		self.scroll = self.scroll.clamp(0.0, self.max_scroll());
+		let mut info = self.prepare_frame(now)?;
 		let (top, bottom) = self.visible_range();
 		self.list = self.layout.display_list(&self.display_options(top, bottom));
-		// Layout culls whole blocks; drop the lines of long blocks that are
-		// off screen too, so painting costs what the screen shows.
+		// Layout culls whole blocks and lines; drop any remaining off-screen
+		// items (such as tall drawing strokes) so painting costs what shows.
 		self.list.items.retain(|item| {
 			let bounds = item.bounds();
 			bounds.y < bottom && bounds.y + bounds.height > top
@@ -380,6 +374,21 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		info.height = self.layout.height();
 		info.items = self.list.items.len();
 		info.next_blink = self.next_blink();
+		Ok(info)
+	}
+
+	/// Lay out the viewport and reveal the caret without building a display
+	/// list: used by [`Self::autoscroll`] so the following [`Self::frame`]
+	/// builds the display list only once.
+	pub(crate) fn prepare_frame(&mut self, now: Duration) -> DesktopResult<FrameInfo> {
+		self.now = self.now.max(now);
+		let mut info = self.ensure_viewport()?;
+
+		if std::mem::take(&mut self.reveal) {
+			self.reveal_caret(&mut info)?;
+		}
+
+		self.scroll = self.scroll.clamp(0.0, self.max_scroll());
 		Ok(info)
 	}
 
@@ -508,7 +517,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 
 	/// Lay out the visible range, keeping content on screen still when
 	/// blocks above it replaced estimated heights with measured ones.
-	fn ensure_viewport(&mut self) -> DesktopResult<FrameInfo> {
+	pub(crate) fn ensure_viewport(&mut self) -> DesktopResult<FrameInfo> {
 		let (top, bottom) = self.visible_range();
 		let update = self
 			.layout
@@ -572,7 +581,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		(top, top + self.viewport.height)
 	}
 
-	fn max_scroll(&self) -> f32 {
+	pub(crate) fn max_scroll(&self) -> f32 {
 		let content = self.layout.height() + self.options.padding * 2.0;
 		(content - self.viewport.height).max(0.0)
 	}

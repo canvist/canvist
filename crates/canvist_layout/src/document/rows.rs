@@ -224,10 +224,14 @@ pub(crate) struct Flat {
 	pub(crate) row_of: FxHashMap<BlockId, u32>,
 	/// Row key to row index.
 	pub(crate) row_slots: Vec<u32>,
+	/// Recycled row slot keys freed by splices.
+	pub(crate) free_row_slots: Vec<u32>,
 	/// Block to span key.
 	pub(crate) span_of: FxHashMap<BlockId, u32>,
 	/// Span key to span index.
 	pub(crate) span_slots: Vec<u32>,
+	/// Recycled span slot keys freed by splices.
+	pub(crate) free_span_slots: Vec<u32>,
 	/// One extent per root-level block, in document order.
 	pub(crate) roots: Vec<RootExtent>,
 	/// Space below the last row: the closing padding of the containers that
@@ -236,6 +240,28 @@ pub(crate) struct Flat {
 }
 
 impl Flat {
+	/// Allocate a row slot key, recycling a freed slot when available.
+	pub(crate) fn alloc_row_slot(&mut self) -> u32 {
+		if let Some(key) = self.free_row_slots.pop() {
+			key
+		} else {
+			let key = self.row_slots.len() as u32;
+			self.row_slots.push(0);
+			key
+		}
+	}
+
+	/// Allocate a span slot key, recycling a freed slot when available.
+	pub(crate) fn alloc_span_slot(&mut self) -> u32 {
+		if let Some(key) = self.free_span_slots.pop() {
+			key
+		} else {
+			let key = self.span_slots.len() as u32;
+			self.span_slots.push(0);
+			key
+		}
+	}
+
 	/// The grid of table span `table`, with the index of its first row.
 	pub(crate) fn grid(&self, table: Option<u32>) -> Option<(usize, &Grid)> {
 		let span = self.spans.get(table? as usize)?;

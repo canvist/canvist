@@ -219,19 +219,24 @@ fn place_line(
 /// The main-axis length each fill child gets: an equal share of `room`
 /// after the fixed-size children.
 fn fill_length(axes: &Axes, room: f64, items: &[FlowItem], line: &[usize]) -> f64 {
-	let (fills, fixed): (Vec<usize>, Vec<usize>) = line
-		.iter()
-		.partition(|&&index| axes.main_sizing(items[index].child) == Sizing::Fill);
+	let mut fills = 0usize;
+	let mut fixed_length = 0.0;
 
-	if fills.is_empty() {
+	for &index in line {
+		let item = items[index];
+
+		if axes.main_sizing(item.child) == Sizing::Fill {
+			fills += 1;
+		} else {
+			fixed_length += axes.main(item.size);
+		}
+	}
+
+	if fills == 0 {
 		return 0.0;
 	}
 
-	let fixed_length: f64 = fixed
-		.iter()
-		.map(|&index| axes.main(items[index].size))
-		.sum();
-	((room - fixed_length) / fills.len() as f64).max(0.0)
+	((room - fixed_length) / fills as f64).max(0.0)
 }
 
 fn item_size(

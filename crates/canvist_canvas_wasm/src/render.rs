@@ -166,10 +166,7 @@ impl GpuRenderer {
 			},
 		)?;
 		let blitter = wgpu::util::TextureBlitter::new(&device, config.format);
-		let mut painter = VelloPainter::new();
-		painter
-			.shaper_mut()
-			.register_font(canvist_paint::BUNDLED_FONT.to_vec());
+		let painter = VelloPainter::new();
 
 		Ok(Self {
 			device,
