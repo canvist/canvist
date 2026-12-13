@@ -1,5 +1,6 @@
 //! Slices to HTML, in the markup TipTap renders.
 
+use std::borrow::Cow;
 use std::fmt::Write;
 
 use canvist_core::Slice;
@@ -48,7 +49,7 @@ use super::tree::HARD_BREAK;
 /// declarations or resource references. Text and other valid styles are kept.
 #[must_use]
 pub fn to_html(schema: &Schema, slice: &Slice) -> String {
-	let mut html = String::new();
+	let mut html = String::with_capacity(slice.blocks().len().saturating_mul(96));
 
 	for tree in slice.blocks() {
 		write_block(schema, tree, &mut html);
@@ -61,7 +62,7 @@ pub fn to_html(schema: &Schema, slice: &Slice) -> String {
 /// its blocks into an intermediate [`Slice`].
 #[must_use]
 pub fn to_html_document(doc: &canvist_model::Document) -> String {
-	let mut html = String::with_capacity(doc.block_count().saturating_mul(32));
+	let mut html = String::with_capacity(doc.block_count().saturating_mul(96));
 
 	for &id in doc.children(None) {
 		write_doc_block(doc, id, &mut html);
@@ -74,7 +75,11 @@ fn attr_int(attrs: &Attrs, key: &str) -> Option<i64> {
 	attrs.get(key).and_then(Value::as_int)
 }
 
-fn write_doc_block(doc: &canvist_model::Document, id: canvist_model::BlockId, html: &mut String) {
+pub(super) fn write_doc_block(
+	doc: &canvist_model::Document,
+	id: canvist_model::BlockId,
+	html: &mut String,
+) {
 	let Some(block) = doc.block(id) else {
 		return;
 	};
@@ -86,8 +91,7 @@ fn write_doc_block(doc: &canvist_model::Document, id: canvist_model::BlockId, ht
 			write_text_block(schema, name, block.attrs(), text, html);
 		}
 		canvist_model::Content::Blocks(children) => {
-			let (open, close) = container_tags(name, block.attrs());
-			html.push_str(&open);
+			let close = write_container_open(name, block.attrs(), html);
 
 			for &child in children {
 				write_doc_block(doc, child, html);
@@ -100,14 +104,13 @@ fn write_doc_block(doc: &canvist_model::Document, id: canvist_model::BlockId, ht
 }
 
 /// One block: a text block, a container around its children, or a leaf.
-fn write_block(schema: &Schema, tree: &BlockTree, html: &mut String) {
+pub(super) fn write_block(schema: &Schema, tree: &BlockTree, html: &mut String) {
 	let name = schema.block(tree.kind).name.as_ref();
 
 	match &tree.content {
 		TreeContent::Inline(text) => write_text_block(schema, name, &tree.attrs, text, html),
 		TreeContent::Blocks(children) => {
-			let (open, close) = container_tags(name, &tree.attrs);
-			html.push_str(&open);
+			let close = write_container_open(name, &tree.attrs, html);
 
 			for child in children {
 				write_block(schema, child, html);
@@ -132,7 +135,9 @@ fn write_leaf(name: &str, attrs: &Attrs, html: &mut String) {
 		"horizontalRule" => html.push_str("<hr>"),
 		"ink" if INK => write_ink(attrs, html),
 		_ => {
-			let _ = write!(html, "<div data-type=\"{}\"></div>", escape(name));
+			html.push_str("<div data-type=\"");
+			write_escaped(name, html);
+			html.push_str("\"></div>");
 		}
 	}
 }
@@ -281,11 +286,11 @@ fn write_media(name: &str, media: &Media, attrs: &Attrs, html: &mut String) {
 }
 
 /// A media attribute as HTML writes it: text, or a finite number.
-fn media_value(attrs: &Attrs, key: &str) -> Option<String> {
+fn media_value<'a>(attrs: &'a Attrs, key: &str) -> Option<Cow<'a, str>> {
 	match attrs.get(key)? {
-		Value::String(text) => Some(text.to_string()),
-		Value::Int(number) => Some(number.to_string()),
-		Value::Float(number) => float_text(*number),
+		Value::String(text) => Some(Cow::Borrowed(text.as_ref())),
+		Value::Int(number) => Some(Cow::Owned(number.to_string())),
+		Value::Float(number) => float_text(*number).map(Cow::Owned),
 		_ => None,
 	}
 }
@@ -308,7 +313,7 @@ fn write_attribute(html: &mut String, name: &str, value: &str) {
 	html.push(' ');
 	html.push_str(name);
 	html.push_str("=\"");
-	html.push_str(&escape(value));
+	write_escaped(value, html);
 	html.push('"');
 }
 
@@ -320,7 +325,7 @@ const STROKE_WIDTH: f64 = 4.0;
 
 /// An ink drawing as a `<figure>` carrying its strokes as JSON, which the
 /// reader takes back, around an SVG of them that any browser shows.
-fn write_ink(attrs: &Attrs, html: &mut String) {
+pub(super) fn write_ink(attrs: &Attrs, html: &mut String) {
 	// A malformed height would make the viewBox invalid.
 	let height = attr_int(attrs, "height").unwrap_or(INK_HEIGHT).max(1);
 	let strokes = attrs
@@ -330,10 +335,13 @@ fn write_ink(attrs: &Attrs, html: &mut String) {
 	let json = canvist_core::value_to_json(&Value::from(strokes.to_vec())).to_string();
 	let _ = write!(
 		html,
-		"<figure data-type=\"ink\" data-height=\"{height}\" data-strokes=\"{}\" role=\"img\" \
-		 aria-label=\"Drawing\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 \
-		 {height}\">",
-		escape(&json)
+		"<figure data-type=\"ink\" data-height=\"{height}\" data-strokes=\""
+	);
+	write_escaped(&json, html);
+	let _ = write!(
+		html,
+		"\" role=\"img\" aria-label=\"Drawing\"><svg xmlns=\"http://www.w3.org/2000/svg\" \
+		 viewBox=\"0 0 1000 {height}\">"
 	);
 
 	for stroke in strokes.iter().filter_map(Value::as_map) {
@@ -367,44 +375,51 @@ fn write_ink(attrs: &Attrs, html: &mut String) {
 			_ => STROKE_WIDTH,
 		};
 
-		let _ = write!(
-			html,
-			"<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" \
-			 stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
-			path_data(&points),
-			escape(color),
-			float_text(width).unwrap_or_default()
-		);
+		html.push_str("<path d=\"");
+		write_path_data(&points, html);
+		html.push_str("\" fill=\"none\" stroke=\"");
+		write_escaped(color, html);
+		html.push_str("\" stroke-width=\"");
+
+		if width.is_finite() {
+			canvist_model::write_finite_f64(width, false, html);
+		}
+
+		html.push_str("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>");
 	}
 
 	html.push_str("</svg></figure>");
 }
 
 /// SVG path data through `x, y` pairs; one point is a zero-length segment.
-fn path_data(points: &[f64]) -> String {
-	let mut path = String::new();
-
+fn write_path_data(points: &[f64], path: &mut String) {
 	for (index, point) in points.chunks_exact(2).enumerate() {
-		let command = if index == 0 { 'M' } else { 'L' };
-		let (x, y) = (float_text(point[0]), float_text(point[1]));
-		let _ = write!(
-			path,
-			"{command}{} {}",
-			x.unwrap_or_default(),
-			y.unwrap_or_default()
-		);
+		path.push(if index == 0 { 'M' } else { 'L' });
+
+		if point[0].is_finite() {
+			canvist_model::write_finite_f64(point[0], false, path);
+		}
+
+		path.push(' ');
+
+		if point[1].is_finite() {
+			canvist_model::write_finite_f64(point[1], false, path);
+		}
 	}
 
 	if let [x, y] = points {
-		let _ = write!(
-			path,
-			"L{} {}",
-			float_text(*x).unwrap_or_default(),
-			float_text(*y).unwrap_or_default()
-		);
-	}
+		path.push('L');
 
-	path
+		if x.is_finite() {
+			canvist_model::write_finite_f64(*x, false, path);
+		}
+
+		path.push(' ');
+
+		if y.is_finite() {
+			canvist_model::write_finite_f64(*y, false, path);
+		}
+	}
 }
 
 /// A finite number as HTML writes it: whole numbers without a fraction.
@@ -422,79 +437,135 @@ fn float_text(number: f64) -> Option<String> {
 
 /// A cell's opening tag, with its spans when they are more than one and
 /// TipTap's comma-separated `colwidth`.
-fn cell_tag(tag: &str, attrs: &Attrs) -> String {
-	let mut open = format!("<{tag}");
+fn write_cell_tag(tag: &str, attrs: &Attrs, html: &mut String) {
+	html.push('<');
+	html.push_str(tag);
 
 	for key in ["colspan", "rowspan"] {
 		if let Some(span) = attr_int(attrs, key).filter(|&span| span > 1) {
-			let _ = write!(open, " {key}=\"{span}\"");
+			let _ = write!(html, " {key}=\"{span}\"");
 		}
 	}
 
-	let widths: Vec<String> = attrs
-		.get("colwidth")
-		.and_then(Value::as_array)
-		.unwrap_or_default()
-		.iter()
-		.map(|width| width.as_int().unwrap_or(0).to_string())
-		.collect();
+	if let Some(widths) = attrs.get("colwidth").and_then(Value::as_array)
+		&& widths.iter().any(|width| width.as_int().unwrap_or(0) != 0)
+	{
+		html.push_str(" colwidth=\"");
 
-	if widths.iter().any(|width| width != "0") {
-		let _ = write!(open, " colwidth=\"{}\"", widths.join(","));
+		for (index, width) in widths.iter().enumerate() {
+			if index > 0 {
+				html.push(',');
+			}
+
+			let _ = write!(html, "{}", width.as_int().unwrap_or(0));
+		}
+
+		html.push('"');
 	}
 
-	open.push('>');
-	open
+	html.push('>');
 }
 
-/// A container's opening and closing tags. Lists, cells, details, callouts,
-/// and task items carry their attributes on the opening tag; an unknown
-/// container is a `<div data-type>`.
-fn container_tags(name: &str, attrs: &Attrs) -> (String, &'static str) {
-	if let Some(tags) = extra_container_tags(gated(name), attrs) {
-		return tags;
+/// Write a container's opening tag into `html` and return its static closing
+/// tag. Lists, cells, details, callouts, and task items carry their attributes
+/// on the opening tag; an unknown container is a `<div data-type>`.
+fn write_container_open(name: &str, attrs: &Attrs, html: &mut String) -> &'static str {
+	let gated_name = gated(name);
+
+	if let Some(close) = write_extra_container_open(gated_name, attrs, html) {
+		return close;
 	}
 
-	match gated(name) {
-		"blockquote" => ("<blockquote>".to_owned(), "</blockquote>"),
-		"bulletList" => ("<ul>".to_owned(), "</ul>"),
-		"orderedList" => (ordered_list_tag(attrs), "</ol>"),
-		"listItem" => ("<li>".to_owned(), "</li>"),
-		"taskList" => ("<ul data-type=\"taskList\">".to_owned(), "</ul>"),
+	match gated_name {
+		"blockquote" => {
+			html.push_str("<blockquote>");
+			"</blockquote>"
+		}
+		"bulletList" => {
+			html.push_str("<ul>");
+			"</ul>"
+		}
+		"orderedList" => {
+			write_ordered_list_tag(attrs, html);
+			"</ol>"
+		}
+		"listItem" => {
+			html.push_str("<li>");
+			"</li>"
+		}
+		"taskList" => {
+			html.push_str("<ul data-type=\"taskList\">");
+			"</ul>"
+		}
 		"taskItem" => {
-			let checked = flag(attrs, "checked");
-			let open = format!("<li data-type=\"taskItem\" data-checked=\"{checked}\">");
-			(open, "</li>")
+			html.push_str(if flag(attrs, "checked") {
+				"<li data-type=\"taskItem\" data-checked=\"true\">"
+			} else {
+				"<li data-type=\"taskItem\" data-checked=\"false\">"
+			});
+			"</li>"
 		}
-		_ => (format!("<div data-type=\"{}\">", escape(name)), "</div>"),
+		_ => {
+			html.push_str("<div data-type=\"");
+			write_escaped(name, html);
+			html.push_str("\">");
+			"</div>"
+		}
 	}
 }
 
-fn extra_container_tags(name: &str, attrs: &Attrs) -> Option<(String, &'static str)> {
+fn write_extra_container_open(
+	name: &str,
+	attrs: &Attrs,
+	html: &mut String,
+) -> Option<&'static str> {
 	Some(match name {
-		"table" if TABLE => ("<table><tbody>".to_owned(), "</tbody></table>"),
-		"tableRow" if TABLE => ("<tr>".to_owned(), "</tr>"),
-		"tableCell" if TABLE => (cell_tag("td", attrs), "</td>"),
-		"tableHeader" if TABLE => (cell_tag("th", attrs), "</th>"),
-		"details" if DETAILS && flag(attrs, "open") => ("<details open>".to_owned(), "</details>"),
-		"details" if DETAILS => ("<details>".to_owned(), "</details>"),
-		"detailsContent" if DETAILS => ("<div data-type=\"detailsContent\">".to_owned(), "</div>"),
+		"table" if TABLE => {
+			html.push_str("<table><tbody>");
+			"</tbody></table>"
+		}
+		"tableRow" if TABLE => {
+			html.push_str("<tr>");
+			"</tr>"
+		}
+		"tableCell" if TABLE => {
+			write_cell_tag("td", attrs, html);
+			"</td>"
+		}
+		"tableHeader" if TABLE => {
+			write_cell_tag("th", attrs, html);
+			"</th>"
+		}
+		"details" if DETAILS && flag(attrs, "open") => {
+			html.push_str("<details open>");
+			"</details>"
+		}
+		"details" if DETAILS => {
+			html.push_str("<details>");
+			"</details>"
+		}
+		"detailsContent" if DETAILS => {
+			html.push_str("<div data-type=\"detailsContent\">");
+			"</div>"
+		}
 		"callout" if CALLOUT => {
 			let kind = text_attr(attrs, "type").unwrap_or("info");
-			(
-				format!("<div data-callout-type=\"{}\">", escape(kind)),
-				"</div>",
-			)
+			html.push_str("<div data-callout-type=\"");
+			write_escaped(kind, html);
+			html.push_str("\">");
+			"</div>"
 		}
 		_ => return None,
 	})
 }
 
 /// `<ol>`, with its `start` when it is not one.
-fn ordered_list_tag(attrs: &Attrs) -> String {
+fn write_ordered_list_tag(attrs: &Attrs, html: &mut String) {
 	match attr_int(attrs, "start").filter(|&start| start != 1) {
-		Some(start) => format!("<ol start=\"{start}\">"),
-		None => "<ol>".to_owned(),
+		Some(start) => {
+			let _ = write!(html, "<ol start=\"{start}\">");
+		}
+		None => html.push_str("<ol>"),
 	}
 }
 
@@ -522,22 +593,34 @@ fn write_text_block(
 ) {
 	match gated(name) {
 		"heading" => {
-			let level = attr_int(attrs, "level").unwrap_or(1).clamp(1, MAX_HEADING);
-			let _ = write!(html, "<h{level}");
+			let level = attr_int(attrs, "level").unwrap_or(1).clamp(1, MAX_HEADING) as u8;
+			let digit = (b'0' + level) as char;
+			html.push_str("<h");
+			html.push(digit);
 			write_align(attrs, html);
 			html.push('>');
 			write_inline(schema, text, html);
-			let _ = write!(html, "</h{level}>");
+			html.push_str("</h");
+			html.push(digit);
+			html.push('>');
 		}
 		"codeBlock" => {
 			match text_attr(attrs, "language") {
 				Some(language) => {
-					let _ = write!(html, "<pre><code class=\"language-{}\">", escape(language));
+					html.push_str("<pre><code class=\"language-");
+					write_escaped(language, html);
+					html.push_str("\">");
 				}
 				None => html.push_str("<pre><code>"),
 			}
 
-			html.push_str(&escape(&super::tree::plain_text(schema, text)));
+			for run in text.runs() {
+				match run.embed {
+					Some(embed) => write_escaped(&super::tree::embed_text(schema, embed), html),
+					None => write_escaped(run.text, html),
+				}
+			}
+
 			html.push_str("</code></pre>");
 		}
 		"detailsSummary" if DETAILS => {
@@ -568,112 +651,163 @@ fn write_align(attrs: &Attrs, html: &mut String) {
 		text_attr(attrs, "textAlign").and_then(|value| super::css::value("text-align", value));
 
 	if let Some(align) = align {
-		let _ = write!(html, " style=\"text-align: {}\"", escape(align));
+		html.push_str(" style=\"text-align: ");
+		write_escaped(align, html);
+		html.push('"');
 	}
 }
 
-/// The opening and closing tags for one mark. Marks with attributes write
-/// them as TipTap does; an unknown mark is a `<span data-mark>`.
-fn mark_tags(schema: &Schema, mark: &Mark) -> (String, &'static str) {
+/// Write the opening tag for one mark directly into `html` and return its
+/// static closing tag. Marks with attributes write them as TipTap does; an
+/// unknown mark is a `<span data-mark>`.
+fn write_mark_open(schema: &Schema, mark: &Mark, html: &mut String) -> &'static str {
 	let name = schema.mark(mark.kind).name.as_ref();
+	let gated_name = gated(name);
 	let attrs = &mark.attrs;
 
-	if let Some(tags) = extra_mark_tags(gated(name), attrs) {
-		return tags;
+	if let Some(close) = write_extra_mark_open(gated_name, attrs, html) {
+		return close;
 	}
 
-	match gated(name) {
-		"bold" => ("<strong>".to_owned(), "</strong>"),
-		"italic" => ("<em>".to_owned(), "</em>"),
-		"underline" => ("<u>".to_owned(), "</u>"),
-		"strike" => ("<s>".to_owned(), "</s>"),
-		"code" => ("<code>".to_owned(), "</code>"),
-		"link" => (link_tag(attrs), "</a>"),
-		_ => (span_tag(&[("data-mark", name)]), "</span>"),
+	match gated_name {
+		"bold" => {
+			html.push_str("<strong>");
+			"</strong>"
+		}
+		"italic" => {
+			html.push_str("<em>");
+			"</em>"
+		}
+		"underline" => {
+			html.push_str("<u>");
+			"</u>"
+		}
+		"strike" => {
+			html.push_str("<s>");
+			"</s>"
+		}
+		"code" => {
+			html.push_str("<code>");
+			"</code>"
+		}
+		"link" => {
+			write_link_tag(attrs, html);
+			"</a>"
+		}
+		_ => {
+			write_span_tag(&[("data-mark", name)], html);
+			"</span>"
+		}
 	}
 }
 
-fn extra_mark_tags(name: &str, attrs: &Attrs) -> Option<(String, &'static str)> {
+fn write_extra_mark_open(name: &str, attrs: &Attrs, html: &mut String) -> Option<&'static str> {
 	Some(match name {
-		"subscript" if SUBSCRIPT => ("<sub>".to_owned(), "</sub>"),
-		"superscript" if SUPERSCRIPT => ("<sup>".to_owned(), "</sup>"),
-		"highlight" if HIGHLIGHT => (highlight_tag(attrs), "</mark>"),
-		"textStyle" if TEXT_STYLE => (text_style_tag(attrs), "</span>"),
+		"subscript" if SUBSCRIPT => {
+			html.push_str("<sub>");
+			"</sub>"
+		}
+		"superscript" if SUPERSCRIPT => {
+			html.push_str("<sup>");
+			"</sup>"
+		}
+		"highlight" if HIGHLIGHT => {
+			write_highlight_tag(attrs, html);
+			"</mark>"
+		}
+		"textStyle" if TEXT_STYLE => {
+			write_text_style_tag(attrs, html);
+			"</span>"
+		}
 		"kinetic" if KINETIC => {
 			let effect = text_attr(attrs, "effect").unwrap_or("wave");
-			(span_tag(&[("data-kinetic", effect)]), "</span>")
+			write_span_tag(&[("data-kinetic", effect)], html);
+			"</span>"
 		}
-		"comment" if COMMENTS => (comment_mark_tag(attrs), "</span>"),
+		"comment" if COMMENTS => {
+			write_comment_mark_tag(attrs, html);
+			"</span>"
+		}
 		"conditional" if CONDITIONAL => {
 			let when = text_attr(attrs, "when").unwrap_or_default();
-			(
-				span_tag(&[("data-type", "conditional"), ("data-when", when)]),
-				"</span>",
-			)
+			write_span_tag(&[("data-type", "conditional"), ("data-when", when)], html);
+			"</span>"
 		}
 		"hashtag" if HASHTAG => {
-			let tag = match text_attr(attrs, "tag") {
-				Some(tag) => span_tag(&[("data-type", "hashtag"), ("data-tag", tag)]),
-				None => span_tag(&[("data-type", "hashtag")]),
-			};
+			match text_attr(attrs, "tag") {
+				Some(tag) => write_span_tag(&[("data-type", "hashtag"), ("data-tag", tag)], html),
+				None => write_span_tag(&[("data-type", "hashtag")], html),
+			}
 
-			(tag, "</span>")
+			"</span>"
 		}
 		_ => return None,
 	})
 }
 
-fn comment_mark_tag(attrs: &Attrs) -> String {
-	let threads: Vec<&str> = attrs
+fn write_comment_mark_tag(attrs: &Attrs, html: &mut String) {
+	html.push_str("<span data-type=\"comment\" data-threads=\"");
+
+	let mut first = true;
+
+	for thread in attrs
 		.get("threads")
 		.and_then(Value::as_array)
 		.unwrap_or_default()
 		.iter()
 		.filter_map(Value::as_str)
-		.collect();
-	let threads = threads.join(" ");
+	{
+		if !first {
+			html.push(' ');
+		}
 
-	span_tag(&[("data-type", "comment"), ("data-threads", &threads)])
-}
-
-/// A `<span>` opening tag with these attributes.
-fn span_tag(attributes: &[(&str, &str)]) -> String {
-	let mut tag = "<span".to_owned();
-
-	for (name, value) in attributes {
-		write_attribute(&mut tag, name, value);
+		first = false;
+		write_escaped(thread, html);
 	}
 
-	tag.push('>');
-	tag
+	html.push_str("\">");
+}
+
+/// Write a `<span>` opening tag with these attributes.
+fn write_span_tag(attributes: &[(&str, &str)], html: &mut String) {
+	html.push_str("<span");
+
+	for (name, value) in attributes {
+		write_attribute(html, name, value);
+	}
+
+	html.push('>');
 }
 
 /// `<a>`, with its `href` when the URL's scheme is safe to follow.
-fn link_tag(attrs: &Attrs) -> String {
+fn write_link_tag(attrs: &Attrs, html: &mut String) {
 	let href = text_attr(attrs, "href").unwrap_or_default();
 
 	if is_safe_link_url(href) {
-		format!("<a href=\"{}\">", escape(href))
+		html.push_str("<a href=\"");
+		write_escaped(href, html);
+		html.push_str("\">");
 	} else {
-		"<a>".to_owned()
+		html.push_str("<a>");
 	}
 }
 
 /// `<mark>`, with TipTap's `data-color` and inline background when the
 /// highlight has a colour.
-fn highlight_tag(attrs: &Attrs) -> String {
+fn write_highlight_tag(attrs: &Attrs, html: &mut String) {
 	match attrs
 		.get("color")
 		.and_then(Value::as_str)
 		.and_then(|value| super::css::value("background-color", value))
 	{
 		Some(color) => {
-			let color = escape(color);
-			format!(
-				"<mark data-color=\"{color}\" style=\"background-color: {color}; color: inherit\">"
-			)
+			html.push_str("<mark data-color=\"");
+			write_escaped(color, html);
+			html.push_str("\" style=\"background-color: ");
+			write_escaped(color, html);
+			html.push_str("; color: inherit\">");
 		}
-		None => "<mark>".to_owned(),
+		None => html.push_str("<mark>"),
 	}
 }
 
@@ -688,47 +822,68 @@ pub(super) const TEXT_STYLE_PROPERTIES: [(&str, &str); 5] = [
 ];
 
 /// `<span>` with a `style` declaration per set `textStyle` attribute.
-fn text_style_tag(attrs: &Attrs) -> String {
-	let declarations: Vec<String> = TEXT_STYLE_PROPERTIES
-		.iter()
-		.filter_map(|(attr, property)| {
-			let value = super::css::value(property, attrs.get(attr)?.as_str()?)?;
-			Some(format!("{property}: {value}"))
-		})
-		.collect();
+fn write_text_style_tag(attrs: &Attrs, html: &mut String) {
+	let mut wrote_any = false;
 
-	if declarations.is_empty() {
-		return "<span>".to_owned();
+	for (attr, property) in TEXT_STYLE_PROPERTIES {
+		let Some(raw) = attrs.get(attr).and_then(Value::as_str) else {
+			continue;
+		};
+		let Some(value) = super::css::value(property, raw) else {
+			continue;
+		};
+
+		if wrote_any {
+			html.push_str("; ");
+		} else {
+			html.push_str("<span style=\"");
+			wrote_any = true;
+		}
+
+		html.push_str(property);
+		html.push_str(": ");
+		write_escaped(value, html);
 	}
 
-	format!("<span style=\"{}\">", escape(&declarations.join("; ")))
+	if wrote_any {
+		html.push_str("\">");
+	} else {
+		html.push_str("<span>");
+	}
 }
 
 /// Inline text, run by run: each run's marks open in order around its text,
 /// a hard break, or an embed, and close in reverse, so tags always nest.
 fn write_inline(schema: &Schema, text: &InlineText, html: &mut String) {
 	for run in text.runs() {
-		let tags: Vec<_> = run
-			.marks
-			.as_slice()
-			.iter()
-			.map(|mark| mark_tags(schema, mark))
-			.collect();
+		let mut inline_closes = [""; 8];
+		let mut inline_len = 0usize;
+		let mut overflow_closes = Vec::new();
 
-		for (open, _) in &tags {
-			html.push_str(open);
+		for mark in run.marks.as_slice() {
+			let close = write_mark_open(schema, mark, html);
+
+			if inline_len < inline_closes.len() {
+				inline_closes[inline_len] = close;
+				inline_len += 1;
+			} else {
+				overflow_closes.push(close);
+			}
 		}
 
 		match run.embed {
 			Some(embed) if schema.embed(embed.kind).name.as_ref() == HARD_BREAK => {
 				html.push_str("<br>");
 			}
-
 			Some(embed) => write_embed(schema, embed, html),
-			None => html.push_str(&escape(run.text)),
+			None => write_escaped(run.text, html),
 		}
 
-		for (_, close) in tags.iter().rev() {
+		for close in overflow_closes.iter().rev() {
+			html.push_str(close);
+		}
+
+		for close in inline_closes[..inline_len].iter().rev() {
 			html.push_str(close);
 		}
 	}
@@ -757,7 +912,7 @@ fn write_embed(schema: &Schema, embed: &Embed, html: &mut String) {
 	};
 
 	html.push_str("<span data-type=\"");
-	html.push_str(&escape(data_type));
+	write_escaped(data_type, html);
 	html.push('"');
 
 	for (attr, data) in EMBED_ATTRIBUTES {
@@ -767,23 +922,34 @@ fn write_embed(schema: &Schema, embed: &Embed, html: &mut String) {
 	}
 
 	html.push('>');
-	html.push_str(&escape(&super::tree::embed_text(schema, embed)));
+	write_escaped(&super::tree::embed_text(schema, embed), html);
 	html.push_str("</span>");
 }
 
-/// Escape text for HTML content and attribute values.
-pub(super) fn escape(text: &str) -> String {
-	let mut escaped = String::with_capacity(text.len());
+/// Append `text` to `out`, escaping HTML content and attribute metacharacters
+/// by copying clean byte slices directly.
+pub(super) fn write_escaped(text: &str, out: &mut String) {
+	let bytes = text.as_bytes();
+	let mut start = 0;
 
-	for character in text.chars() {
-		match character {
-			'&' => escaped.push_str("&amp;"),
-			'<' => escaped.push_str("&lt;"),
-			'>' => escaped.push_str("&gt;"),
-			'"' => escaped.push_str("&quot;"),
-			other => escaped.push(other),
+	for (index, &byte) in bytes.iter().enumerate() {
+		let replacement = match byte {
+			b'&' => "&amp;",
+			b'<' => "&lt;",
+			b'>' => "&gt;",
+			b'"' => "&quot;",
+			_ => continue,
+		};
+
+		if start < index {
+			out.push_str(&text[start..index]);
 		}
+
+		out.push_str(replacement);
+		start = index + 1;
 	}
 
-	escaped
+	if start < bytes.len() {
+		out.push_str(&text[start..]);
+	}
 }

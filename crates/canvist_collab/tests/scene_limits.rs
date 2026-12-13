@@ -5,7 +5,6 @@
 
 #![cfg(feature = "scene")]
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use canvist_collab::Encoding;
@@ -151,17 +150,18 @@ fn remote_polygon_with_more_than_the_maximum_points_is_refused() -> TestResult {
 		Track::Untracked,
 	);
 
-	let mut shape = BTreeMap::new();
-	shape.insert("type".to_owned(), CrdtValue::Str("polygon".to_owned()));
-	shape.insert(
-		"points".to_owned(),
-		CrdtValue::Int(i64::from(MAX_POLYGON_POINTS) + 1),
-	);
-	shape.insert("ratio".to_owned(), CrdtValue::Float(1.0));
+	let shape = CrdtValue::from_map_entries(vec![
+		(
+			"points".to_owned(),
+			CrdtValue::Int(i64::from(MAX_POLYGON_POINTS) + 1),
+		),
+		("ratio".to_owned(), CrdtValue::Float(1.0)),
+		("type".to_owned(), CrdtValue::Str("polygon".to_owned())),
+	]);
 	source.set_prop(
 		crdt_id(2),
 		CrdtPropKey::Slot(keys::SLOT_SHAPE),
-		CrdtValue::Map(shape),
+		shape,
 		Track::Untracked,
 	);
 

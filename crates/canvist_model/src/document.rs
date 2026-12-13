@@ -156,6 +156,71 @@ impl Document {
 		})
 	}
 
+	/// Every block in document (pre-)order starting at `from` and stopping
+	/// right after yielding `to` (or at the end of the document if `to` does
+	/// not follow `from`). Costs `O(depth × siblings)` once to seed the stack
+	/// and `O(1)` per yielded block, avoiding quadratic `next_block` scans.
+	pub fn blocks_between(&self, from: BlockId, to: BlockId) -> impl Iterator<Item = &Block> {
+		let mut stack = BlockStack::new();
+
+		let Some(start_block) = self.block(from) else {
+			return BlockIter {
+				doc: self,
+				stack,
+				first: None,
+				stop_after: None,
+				done: true,
+			};
+		};
+
+		if from == to {
+			return BlockIter {
+				doc: self,
+				stack,
+				first: Some(start_block),
+				stop_after: Some(to),
+				done: false,
+			};
+		}
+
+		// Collect the ancestor chain from `from` up to the root so we can push
+		// each level's remaining sibling slice outermost-first.
+		let mut chain = Vec::new();
+		let mut cursor = Some(from);
+
+		while let Some(id) = cursor {
+			chain.push(id);
+			cursor = self.block(id).and_then(Block::parent);
+		}
+
+		for &id in chain.iter().rev() {
+			let parent = self.block(id).and_then(Block::parent);
+			let siblings = self.children(parent);
+
+			if let Some(pos) = siblings.iter().position(|&sibling| sibling == id) {
+				let rest = &siblings[pos + 1..];
+
+				if !rest.is_empty() {
+					stack.push(rest.iter());
+				}
+			}
+		}
+
+		let start_children = start_block.children();
+
+		if !start_children.is_empty() {
+			stack.push(start_children.iter());
+		}
+
+		BlockIter {
+			doc: self,
+			stack,
+			first: Some(start_block),
+			stop_after: Some(to),
+			done: false,
+		}
+	}
+
 	/// Every text block in document order.
 	pub fn text_blocks(&self) -> impl Iterator<Item = &Block> {
 		self.iter().filter(|block| block.inline().is_some())
@@ -467,6 +532,56 @@ impl Document {
 	) -> Result<(), StepError> {
 		self.block_mut(id)?.parent = parent;
 		Ok(())
+	}
+}
+
+type BlockStack<'a> = Vec<std::slice::Iter<'a, BlockId>>;
+
+struct BlockIter<'a> {
+	doc: &'a Document,
+	stack: BlockStack<'a>,
+	first: Option<&'a Block>,
+	stop_after: Option<BlockId>,
+	done: bool,
+}
+
+impl<'a> Iterator for BlockIter<'a> {
+	type Item = &'a Block;
+
+	fn next(&mut self) -> Option<Self::Item> {
+		if self.done {
+			return None;
+		}
+
+		if let Some(first) = self.first.take() {
+			if self.stop_after == Some(first.id()) {
+				self.done = true;
+			}
+
+			return Some(first);
+		}
+
+		loop {
+			let level = self.stack.last_mut()?;
+			let Some(&id) = level.next() else {
+				self.stack.pop();
+				continue;
+			};
+			let block = self.doc.block(id)?;
+
+			if self.stop_after == Some(id) {
+				self.done = true;
+				return Some(block);
+			}
+
+			let children = block.children();
+
+			if !children.is_empty() {
+				self.stack.push(children.iter());
+			}
+
+			return Some(block);
+		}
 	}
 }
 

@@ -136,6 +136,161 @@ pub enum Step {
 	},
 }
 
+/// Inline storage for the block ids touched by applying one [`Step`].
+///
+/// Avoids heap allocation on every keystroke, formatting change, split, join,
+/// remove, and move (0–2 blocks stay on the stack).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TouchedBlocks {
+	/// No blocks were touched.
+	#[default]
+	None,
+	/// Exactly one block was touched.
+	One([BlockId; 1]),
+	/// Exactly two blocks were touched (e.g. a split).
+	Two([BlockId; 2]),
+	/// Three or more blocks were touched (e.g. multi-block insert).
+	Many(Vec<BlockId>),
+}
+
+impl TouchedBlocks {
+	/// Borrow the touched block ids as a slice.
+	#[must_use]
+	pub fn as_slice(&self) -> &[BlockId] {
+		match self {
+			Self::None => &[],
+			Self::One(one) => one,
+			Self::Two(two) => two,
+			Self::Many(many) => many,
+		}
+	}
+
+	/// Whether no blocks were touched.
+	#[must_use]
+	pub fn is_empty(&self) -> bool {
+		self.as_slice().is_empty()
+	}
+
+	/// Number of touched blocks.
+	#[must_use]
+	pub fn len(&self) -> usize {
+		self.as_slice().len()
+	}
+
+	/// Iterate over the touched block ids.
+	pub fn iter(&self) -> std::slice::Iter<'_, BlockId> {
+		self.as_slice().iter()
+	}
+}
+
+impl std::ops::Deref for TouchedBlocks {
+	type Target = [BlockId];
+
+	fn deref(&self) -> &Self::Target {
+		self.as_slice()
+	}
+}
+
+impl From<Vec<BlockId>> for TouchedBlocks {
+	fn from(mut ids: Vec<BlockId>) -> Self {
+		match ids.len() {
+			0 => Self::None,
+			1 => Self::One([ids[0]]),
+			2 => Self::Two([ids[0], ids[1]]),
+			_ => {
+				ids.shrink_to_fit();
+				Self::Many(ids)
+			}
+		}
+	}
+}
+
+/// Owning iterator over [`TouchedBlocks`].
+#[derive(Debug)]
+pub enum TouchedBlocksIntoIter {
+	/// Zero, one, or two inline elements.
+	Inline {
+		/// Inline buffer.
+		buf: [BlockId; 2],
+		/// Current read cursor.
+		pos: u8,
+		/// Number of valid elements in `buf`.
+		len: u8,
+	},
+	/// Heap-backed elements.
+	Many(std::vec::IntoIter<BlockId>),
+}
+
+impl Iterator for TouchedBlocksIntoIter {
+	type Item = BlockId;
+
+	fn next(&mut self) -> Option<Self::Item> {
+		match self {
+			Self::Inline { buf, pos, len } => {
+				if *pos < *len {
+					let id = buf[*pos as usize];
+					*pos += 1;
+					Some(id)
+				} else {
+					None
+				}
+			}
+			Self::Many(iter) => iter.next(),
+		}
+	}
+
+	fn size_hint(&self) -> (usize, Option<usize>) {
+		let rem = match self {
+			Self::Inline { pos, len, .. } => (*len - *pos) as usize,
+			Self::Many(iter) => iter.len(),
+		};
+		(rem, Some(rem))
+	}
+}
+
+impl ExactSizeIterator for TouchedBlocksIntoIter {}
+
+impl IntoIterator for TouchedBlocks {
+	type IntoIter = TouchedBlocksIntoIter;
+	type Item = BlockId;
+
+	fn into_iter(self) -> Self::IntoIter {
+		match self {
+			Self::None => {
+				TouchedBlocksIntoIter::Inline {
+					buf: [BlockId::new(0, 0); 2],
+					pos: 0,
+					len: 0,
+				}
+			}
+			Self::One([a]) => {
+				TouchedBlocksIntoIter::Inline {
+					buf: [a, BlockId::new(0, 0)],
+					pos: 0,
+					len: 1,
+				}
+			}
+			Self::Two([a, b]) => {
+				TouchedBlocksIntoIter::Inline {
+					buf: [a, b],
+					pos: 0,
+					len: 2,
+				}
+			}
+			Self::Many(many) => TouchedBlocksIntoIter::Many(many.into_iter()),
+		}
+	}
+}
+
+impl<'a> IntoIterator for &'a TouchedBlocks {
+	type IntoIter = std::slice::Iter<'a, BlockId>;
+	type Item = &'a BlockId;
+
+	fn into_iter(self) -> Self::IntoIter {
+		self.iter()
+	}
+}
+
 /// What applying a step produced.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Applied {
@@ -144,7 +299,7 @@ pub struct Applied {
 	/// How points move.
 	pub map: StepMap,
 	/// Blocks whose own content or attributes changed.
-	pub touched: Vec<BlockId>,
+	pub touched: TouchedBlocks,
 	/// Whether block structure (child lists) changed.
 	pub structural: bool,
 }
@@ -154,12 +309,12 @@ impl Applied {
 		Self {
 			inverse,
 			map,
-			touched: vec![block],
+			touched: TouchedBlocks::One([block]),
 			structural: false,
 		}
 	}
 
-	fn structural(inverse: Step, map: StepMap, touched: Vec<BlockId>) -> Self {
+	fn structural(inverse: Step, map: StepMap, touched: TouchedBlocks) -> Self {
 		Self {
 			inverse,
 			map,

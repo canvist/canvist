@@ -181,7 +181,11 @@ pub(super) fn split(
 		offset,
 		new_block,
 	};
-	Ok(Applied::structural(inverse, map, vec![block, new_block]))
+	Ok(Applied::structural(
+		inverse,
+		map,
+		super::TouchedBlocks::Two([block, new_block]),
+	))
 }
 
 pub(super) fn join(
@@ -219,7 +223,11 @@ pub(super) fn join(
 		next,
 		offset,
 	};
-	Ok(Applied::structural(inverse, map, vec![block]))
+	Ok(Applied::structural(
+		inverse,
+		map,
+		super::TouchedBlocks::One([block]),
+	))
 }
 
 fn check_index(
@@ -281,8 +289,22 @@ fn check_tree(doc: &Document, tree: &BlockTree) -> Result<(), StepError> {
 	}
 }
 
+fn count_tree_nodes(tree: &BlockTree) -> usize {
+	match &tree.content {
+		TreeContent::Blocks(children) => 1 + children.iter().map(count_tree_nodes).sum::<usize>(),
+		TreeContent::Inline(_) | TreeContent::Leaf => 1,
+	}
+}
+
 fn check_unique_ids(blocks: &[BlockTree]) -> Result<(), StepError> {
-	let mut seen = rustc_hash::FxHashSet::default();
+	let total: usize = blocks.iter().map(count_tree_nodes).sum();
+
+	if total <= 1 {
+		return Ok(());
+	}
+
+	let mut seen =
+		rustc_hash::FxHashSet::with_capacity_and_hasher(total, rustc_hash::FxBuildHasher);
 	let mut duplicate = None;
 
 	for tree in blocks {
@@ -319,11 +341,20 @@ pub(super) fn insert_blocks(
 	check_index(doc, parent, index, index)?;
 	validate_new_trees(doc, parent, &blocks)?;
 
-	let mut touched = Vec::with_capacity(blocks.len());
+	let total: usize = blocks.iter().map(count_tree_nodes).sum();
+	let touched = if total == 0 {
+		super::TouchedBlocks::None
+	} else if total == 1 {
+		super::TouchedBlocks::One([blocks[0].id])
+	} else {
+		let mut ids = Vec::with_capacity(total);
 
-	for tree in &blocks {
-		tree.walk(&mut |node| touched.push(node.id));
-	}
+		for tree in &blocks {
+			tree.walk(&mut |node| ids.push(node.id));
+		}
+
+		super::TouchedBlocks::from(ids)
+	};
 
 	let count = blocks.len();
 	doc.insert_trees(parent, index, blocks);
@@ -352,7 +383,8 @@ pub(super) fn remove_blocks(
 		.map(|id| doc.detach(id))
 		.collect::<Result<Vec<_>, _>>()?;
 
-	let mut removed = Vec::new();
+	let total: usize = blocks.iter().map(count_tree_nodes).sum();
+	let mut removed = Vec::with_capacity(total);
 
 	for tree in &blocks {
 		tree.walk(&mut |node| removed.push(node.id));
@@ -367,7 +399,11 @@ pub(super) fn remove_blocks(
 		index,
 		blocks,
 	};
-	Ok(Applied::structural(inverse, map, Vec::new()))
+	Ok(Applied::structural(
+		inverse,
+		map,
+		super::TouchedBlocks::None,
+	))
 }
 
 /// The closest text position outside the blocks about to be removed: the
@@ -440,5 +476,9 @@ pub(super) fn move_blocks(
 		to_parent: parent,
 		to_index: index,
 	};
-	Ok(Applied::structural(inverse, StepMap::Identity, Vec::new()))
+	Ok(Applied::structural(
+		inverse,
+		StepMap::Identity,
+		super::TouchedBlocks::None,
+	))
 }

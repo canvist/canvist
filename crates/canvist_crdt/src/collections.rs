@@ -452,14 +452,6 @@ impl PropKey for String {
 	}
 }
 
-impl PropKey for u16 {
-	type Lookup = Self;
-
-	fn as_lookup(&self) -> &Self {
-		self
-	}
-}
-
 impl<K: PropKey, V> SortedProps<K, V> {
 	fn len(&self) -> usize {
 		match self {
@@ -900,24 +892,23 @@ impl IntoIterator for NamedProps {
 
 /// Canonically ordered integer-slot LWW properties on a [`TreeNode`](crate::TreeNode).
 ///
-/// A thin wrapper over [`SortedProps`]: loads build it from an already-sorted
-/// vector with no allocation of its own, lookups stay logarithmic, and
-/// fresh-key inserts move a bounded number of entries whatever order the
-/// slots arrive in.
+/// Backed directly by a flat sorted vector because slot keys are a small, fixed
+/// schema set (typically 1–16 slots per node), avoiding monomorphizing the
+/// chunked [`SortedProps`] machinery for `u16`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct FastProps(SortedProps<u16, LwwRegister<Value>>);
+pub struct FastProps(Vec<(u16, LwwRegister<Value>)>);
 
 impl FastProps {
 	/// Create an empty slot property map.
 	pub const fn new() -> Self {
-		Self(SortedProps::Flat(Vec::new()))
+		Self(Vec::new())
 	}
 
 	/// Build from entries that are already strictly sorted with unique slot keys.
 	///
 	/// Adopts the sorted vector as the storage: no allocation, no copy.
-	pub(crate) fn from_sorted_unique(entries: Vec<(u16, LwwRegister<Value>)>) -> Self {
-		Self(SortedProps::Flat(entries))
+	pub(crate) const fn from_sorted_unique(entries: Vec<(u16, LwwRegister<Value>)>) -> Self {
+		Self(entries)
 	}
 
 	/// Number of stored fast properties.
@@ -932,21 +923,25 @@ impl FastProps {
 
 	/// Look up a register by slot id.
 	pub fn get(&self, slot: u16) -> Option<&LwwRegister<Value>> {
-		self.0.get(&slot)
+		let idx = self.0.binary_search_by_key(&slot, |&(key, _)| key).ok()?;
+
+		Some(&self.0[idx].1)
 	}
 
 	/// Insert or update a fast property with LWW timestamp precedence.
 	pub fn set(&mut self, slot: u16, value: Value, stamp: LamportStamp) -> bool {
-		self.0
-			.set(slot, LwwRegister::new(value, stamp), |register, fresh| {
-				register.set(fresh.value, fresh.stamp)
-			})
+		match self.0.binary_search_by_key(&slot, |&(key, _)| key) {
+			Ok(idx) => self.0[idx].1.set(value, stamp),
+			Err(idx) => {
+				self.0.insert(idx, (slot, LwwRegister::new(value, stamp)));
+				true
+			}
+		}
 	}
 
 	/// Iterate over `(slot, register)` pairs in ascending slot order.
 	pub fn iter(&self) -> FastPropsIter<'_> {
 		FastPropsIter {
-			remaining: self.0.len(),
 			inner: self.0.iter(),
 		}
 	}
@@ -955,56 +950,50 @@ impl FastProps {
 /// Ordered iterator over borrowed `(slot, register)` entries in [`FastProps`].
 #[derive(Debug)]
 pub struct FastPropsIter<'a> {
-	inner: SortedPropsIter<'a, u16, LwwRegister<Value>>,
-	remaining: usize,
+	inner: std::slice::Iter<'a, (u16, LwwRegister<Value>)>,
 }
 
 impl<'a> Iterator for FastPropsIter<'a> {
 	type Item = (&'a u16, &'a LwwRegister<Value>);
 
 	fn next(&mut self) -> Option<Self::Item> {
-		let item = self.inner.next()?;
-		self.remaining -= 1;
+		let (slot, register) = self.inner.next()?;
 
-		Some(item)
+		Some((slot, register))
 	}
 
 	fn size_hint(&self) -> (usize, Option<usize>) {
-		(self.remaining, Some(self.remaining))
+		self.inner.size_hint()
 	}
 }
 
 impl ExactSizeIterator for FastPropsIter<'_> {
 	fn len(&self) -> usize {
-		self.remaining
+		self.inner.len()
 	}
 }
 
 /// Owning ordered iterator over `(slot, register)` entries in [`FastProps`].
 #[derive(Debug)]
 pub struct FastPropsIntoIter {
-	inner: SortedPropsIntoIter<u16, LwwRegister<Value>>,
-	remaining: usize,
+	inner: std::vec::IntoIter<(u16, LwwRegister<Value>)>,
 }
 
 impl Iterator for FastPropsIntoIter {
 	type Item = (u16, LwwRegister<Value>);
 
 	fn next(&mut self) -> Option<Self::Item> {
-		let item = self.inner.next()?;
-		self.remaining -= 1;
-
-		Some(item)
+		self.inner.next()
 	}
 
 	fn size_hint(&self) -> (usize, Option<usize>) {
-		(self.remaining, Some(self.remaining))
+		self.inner.size_hint()
 	}
 }
 
 impl ExactSizeIterator for FastPropsIntoIter {
 	fn len(&self) -> usize {
-		self.remaining
+		self.inner.len()
 	}
 }
 
@@ -1023,7 +1012,6 @@ impl IntoIterator for FastProps {
 
 	fn into_iter(self) -> Self::IntoIter {
 		FastPropsIntoIter {
-			remaining: self.0.len(),
 			inner: self.0.into_iter(),
 		}
 	}
@@ -1153,7 +1141,6 @@ mod tests {
 		);
 	}
 
-	const FRESH_KEY_SIZES_U16: [usize; 3] = [1_000, 10_000, u16::MAX as usize + 1];
 	const FRESH_KEY_SIZES_STRING: [usize; 3] = [1_000, 10_000, 200_000];
 	/// Upper bound on moved entries per fresh key: the flat upgrade path moves
 	/// at most `FLAT_LIMIT` entries, the chunked path at most `CHUNK_LIMIT`
@@ -1498,10 +1485,13 @@ mod tests {
 	fn props_upgrade_moves_each_entry_once_and_then_stays_bounded() {
 		let peer = PeerId::new(13).expect("peer");
 
-		let entries: Vec<(u16, LwwRegister<Value>)> = (1..=FLAT_LIMIT as u16)
-			.map(|slot| {
-				let stamp = LamportStamp::new(u64::from(slot) + 1, peer);
-				(slot, LwwRegister::new(Value::Int(i64::from(slot)), stamp))
+		let entries: Vec<(String, LwwRegister<Value>)> = (1..=FLAT_LIMIT)
+			.map(|idx| {
+				let stamp = LamportStamp::new(idx as u64 + 1, peer);
+				(
+					format!("k_{idx:04}"),
+					LwwRegister::new(Value::Int(idx as i64), stamp),
+				)
 			})
 			.collect();
 
@@ -1518,11 +1508,11 @@ mod tests {
 
 		// The same crossing through the public setter, on the fresh key that
 		// reaches the boundary: at most the upgrade plus one chunk insert.
-		let mut props = FastProps::from_sorted_unique(entries);
+		let mut props = NamedProps::from_sorted_unique(entries);
 
 		reset_sorted_props_work();
 		assert!(props.set(
-			FLAT_LIMIT as u16 + 1,
+			format!("k_{:04}", FLAT_LIMIT + 1),
 			Value::Int(-1),
 			LamportStamp::new(LATER_STAMP, peer),
 		));
@@ -1536,7 +1526,11 @@ mod tests {
 		// A fresh key after the crossing, in the worst order (it sorts before
 		// every stored key): at most `CHUNK_LIMIT` entry moves.
 		reset_sorted_props_work();
-		assert!(props.set(0, Value::Int(-2), LamportStamp::new(10_001, peer)));
+		assert!(props.set(
+			"k_0000".to_owned(),
+			Value::Int(-2),
+			LamportStamp::new(10_001, peer),
+		));
 		let after_moves = sorted_props_moves();
 		println!("fresh key after the crossing: moved entries {after_moves}");
 		assert!(
@@ -1565,35 +1559,10 @@ mod tests {
 		}
 	}
 
-	/// Bring a slot-keyed container into the chunked form with its last chunk
+	/// Bring a name-keyed container into the chunked form with its last chunk
 	/// holding exactly `CHUNK_LIMIT` entries: `FLAT_LIMIT` entries load flat,
 	/// then fresh keys that sort after every stored key upgrade the storage
 	/// and fill the last chunk. Returns the container and its entry count.
-	fn fast_props_with_full_last_chunk(peer: PeerId) -> (FastProps, usize) {
-		let stored = FLAT_LIMIT;
-		let entries: Vec<(u16, LwwRegister<Value>)> = (0..stored as u16)
-			.map(|slot| {
-				let stamp = LamportStamp::new(u64::from(slot) + 1, peer);
-				(slot, LwwRegister::new(Value::Int(i64::from(slot)), stamp))
-			})
-			.collect();
-		let mut props = FastProps::from_sorted_unique(entries);
-
-		for slot in stored as u16..(stored + LAST_CHUNK_FILL) as u16 {
-			assert!(
-				props.set(
-					slot,
-					Value::Int(i64::from(slot)),
-					LamportStamp::new(u64::from(slot) + 1, peer),
-				),
-				"fresh slot {slot}",
-			);
-		}
-
-		(props, stored + LAST_CHUNK_FILL)
-	}
-
-	/// The name-keyed twin of [`fast_props_with_full_last_chunk`].
 	fn named_props_with_full_last_chunk(peer: PeerId) -> (NamedProps, usize) {
 		let stored = FLAT_LIMIT;
 		let entries: Vec<(String, LwwRegister<Value>)> = (0..stored)
@@ -1621,56 +1590,11 @@ mod tests {
 		(props, stored + LAST_CHUNK_FILL)
 	}
 
-	/// A slot-keyed container whose last chunk holds exactly `CHUNK_LIMIT`
+	/// A name-keyed container whose last chunk holds exactly `CHUNK_LIMIT`
 	/// entries must still split when a fresh key larger than every stored key
 	/// arrives: afterwards no chunk holds more than `CHUNK_LIMIT` entries,
 	/// and the contents and the iteration order stay strictly ascending with
 	/// every value intact.
-	#[test]
-	fn fast_props_full_last_chunk_splits_when_a_larger_key_arrives() {
-		let peer = PeerId::new(24).expect("peer");
-		let (mut props, count) = fast_props_with_full_last_chunk(peer);
-		let lengths = chunk_lengths(&props.0);
-		assert_eq!(
-			lengths.last().copied(),
-			Some(CHUNK_LIMIT),
-			"the last chunk must hold exactly CHUNK_LIMIT entries: {lengths:?}",
-		);
-
-		let key = count as u16;
-		assert!(
-			props.set(
-				key,
-				Value::Int(i64::from(key)),
-				LamportStamp::new(u64::from(key) + 1, peer),
-			),
-			"fresh slot {key}",
-		);
-
-		let lengths = chunk_lengths(&props.0);
-		assert!(
-			lengths.iter().all(|&len| len <= CHUNK_LIMIT),
-			"a chunk holds more than CHUNK_LIMIT entries after the split: {lengths:?}",
-		);
-		assert_eq!(props.len(), count + 1);
-		assert_eq!(
-			props
-				.iter()
-				.map(|(&slot, reg)| (slot, int_of(reg)))
-				.collect::<Vec<_>>(),
-			(0..=count as u16)
-				.map(|slot| (slot, i64::from(slot)))
-				.collect::<Vec<_>>(),
-			"contents and iteration order after the split",
-		);
-		assert_eq!(
-			props.get(key).map(|reg| &reg.value),
-			Some(&Value::Int(i64::from(key)))
-		);
-	}
-
-	/// The name-keyed twin of
-	/// [`fast_props_full_last_chunk_splits_when_a_larger_key_arrives`].
 	#[test]
 	fn named_props_full_last_chunk_splits_when_a_larger_key_arrives() {
 		let peer = PeerId::new(25).expect("peer");
@@ -1750,49 +1674,6 @@ mod tests {
 
 		for idx in (1..keys.len()).rev() {
 			keys.swap(idx, rng.below(idx + 1));
-		}
-	}
-
-	/// Total entries and chunk headers moved by growing a fresh container to
-	/// `count` fresh slot keys in `order`, through the public
-	/// `FastProps::set`.
-	fn fast_fresh_key_total(count: usize, order: &str, peer: PeerId) -> usize {
-		let mut keys: Vec<u16> = (0..count).map(|idx| idx as u16).collect();
-
-		if order == "descending" {
-			keys.reverse();
-		} else {
-			shuffled_keys(&mut keys, FAST_ORACLE_SEED + count as u64);
-		}
-
-		reset_sorted_props_work();
-		let mut props = FastProps::new();
-
-		for slot in keys {
-			let stamp = LamportStamp::new(u64::from(slot) + 2, peer);
-			assert!(props.set(slot, Value::Int(i64::from(slot)), stamp));
-		}
-
-		assert_eq!(props.len(), count);
-
-		sorted_props_moves()
-	}
-
-	/// Fresh slot keys through the public `FastProps::set`, in descending and
-	/// shuffled order, across the flat boundary and up to the full `u16` key
-	/// space.
-	#[test]
-	fn fast_props_fresh_keys_move_bounded_entries_in_any_order() {
-		let peer = PeerId::new(11).expect("peer");
-
-		for order in ["descending", "shuffled"] {
-			let totals: Vec<usize> = FRESH_KEY_SIZES_U16
-				.iter()
-				.map(|&count| fast_fresh_key_total(count, order, peer))
-				.collect();
-
-			assert_bounded_fresh_key_work(&FRESH_KEY_SIZES_U16, &totals, order);
-			println!("fast props {order}: moved entries per size {totals:?}");
 		}
 	}
 

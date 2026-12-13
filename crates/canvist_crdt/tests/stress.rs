@@ -149,7 +149,7 @@ fn ten_thousand_frame_canvas_drag_has_zero_snapshot_leak() {
 	let mut doc = CrdtDoc::new(peer(1));
 	let page = doc.insert_node(NodeId::ROOT, 0, KIND_CONTAINER, None, Track::Untracked);
 	let shape = doc.insert_node(page, 0, KIND_PARAGRAPH, None, Track::Untracked);
-	let origin = Value::Transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+	let origin = Value::transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
 	doc.set_prop(
 		shape,
 		PropKey::Slot(PROP_TRANSFORM),
@@ -166,7 +166,7 @@ fn ten_thousand_frame_canvas_drag_has_zero_snapshot_leak() {
 			Track::Merge
 		};
 		let transform =
-			Value::Transform([1.0, 0.0, 0.0, 1.0, frame as f64 * 1.5, frame as f64 * 0.75]);
+			Value::transform([1.0, 0.0, 0.0, 1.0, frame as f64 * 1.5, frame as f64 * 0.75]);
 		doc.set_prop(shape, PropKey::Slot(PROP_TRANSFORM), transform, track);
 		let _ = doc.take_delta();
 	}
@@ -484,7 +484,7 @@ fn stress_hundred_thousand_block_doc() -> (Duration, usize, Duration, Duration) 
 		big.set_prop(
 			mid_block,
 			PropKey::Slot(PROP_TRANSFORM),
-			Value::Transform([1.0, 0.0, 0.0, 1.0, frame as f64, 0.0]),
+			Value::transform([1.0, 0.0, 0.0, 1.0, frame as f64, 0.0]),
 			track,
 		);
 		let _ = big.take_delta();

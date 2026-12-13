@@ -40,6 +40,84 @@ pub fn encode_delta(ops: &[Op]) -> Vec<u8> {
 	writer.into_vec()
 }
 
+/// Return `true` iff `bytes` is a valid `CVDL` header whose operation count is `0`.
+///
+/// Reads only the 5-byte header and the leading op-count varint — never
+/// allocates or decodes any operations.
+pub fn is_empty_delta(bytes: &[u8]) -> bool {
+	let Ok(mut reader) = Reader::new(bytes, DecodeLimits::default()) else {
+		return false;
+	};
+
+	if reader.read_exact(4).ok() != Some(DELTA_MAGIC.as_slice()) {
+		return false;
+	}
+
+	if reader.read_u8().ok() != Some(FORMAT_VERSION) {
+		return false;
+	}
+
+	reader.read_var_usize().is_ok_and(|count| count == 0)
+}
+
+/// Validate multiple delta frames and splice their raw operation bytes directly
+/// into a single delta frame without decoding `Vec<Op>`.
+pub(crate) fn merge_deltas(updates: &[&[u8]], limits: DecodeLimits) -> Result<Vec<u8>> {
+	let mut total_ops = 0usize;
+	let mut total_payload = 0usize;
+	let mut payloads: Vec<&[u8]> = Vec::with_capacity(updates.len());
+
+	for bytes in updates {
+		if bytes.is_empty() {
+			continue;
+		}
+
+		let mut reader = Reader::new(bytes, limits)?;
+		let magic = reader.read_exact(4)?;
+
+		if magic != DELTA_MAGIC {
+			return Err(CrdtError::Malformed("bad delta magic"));
+		}
+
+		let version = reader.read_u8()?;
+
+		if version != FORMAT_VERSION {
+			return Err(CrdtError::UnsupportedVersion(version));
+		}
+
+		let count = reader.read_var_usize()?;
+		DecodeLimits::check("delta_ops", count, limits.max_ops)?;
+
+		let ops_start = reader.pos();
+
+		for _ in 0..count {
+			validate_op(&mut reader)?;
+		}
+
+		let ops_end = reader.pos();
+		let payload = &bytes[ops_start..ops_end];
+		total_ops = total_ops
+			.checked_add(count)
+			.ok_or(CrdtError::VarintOverflow)?;
+		total_payload += payload.len();
+
+		if !payload.is_empty() {
+			payloads.push(payload);
+		}
+	}
+
+	let mut writer = Writer::new(16 + total_payload);
+	writer.write_raw(&DELTA_MAGIC);
+	writer.write_u8(FORMAT_VERSION);
+	writer.write_var_usize(total_ops);
+
+	for payload in payloads {
+		writer.write_raw(payload);
+	}
+
+	Ok(writer.into_vec())
+}
+
 /// Decode a binary delta frame while enforcing [`DecodeLimits`].
 pub fn decode_delta(bytes: &[u8], limits: DecodeLimits) -> Result<Vec<Op>> {
 	let mut reader = Reader::new(bytes, limits)?;
@@ -402,4 +480,127 @@ fn read_apply_mark(reader: &mut Reader<'_>) -> Result<Op> {
 		allow_overlap,
 		active,
 	})
+}
+
+fn validate_op(reader: &mut Reader<'_>) -> Result<()> {
+	match reader.read_u8()? {
+		TAG_INSERT_NODE => validate_insert_node(reader),
+		TAG_MOVE_NODE => {
+			let _ = reader.read_node_id()?;
+			let _ = reader.read_node_id()?;
+			reader.skip_frac_key()?;
+			let _ = reader.read_stamp()?;
+			Ok(())
+		}
+		TAG_SET_DELETED => {
+			let _ = reader.read_node_id()?;
+			let _ = reader.read_u8()?;
+			let _ = reader.read_stamp()?;
+			Ok(())
+		}
+		TAG_SET_KIND => {
+			let _ = reader.read_node_id()?;
+			let _ = reader.read_var_u16()?;
+			let _ = reader.read_stamp()?;
+			Ok(())
+		}
+		TAG_SET_PROP => {
+			let _ = reader.read_node_id()?;
+			reader.skip_prop_key()?;
+			reader.skip_value()?;
+			let _ = reader.read_stamp()?;
+			Ok(())
+		}
+		TAG_INSERT_TEXT => validate_insert_text(reader),
+		TAG_INSERT_EMBED => {
+			let _ = reader.read_node_id()?;
+			let _ = reader.read_wire_op_id()?;
+			let _ = reader.read_wire_op_id()?;
+			let _ = reader.read_wire_op_id()?;
+			let _ = reader.read_var_u16()?;
+			reader.skip_value()?;
+			Ok(())
+		}
+		TAG_SPLIT_BLOCK => {
+			let _ = reader.read_node_id()?;
+			let _ = reader.read_wire_op_id()?;
+			let _ = reader.read_wire_op_id()?;
+			let _ = reader.read_wire_op_id()?;
+			let _ = reader.read_node_id()?;
+			let _ = reader.read_var_u16()?;
+			let _ = reader.read_node_id()?;
+			reader.skip_frac_key()?;
+			let _ = reader.read_stamp()?;
+			Ok(())
+		}
+		TAG_DELETE_TEXT => {
+			let _ = reader.read_node_id()?;
+			let start_id = reader.read_wire_op_id()?;
+			let clock_len = reader.read_var_u32()?;
+
+			if !start_id.is_root() {
+				check_remote_clock_span(start_id.clock, clock_len)?;
+			}
+
+			Ok(())
+		}
+		TAG_APPLY_MARK => validate_apply_mark(reader),
+		tag => Err(CrdtError::InvalidTag(tag)),
+	}
+}
+
+fn validate_insert_node(reader: &mut Reader<'_>) -> Result<()> {
+	let _ = reader.read_node_id()?;
+	let _ = reader.read_var_u16()?;
+	let _ = reader.read_node_id()?;
+	reader.skip_frac_key()?;
+	let _ = reader.read_stamp()?;
+	let flags = reader.read_u8()?;
+
+	if (flags & 1) != 0 {
+		let op_id = reader.read_wire_op_id()?;
+		let text = reader.read_str()?;
+
+		if !op_id.is_root() {
+			let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
+			check_remote_clock_span(op_id.clock, span)?;
+		}
+	}
+
+	if (flags & 2) != 0 {
+		let _ = reader.read_node_id()?;
+		let _ = reader.read_wire_op_id()?;
+	}
+
+	Ok(())
+}
+
+fn validate_insert_text(reader: &mut Reader<'_>) -> Result<()> {
+	let _ = reader.read_node_id()?;
+	let op_id = reader.read_wire_op_id()?;
+	let _ = reader.read_wire_op_id()?;
+	let _ = reader.read_wire_op_id()?;
+	let text = reader.read_str()?;
+
+	if !op_id.is_root() {
+		let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
+		check_remote_clock_span(op_id.clock, span)?;
+	}
+
+	Ok(())
+}
+
+fn validate_apply_mark(reader: &mut Reader<'_>) -> Result<()> {
+	let _ = reader.read_node_id()?;
+	let _ = reader.read_wire_op_id()?;
+	let _ = reader.read_var_u64()?;
+	let _ = reader.read_var_u16()?;
+	reader.skip_value()?;
+	let _ = reader.read_wire_op_id()?;
+	let _ = reader.read_bias()?;
+	let _ = reader.read_wire_op_id()?;
+	let _ = reader.read_bias()?;
+	let flags = reader.read_u8()?;
+	let _ = Expand::from_byte(flags & 0x03).ok_or(CrdtError::InvalidTag(flags))?;
+	Ok(())
 }

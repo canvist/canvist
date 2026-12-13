@@ -12,7 +12,6 @@ use canvist_model::MarkSet;
 use canvist_model::Schema;
 use canvist_model::Step;
 use canvist_model::Transaction;
-use rustc_hash::FxHashMap;
 
 use super::codec::decode_embed;
 use super::codec::marks_for_interval;
@@ -98,12 +97,7 @@ fn assemble_rich_inline(
 	schema: &Schema,
 ) -> InlineText {
 	let cuts = collect_cut_points(raw, embeds, marks);
-	let mut embed_by_offset: FxHashMap<usize, &ResolvedEmbed> = FxHashMap::default();
-
-	for embed in embeds {
-		embed_by_offset.insert(embed.offset, embed);
-	}
-
+	let mut embed_cursor = 0usize;
 	let mut out = InlineText::new();
 
 	for pair in cuts.windows(2) {
@@ -113,8 +107,18 @@ fn assemble_rich_inline(
 			continue;
 		}
 
+		while embeds
+			.get(embed_cursor)
+			.is_some_and(|embed| embed.offset < lo)
+		{
+			embed_cursor += 1;
+		}
+
+		let embed = embeds
+			.get(embed_cursor)
+			.filter(|embed| embed.offset == lo && hi == lo + EMBED_UTF8_BYTES as usize);
 		let active = marks_for_interval(schema, marks, lo, hi);
-		append_segment(&mut out, raw, lo, hi, &embed_by_offset, active, schema);
+		append_segment(&mut out, raw, lo, hi, embed, active, schema);
 	}
 
 	out
@@ -127,13 +131,11 @@ fn append_segment(
 	raw: &str,
 	lo: usize,
 	hi: usize,
-	embed_by_offset: &FxHashMap<usize, &ResolvedEmbed>,
+	embed: Option<&ResolvedEmbed>,
 	marks: MarkSet,
 	schema: &Schema,
 ) {
-	if let Some(embed) = embed_by_offset.get(&lo)
-		&& hi == lo + EMBED_UTF8_BYTES as usize
-	{
+	if let Some(embed) = embed {
 		if let Some(decoded) = decode_embed(schema, &embed.attrs) {
 			out.append(InlineText::embed(decoded, marks));
 		} else {
@@ -192,16 +194,35 @@ pub(crate) fn sync_block_inline(
 	schema: &Schema,
 	txn: &mut Transaction<'_>,
 ) -> Result<(), CollabError> {
-	let Some(current) = txn.doc().inline(block_id).cloned() else {
-		return Ok(());
-	};
-	let desired = read_block_inline(crdt, crdt_id, schema);
-
-	if current == desired {
+	if txn.doc().inline(block_id).is_none() {
 		return Ok(());
 	}
 
-	if current.as_str() == desired.as_str() && embeds_match(&current, &desired) {
+	let desired = read_block_inline(crdt, crdt_id, schema);
+
+	let (marks_only, prefix, remove_end, insert_end) = {
+		let Some(current) = txn.doc().inline(block_id) else {
+			return Ok(());
+		};
+
+		if *current == desired {
+			return Ok(());
+		}
+
+		if current.as_str() == desired.as_str() && embeds_match(current, &desired) {
+			(true, 0, 0, 0)
+		} else {
+			let (prefix, suffix) = common_inline_bounds(current, &desired);
+			(
+				false,
+				prefix,
+				current.len() - suffix,
+				desired.len() - suffix,
+			)
+		}
+	};
+
+	if marks_only {
 		let runs = desired
 			.mark_runs(0..desired.len())
 			.map_err(|_| CollabError::Diverged)?;
@@ -213,10 +234,6 @@ pub(crate) fn sync_block_inline(
 
 		return Ok(());
 	}
-
-	let (prefix, suffix) = common_inline_bounds(&current, &desired);
-	let remove_end = current.len() - suffix;
-	let insert_end = desired.len() - suffix;
 
 	if prefix < remove_end {
 		txn.delete_text(block_id, prefix..remove_end)?;

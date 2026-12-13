@@ -60,10 +60,30 @@ pub fn compare_points(doc: &Document, a: Point, b: Point) -> Ordering {
 }
 
 /// Compare two blocks in document (pre-)order: an ancestor comes before its
-/// descendants. Costs `O(depth × siblings)`, so it is meant for selection
-/// handling, not per-keystroke paths.
+/// descendants.
 #[must_use]
 pub fn compare_blocks(doc: &Document, a: BlockId, b: BlockId) -> Ordering {
+	if a == b {
+		return Ordering::Equal;
+	}
+
+	let parent_a = parent_of(doc, a);
+	let parent_b = parent_of(doc, b);
+
+	if parent_a == parent_b {
+		for &sibling in doc.children(parent_a) {
+			if sibling == a {
+				return Ordering::Less;
+			}
+
+			if sibling == b {
+				return Ordering::Greater;
+			}
+		}
+
+		return Ordering::Equal;
+	}
+
 	path(doc, a).cmp(&path(doc, b))
 }
 
@@ -224,23 +244,32 @@ pub fn sibling_range(
 /// that the range covers, in document order.
 #[must_use]
 pub fn covered_text(doc: &Document, range: TextRange) -> Vec<(BlockId, Range<u32>)> {
-	let mut covered = Vec::new();
-	let mut current = Some(range.from.block);
+	if range.from.block == range.to.block {
+		return vec![(range.from.block, range.from.offset..range.to.offset)];
+	}
 
-	while let Some(block) = current {
-		let start = if block == range.from.block {
+	let mut covered = Vec::new();
+
+	for block in doc.blocks_between(range.from.block, range.to.block) {
+		let id = block.id();
+
+		if id != range.from.block && block.inline().is_none() {
+			continue;
+		}
+
+		let start = if id == range.from.block {
 			range.from.offset
 		} else {
 			0
 		};
 
-		if block == range.to.block {
-			covered.push((block, start..range.to.offset));
+		if id == range.to.block {
+			covered.push((id, start..range.to.offset));
 			break;
 		}
 
-		covered.push((block, start..text_len(doc, block)));
-		current = doc.next_text_block(block);
+		let end = block.inline().map_or(0, InlineText::len);
+		covered.push((id, start..end));
 	}
 
 	covered

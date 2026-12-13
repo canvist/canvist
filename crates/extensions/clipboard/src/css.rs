@@ -3,10 +3,18 @@
 //! Functions with nested values (including `var` and `url`), escapes, comments,
 //! and declaration delimiters are outside this grammar.
 
+/// Whether `character` is a C0, DEL, or C1 control code (Unicode category `Cc`),
+/// checked directly without pulling in `core::unicode` tables.
+#[inline]
+pub(super) fn is_control_char(character: char) -> bool {
+	let code = character as u32;
+	code < 0x20 || (0x7F..=0x9F).contains(&code)
+}
+
 /// A value that can only contribute tokens to the requested property. Keep the
 /// original spelling for clipboard round trips; HTML-escape it when writing it.
 pub(super) fn value<'a>(property: &str, raw: &'a str) -> Option<&'a str> {
-	if raw.chars().any(char::is_control) {
+	if raw.chars().any(is_control_char) {
 		return None;
 	}
 
@@ -75,7 +83,9 @@ fn font_family(value: &str) -> bool {
 		name.is_some_and(|name| {
 			!name.trim().is_empty()
 				&& name.chars().all(|character| {
-					character.is_alphanumeric() || matches!(character, ' ' | '-' | '_')
+					character.is_ascii_alphanumeric()
+						|| !character.is_ascii()
+						|| matches!(character, ' ' | '-' | '_')
 				})
 		})
 	})

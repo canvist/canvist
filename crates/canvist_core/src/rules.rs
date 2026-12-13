@@ -102,7 +102,7 @@ impl RuleInput {
 		let triggers = typed
 			.chars()
 			.next_back()
-			.is_some_and(|last| !last.is_alphanumeric());
+			.is_some_and(|last| !last.is_ascii_alphanumeric());
 		let text = state.doc().inline(caret.block)?.as_str();
 
 		if !triggers {

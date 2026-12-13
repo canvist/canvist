@@ -7,8 +7,6 @@
 pub mod delta;
 pub mod snapshot;
 
-use std::collections::BTreeMap;
-
 use crate::error::CrdtError;
 use crate::error::Result;
 use crate::frac::FracKey;
@@ -281,11 +279,44 @@ impl Writer {
 		}
 	}
 
-	fn write_map_value(&mut self, entries: &BTreeMap<String, Value>) {
+	fn write_map_value(&mut self, entries: &[(String, Value)]) {
 		self.write_u8(VAL_TAG_MAP);
-		self.write_var_usize(entries.len());
 
-		for (key, entry_value) in entries {
+		if entries.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+			self.write_var_usize(entries.len());
+
+			for (key, entry_value) in entries {
+				self.write_str(key);
+				self.write_value(entry_value);
+			}
+
+			return;
+		}
+
+		// Canonicalize caller-constructed unsorted or duplicate-key maps.
+		let mut order: Vec<usize> = (0..entries.len()).collect();
+		crate::sort::sort_unstable_by(&mut order, |&left, &right| {
+			entries[left]
+				.0
+				.cmp(&entries[right].0)
+				.then(left.cmp(&right))
+		});
+		let mut unique: Vec<usize> = Vec::with_capacity(order.len());
+
+		for idx in order {
+			if let Some(&last) = unique.last()
+				&& entries[last].0 == entries[idx].0
+			{
+				*unique.last_mut().expect("non-empty") = idx;
+			} else {
+				unique.push(idx);
+			}
+		}
+
+		self.write_var_usize(unique.len());
+
+		for idx in unique {
+			let (key, entry_value) = &entries[idx];
 			self.write_str(key);
 			self.write_value(entry_value);
 		}
@@ -355,6 +386,10 @@ impl<'a> Reader<'a> {
 
 	pub(crate) const fn limits(&self) -> DecodeLimits {
 		self.limits
+	}
+
+	pub(crate) const fn pos(&self) -> usize {
+		self.pos
 	}
 
 	pub(crate) const fn remaining(&self) -> usize {
@@ -505,10 +540,32 @@ impl<'a> Reader<'a> {
 		Ok(FracKey::from_parts(integer, bytes.to_vec()))
 	}
 
+	pub(crate) fn skip_frac_key(&mut self) -> Result<()> {
+		let _ = self.read_var_i64()?;
+		let bytes = self.read_bytes()?;
+		DecodeLimits::check("frac_key_len", bytes.len(), self.limits.max_collection_len)?;
+
+		Ok(())
+	}
+
 	pub(crate) fn read_prop_key(&mut self) -> Result<PropKey> {
 		match self.read_u8()? {
 			0 => Ok(PropKey::Slot(self.read_var_u16()?)),
 			1 => Ok(PropKey::Name(self.read_str()?.to_owned())),
+			tag => Err(CrdtError::InvalidTag(tag)),
+		}
+	}
+
+	pub(crate) fn skip_prop_key(&mut self) -> Result<()> {
+		match self.read_u8()? {
+			0 => {
+				let _ = self.read_var_u16()?;
+				Ok(())
+			}
+			1 => {
+				let _ = self.read_str()?;
+				Ok(())
+			}
 			tag => Err(CrdtError::InvalidTag(tag)),
 		}
 	}
@@ -523,6 +580,73 @@ impl<'a> Reader<'a> {
 
 	pub(crate) fn read_value(&mut self) -> Result<Value> {
 		self.read_value_nested(0)
+	}
+
+	pub(crate) fn skip_value(&mut self) -> Result<()> {
+		self.skip_value_nested(0)
+	}
+
+	/// Validate a typed value without allocating any containers or strings.
+	fn skip_value_nested(&mut self, depth: usize) -> Result<()> {
+		DecodeLimits::check("value_depth", depth, MAX_VALUE_DEPTH)?;
+
+		match self.read_u8()? {
+			VAL_TAG_NULL => Ok(()),
+			VAL_TAG_BOOL => {
+				let _ = self.read_u8()?;
+				Ok(())
+			}
+			VAL_TAG_INT => {
+				let _ = self.read_var_i64()?;
+				Ok(())
+			}
+			VAL_TAG_FLOAT => {
+				let _ = self.read_exact(8)?;
+				Ok(())
+			}
+			VAL_TAG_STR => {
+				let _ = self.read_str()?;
+				Ok(())
+			}
+			VAL_TAG_BYTES => {
+				let _ = self.read_bytes()?;
+				Ok(())
+			}
+			VAL_TAG_TRANSFORM => {
+				let _ = self.read_exact(48)?;
+				Ok(())
+			}
+			VAL_TAG_SIZE => {
+				let _ = self.read_exact(16)?;
+				Ok(())
+			}
+			VAL_TAG_COLOR => {
+				let _ = self.read_exact(4)?;
+				Ok(())
+			}
+			VAL_TAG_LIST => {
+				let count = self.read_var_usize()?;
+				DecodeLimits::check("list_len", count, self.limits.max_collection_len)?;
+
+				for _ in 0..count {
+					self.skip_value_nested(depth + 1)?;
+				}
+
+				Ok(())
+			}
+			VAL_TAG_MAP => {
+				let count = self.read_var_usize()?;
+				DecodeLimits::check("map_len", count, self.limits.max_collection_len)?;
+
+				for _ in 0..count {
+					let _ = self.read_str()?;
+					self.skip_value_nested(depth + 1)?;
+				}
+
+				Ok(())
+			}
+			tag => Err(CrdtError::InvalidTag(tag)),
+		}
 	}
 
 	/// Decode a typed value while capping recursive container nesting to `MAX_VALUE_DEPTH`.
@@ -555,7 +679,7 @@ impl<'a> Reader<'a> {
 			self.read_f64()?,
 		];
 
-		Ok(Value::Transform(matrix))
+		Ok(Value::Transform(Box::new(matrix)))
 	}
 
 	fn read_list_value(&mut self, next_depth: usize) -> Result<Value> {
@@ -573,15 +697,15 @@ impl<'a> Reader<'a> {
 	fn read_map_value(&mut self, next_depth: usize) -> Result<Value> {
 		let count = self.read_var_usize()?;
 		DecodeLimits::check("map_len", count, self.limits.max_collection_len)?;
-		let mut map = BTreeMap::new();
+		let mut entries = Vec::with_capacity(count.min(self.remaining()));
 
 		for _ in 0..count {
 			let key = self.read_str()?.to_owned();
 			let entry = self.read_value_nested(next_depth)?;
-			map.insert(key, entry);
+			entries.push((key, entry));
 		}
 
-		Ok(Value::Map(map))
+		Ok(Value::from_map_entries(entries))
 	}
 }
 

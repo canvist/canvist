@@ -52,12 +52,12 @@ fn marker_indent(line: &str) -> Option<usize> {
 /// The deepest heading Markdown has.
 const MAX_HEADING: usize = 6;
 
-/// An ATX heading's level and text, without an optional closing sequence.
-fn heading(line: &str) -> Option<(usize, &str)> {
-	let trimmed = &line[marker_indent(line)?..];
+/// An ATX heading's level and text after leading marker indentation.
+fn heading_after(trimmed: &str) -> Option<(usize, &str)> {
 	let level = trimmed
-		.chars()
-		.take_while(|&character| character == '#')
+		.as_bytes()
+		.iter()
+		.take_while(|&&byte| byte == b'#')
 		.count();
 	let rest = &trimmed[level..];
 
@@ -77,14 +77,11 @@ fn heading(line: &str) -> Option<(usize, &str)> {
 	Some((level, text))
 }
 
-fn is_rule(line: &str) -> bool {
-	let Some(indent) = marker_indent(line) else {
-		return false;
-	};
+fn is_rule_after(trimmed: &str) -> bool {
 	let mut marker: Option<u8> = None;
 	let mut count = 0usize;
 
-	for &byte in &line.as_bytes()[indent..] {
+	for &byte in trimmed.as_bytes() {
 		if byte == b' ' {
 			continue;
 		}
@@ -104,24 +101,24 @@ fn is_rule(line: &str) -> bool {
 	count >= 3
 }
 
-/// An opening code fence: its marker and info string.
-fn fence(line: &str) -> Option<(String, &str)> {
-	let trimmed = &line[marker_indent(line)?..];
-	let marker = trimmed
-		.chars()
-		.next()
-		.filter(|&marker| marker == '`' || marker == '~')?;
+/// An opening code fence after leading marker indentation: its marker byte,
+/// fence length, and info string.
+fn fence_after(trimmed: &str) -> Option<(u8, usize, &str)> {
+	let &marker = trimmed
+		.as_bytes()
+		.first()
+		.filter(|&&marker| marker == b'`' || marker == b'~')?;
 	let length = trimmed
-		.chars()
-		.take_while(|&character| character == marker)
+		.as_bytes()
+		.iter()
+		.take_while(|&&byte| byte == marker)
 		.count();
-
 	let info = trimmed[length..].trim();
 
 	// A backtick fence's info string cannot contain backticks; such a line
 	// is an inline code span instead.
-	let valid = length >= 3 && !(marker == '`' && info.contains('`'));
-	valid.then(|| (marker.to_string().repeat(length), info))
+	let valid = length >= 3 && !(marker == b'`' && info.contains('`'));
+	valid.then_some((marker, length, info))
 }
 
 fn quote(line: &str) -> Option<&str> {
@@ -153,19 +150,29 @@ const MAX_DIGITS: usize = 9;
 /// The list item `line` opens, if it opens one.
 fn item(line: &str) -> Option<Item<'_>> {
 	let indent = marker_indent(line)?;
-	let trimmed = &line[indent..];
-	let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
+	item_after(indent, &line[indent..])
+}
+
+/// The list item starting at `trimmed = &line[indent..]`.
+fn item_after(indent: usize, trimmed: &str) -> Option<Item<'_>> {
+	let digits = trimmed
+		.as_bytes()
+		.iter()
+		.take_while(|byte| byte.is_ascii_digit())
+		.count();
 	let (ordered, marker, number, width) = if (1..=MAX_DIGITS).contains(&digits) {
-		let delimiter = trimmed[digits..]
-			.chars()
-			.next()
-			.filter(|&next| next == '.' || next == ')')?;
+		let delimiter = trimmed
+			.as_bytes()
+			.get(digits)
+			.copied()
+			.filter(|&next| next == b'.' || next == b')')? as char;
 		(true, delimiter, trimmed[..digits].parse().ok()?, digits + 1)
 	} else {
 		let bullet = trimmed
-			.chars()
-			.next()
-			.filter(|&next| matches!(next, '-' | '*' | '+'))?;
+			.as_bytes()
+			.first()
+			.copied()
+			.filter(|&next| matches!(next, b'-' | b'*' | b'+'))? as char;
 
 		(false, bullet, 1, 1)
 	};
@@ -199,26 +206,109 @@ fn task(content: &str) -> (Option<bool>, &str) {
 	(None, content)
 }
 
-/// Whether `line` would open a block other than a paragraph.
-pub(super) fn starts_block(line: &str) -> bool {
-	fence(line).is_some()
-		|| heading(line).is_some()
-		|| is_rule(line)
-		|| quote(line).is_some()
-		|| item(line).is_some()
-		|| cfg!(feature = "mathematics") && line.trim() == "$$"
-		|| cfg!(feature = "details") && details_open(line).is_some()
-		|| html_block(line).is_some()
+/// The block construct opened by a single line, parsed once for both
+/// block-boundary detection and dispatch.
+#[derive(Clone, Copy)]
+enum BlockStart<'a> {
+	Fence {
+		marker: u8,
+		length: usize,
+		info: &'a str,
+	},
+	Heading {
+		level: usize,
+		text: &'a str,
+	},
+	Rule,
+	Quote,
+	Math,
+	Details(bool),
+	Html(&'static str),
+	List(Item<'a>),
 }
 
-/// The closing tag of an HTML block `line` opens, as Markdown writes a
-/// table a pipe table cannot hold and an ink drawing.
-fn html_block(line: &str) -> Option<&'static str> {
-	let line = line.trim_start();
+/// Classify a line that starts with `'<'` after leading whitespace.
+fn html_or_details(trimmed_start: &str) -> Option<BlockStart<'static>> {
+	if cfg!(feature = "details")
+		&& let Some(open) = details_open_trimmed(trimmed_start.trim_end())
+	{
+		return Some(BlockStart::Details(open));
+	}
 
-	if cfg!(feature = "table") && line.starts_with("<table") {
+	html_block_trimmed(trimmed_start).map(BlockStart::Html)
+}
+
+/// Classify the block opened by `line`, if any, dispatching by the first
+/// non-space byte so ordinary prose lines return in one check.
+fn classify_block(line: &str) -> Option<BlockStart<'_>> {
+	let indent = line.len() - line.trim_start_matches(' ').len();
+	let after_spaces = &line[indent..];
+	let &first = after_spaces.as_bytes().first()?;
+
+	if indent <= 3 {
+		match first {
+			b'`' | b'~' => {
+				return fence_after(after_spaces).map(|(marker, length, info)| {
+					BlockStart::Fence {
+						marker,
+						length,
+						info,
+					}
+				});
+			}
+			b'#' => {
+				return heading_after(after_spaces)
+					.map(|(level, text)| BlockStart::Heading { level, text });
+			}
+			b'_' => return is_rule_after(after_spaces).then_some(BlockStart::Rule),
+			b'-' | b'*' => {
+				if is_rule_after(after_spaces) {
+					return Some(BlockStart::Rule);
+				}
+
+				return item_after(indent, after_spaces).map(BlockStart::List);
+			}
+			b'>' => return Some(BlockStart::Quote),
+			b'+' | b'0'..=b'9' => {
+				return item_after(indent, after_spaces).map(BlockStart::List);
+			}
+			b'$' => {
+				return (cfg!(feature = "mathematics") && after_spaces.trim_end() == "$$")
+					.then_some(BlockStart::Math);
+			}
+			b'<' => return html_or_details(after_spaces),
+			_ => {
+				if !first.is_ascii_whitespace() && first < 0x80 {
+					return None;
+				}
+			}
+		}
+	}
+
+	// Lines with more than 3 leading spaces or non-space whitespace can still
+	// open `$$`, `<details>`, or an HTML block because those trim whitespace.
+	let trimmed = after_spaces.trim_start();
+
+	match trimmed.as_bytes().first().copied() {
+		Some(b'$') if cfg!(feature = "mathematics") && trimmed.trim_end() == "$$" => {
+			Some(BlockStart::Math)
+		}
+		Some(b'<') => html_or_details(trimmed),
+		_ => None,
+	}
+}
+
+/// Whether `line` would open a block other than a paragraph.
+pub(super) fn starts_block(line: &str) -> bool {
+	classify_block(line).is_some()
+}
+
+/// The closing tag of an HTML block `trimmed_start` opens, as Markdown writes
+/// a table a pipe table cannot hold and an ink drawing.
+fn html_block_trimmed(trimmed_start: &str) -> Option<&'static str> {
+	if cfg!(feature = "table") && trimmed_start.starts_with("<table") {
 		Some("</table>")
-	} else if cfg!(feature = "ink") && line.starts_with("<figure data-type=\"ink\"") {
+	} else if cfg!(feature = "ink") && trimmed_start.starts_with("<figure data-type=\"ink\"") {
 		Some("</figure>")
 	} else {
 		None
@@ -254,15 +344,15 @@ fn blocks(build: &mut Builder<'_>, lines: &[&str]) -> Vec<BlockTree> {
 			continue;
 		}
 
-		if !starts_block(line) {
+		let Some(start) = classify_block(line) else {
 			// Trailing spaces stay: two of them before a line end make a hard break.
 			paragraph.push(line.trim_start());
 			index += 1;
 			continue;
-		}
+		};
 
 		flush_paragraph(build, &mut paragraph, &mut trees);
-		let (consumed, block) = block_at(build, &lines[index..]);
+		let (consumed, block) = block_at(build, &lines[index..], start);
 		trees.extend(block);
 		index += consumed;
 	}
@@ -277,7 +367,11 @@ fn flush_paragraph(build: &mut Builder<'_>, paragraph: &mut Vec<&str>, trees: &m
 		return;
 	}
 
-	let joined = paragraph.join("\n");
+	let joined: std::borrow::Cow<'_, str> = if paragraph.len() == 1 {
+		std::borrow::Cow::Borrowed(paragraph[0])
+	} else {
+		std::borrow::Cow::Owned(paragraph.join("\n"))
+	};
 	// A hard break can't end a paragraph, so its last line's spaces go.
 	let source = joined.trim_end();
 	let image = cfg!(feature = "image")
@@ -338,63 +432,53 @@ fn image_title(title: &str) -> String {
 
 /// Parse the block starting at `lines[0]`, returning how many lines it
 /// used.
-fn block_at(build: &mut Builder<'_>, lines: &[&str]) -> (usize, Vec<BlockTree>) {
-	let line = lines[0];
+fn block_at(
+	build: &mut Builder<'_>,
+	lines: &[&str],
+	start: BlockStart<'_>,
+) -> (usize, Vec<BlockTree>) {
+	match start {
+		BlockStart::Fence {
+			marker,
+			length,
+			info,
+		} => code_block(build, lines, marker, length, info),
+		BlockStart::Heading { level, text } => {
+			let inline = parse_inline(build, text);
+			let attrs = Attrs::new().with("level", level as i64);
 
-	if let Some((marker, info)) = fence(line) {
-		return code_block(build, lines, &marker, info);
-	}
-
-	if let Some((level, text)) = heading(line) {
-		let inline = parse_inline(build, text);
-		let attrs = Attrs::new().with("level", level as i64);
-
-		return (1, vec![build.text("heading", attrs, inline)]);
-	}
-
-	if is_rule(line) {
-		return (
-			1,
-			build
-				.leaf("horizontalRule", &Attrs::new())
-				.into_iter()
-				.collect(),
-		);
-	}
-
-	if quote(line).is_some() {
-		let inner: Vec<&str> = lines.iter().map_while(|line| quote(line)).collect();
-
-		if let Some(callout) = cfg!(feature = "callout")
-			.then(|| callout(build, &inner))
-			.flatten()
-		{
-			return (inner.len(), callout);
+			(1, vec![build.text("heading", attrs, inline)])
 		}
+		BlockStart::Rule => {
+			(
+				1,
+				build
+					.leaf("horizontalRule", &Attrs::new())
+					.into_iter()
+					.collect(),
+			)
+		}
+		BlockStart::Quote => {
+			let inner: Vec<&str> = lines.iter().map_while(|line| quote(line)).collect();
 
-		let children = blocks(build, &inner);
-		return (
-			inner.len(),
-			build.container("blockquote", &Attrs::new(), children),
-		);
+			if let Some(callout) = cfg!(feature = "callout")
+				.then(|| callout(build, &inner))
+				.flatten()
+			{
+				return (inner.len(), callout);
+			}
+
+			let children = blocks(build, &inner);
+			(
+				inner.len(),
+				build.container("blockquote", &Attrs::new(), children),
+			)
+		}
+		BlockStart::Math => block_math(build, lines),
+		BlockStart::Details(open) => details(build, lines, open),
+		BlockStart::Html(close) => block_html(build, lines, close),
+		BlockStart::List(first) => list(build, lines, first),
 	}
-
-	if cfg!(feature = "mathematics") && line.trim() == "$$" {
-		return block_math(build, lines);
-	}
-
-	if let Some(open) = cfg!(feature = "details")
-		.then(|| details_open(line))
-		.flatten()
-	{
-		return details(build, lines, open);
-	}
-
-	if let Some(close) = html_block(line) {
-		return block_html(build, lines, close);
-	}
-
-	list(build, lines)
 }
 
 /// A quote that starts with a GitHub alert such as `[!WARNING]`, as a
@@ -557,13 +641,19 @@ fn table_row(
 	build.container("tableRow", &Attrs::new(), cells)
 }
 
-/// Whether `line` opens a `<details>` block, and if so whether it is open.
-fn details_open(line: &str) -> Option<bool> {
-	match line.trim() {
+/// Whether a trimmed line opens a `<details>` block, and if so whether it is
+/// open.
+fn details_open_trimmed(trimmed: &str) -> Option<bool> {
+	match trimmed {
 		"<details>" => Some(false),
 		"<details open>" => Some(true),
 		_ => None,
 	}
+}
+
+/// Whether `line` opens a `<details>` block, and if so whether it is open.
+fn details_open(line: &str) -> Option<bool> {
+	details_open_trimmed(line.trim())
 }
 
 /// A `<details>` block as GitHub writes it: an optional `<summary>` line,
@@ -620,38 +710,49 @@ fn details(build: &mut Builder<'_>, lines: &[&str], open: bool) -> (usize, Vec<B
 	)
 }
 
+fn is_closing_fence(line: &str, marker: u8, length: usize) -> bool {
+	let trimmed = line.trim().as_bytes();
+	trimmed.len() == length && trimmed.iter().all(|&byte| byte == marker)
+}
+
 fn code_block(
 	build: &mut Builder<'_>,
 	lines: &[&str],
-	marker: &str,
+	marker: u8,
+	length: usize,
 	info: &str,
 ) -> (usize, Vec<BlockTree>) {
-	let body: Vec<&str> = lines[1..]
+	let body_len = lines[1..]
 		.iter()
-		.take_while(|line| line.trim() != marker)
-		.copied()
-		.collect();
-	let closed = lines.len() > body.len() + 1;
+		.take_while(|line| !is_closing_fence(line, marker, length))
+		.count();
+	let body = &lines[1..=body_len];
+	let closed = lines.len() > body_len + 1;
 	let language = info
 		.split_whitespace()
 		.next()
 		.map_or(Value::Null, Value::from);
-	let inline = InlineText::plain(&body.join("\n"), MarkSet::empty());
+	let inline = match body {
+		[] => InlineText::new(),
+		[only] => InlineText::plain(only, MarkSet::empty()),
+		many => InlineText::plain(&many.join("\n"), MarkSet::empty()),
+	};
 	let attrs = Attrs::new().with("language", language);
 	let block = build.text("codeBlock", attrs, inline);
 
-	(body.len() + 1 + usize::from(closed), vec![block])
+	(body_len + 1 + usize::from(closed), vec![block])
 }
 
 /// Parse consecutive items of one list.
-fn list(build: &mut Builder<'_>, lines: &[&str]) -> (usize, Vec<BlockTree>) {
-	let Some(first) = item(lines[0]) else {
-		return (1, Vec::new());
-	};
+fn list(build: &mut Builder<'_>, lines: &[&str], first: Item<'_>) -> (usize, Vec<BlockTree>) {
 	let mut index = 0;
 	let mut items = Vec::new();
+	let mut next_opening = Some(first);
 
-	while let Some(opening) = lines.get(index).and_then(|line| item(line)) {
+	while let Some(opening) = next_opening
+		.take()
+		.or_else(|| lines.get(index).and_then(|line| item(line)))
+	{
 		if build.exceeded() {
 			break;
 		}
@@ -662,7 +763,8 @@ fn list(build: &mut Builder<'_>, lines: &[&str]) -> (usize, Vec<BlockTree>) {
 
 		let body = item_lines(&lines[index..], opening);
 		index += body.len();
-		let mut content = vec![opening.content];
+		let mut content = Vec::with_capacity(body.len());
+		content.push(opening.content);
 		content.extend(
 			body.iter()
 				.skip(1)

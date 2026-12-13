@@ -199,7 +199,7 @@ fn run_drag_frames(doc: &mut CrdtDoc, target: NodeId, frames: u32) {
 		doc.set_prop(
 			target,
 			PropKey::Slot(PROP_TRANSFORM),
-			Value::Transform([1.0, 0.0, 0.0, 1.0, f64::from(frame), 0.0]),
+			Value::transform([1.0, 0.0, 0.0, 1.0, f64::from(frame), 0.0]),
 			track,
 		);
 		black_box(doc.take_delta());

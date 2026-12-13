@@ -1,11 +1,16 @@
 //! Slices to Markdown (CommonMark with GitHub's strikethrough and task
 //! lists).
 
+use std::borrow::Cow;
 use std::fmt::Write;
 
 use canvist_core::Slice;
 use canvist_model::Attrs;
+use canvist_model::BlockId;
 use canvist_model::BlockTree;
+use canvist_model::BlockTypeId;
+use canvist_model::Content;
+use canvist_model::Document;
 use canvist_model::InlineText;
 use canvist_model::Mark;
 use canvist_model::Schema;
@@ -29,104 +34,175 @@ use super::features::YOUTUBE;
 use super::features::gated;
 use super::tree::HARD_BREAK;
 
+/// A borrowed list of sibling blocks, either directly from a [`Document`] or
+/// from a [`BlockTree`] slice, so Markdown export walks documents without
+/// cloning subtrees.
+#[derive(Clone, Copy)]
+enum BlockList<'a> {
+	Doc(&'a Document, &'a [BlockId]),
+	Trees(&'a [BlockTree]),
+}
+
+impl<'a> BlockList<'a> {
+	fn len(self) -> usize {
+		match self {
+			Self::Doc(_, ids) => ids.len(),
+			Self::Trees(trees) => trees.len(),
+		}
+	}
+
+	fn is_empty(self) -> bool {
+		self.len() == 0
+	}
+
+	fn get(self, index: usize) -> Option<NodeRef<'a>> {
+		match self {
+			Self::Doc(doc, ids) => ids.get(index).map(|&id| NodeRef::Doc(doc, id)),
+			Self::Trees(trees) => trees.get(index).map(NodeRef::Tree),
+		}
+	}
+
+	fn first(self) -> Option<NodeRef<'a>> {
+		self.get(0)
+	}
+
+	fn split_first(self) -> Option<(NodeRef<'a>, Self)> {
+		match self {
+			Self::Doc(doc, ids) => {
+				let (&first, rest) = ids.split_first()?;
+				Some((NodeRef::Doc(doc, first), Self::Doc(doc, rest)))
+			}
+			Self::Trees(trees) => {
+				let (first, rest) = trees.split_first()?;
+				Some((NodeRef::Tree(first), Self::Trees(rest)))
+			}
+		}
+	}
+
+	fn iter(self) -> BlockListIter<'a> {
+		BlockListIter {
+			list: self,
+			index: 0,
+		}
+	}
+}
+
+struct BlockListIter<'a> {
+	list: BlockList<'a>,
+	index: usize,
+}
+
+impl<'a> Iterator for BlockListIter<'a> {
+	type Item = NodeRef<'a>;
+
+	fn next(&mut self) -> Option<Self::Item> {
+		let item = self.list.get(self.index)?;
+		self.index += 1;
+		Some(item)
+	}
+}
+
+#[derive(Clone, Copy)]
+enum NodeRef<'a> {
+	Doc(&'a Document, BlockId),
+	Tree(&'a BlockTree),
+}
+
+#[derive(Clone, Copy)]
+enum NodeContent<'a> {
+	Inline(&'a InlineText),
+	Blocks(BlockList<'a>),
+	Leaf,
+}
+
+impl<'a> NodeRef<'a> {
+	fn inspect(self) -> Option<(BlockTypeId, &'a Attrs, NodeContent<'a>)> {
+		match self {
+			Self::Doc(doc, id) => {
+				let block = doc.block(id)?;
+				let content = match block.content() {
+					Content::Inline(text) => NodeContent::Inline(text),
+					Content::Blocks(children) => NodeContent::Blocks(BlockList::Doc(doc, children)),
+					Content::Leaf => NodeContent::Leaf,
+				};
+
+				Some((block.kind(), block.attrs(), content))
+			}
+			Self::Tree(tree) => {
+				let content = match &tree.content {
+					TreeContent::Inline(text) => NodeContent::Inline(text),
+					TreeContent::Blocks(children) => {
+						NodeContent::Blocks(BlockList::Trees(children))
+					}
+					TreeContent::Leaf => NodeContent::Leaf,
+				};
+
+				Some((tree.kind, &tree.attrs, content))
+			}
+		}
+	}
+
+	fn write_html(self, schema: &Schema, out: &mut String) {
+		match self {
+			Self::Doc(doc, id) => super::html_write::write_doc_block(doc, id, out),
+			Self::Tree(tree) => super::html_write::write_block(schema, tree, out),
+		}
+	}
+}
+
 /// Serialize a slice to Markdown. Highlights use `==`, and subscripts and
 /// superscripts the inline `<sub>` and `<sup>` tags GitHub renders.
 /// Underline and text styles have no Markdown form, so their text is
 /// written plain; unknown blocks are written as their content.
 #[must_use]
 pub fn to_markdown(schema: &Schema, slice: &Slice) -> String {
-	blocks(schema, slice.blocks(), "\n\n")
+	let mut out = String::with_capacity(slice.blocks().len().saturating_mul(64));
+	write_blocks(schema, BlockList::Trees(slice.blocks()), "\n\n", &mut out);
+	out
 }
 
 /// Serialize a [`canvist_model::Document`] directly to Markdown without cloning
-/// its text and leaf blocks into an intermediate [`Slice`].
+/// its blocks into an intermediate [`Slice`].
 #[must_use]
-pub fn to_markdown_document(doc: &canvist_model::Document) -> String {
-	let schema = doc.schema();
-	let mut out = String::with_capacity(doc.block_count().saturating_mul(32));
+pub fn to_markdown_document(doc: &Document) -> String {
+	let mut out = String::with_capacity(doc.block_count().saturating_mul(64));
+	write_blocks(
+		doc.schema(),
+		BlockList::Doc(doc, doc.children(None)),
+		"\n\n",
+		&mut out,
+	);
+	out
+}
+
+/// Write each non-empty block separated by `separator`. Adjacent lists of one
+/// family alternate their marker (`-` and `*`, `.` and `)`), which is how
+/// CommonMark keeps them apart instead of merging them into one list.
+fn write_blocks(schema: &Schema, nodes: BlockList<'_>, separator: &str, out: &mut String) {
 	let mut previous = None;
 	let mut first = true;
 
-	for &id in doc.children(None) {
-		let Some(block) = doc.block(id) else {
+	for node in nodes.iter() {
+		let Some((kind, ..)) = node.inspect() else {
 			continue;
 		};
-		let raw_name = schema.block(block.kind()).name.as_ref();
-		let marker = list_marker(raw_name, previous);
-		let name = gated(raw_name);
-		let text = match (block.content(), name) {
-			(canvist_model::Content::Inline(text), _) => {
-				text_block(schema, name, block.attrs(), text)
-			}
-			(canvist_model::Content::Leaf, "horizontalRule") => "---".to_owned(),
-			(canvist_model::Content::Leaf, "ink") if INK => {
-				doc.tree(id)
-					.map(|tree| super::html_write::to_html(schema, &Slice::new(vec![tree])))
-					.unwrap_or_default()
-			}
-			(canvist_model::Content::Leaf, _) => media(name, block.attrs()),
-			(canvist_model::Content::Blocks(_), _) => {
-				doc.tree(id)
-					.map(|tree| super::markdown_write::block(schema, &tree, marker.unwrap_or('-')))
-					.unwrap_or_default()
-			}
-		};
+		let marker = list_marker(schema.block(kind).name.as_ref(), previous);
+		let sep_start = out.len();
 
-		if !text.is_empty() {
-			if !first {
-				out.push_str("\n\n");
-			}
+		if !first {
+			out.push_str(separator);
+		}
 
+		let content_start = out.len();
+		write_block(schema, node, marker.unwrap_or('-'), out);
+
+		if out.len() > content_start {
 			first = false;
 			previous = marker;
-			out.push_str(&text);
+		} else {
+			out.truncate(sep_start);
 		}
 	}
-
-	out
-}
-
-fn blocks(schema: &Schema, trees: &[BlockTree], separator: &str) -> String {
-	let mut out = String::new();
-	let mut previous = None;
-	let mut first = true;
-
-	for tree in trees {
-		let marker = list_marker(schema.block(tree.kind).name.as_ref(), previous);
-		let text = block(schema, tree, marker.unwrap_or('-'));
-
-		if !text.is_empty() {
-			if !first {
-				out.push_str(separator);
-			}
-
-			first = false;
-			previous = marker;
-			out.push_str(&text);
-		}
-	}
-
-	out
-}
-
-/// The non-empty Markdown of each block. Adjacent lists of one family
-/// alternate their marker (`-` and `*`, `.` and `)`), which is how
-/// CommonMark keeps them apart instead of merging them into one list.
-fn rendered<'t>(schema: &Schema, trees: &'t [BlockTree]) -> Vec<(String, &'t BlockTree)> {
-	let mut out = Vec::new();
-	let mut previous = None;
-
-	for tree in trees {
-		let marker = list_marker(schema.block(tree.kind).name.as_ref(), previous);
-		let text = block(schema, tree, marker.unwrap_or('-'));
-
-		if !text.is_empty() {
-			previous = marker;
-			out.push((text, tree));
-		}
-	}
-
-	out
 }
 
 /// The marker for a list of type `name` after a list marked `previous`:
@@ -147,103 +223,114 @@ fn list_marker(name: &str, previous: Option<char>) -> Option<char> {
 
 /// One block's Markdown. A table a pipe table cannot hold and an ink
 /// drawing, which Markdown has no syntax for, are written as HTML.
-fn block(schema: &Schema, tree: &BlockTree, marker: char) -> String {
-	let name = gated(schema.block(tree.kind).name.as_ref());
+fn write_block(schema: &Schema, node: NodeRef<'_>, marker: char, out: &mut String) {
+	let Some((kind, attrs, content)) = node.inspect() else {
+		return;
+	};
+	let name = gated(schema.block(kind).name.as_ref());
 
-	match (&tree.content, name) {
-		(TreeContent::Inline(text), _) => text_block(schema, name, &tree.attrs, text),
-		(TreeContent::Blocks(_), "table") if TABLE => table(schema, tree),
-		(TreeContent::Blocks(children), _) => {
-			container(schema, name, &tree.attrs, children, marker)
+	match (content, name) {
+		(NodeContent::Inline(text), _) => write_text_block(schema, name, attrs, text, out),
+		(NodeContent::Blocks(_), "table") if TABLE => write_table(schema, node, out),
+		(NodeContent::Blocks(children), _) => {
+			write_container(schema, name, attrs, children, marker, out);
 		}
-		(TreeContent::Leaf, "horizontalRule") => "---".to_owned(),
-		(TreeContent::Leaf, "ink") if INK => {
-			super::html_write::to_html(schema, &Slice::new(vec![tree.clone()]))
-		}
-		(TreeContent::Leaf, _) => media(name, &tree.attrs),
+		(NodeContent::Leaf, "horizontalRule") => out.push_str("---"),
+		(NodeContent::Leaf, "ink") if INK => super::html_write::write_ink(attrs, out),
+		(NodeContent::Leaf, _) => write_media(name, attrs, out),
 	}
 }
 
 /// A media block: an image as `![alt](src "title")`, and other media as a
 /// link to their source. Unknown leaves write nothing.
-fn media(name: &str, attrs: &Attrs) -> String {
+fn write_media(name: &str, attrs: &Attrs, out: &mut String) {
 	let text = |key: &str| attrs.get(key).and_then(Value::as_str).unwrap_or_default();
 
 	match name {
 		"image" if IMAGE => {
-			let title = attrs
-				.get("title")
-				.and_then(Value::as_str)
-				.map(|title| format!(" \"{}\"", escape_title(title)))
-				.unwrap_or_default();
-			let alt = escape(&one_line(text("alt")));
-			format!("![{alt}]({}{title})", destination(text("src")))
+			out.push_str("![");
+			write_escaped_one_line(text("alt"), out);
+			out.push_str("](");
+			write_destination(text("src"), out);
+
+			if let Some(title) = attrs.get("title").and_then(Value::as_str) {
+				out.push_str(" \"");
+				write_escaped_title(title, out);
+				out.push('"');
+			}
+
+			out.push(')');
 		}
-		"youtube" if YOUTUBE => video_link(name, text("src")),
-		"twitch" if TWITCH => video_link(name, text("src")),
-		"audio" if AUDIO => link(text("src"), text("src")),
+		"youtube" if YOUTUBE => write_video_link(name, text("src"), out),
+		"twitch" if TWITCH => write_video_link(name, text("src"), out),
+		"audio" if AUDIO => write_link(text("src"), text("src"), out),
 		"file" if FILE => {
 			// A link needs text to be read, and to be read back at all.
-			let name = Some(text("fileName")).filter(|name| !name.is_empty());
-			link(name.unwrap_or(text("url")), text("url"))
+			let label = Some(text("fileName")).filter(|label| !label.is_empty());
+			write_link(label.unwrap_or(text("url")), text("url"), out);
 		}
-		"blockMath" if MATHEMATICS => format!("$$\n{}\n$$", text("latex")),
-		_ => String::new(),
+		"blockMath" if MATHEMATICS => {
+			out.push_str("$$\n");
+			out.push_str(text("latex"));
+			out.push_str("\n$$");
+		}
+		_ => {}
 	}
 }
 
 /// A video as a link to its source, or nothing when the source is not on
 /// the video's own site: such a video was never embeddable, and HTML drops
 /// its source too.
-fn video_link(name: &str, src: &str) -> String {
+fn write_video_link(name: &str, src: &str, out: &mut String) {
 	if super::html_role::video_kind(src) != Some(name) {
-		return String::new();
+		return;
 	}
 
-	link(src, src)
+	write_link(src, src, out);
 }
 
 /// A link to `url` reading `text`, on one line.
-fn link(text: &str, url: &str) -> String {
-	format!("[{}]({})", escape(&one_line(text)), destination(url))
-}
-
-/// `text` with its line breaks as spaces, for text that must stay on one
-/// line, such as a link's, where a line break could start a new block.
-fn one_line(text: &str) -> String {
-	text.replace(['\r', '\n'], " ")
+fn write_link(text: &str, url: &str, out: &mut String) {
+	out.push('[');
+	write_escaped_one_line(text, out);
+	out.push_str("](");
+	write_destination(url, out);
+	out.push(')');
 }
 
 /// A link or image destination that ends where Markdown reads it to: the
 /// characters that would close or open it are escaped, and whitespace and
 /// control characters, which a destination cannot hold, are
 /// percent-encoded.
-fn destination(url: &str) -> String {
-	let mut escaped = String::with_capacity(url.len());
-
+fn write_destination(url: &str, out: &mut String) {
 	for character in url.chars() {
-		if character.is_whitespace() || character.is_control() {
+		if character.is_whitespace() || super::css::is_control_char(character) {
 			for byte in character.encode_utf8(&mut [0; 4]).bytes() {
-				let _ = write!(escaped, "%{byte:02X}");
+				let _ = write!(out, "%{byte:02X}");
 			}
 
 			continue;
 		}
 
 		if matches!(character, '\\' | '(' | ')' | '<' | '>') {
-			escaped.push('\\');
+			out.push('\\');
 		}
 
-		escaped.push(character);
+		out.push(character);
 	}
-
-	escaped
 }
 
 /// An image title for its double quotes: on one line, with quotes and
 /// backslashes escaped.
-fn escape_title(title: &str) -> String {
-	one_line(title).replace('\\', "\\\\").replace('"', "\\\"")
+fn write_escaped_title(title: &str, out: &mut String) {
+	for character in title.chars() {
+		match character {
+			'\r' | '\n' => out.push(' '),
+			'\\' => out.push_str("\\\\"),
+			'"' => out.push_str("\\\""),
+			other => out.push(other),
+		}
+	}
 }
 
 /// The deepest heading Markdown has.
@@ -251,22 +338,31 @@ const MAX_HEADING: i64 = 6;
 
 /// Headings with their `#`s, code blocks fenced (with `~~~` when the code
 /// itself holds a backtick fence), and paragraphs escaped line by line.
-fn text_block(schema: &Schema, name: &str, attrs: &Attrs, text: &InlineText) -> String {
+fn write_text_block(
+	schema: &Schema,
+	name: &str,
+	attrs: &Attrs,
+	text: &InlineText,
+	out: &mut String,
+) {
 	match name {
 		"heading" => {
+			const HASHES: &str = "######";
 			let level = attrs
 				.get("level")
 				.and_then(Value::as_int)
 				.unwrap_or(1)
-				.clamp(1, MAX_HEADING);
-			let content = inline(schema, text);
-			// A trailing `#` would read as the optional closing sequence.
-			let content = match content.strip_suffix('#') {
-				Some(head) => format!("{head}\\#"),
-				None => content,
-			};
+				.clamp(1, MAX_HEADING) as usize;
+			out.push_str(&HASHES[..level]);
+			out.push(' ');
+			let content_start = out.len();
+			write_inline(schema, text, out);
 
-			format!("{} {content}", "#".repeat(level as usize))
+			// A trailing `#` would read as the optional closing sequence.
+			if out.len() > content_start && out.as_bytes()[out.len() - 1] == b'#' {
+				out.pop();
+				out.push_str("\\#");
+			}
 		}
 		"codeBlock" => {
 			// The reader keeps an info string's first word, and a line break
@@ -276,17 +372,66 @@ fn text_block(schema: &Schema, name: &str, attrs: &Attrs, text: &InlineText) -> 
 				.and_then(Value::as_str)
 				.and_then(|language| language.split_whitespace().next())
 				.unwrap_or_default();
-			let code = super::tree::plain_text(schema, text);
-			let fence = code_block_fence(&code, language);
-			format!("{fence}{language}\n{code}\n{fence}")
+			let code = plain_text_cow(schema, text);
+			let (fence_char, fence_len) = code_block_fence(&code, language);
+			write_repeated_ascii(out, fence_char, fence_len);
+			out.push_str(language);
+			out.push('\n');
+			out.push_str(&code);
+			out.push('\n');
+			write_repeated_ascii(out, fence_char, fence_len);
 		}
 		// Hard breaks start new lines, and each must not read as a block.
 		_ => {
-			inline(schema, text)
-				.split('\n')
-				.map(escape_line_start)
-				.collect::<Vec<_>>()
-				.join("\n")
+			let start = out.len();
+			write_inline(schema, text, out);
+			escape_paragraph_line_starts(out, start);
+		}
+	}
+}
+
+/// Borrow `text.as_str()` directly when it has no embeds, falling back to
+/// [`super::tree::plain_text`] only when embeds must be expanded.
+fn plain_text_cow<'a>(schema: &Schema, text: &'a InlineText) -> Cow<'a, str> {
+	if text.runs().all(|run| run.embed.is_none()) {
+		Cow::Borrowed(text.as_str())
+	} else {
+		Cow::Owned(super::tree::plain_text(schema, text))
+	}
+}
+
+/// Escape line starts in `out[start..]` so no paragraph line reads as a block
+/// opener. Fast-paths single-line paragraphs and multi-line paragraphs where
+/// no line starts a block without any allocation.
+fn escape_paragraph_line_starts(out: &mut String, start: usize) {
+	if !out.as_bytes()[start..].contains(&b'\n') {
+		if let Some(marker_end) = line_start_escape_offset(&out[start..]) {
+			out.insert(start + marker_end, '\\');
+		}
+
+		return;
+	}
+
+	if !out[start..]
+		.split('\n')
+		.any(super::markdown_read::starts_block)
+	{
+		return;
+	}
+
+	let original = out.split_off(start);
+
+	for (index, line) in original.split('\n').enumerate() {
+		if index > 0 {
+			out.push('\n');
+		}
+
+		if let Some(marker_end) = line_start_escape_offset(line) {
+			out.push_str(&line[..marker_end]);
+			out.push('\\');
+			out.push_str(&line[marker_end..]);
+		} else {
+			out.push_str(line);
 		}
 	}
 }
@@ -295,104 +440,157 @@ fn text_block(schema: &Schema, name: &str, attrs: &Attrs, text: &InlineText) -> 
 /// holds a backtick fence or the info string a backtick, which a backtick
 /// fence's cannot; three of them, or one more than the longest run of them
 /// in the code.
-fn code_block_fence(code: &str, language: &str) -> String {
+fn code_block_fence(code: &str, language: &str) -> (char, usize) {
 	let marker = if code.contains("```") || language.contains('`') {
 		'~'
 	} else {
 		'`'
 	};
+	let target = marker as u8;
+	let mut longest = 0usize;
+	let mut current = 0usize;
 
-	let longest = code
-		.split(|character| character != marker)
-		.map(str::len)
-		.max()
-		.unwrap_or(0);
+	for &byte in code.as_bytes() {
+		if byte == target {
+			current += 1;
+			longest = longest.max(current);
+		} else {
+			current = 0;
+		}
+	}
 
-	marker.to_string().repeat(longest.max(2) + 1)
+	(marker, longest.max(2) + 1)
+}
+
+fn write_repeated_ascii(out: &mut String, character: char, count: usize) {
+	out.reserve(count);
+
+	for _ in 0..count {
+		out.push(character);
+	}
 }
 
 /// A container's children, prefixed as a quote or a callout, wrapped as
 /// details, or marked as list items, and otherwise as they are.
-fn container(
+fn write_container(
 	schema: &Schema,
 	name: &str,
 	attrs: &Attrs,
-	children: &[BlockTree],
+	children: BlockList<'_>,
 	marker: char,
-) -> String {
+	out: &mut String,
+) {
 	match name {
-		"blockquote" => prefix_lines(&blocks(schema, children, "\n\n"), "> ", ">"),
+		"blockquote" => {
+			let mut inner = String::new();
+			write_blocks(schema, children, "\n\n", &mut inner);
+			write_prefixed_lines(&inner, "> ", ">", out);
+		}
 		"callout" if CALLOUT => {
 			let alert = alert_of(attrs.get("type").and_then(Value::as_str).unwrap_or("info"));
-			let content = blocks(schema, children, "\n\n");
-			prefix_lines(&format!("[!{alert}]\n{content}"), "> ", ">")
+			let mut inner = String::new();
+			let _ = writeln!(inner, "[!{alert}]");
+			write_blocks(schema, children, "\n\n", &mut inner);
+			write_prefixed_lines(&inner, "> ", ">", out);
 		}
-		"details" if DETAILS => details(schema, attrs, children),
-		"bulletList" => list(schema, children, |_| format!("{marker} ")),
-		"taskList" => list(schema, children, |item| task_marker(item, marker)),
+		"details" if DETAILS => write_details(schema, attrs, children, out),
+		"bulletList" => {
+			write_list(schema, children, out, &mut |_, buf| {
+				buf.push(marker);
+				buf.push(' ');
+			});
+		}
+		"taskList" => {
+			write_list(schema, children, out, &mut |item, buf| {
+				write_task_marker(item, marker, buf);
+			});
+		}
 		"orderedList" => {
 			let mut number = attrs.get("start").and_then(Value::as_int).unwrap_or(1);
 
-			list(schema, children, move |_| {
-				let item_marker = format!("{number}{marker} ");
+			write_list(schema, children, out, &mut |_, buf| {
+				let _ = write!(buf, "{number}{marker} ");
 				// A pasted `start` can be the largest number there is.
 				number = number.saturating_add(1);
-				item_marker
-			})
+			});
 		}
-		_ => blocks(schema, children, "\n\n"),
+		_ => write_blocks(schema, children, "\n\n", out),
 	}
 }
 
 /// A task item's bullet and checkbox.
-fn task_marker(item: &BlockTree, marker: char) -> String {
-	let checked = item.attrs.get("checked").and_then(Value::as_bool) == Some(true);
-	let checkbox = if checked { "[x]" } else { "[ ]" };
-
-	format!("{marker} {checkbox} ")
+fn write_task_marker(item: NodeRef<'_>, marker: char, out: &mut String) {
+	let checked = item
+		.inspect()
+		.and_then(|(_, attrs, _)| attrs.get("checked"))
+		.and_then(Value::as_bool)
+		== Some(true);
+	out.push(marker);
+	out.push_str(if checked { " [x] " } else { " [ ] " });
 }
 
 /// A table as a GitHub pipe table when one can hold it exactly: a full grid
 /// of single cells, each one line of text, with header cells in the first
 /// row and nowhere else. Any other table is written as HTML, which GitHub
 /// renders and the reader reads back.
-fn table(schema: &Schema, tree: &BlockTree) -> String {
-	pipe_table(schema, tree)
-		.unwrap_or_else(|| super::html_write::to_html(schema, &Slice::new(vec![tree.clone()])))
+fn write_table(schema: &Schema, node: NodeRef<'_>, out: &mut String) {
+	let start = out.len();
+
+	if !try_write_pipe_table(schema, node, out) {
+		out.truncate(start);
+		node.write_html(schema, out);
+	}
 }
 
-/// The header row and its delimiter row, then a line per body row, or
-/// `None` as soon as a row cannot be one.
-fn pipe_table(schema: &Schema, tree: &BlockTree) -> Option<String> {
-	let TreeContent::Blocks(rows) = &tree.content else {
-		return None;
+/// The header row and its delimiter row, then a line per body row, returning
+/// `false` as soon as a row cannot be one.
+fn try_write_pipe_table(schema: &Schema, node: NodeRef<'_>, out: &mut String) -> bool {
+	let Some((_, _, NodeContent::Blocks(rows))) = node.inspect() else {
+		return false;
 	};
 	let Some((header, body)) = rows.split_first() else {
-		return Some(String::new());
+		return true;
 	};
 	// A pipe table aligns whole columns, as their header cells say.
-	let columns = row_aligns(header, table_width(rows))?;
-	let delimiters: Vec<&str> = columns.iter().map(|align| delimiter(*align)).collect();
-	let mut lines = vec![
-		pipe_row(schema, header, true)?,
-		format!("| {} |", delimiters.join(" | ")),
-	];
+	let Some(columns) = row_aligns(header, table_width(rows)) else {
+		return false;
+	};
 
-	for row in body {
-		if row_aligns(row, columns.len())? != columns {
-			return None;
-		}
-
-		lines.push(pipe_row(schema, row, false)?);
+	if !try_write_pipe_row(schema, header, true, out) {
+		return false;
 	}
 
-	Some(lines.join("\n"))
+	out.push_str("\n| ");
+
+	for (index, &align) in columns.iter().enumerate() {
+		if index > 0 {
+			out.push_str(" | ");
+		}
+
+		out.push_str(delimiter(align));
+	}
+
+	out.push_str(" |");
+
+	for row in body.iter() {
+		if !row_matches_aligns(row, &columns) {
+			return false;
+		}
+
+		out.push('\n');
+
+		if !try_write_pipe_row(schema, row, false, out) {
+			return false;
+		}
+	}
+
+	true
 }
 
 /// The alignment of each of a row's cells, or `None` unless it has `width`
 /// cells and none is justified, which a pipe table cannot say.
-fn row_aligns(row: &BlockTree, width: usize) -> Option<Vec<Option<&str>>> {
-	let TreeContent::Blocks(cells) = &row.content else {
+fn row_aligns(row: NodeRef<'_>, width: usize) -> Option<Vec<Option<&str>>> {
+	let (_, _, NodeContent::Blocks(cells)) = row.inspect()? else {
 		return None;
 	};
 
@@ -400,72 +598,127 @@ fn row_aligns(row: &BlockTree, width: usize) -> Option<Vec<Option<&str>>> {
 		return None;
 	}
 
-	let aligns: Vec<Option<&str>> = cells.iter().map(cell_align).collect();
+	let mut aligns = Vec::with_capacity(cells.len());
 
-	(!aligns.contains(&Some("justify"))).then_some(aligns)
+	for cell in cells.iter() {
+		let align = cell_align(cell);
+
+		if align == Some("justify") {
+			return None;
+		}
+
+		aligns.push(align);
+	}
+
+	Some(aligns)
 }
 
-/// One row of a pipe table, or `None` when a cell cannot be one.
-fn pipe_row(schema: &Schema, row: &BlockTree, header: bool) -> Option<String> {
-	let TreeContent::Blocks(cells) = &row.content else {
-		return None;
+/// Whether `row` has the exact column alignments of `expected` without
+/// allocating a `Vec`.
+fn row_matches_aligns(row: NodeRef<'_>, expected: &[Option<&str>]) -> bool {
+	let Some((_, _, NodeContent::Blocks(cells))) = row.inspect() else {
+		return false;
 	};
-	let texts = cells
-		.iter()
-		.map(|cell| pipe_cell(schema, cell, header))
-		.collect::<Option<Vec<_>>>()?;
 
-	Some(format!("| {} |", texts.join(" | ")))
+	if cells.len() != expected.len() {
+		return false;
+	}
+
+	cells
+		.iter()
+		.zip(expected.iter())
+		.all(|(cell, &want)| cell_align(cell) == want)
+}
+
+/// One row of a pipe table, returning `false` when a cell cannot be one.
+fn try_write_pipe_row(schema: &Schema, row: NodeRef<'_>, header: bool, out: &mut String) -> bool {
+	let Some((_, _, NodeContent::Blocks(cells))) = row.inspect() else {
+		return false;
+	};
+
+	out.push_str("| ");
+
+	for (index, cell) in cells.iter().enumerate() {
+		if index > 0 {
+			out.push_str(" | ");
+		}
+
+		if !try_write_pipe_cell(schema, cell, header, out) {
+			return false;
+		}
+	}
+
+	out.push_str(" |");
+	true
 }
 
 /// How many cells the first row of a table has.
-fn table_width(rows: &[BlockTree]) -> usize {
-	match rows.first().map(|row| &row.content) {
-		Some(TreeContent::Blocks(cells)) => cells.len(),
+fn table_width(rows: BlockList<'_>) -> usize {
+	match rows.first().and_then(NodeRef::inspect) {
+		Some((_, _, NodeContent::Blocks(cells))) => cells.len(),
 		_ => 0,
 	}
 }
 
 /// A pipe table cell's text: a single cell of the expected kind holding one
 /// line of text, with its pipes escaped.
-fn pipe_cell(schema: &Schema, cell: &BlockTree, header: bool) -> Option<String> {
+fn try_write_pipe_cell(schema: &Schema, cell: NodeRef<'_>, header: bool, out: &mut String) -> bool {
+	let Some((kind, attrs, content)) = cell.inspect() else {
+		return false;
+	};
 	let expected = if header { "tableHeader" } else { "tableCell" };
 	let spans = ["colspan", "rowspan"].iter().any(|key| {
-		cell.attrs
+		attrs
 			.get(key)
 			.and_then(Value::as_int)
 			.is_some_and(|span| span > 1)
 	});
 
-	if schema.block(cell.kind).name.as_ref() != expected || spans {
-		return None;
+	if schema.block(kind).name.as_ref() != expected || spans {
+		return false;
 	}
 
-	let TreeContent::Blocks(children) = &cell.content else {
-		return None;
+	let NodeContent::Blocks(children) = content else {
+		return false;
 	};
-	let [paragraph] = children.as_slice() else {
-		return None;
-	};
-	let TreeContent::Inline(text) = &paragraph.content else {
-		return None;
-	};
-	let markdown = inline(schema, text);
 
-	(!markdown.contains('\n')).then(|| markdown.replace('|', "\\|"))
+	if children.len() != 1 {
+		return false;
+	}
+
+	let Some((_, _, NodeContent::Inline(text))) = children.first().and_then(NodeRef::inspect)
+	else {
+		return false;
+	};
+	let start = out.len();
+	write_inline(schema, text, out);
+
+	if out.as_bytes()[start..].contains(&b'\n') {
+		return false;
+	}
+
+	if out.as_bytes()[start..].contains(&b'|') {
+		let original = out.split_off(start);
+
+		for (index, piece) in original.split('|').enumerate() {
+			if index > 0 {
+				out.push_str("\\|");
+			}
+
+			out.push_str(piece);
+		}
+	}
+
+	true
 }
 
 /// The alignment of a cell's paragraph.
-fn cell_align(cell: &BlockTree) -> Option<&str> {
-	match &cell.content {
-		TreeContent::Blocks(children) => {
-			children
-				.first()
-				.and_then(|paragraph| paragraph.attrs.get("textAlign"))
-				.and_then(Value::as_str)
-		}
-		_ => None,
-	}
+fn cell_align(cell: NodeRef<'_>) -> Option<&str> {
+	let (_, _, NodeContent::Blocks(children)) = cell.inspect()? else {
+		return None;
+	};
+	let (_, attrs, _) = children.first()?.inspect()?;
+	attrs.get("textAlign").and_then(Value::as_str)
 }
 
 /// The delimiter cell for a column aligned `align`.
@@ -496,142 +749,165 @@ fn alert_of(kind: &str) -> &'static str {
 
 /// Details as the `<details>` HTML GitHub renders, with the summary's text
 /// and the content as Markdown between blank lines.
-fn details(schema: &Schema, attrs: &Attrs, children: &[BlockTree]) -> String {
+fn write_details(schema: &Schema, attrs: &Attrs, children: BlockList<'_>, out: &mut String) {
 	let open = attrs.get("open").and_then(Value::as_bool) == Some(true);
-	let summary = children
-		.first()
-		.and_then(|summary| {
-			match &summary.content {
-				TreeContent::Inline(text) => Some(super::tree::plain_text(schema, text)),
-				_ => None,
-			}
-		})
-		.unwrap_or_default();
-	let content = children
-		.get(1)
-		.map(|content| block(schema, content, '-'))
-		.unwrap_or_default();
-	let tag = if open { "<details open>" } else { "<details>" };
+	out.push_str(if open {
+		"<details open>\n<summary>"
+	} else {
+		"<details>\n<summary>"
+	});
 
-	format!(
-		"{tag}\n<summary>{}</summary>\n\n{content}\n\n</details>",
-		super::html_write::escape(&summary)
-	)
+	if let Some((_, _, NodeContent::Inline(text))) = children.first().and_then(NodeRef::inspect) {
+		let summary = plain_text_cow(schema, text);
+		super::html_write::write_escaped(&summary, out);
+	}
+
+	out.push_str("</summary>\n\n");
+
+	if let Some(content) = children.get(1) {
+		write_block(schema, content, '-', out);
+	}
+
+	out.push_str("\n\n</details>");
 }
 
 /// Write list items, each starting with its marker and with continuation
 /// lines indented to line up under the item's text.
-fn list(
+fn write_list(
 	schema: &Schema,
-	items: &[BlockTree],
-	mut marker: impl FnMut(&BlockTree) -> String,
-) -> String {
-	let mut lines = Vec::new();
+	items: BlockList<'_>,
+	out: &mut String,
+	write_marker: &mut dyn FnMut(NodeRef<'_>, &mut String),
+) {
+	let mut content_buf = String::new();
 
-	for item in items {
-		let marker = marker(item);
+	for (index, item) in items.iter().enumerate() {
+		if index > 0 {
+			out.push('\n');
+		}
+
+		let marker_start = out.len();
+		write_marker(item, out);
 		// Continuation lines align with the item's content, which starts
 		// before a task checkbox: the checkbox is part of the content.
-		let width = marker.find('[').unwrap_or(marker.len());
-		let indent = " ".repeat(width);
+		let marker_len = out.len() - marker_start;
+		let width = out[marker_start..].find('[').unwrap_or(marker_len);
 
-		let content = match &item.content {
-			TreeContent::Blocks(children) => item_content(schema, children),
-			TreeContent::Inline(_) | TreeContent::Leaf => block(schema, item, '-'),
-		};
+		content_buf.clear();
 
-		let mut content_lines = content.lines();
+		match item.inspect() {
+			Some((_, _, NodeContent::Blocks(children))) => {
+				write_item_content(schema, children, &mut content_buf);
+			}
+			Some((_, _, NodeContent::Inline(_) | NodeContent::Leaf)) => {
+				write_block(schema, item, '-', &mut content_buf);
+			}
+			None => {}
+		}
+
+		let mut content_lines = content_buf.lines();
 		let first = content_lines.next().unwrap_or_default();
-		lines.push(format!("{marker}{first}"));
+		out.push_str(first);
 
-		lines.extend(content_lines.map(|line| prefix_line(line, &indent, "")));
+		for line in content_lines {
+			out.push('\n');
+
+			if !line.is_empty() {
+				write_repeated_ascii(out, ' ', width);
+				out.push_str(line);
+			}
+		}
 	}
-
-	lines.join("\n")
 }
 
 /// An item's blocks: a nested list follows its paragraph on the next
 /// line, while further paragraphs need a blank line between them.
-fn item_content(schema: &Schema, children: &[BlockTree]) -> String {
-	let mut content = String::new();
+fn write_item_content(schema: &Schema, children: BlockList<'_>, out: &mut String) {
+	let mut previous = None;
+	let mut first = true;
 
-	for (index, (text, child)) in rendered(schema, children).into_iter().enumerate() {
-		if index > 0 {
-			let nested = matches!(child.content, TreeContent::Blocks(_));
+	for child in children.iter() {
+		let Some((kind, _, content)) = child.inspect() else {
+			continue;
+		};
+		let marker = list_marker(schema.block(kind).name.as_ref(), previous);
+		let sep_start = out.len();
 
-			content.push_str(if nested { "\n" } else { "\n\n" });
+		if !first {
+			let nested = matches!(content, NodeContent::Blocks(_));
+			out.push_str(if nested { "\n" } else { "\n\n" });
 		}
 
-		content.push_str(&text);
-	}
+		let content_start = out.len();
+		write_block(schema, child, marker.unwrap_or('-'), out);
 
-	content
+		if out.len() > content_start {
+			first = false;
+			previous = marker;
+		} else {
+			out.truncate(sep_start);
+		}
+	}
 }
 
 /// Prefix every line, using `empty` for blank lines.
-fn prefix_lines(text: &str, prefix: &str, empty: &str) -> String {
-	text.lines()
-		.map(|line| prefix_line(line, prefix, empty))
-		.collect::<Vec<_>>()
-		.join("\n")
-}
+fn write_prefixed_lines(text: &str, prefix: &str, empty: &str, out: &mut String) {
+	for (index, line) in text.lines().enumerate() {
+		if index > 0 {
+			out.push('\n');
+		}
 
-fn prefix_line(line: &str, prefix: &str, empty: &str) -> String {
-	if line.is_empty() {
-		return empty.to_owned();
+		if line.is_empty() {
+			out.push_str(empty);
+		} else {
+			out.push_str(prefix);
+			out.push_str(line);
+		}
 	}
-
-	format!("{prefix}{line}")
 }
 
-/// Escape text that would otherwise open a heading, quote, list, fence,
-/// or rule: the marker's first character, or an ordered list's delimiter.
-fn escape_line_start(text: &str) -> String {
+/// Byte offset where a backslash must be inserted if `text` would otherwise
+/// open a heading, quote, list, fence, or rule: the marker's first character,
+/// or an ordered list's delimiter.
+fn line_start_escape_offset(text: &str) -> Option<usize> {
 	if !super::markdown_read::starts_block(text) {
-		return text.to_owned();
+		return None;
 	}
 
 	let indent = text.len() - text.trim_start_matches(' ').len();
-	let digits = text[indent..]
-		.chars()
-		.take_while(char::is_ascii_digit)
+	let digits = text.as_bytes()[indent..]
+		.iter()
+		.take_while(|byte| byte.is_ascii_digit())
 		.count();
-	let marker_end = indent + digits;
-
-	format!("{}\\{}", &text[..marker_end], &text[marker_end..])
+	Some(indent + digits)
 }
 
 /// The inline HTML tags the Markdown reader understands, which literal text
 /// must not spell out.
 const INLINE_TAGS: [&str; 4] = ["<sub>", "</sub>", "<sup>", "</sup>"];
 
-/// Escape characters with inline meaning: emphasis and code delimiters,
-/// brackets, `==` (highlight), and `<` when it would open a tag the reader
-/// understands.
-fn escape(text: &str) -> String {
-	escape_with(text, false)
-}
-
-/// [`escape`], also escaping `$` when `math` says it delimits formulas.
-fn escape_with(text: &str, math: bool) -> String {
-	let mut escaped = String::with_capacity(text.len());
-
+/// Write `text` on one line (replacing line breaks with spaces) while escaping
+/// characters with inline meaning: emphasis and code delimiters, brackets,
+/// `==` (highlight), and `<` when it would open a tag the reader understands.
+fn write_escaped_one_line(text: &str, out: &mut String) {
 	for (index, character) in text.char_indices() {
+		if matches!(character, '\r' | '\n') {
+			out.push(' ');
+			continue;
+		}
+
 		let rest = &text[index..];
 		let delimiter = matches!(character, '\\' | '*' | '_' | '`' | '[' | ']' | '~');
 		let highlight = cfg!(feature = "highlight") && rest.starts_with("==");
 		let tag = cfg!(any(feature = "subscript", feature = "superscript"))
 			&& INLINE_TAGS.iter().any(|tag| rest.starts_with(tag));
-		let dollar = math && character == '$';
 
-		if delimiter || highlight || tag || dollar {
-			escaped.push('\\');
+		if delimiter || highlight || tag {
+			out.push('\\');
 		}
 
-		escaped.push(character);
+		out.push(character);
 	}
-
-	escaped
 }
 
 /// Whether Markdown writes `a` and `b` the same way: the same kind, and
@@ -643,10 +919,29 @@ fn same_in_markdown(schema: &Schema, a: &Mark, b: &Mark) -> bool {
 	a.kind == b.kind && (a.attrs == b.attrs || schema.mark(a.kind).name.as_ref() != "link")
 }
 
+/// Whether `mark` has a Markdown delimiter representation, without allocating.
+fn has_delimiters(schema: &Schema, mark: &Mark) -> bool {
+	match gated(schema.mark(mark.kind).name.as_ref()) {
+		"bold" | "italic" | "strike" | "code" => true,
+		"highlight" if HIGHLIGHT => true,
+		"subscript" if SUBSCRIPT => true,
+		"superscript" if SUPERSCRIPT => true,
+		"link" => {
+			let href = mark
+				.attrs
+				.get("href")
+				.and_then(Value::as_str)
+				.unwrap_or_default();
+			is_safe_link_url(href)
+		}
+		_ => false,
+	}
+}
+
 /// The delimiters around text with `mark`, or `None` for marks Markdown
 /// cannot express.
-fn delimiters(schema: &Schema, mark: &Mark) -> Option<(String, String)> {
-	let pair = |delimiter: &str| Some((delimiter.to_owned(), delimiter.to_owned()));
+fn delimiters(schema: &Schema, mark: &Mark) -> Option<(&'static str, Cow<'static, str>)> {
+	let pair = |delimiter: &'static str| Some((delimiter, Cow::Borrowed(delimiter)));
 
 	match gated(schema.mark(mark.kind).name.as_ref()) {
 		"bold" => pair("**"),
@@ -654,8 +949,8 @@ fn delimiters(schema: &Schema, mark: &Mark) -> Option<(String, String)> {
 		"strike" => pair("~~"),
 		"code" => pair("`"),
 		"highlight" if HIGHLIGHT => pair("=="),
-		"subscript" if SUBSCRIPT => Some(("<sub>".to_owned(), "</sub>".to_owned())),
-		"superscript" if SUPERSCRIPT => Some(("<sup>".to_owned(), "</sup>".to_owned())),
+		"subscript" if SUBSCRIPT => Some(("<sub>", Cow::Borrowed("</sub>"))),
+		"superscript" if SUPERSCRIPT => Some(("<sup>", Cow::Borrowed("</sup>"))),
 		"link" => link_delimiters(&mark.attrs),
 		_ => None,
 	}
@@ -663,13 +958,21 @@ fn delimiters(schema: &Schema, mark: &Mark) -> Option<(String, String)> {
 
 /// A link's delimiters around its text. As in HTML, a link whose scheme
 /// could run code keeps its text but not its target.
-fn link_delimiters(attrs: &Attrs) -> Option<(String, String)> {
+fn link_delimiters(attrs: &Attrs) -> Option<(&'static str, Cow<'static, str>)> {
 	let href = attrs
 		.get("href")
 		.and_then(Value::as_str)
 		.unwrap_or_default();
 
-	is_safe_link_url(href).then(|| ("[".to_owned(), format!("]({})", destination(href))))
+	if !is_safe_link_url(href) {
+		return None;
+	}
+
+	let mut close = String::with_capacity(href.len() + 3);
+	close.push_str("](");
+	write_destination(href, &mut close);
+	close.push(')');
+	Some(("[", Cow::Owned(close)))
 }
 
 /// A run's text split into leading whitespace, content, and trailing
@@ -692,11 +995,11 @@ fn split_whitespace(text: &str) -> (&str, &str, &str) {
 struct InlineWriter<'s> {
 	schema: &'s Schema,
 	out: String,
-	open: Vec<(Mark, String)>,
+	open: Vec<(Mark, Cow<'static, str>)>,
 	/// Trailing whitespace held back until the marks around it close.
 	pending: String,
 	/// Where text sits in `out`, written as is: it is escaped in
-	/// [`InlineWriter::finish`], once the characters around it are known.
+	/// [`InlineWriter::finish_into`], once the characters around it are known.
 	text: Vec<TextSpan>,
 }
 
@@ -743,10 +1046,14 @@ impl InlineWriter<'_> {
 			return;
 		}
 
-		let wanted: Vec<&Mark> = marks
-			.iter()
-			.filter(|mark| !literal && delimiters(self.schema, mark).is_some())
-			.collect();
+		let wanted: Vec<&Mark> = if literal || marks.is_empty() {
+			Vec::new()
+		} else {
+			marks
+				.iter()
+				.filter(|mark| has_delimiters(self.schema, mark))
+				.collect()
+		};
 		self.close_unwanted(&wanted);
 		self.out.push_str(&self.pending);
 		self.out.push_str(lead);
@@ -767,68 +1074,100 @@ impl InlineWriter<'_> {
 		self.out.push_str(core);
 	}
 
-	fn finish(mut self) -> String {
+	fn finish_into(mut self, target: &mut String) {
 		self.close_unwanted(&[]);
 		self.out.push_str(&self.pending);
-		escape_text(&self.out, &self.text)
+		escape_text_into(&self.out, &self.text, target);
 	}
 }
 
-/// `out` with its text escaped where, and only where, a character would
-/// otherwise read as syntax. Each decision sees the whole line, delimiters
-/// included, so `snake_case`, `a * b`, `[a note]`, and the `_` in a bare
-/// URL stay as written, while `*a*`, `[a](b)`, and `` `a` `` written as
-/// text are escaped.
-fn escape_text(out: &str, spans: &[TextSpan]) -> String {
+fn is_special_byte(byte: u8) -> bool {
+	matches!(
+		byte,
+		b'\\' | b'*' | b'_' | b'~' | b'`' | b'[' | b']' | b'$' | b'=' | b'<'
+	)
+}
+
+/// Append `raw` to `target` with its text escaped where, and only where, a
+/// character would otherwise read as syntax. Each decision sees the whole
+/// line, delimiters included, so `snake_case`, `a * b`, `[a note]`, and the
+/// `_` in a bare URL stay as written, while `*a*`, `[a](b)`, and `` `a` ``
+/// written as text are escaped.
+fn escape_text_into(raw: &str, spans: &[TextSpan], target: &mut String) {
 	// One byte scan, then decisions that only look at a character and its
 	// neighbours. Searching the whole line again for every character made
 	// exporting a long plain document scan it once per byte.
 	let mut url_relevant = false;
+	let mut has_bracket = false;
+	let mut has_special = false;
 	let mut backticks = 0u32;
 
-	for byte in out.bytes() {
+	for &byte in raw.as_bytes() {
 		match byte {
-			b'_' | b'~' => url_relevant = true,
-			b'`' => backticks += 1,
+			b'_' | b'~' => {
+				url_relevant = true;
+				has_special = true;
+			}
+			b'`' => {
+				backticks += 1;
+				has_special = true;
+			}
+			b'[' | b']' => {
+				has_bracket = true;
+				has_special = true;
+			}
+			b'\\' | b'*' | b'$' | b'=' | b'<' => {
+				has_special = true;
+			}
 			_ => {}
 		}
 	}
 
+	if !has_special || spans.is_empty() {
+		target.push_str(raw);
+		return;
+	}
+
 	let urls = if url_relevant {
-		url_spans(out)
+		url_spans(raw)
 	} else {
 		Vec::new()
 	};
-	// Every later `](` counts, not only the first in the line.
-	let link_markers = marker_positions(out, "](");
-	let reference_markers = marker_positions(out, "]:");
+	// Every later `](` counts, not only the first in the line, but only scan
+	// when brackets actually appear in the line.
+	let link_markers = if has_bracket {
+		marker_positions(raw, "](")
+	} else {
+		Vec::new()
+	};
+	let reference_markers = if has_bracket {
+		marker_positions(raw, "]:")
+	} else {
+		Vec::new()
+	};
 	let facts = EscapeFacts {
 		urls: &urls,
 		backticks,
 		link_markers: &link_markers,
 		reference_markers: &reference_markers,
 	};
-	let mut escaped = String::with_capacity(out.len() + out.len() / 8);
+	target.reserve(raw.len());
+	let bytes = raw.as_bytes();
 	let mut copied = 0;
 
 	for span in spans {
-		escaped.push_str(&out[copied..span.start]);
+		for index in span.start..span.end {
+			let byte = bytes[index];
 
-		for (offset, character) in out[span.start..span.end].char_indices() {
-			let index = span.start + offset;
-
-			if needs_escape(out, index, character, span.math, &facts) {
-				escaped.push('\\');
+			if is_special_byte(byte) && needs_escape(raw, index, byte as char, span.math, &facts) {
+				target.push_str(&raw[copied..index]);
+				target.push('\\');
+				copied = index;
 			}
-
-			escaped.push(character);
 		}
-
-		copied = span.end;
 	}
 
-	escaped.push_str(&out[copied..]);
-	escaped
+	target.push_str(&raw[copied..]);
 }
 
 /// Facts about `out` gathered once, so each character does not search the line.
@@ -849,15 +1188,6 @@ fn needs_escape(
 	math: bool,
 	facts: &EscapeFacts<'_>,
 ) -> bool {
-	// Letters, digits, and ordinary punctuation cannot open syntax. This is
-	// the whole of a plain paragraph, so it returns before any search.
-	if !matches!(
-		character,
-		'\\' | '*' | '_' | '~' | '`' | '[' | ']' | '$' | '=' | '<'
-	) {
-		return false;
-	}
-
 	let rest = &out[index..];
 
 	if opens_extension_syntax(rest, character, math) {
@@ -1235,10 +1565,37 @@ mod scan_count {
 /// Inline text as Markdown. Markdown cannot break a line inside emphasis
 /// or code, so a hard break closes every mark and the text after it
 /// reopens them.
-fn inline(schema: &Schema, text: &InlineText) -> String {
+fn write_inline(schema: &Schema, text: &InlineText, out: &mut String) {
+	if text.is_empty() {
+		return;
+	}
+
+	// Plain text with no embeds and no Markdown-emitting marks can stream
+	// directly through the escaper without building an InlineWriter.
+	let is_plain = text.runs().all(|run| {
+		run.embed.is_none()
+			&& run
+				.marks
+				.as_slice()
+				.iter()
+				.all(|mark| !has_delimiters(schema, mark))
+	});
+
+	if is_plain {
+		let raw = text.as_str();
+		let math = cfg!(feature = "mathematics") && schema.embed_type("inlineMath").is_some();
+		let span = TextSpan {
+			start: 0,
+			end: raw.len(),
+			math,
+		};
+		escape_text_into(raw, &[span], out);
+		return;
+	}
+
 	let mut writer = InlineWriter {
 		schema,
-		out: String::new(),
+		out: String::with_capacity(text.as_str().len() + 16),
 		open: Vec::new(),
 		pending: String::new(),
 		text: Vec::new(),
@@ -1249,7 +1606,6 @@ fn inline(schema: &Schema, text: &InlineText) -> String {
 			Some(embed) if schema.embed(embed.kind).name.as_ref() == HARD_BREAK => {
 				writer.write("\\\n", &[], true);
 			}
-
 			Some(embed) => {
 				let text = super::tree::embed_text(schema, embed);
 				let literal = cfg!(feature = "mathematics")
@@ -1260,7 +1616,14 @@ fn inline(schema: &Schema, text: &InlineText) -> String {
 		}
 	}
 
-	writer.finish()
+	writer.finish_into(out);
+}
+
+#[cfg(test)]
+fn inline(schema: &Schema, text: &InlineText) -> String {
+	let mut out = String::new();
+	write_inline(schema, text, &mut out);
+	out
 }
 
 /// Open the delimiters for every wanted mark that is not open yet. Code
@@ -1269,7 +1632,7 @@ fn open_marks(
 	schema: &Schema,
 	wanted: &[&Mark],
 	text: &str,
-	open: &mut Vec<(Mark, String)>,
+	open: &mut Vec<(Mark, Cow<'static, str>)>,
 	out: &mut String,
 ) {
 	for mark in wanted {
@@ -1280,14 +1643,15 @@ fn open_marks(
 			continue;
 		}
 
-		let delimiters = if schema.mark(mark.kind).name.as_ref() == "code" {
-			Some(code_fence(text))
-		} else {
-			delimiters(schema, mark)
-		};
-
-		if let Some((start, close)) = delimiters {
+		if schema.mark(mark.kind).name.as_ref() == "code" {
+			let (start, close) = code_fence(text);
 			out.push_str(&start);
+			open.push(((*mark).clone(), close));
+			continue;
+		}
+
+		if let Some((start, close)) = delimiters(schema, mark) {
+			out.push_str(start);
 			open.push(((*mark).clone(), close));
 		}
 	}
@@ -1295,20 +1659,35 @@ fn open_marks(
 
 /// Backticks longer than any run inside `code`, padded with a space when
 /// the code itself starts or ends with a backtick.
-fn code_fence(code: &str) -> (String, String) {
-	let longest = code
-		.split(|character| character != '`')
-		.map(str::len)
-		.max()
-		.unwrap_or(0);
-	let fence = "`".repeat(longest + 1);
-	let pad = if code.starts_with('`') || code.ends_with('`') {
-		" "
-	} else {
-		""
-	};
+fn code_fence(code: &str) -> (Cow<'static, str>, Cow<'static, str>) {
+	let mut longest = 0usize;
+	let mut current = 0usize;
 
-	(format!("{fence}{pad}"), format!("{pad}{fence}"))
+	for &byte in code.as_bytes() {
+		if byte == b'`' {
+			current += 1;
+			longest = longest.max(current);
+		} else {
+			current = 0;
+		}
+	}
+
+	let pad = code.starts_with('`') || code.ends_with('`');
+
+	if longest == 0 && !pad {
+		return (Cow::Borrowed("`"), Cow::Borrowed("`"));
+	}
+
+	let fence = "`".repeat(longest + 1);
+
+	if pad {
+		(
+			Cow::Owned(format!("{fence} ")),
+			Cow::Owned(format!(" {fence}")),
+		)
+	} else {
+		(Cow::Owned(fence.clone()), Cow::Owned(fence))
+	}
 }
 
 #[cfg(test)]

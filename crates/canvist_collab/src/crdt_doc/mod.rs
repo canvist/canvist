@@ -16,7 +16,6 @@ use canvist_crdt::NodeId as CrdtNodeId;
 use canvist_crdt::PeerId;
 use canvist_crdt::Track as CrdtTrack;
 use canvist_model::BlockId;
-use canvist_model::BlockTree;
 use canvist_model::Commit;
 use canvist_model::Document;
 use canvist_model::Schema;
@@ -247,23 +246,20 @@ impl CrdtDocMirror {
 		track: CrdtTrack,
 		first_op: &mut bool,
 	) {
-		let trees: Vec<BlockTree> = doc
-			.children(None)
-			.iter()
-			.filter_map(|&block_id| doc.tree(block_id))
-			.collect();
+		crdt.set_record_recent_log(false);
 		let mut writer = DocWriter {
 			crdt,
 			alloc,
 			blocks: &mut self.blocks,
 			schema: &self.schema,
 			root_parent: self.root_parent,
+			rejected_blocks: self.rejected_blocks,
 			track,
 			first_op,
 		};
 
-		for (idx, tree) in trees.iter().enumerate() {
-			writer.write_block_tree(self.root_parent, idx, tree);
+		for &block_id in doc.children(None) {
+			writer.write_doc_block(self.root_parent, doc, block_id);
 		}
 	}
 
@@ -297,6 +293,7 @@ impl CrdtDocMirror {
 			blocks: &mut self.blocks,
 			schema: &self.schema,
 			root_parent: self.root_parent,
+			rejected_blocks: self.rejected_blocks,
 			track,
 			first_op,
 		};
