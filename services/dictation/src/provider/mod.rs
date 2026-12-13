@@ -10,10 +10,18 @@ mod deepgram;
 mod openai;
 mod vllm;
 
+use std::borrow::Cow;
+use std::fmt;
 use std::fmt::Write;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde::Deserialize;
+use serde::Deserializer;
+use serde::de::IgnoredAny;
+use serde::de::MapAccess;
+use serde::de::SeqAccess;
+use serde::de::Visitor;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -64,6 +72,12 @@ pub struct Outbox {
 }
 
 impl Outbox {
+	/// Drop queued messages and events while retaining buffer capacity.
+	pub fn clear(&mut self) {
+		self.messages.clear();
+		self.events.clear();
+	}
+
 	/// Queue a JSON message for the provider.
 	fn send(&mut self, value: &serde_json::Value) {
 		self.messages.push(Message::text(value.to_string()));
@@ -115,10 +129,17 @@ pub trait Adapter: Send {
 	/// The connection opened.
 	fn open(&mut self, out: &mut Outbox);
 
-	/// Whether the relay needs to decode PCM16 and run voice activity
-	/// detection for this provider. Providers with server-side turn detection
-	/// return `false` to skip decoding and VAD altogether.
+	/// Whether the relay needs to run voice activity detection for this
+	/// provider. Providers with server-side turn detection return `false` to
+	/// skip VAD altogether.
 	fn needs_vad(&self) -> bool {
+		true
+	}
+
+	/// Whether [`Adapter::audio_bytes`] needs decoded `i16` samples (for
+	/// example, to resample). Providers that consume raw 16 kHz PCM16 bytes
+	/// directly return `false` so the session skips decoding into `Vec<i16>`.
+	fn needs_decoded_samples(&self) -> bool {
 		true
 	}
 
@@ -126,7 +147,7 @@ pub trait Adapter: Send {
 	fn audio(&mut self, samples: &[i16], out: &mut Outbox);
 
 	/// The client sent raw 16 kHz little-endian PCM16 `bytes` (alongside the
-	/// decoded `samples` when [`Adapter::needs_vad`] is `true`).
+	/// decoded `samples` when [`Adapter::needs_decoded_samples`] is `true`).
 	fn audio_bytes(&mut self, _bytes: axum::body::Bytes, samples: &[i16], out: &mut Outbox) {
 		self.audio(samples, out);
 	}
@@ -235,18 +256,191 @@ fn query_value(value: &str) -> String {
 	encoded
 }
 
+/// A borrowed JSON string field that ignores non-string values instead of
+/// failing deserialization of the enclosing provider event.
+#[derive(Default)]
+struct OptStr<'a>(Option<Cow<'a, str>>);
+
+impl OptStr<'_> {
+	fn as_deref(&self) -> Option<&str> {
+		self.0.as_deref()
+	}
+
+	fn as_str(&self) -> &str {
+		self.0.as_deref().unwrap_or_default()
+	}
+}
+
+struct OptStrVisitor;
+
+impl<'de> Visitor<'de> for OptStrVisitor {
+	type Value = OptStr<'de>;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("a string or ignored JSON value")
+	}
+
+	fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+		Ok(OptStr(Some(Cow::Borrowed(value))))
+	}
+
+	fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+		Ok(OptStr(Some(Cow::Owned(value.to_owned()))))
+	}
+
+	fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+		Ok(OptStr(Some(Cow::Owned(value))))
+	}
+
+	fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+		Ok(OptStr(None))
+	}
+
+	fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+		Ok(OptStr(None))
+	}
+
+	fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+		Ok(OptStr(None))
+	}
+
+	fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+		Ok(OptStr(None))
+	}
+
+	fn visit_unit<E>(self) -> Result<Self::Value, E> {
+		Ok(OptStr(None))
+	}
+
+	fn visit_none<E>(self) -> Result<Self::Value, E> {
+		Ok(OptStr(None))
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		while seq.next_element::<IgnoredAny>()?.is_some() {}
+
+		Ok(OptStr(None))
+	}
+
+	fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+		while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+
+		Ok(OptStr(None))
+	}
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for OptStr<'a> {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_any(OptStrVisitor)
+	}
+}
+
+/// The `error` field in provider error events, shaped as either a plain string
+/// or `{ "code": …, "message": … }`.
+#[derive(Default)]
+struct ErrorField<'a> {
+	code: Option<Cow<'a, str>>,
+	message: Option<Cow<'a, str>>,
+}
+
+struct ErrorFieldVisitor;
+
+impl<'de> Visitor<'de> for ErrorFieldVisitor {
+	type Value = ErrorField<'de>;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("an error string or object")
+	}
+
+	fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+		Ok(ErrorField {
+			code: None,
+			message: Some(Cow::Borrowed(value)),
+		})
+	}
+
+	fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+		Ok(ErrorField {
+			code: None,
+			message: Some(Cow::Owned(value.to_owned())),
+		})
+	}
+
+	fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+		Ok(ErrorField {
+			code: None,
+			message: Some(Cow::Owned(value)),
+		})
+	}
+
+	fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+		let mut field = ErrorField::default();
+
+		while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+			match key.as_ref() {
+				"code" => field.code = map.next_value::<OptStr<'de>>()?.0,
+				"message" => field.message = map.next_value::<OptStr<'de>>()?.0,
+				_ => {
+					map.next_value::<IgnoredAny>()?;
+				}
+			}
+		}
+
+		Ok(field)
+	}
+
+	fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+		Ok(ErrorField::default())
+	}
+
+	fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+		Ok(ErrorField::default())
+	}
+
+	fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+		Ok(ErrorField::default())
+	}
+
+	fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+		Ok(ErrorField::default())
+	}
+
+	fn visit_unit<E>(self) -> Result<Self::Value, E> {
+		Ok(ErrorField::default())
+	}
+
+	fn visit_none<E>(self) -> Result<Self::Value, E> {
+		Ok(ErrorField::default())
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		while seq.next_element::<IgnoredAny>()?.is_some() {}
+
+		Ok(ErrorField::default())
+	}
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for ErrorField<'a> {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_any(ErrorFieldVisitor)
+	}
+}
+
 /// The message in a provider's `error` event, which providers shape as a
-/// string, `{ "message": … }`, or a top-level `message`.
-fn error_message(event: &serde_json::Value) -> String {
-	let error = &event["error"];
-	let message = error
-		.as_str()
-		.or_else(|| error["message"].as_str())
-		.or_else(|| event["message"].as_str())
-		.or_else(|| event["description"].as_str())
+/// string, `{ "message": … }`, or a top-level `message` / `description`.
+fn format_error_message(
+	error: &ErrorField<'_>,
+	message: &OptStr<'_>,
+	description: &OptStr<'_>,
+) -> String {
+	let text = error
+		.message
+		.as_deref()
+		.or_else(|| message.as_deref())
+		.or_else(|| description.as_deref())
 		.unwrap_or("unknown error");
 
-	message.chars().take(MAX_ERROR_CHARS).collect()
+	text.chars().take(MAX_ERROR_CHARS).collect()
 }
 
 #[cfg(test)]
@@ -282,15 +476,30 @@ mod tests {
 
 	#[test]
 	fn error_messages_come_from_every_shape() {
+		#[derive(Deserialize)]
+		struct Event<'a> {
+			#[serde(default, borrow)]
+			error: ErrorField<'a>,
+			#[serde(default, borrow)]
+			message: OptStr<'a>,
+			#[serde(default, borrow)]
+			description: OptStr<'a>,
+		}
+
+		let parse = |raw: &str| {
+			let event: Event<'_> = serde_json::from_str(raw).expect("valid JSON");
+			format_error_message(&event.error, &event.message, &event.description)
+		};
+
 		let shapes = [
-			serde_json::json!({ "error": "plain" }),
-			serde_json::json!({ "error": { "message": "nested" } }),
-			serde_json::json!({ "message": "top" }),
-			serde_json::json!({ "description": "deepgram" }),
+			r#"{"error":"plain"}"#,
+			r#"{"error":{"message":"nested"}}"#,
+			r#"{"message":"top"}"#,
+			r#"{"description":"deepgram"}"#,
 		];
-		let messages: Vec<String> = shapes.iter().map(error_message).collect();
+		let messages: Vec<String> = shapes.into_iter().map(parse).collect();
 
 		assert_eq!(messages, ["plain", "nested", "top", "deepgram"]);
-		assert_eq!(error_message(&serde_json::json!({})), "unknown error");
+		assert_eq!(parse("{}"), "unknown error");
 	}
 }

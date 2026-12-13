@@ -14,6 +14,7 @@ use std::net::IpAddr;
 use std::net::Ipv4Addr;
 use std::net::Ipv6Addr;
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -50,7 +51,7 @@ const EVENT_ID_LENGTH: usize = 16;
 /// Queues webhook deliveries.
 #[derive(Clone, Debug)]
 pub struct Webhooks {
-	sender: mpsc::Sender<Event>,
+	sender: Option<mpsc::Sender<Event>>,
 }
 
 #[derive(Debug)]
@@ -93,23 +94,33 @@ impl WebhookWorker {
 }
 
 impl Webhooks {
+	/// A disabled webhook sink that spawns no worker or HTTP client (used by
+	/// roles such as `Convert` that do not serve sync rooms).
+	pub const fn disabled() -> Self {
+		Self { sender: None }
+	}
+
 	/// Start the delivery worker.
 	pub fn start(store: Store, allow_private: bool) -> (Self, WebhookWorker) {
 		let (sender, receiver) = mpsc::channel(QUEUE);
-		let client = DeliveryClient {
-			http: client_builder(allow_private)
-				.build()
-				.expect("the webhook client configuration is valid"),
-			allow_private,
-		};
+		let client = DeliveryClient::new(allow_private);
 		let (stop, stopped) = watch::channel(false);
 		let handle = tokio::spawn(run(store, client, receiver, stopped));
-		(Self { sender }, WebhookWorker { handle, stop })
+		(
+			Self {
+				sender: Some(sender),
+			},
+			WebhookWorker { handle, stop },
+		)
 	}
 
 	/// Queue a webhook for `changes` to `key`, if its project environment
 	/// has one configured.
 	pub fn notify(&self, key: &DocumentKey, changes: &Changes) {
+		let Some(sender) = &self.sender else {
+			return;
+		};
+
 		let now = Instant::now();
 		let wall_clock =
 			|instant: Instant| unix_millis(SystemTime::now() - now.duration_since(instant));
@@ -127,17 +138,36 @@ impl Webhooks {
 			},
 		};
 
-		if self.sender.try_send(event).is_err() {
+		if sender.try_send(event).is_err() {
 			tracing::warn!(document = %key, "webhook queue full; dropping a delivery");
 		}
 	}
 }
 
 /// Keep the URL policy with the connection policy, including for stored URLs.
+/// The underlying HTTP client is initialized lazily on first delivery so
+/// instances without configured webhooks avoid allocating a TLS pool.
 #[derive(Clone)]
 struct DeliveryClient {
-	http: reqwest::Client,
+	http: Arc<OnceLock<reqwest::Client>>,
 	allow_private: bool,
+}
+
+impl DeliveryClient {
+	fn new(allow_private: bool) -> Self {
+		Self {
+			http: Arc::new(OnceLock::new()),
+			allow_private,
+		}
+	}
+
+	fn http(&self) -> &reqwest::Client {
+		self.http.get_or_init(|| {
+			client_builder(self.allow_private)
+				.build()
+				.expect("the webhook client configuration is valid")
+		})
+	}
 }
 
 /// DNS is checked by the connector itself, so it cannot change between the
@@ -277,7 +307,7 @@ async fn attempt_delivery(
 
 	let timestamp = unix_millis(SystemTime::now()) / 1000;
 	let response = client
-		.http
+		.http()
 		.post(&webhook.url)
 		.header("content-type", "application/json")
 		.header("canvist-event", event.payload.kind)
@@ -648,10 +678,7 @@ mod tests {
 				last_change_at: 0,
 			},
 		};
-		let client = DeliveryClient {
-			http: client_builder(false).build().expect("client"),
-			allow_private: false,
-		};
+		let client = DeliveryClient::new(false);
 
 		for scheme in ["http", "https"] {
 			let webhook = crate::store::Webhook {

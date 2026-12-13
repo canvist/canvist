@@ -9,10 +9,9 @@ use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
+use axum::body::Bytes;
 use canvist_crdt::DecodeLimits;
 use canvist_crdt::SyncMessage;
-use canvist_crdt::codec::DELTA_MAGIC;
-use canvist_crdt::codec::delta::decode_delta;
 use canvist_crdt::decode_version_vector;
 use canvist_crdt::protocol::decode_message;
 use tokio::time::Instant;
@@ -20,6 +19,7 @@ use tokio::time::Instant;
 use super::room::Limits;
 use super::room::PeerId;
 use super::room::Room;
+use super::validate;
 use super::validate::Rejected;
 use crate::auth::AuthError;
 use crate::auth::LEEWAY_SECONDS;
@@ -81,10 +81,10 @@ impl Grant {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
 	/// A direct `canvist-sync` v1 message frame.
-	Message(Vec<u8>),
+	Message(Bytes),
 	/// The room's sync step 1, answering the peer's step 1 on multiplexed
 	/// connections (direct peers already receive step 1 on connect).
-	Step1(Vec<u8>),
+	Step1(Bytes),
 	/// Whether an update was accepted (multiplexed peers track unsaved changes).
 	SyncStatus(bool),
 }
@@ -141,7 +141,7 @@ impl Session {
 
 	/// What the server sends when a direct peer connects: its version vector
 	/// and everyone's presence, shared zero-copy across concurrent joiners.
-	pub fn greeting(&self) -> Vec<Arc<[u8]>> {
+	pub fn greeting(&self) -> Vec<Bytes> {
 		std::iter::once(self.room.step1())
 			.chain(self.room.awareness())
 			.collect()
@@ -164,9 +164,32 @@ impl Session {
 		self.handle_sync_message_with_step1(message, include_step1)
 	}
 
+	/// Async variant of [`Self::handle_with_step1`] that offloads large
+	/// uncached `SyncStep2` snapshot/diff encoding to the blocking pool.
+	pub async fn handle_with_step1_async(
+		&self,
+		frame: &[u8],
+		include_step1: bool,
+	) -> Result<Vec<Reply>, Malformed> {
+		let message =
+			decode_message(frame, DecodeLimits::relay_default()).map_err(|_| Malformed)?;
+		self.handle_sync_message_with_step1_async(message, include_step1)
+			.await
+	}
+
 	/// Handle one already-decoded [`SyncMessage`].
 	pub fn handle_sync_message(&self, message: SyncMessage) -> Result<Vec<Reply>, Malformed> {
 		self.handle_sync_message_with_step1(message, true)
+	}
+
+	/// Async variant of [`Self::handle_sync_message`] that offloads large
+	/// uncached `SyncStep2` snapshot/diff encoding to the blocking pool.
+	pub async fn handle_sync_message_async(
+		&self,
+		message: SyncMessage,
+	) -> Result<Vec<Reply>, Malformed> {
+		self.handle_sync_message_with_step1_async(message, true)
+			.await
 	}
 
 	fn handle_sync_message_with_step1(
@@ -180,10 +203,10 @@ impl Session {
 			SyncMessage::SyncStep1(vector_bytes) => {
 				let vector = decode_version_vector(&vector_bytes, DecodeLimits::relay_default())
 					.map_err(|_| Malformed)?;
-				replies.push(Reply::Message(self.room.step2(&vector).to_vec()));
+				replies.push(Reply::Message(self.room.step2(&vector)));
 
 				if include_step1 {
-					replies.push(Reply::Step1(self.room.step1().to_vec()));
+					replies.push(Reply::Step1(self.room.step1()));
 				}
 			}
 			SyncMessage::SyncStep2(update) | SyncMessage::Update(update) => {
@@ -191,11 +214,7 @@ impl Session {
 			}
 			SyncMessage::Awareness(update) => self.room.apply_awareness(self.peer, update),
 			SyncMessage::QueryAwareness => {
-				replies.extend(
-					self.room
-						.awareness()
-						.map(|bytes| Reply::Message(bytes.to_vec())),
-				);
+				replies.extend(self.room.awareness().map(Reply::Message));
 			}
 			SyncMessage::AuthToken(_)
 			| SyncMessage::AuthOk(_)
@@ -205,6 +224,31 @@ impl Session {
 			| SyncMessage::Keepalive => {}
 		}
 
+		self.check_reply_bounds(replies)
+	}
+
+	async fn handle_sync_message_with_step1_async(
+		&self,
+		message: SyncMessage,
+		include_step1: bool,
+	) -> Result<Vec<Reply>, Malformed> {
+		if let SyncMessage::SyncStep1(vector_bytes) = message {
+			let vector = decode_version_vector(&vector_bytes, DecodeLimits::relay_default())
+				.map_err(|_| Malformed)?;
+			let mut replies = Vec::with_capacity(if include_step1 { 2 } else { 1 });
+			replies.push(Reply::Message(self.room.step2_async(vector).await));
+
+			if include_step1 {
+				replies.push(Reply::Step1(self.room.step1()));
+			}
+
+			return self.check_reply_bounds(replies);
+		}
+
+		self.handle_sync_message_with_step1(message, include_step1)
+	}
+
+	fn check_reply_bounds(&self, replies: Vec<Reply>) -> Result<Vec<Reply>, Malformed> {
 		let total_bytes: usize = replies.iter().map(reply_bytes).sum();
 
 		if total_bytes > self.max_frame_reply_bytes() {
@@ -251,15 +295,7 @@ impl Session {
 }
 
 fn is_empty_update(update: &[u8]) -> bool {
-	if update.is_empty() {
-		return true;
-	}
-
-	if update.len() >= 4 && update[..4] == DELTA_MAGIC {
-		return decode_delta(update, DecodeLimits::relay_default()).is_ok_and(|ops| ops.is_empty());
-	}
-
-	false
+	update.is_empty() || validate::is_empty_delta(update)
 }
 
 /// The `canvist-sync` bytes `reply` carries. A sync status carries none.
@@ -424,9 +460,7 @@ mod tests {
 		let replies = session.handle_with_step1(&step1, false).expect("accepted");
 		assert_eq!(
 			replies,
-			vec![Reply::Message(
-				room.step2(&VersionVector::default()).to_vec()
-			)]
+			vec![Reply::Message(room.step2(&VersionVector::default()))]
 		);
 
 		assert!(matches!(

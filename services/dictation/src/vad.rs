@@ -43,9 +43,9 @@ const SPEECH_ONSET_FRAMES: u32 = 3;
 /// An energy-based voice activity detector over 16 kHz PCM16.
 #[derive(Clone, Debug)]
 pub struct Vad {
-	/// Samples of the frame being filled.
-	frame: [i16; FRAME_SAMPLES],
-	/// How many samples of `frame` are filled.
+	/// Running sum of squared samples for the frame being filled.
+	frame_sum_sq: i64,
+	/// How many samples of the current frame have been accumulated.
 	filled: usize,
 	/// The noise floor, as mean square energy.
 	floor: f64,
@@ -67,7 +67,7 @@ impl Vad {
 	/// A detector that has heard nothing yet.
 	pub fn new() -> Self {
 		Self {
-			frame: [0; FRAME_SAMPLES],
+			frame_sum_sq: 0,
 			filled: 0,
 			floor: INITIAL_FLOOR,
 			speech_frames: 0,
@@ -83,25 +83,64 @@ impl Vad {
 
 		if self.filled > 0 {
 			let take = (FRAME_SAMPLES - self.filled).min(samples.len());
-			self.frame[self.filled..self.filled + take].copy_from_slice(&samples[..take]);
+			self.frame_sum_sq += sum_squares(&samples[..take]);
 			self.filled += take;
 			samples = &samples[take..];
 
 			if self.filled == FRAME_SAMPLES {
+				let energy = self.frame_sum_sq as f64 / FRAME_SAMPLES as f64;
+				self.frame_sum_sq = 0;
 				self.filled = 0;
-				ended |= self.analyse_energy(mean_square(&self.frame));
+				ended |= self.analyse_energy(energy);
 			}
 		}
 
 		let mut chunks = samples.chunks_exact(FRAME_SAMPLES);
 		for chunk in &mut chunks {
-			ended |= self.analyse_energy(mean_square(chunk));
+			ended |= self.analyse_energy(sum_squares(chunk) as f64 / FRAME_SAMPLES as f64);
 		}
 
 		let remainder = chunks.remainder();
 		if !remainder.is_empty() {
-			self.frame[..remainder.len()].copy_from_slice(remainder);
+			self.frame_sum_sq = sum_squares(remainder);
 			self.filled = remainder.len();
+		}
+
+		ended
+	}
+
+	/// Feed little-endian PCM16 `bytes` directly without allocating a decoded
+	/// `Vec<i16>`. Ignores a trailing odd byte if present. Returns whether a
+	/// turn ended inside them.
+	pub fn push_pcm16_le(&mut self, mut bytes: &[u8]) -> bool {
+		let mut ended = false;
+
+		if self.filled > 0 {
+			let available = bytes.len() / 2;
+			let take = (FRAME_SAMPLES - self.filled).min(available);
+			let take_bytes = take * 2;
+			self.frame_sum_sq += sum_squares_pcm16_le(&bytes[..take_bytes]);
+			self.filled += take;
+			bytes = &bytes[take_bytes..];
+
+			if self.filled == FRAME_SAMPLES {
+				let energy = self.frame_sum_sq as f64 / FRAME_SAMPLES as f64;
+				self.frame_sum_sq = 0;
+				self.filled = 0;
+				ended |= self.analyse_energy(energy);
+			}
+		}
+
+		let mut chunks = bytes.chunks_exact(FRAME_SAMPLES * 2);
+		for chunk in &mut chunks {
+			ended |= self.analyse_energy(sum_squares_pcm16_le(chunk) as f64 / FRAME_SAMPLES as f64);
+		}
+
+		let remainder = chunks.remainder();
+		let rem_samples = remainder.len() / 2;
+		if rem_samples > 0 {
+			self.frame_sum_sq = sum_squares_pcm16_le(&remainder[..rem_samples * 2]);
+			self.filled = rem_samples;
 		}
 
 		ended
@@ -146,16 +185,24 @@ impl Vad {
 	}
 }
 
-fn mean_square(frame: &[i16]) -> f64 {
-	let sum: i64 = frame
+fn sum_squares(samples: &[i16]) -> i64 {
+	samples
 		.iter()
 		.map(|&sample| {
 			let sample = i64::from(sample);
 			sample * sample
 		})
-		.sum();
+		.sum()
+}
 
-	sum as f64 / frame.len() as f64
+fn sum_squares_pcm16_le(bytes: &[u8]) -> i64 {
+	bytes
+		.chunks_exact(2)
+		.map(|pair| {
+			let sample = i64::from(i16::from_le_bytes([pair[0], pair[1]]));
+			sample * sample
+		})
+		.sum()
 }
 
 #[cfg(test)]
@@ -298,5 +345,22 @@ mod tests {
 
 		assert_eq!(ended, 1);
 		assert!(Vad::new().push(&audio));
+	}
+
+	#[test]
+	fn push_pcm16_le_matches_push_across_uneven_chunks() {
+		let audio = [tone(SPEECH_MILLIS, VOICE), silence(PAUSE_MILLIS)].concat();
+		let bytes: Vec<u8> = audio.iter().flat_map(|s| s.to_le_bytes()).collect();
+		let uneven = FRAME_SAMPLES * 4 - 43;
+		let mut from_samples = Vad::new();
+		let mut from_bytes = Vad::new();
+
+		for (sample_chunk, byte_chunk) in audio.chunks(uneven).zip(bytes.chunks(uneven * 2)) {
+			assert_eq!(
+				from_samples.push(sample_chunk),
+				from_bytes.push_pcm16_le(byte_chunk)
+			);
+			assert_eq!(from_samples.in_turn(), from_bytes.in_turn());
+		}
 	}
 }

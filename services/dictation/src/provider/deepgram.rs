@@ -6,9 +6,16 @@
 //! On `stop`, `Finalize` flushes the last segment and `CloseStream` asks
 //! Deepgram to close once everything is sent.
 
+use std::borrow::Cow;
+use std::fmt;
 use std::time::Duration;
 
 use serde::Deserialize;
+use serde::Deserializer;
+use serde::de::IgnoredAny;
+use serde::de::MapAccess;
+use serde::de::SeqAccess;
+use serde::de::Visitor;
 #[cfg(test)]
 use serde_json::json;
 use tokio::time::Instant;
@@ -16,10 +23,12 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::client::Request;
 
 use super::Adapter;
+use super::ErrorField;
+use super::OptStr;
 use super::Outbox;
 use super::ProviderError;
 use super::SessionOptions;
-use super::error_message;
+use super::format_error_message;
 use super::query_value;
 use super::request;
 use crate::audio::encode_pcm16;
@@ -44,20 +53,99 @@ pub struct Deepgram {
 }
 
 #[derive(Deserialize)]
-struct Results {
+struct Incoming<'a> {
+	#[serde(rename = "type", default, borrow)]
+	kind: OptStr<'a>,
 	#[serde(default)]
 	is_final: bool,
-	channel: Channel,
+	#[serde(default, borrow)]
+	channel: OptionalChannel<'a>,
+	#[serde(default, borrow)]
+	error: ErrorField<'a>,
+	#[serde(default, borrow)]
+	message: OptStr<'a>,
+	#[serde(default, borrow)]
+	description: OptStr<'a>,
+}
+
+/// Deepgram `Results` events carry `"channel": { "alternatives": [...] }`,
+/// whereas other events (such as `SpeechStarted`) use `"channel": [0, 1]`.
+#[derive(Default)]
+struct OptionalChannel<'a>(Option<Channel<'a>>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for OptionalChannel<'a> {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		struct ChannelVisitor;
+
+		impl<'de> Visitor<'de> for ChannelVisitor {
+			type Value = OptionalChannel<'de>;
+
+			fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+				formatter.write_str("a Deepgram channel object or non-object metadata")
+			}
+
+			fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+				let mut alternatives = None;
+
+				while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+					if key == "alternatives" {
+						alternatives = Some(map.next_value::<Vec<Alternative<'de>>>()?);
+					} else {
+						map.next_value::<IgnoredAny>()?;
+					}
+				}
+
+				Ok(OptionalChannel(
+					alternatives.map(|alternatives| Channel { alternatives }),
+				))
+			}
+
+			fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+				Ok(OptionalChannel(None))
+			}
+
+			fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+				Ok(OptionalChannel(None))
+			}
+
+			fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+				Ok(OptionalChannel(None))
+			}
+
+			fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+				Ok(OptionalChannel(None))
+			}
+
+			fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
+				Ok(OptionalChannel(None))
+			}
+
+			fn visit_unit<E>(self) -> Result<Self::Value, E> {
+				Ok(OptionalChannel(None))
+			}
+
+			fn visit_none<E>(self) -> Result<Self::Value, E> {
+				Ok(OptionalChannel(None))
+			}
+
+			fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+				while seq.next_element::<IgnoredAny>()?.is_some() {}
+				Ok(OptionalChannel(None))
+			}
+		}
+
+		deserializer.deserialize_any(ChannelVisitor)
+	}
+}
+
+struct Channel<'a> {
+	alternatives: Vec<Alternative<'a>>,
 }
 
 #[derive(Deserialize)]
-struct Channel {
-	alternatives: Vec<Alternative>,
-}
-
-#[derive(Deserialize)]
-struct Alternative {
-	transcript: String,
+struct Alternative<'a> {
+	#[serde(borrow)]
+	transcript: Cow<'a, str>,
 }
 
 impl Deepgram {
@@ -87,17 +175,14 @@ impl Deepgram {
 		}
 	}
 
-	fn results(&mut self, results: Results, out: &mut Outbox) {
-		let transcript = results
-			.channel
+	fn results(&mut self, is_final: bool, channel: &Channel<'_>, out: &mut Outbox) {
+		let transcript = channel
 			.alternatives
-			.into_iter()
-			.next()
-			.map(|alternative| alternative.transcript)
-			.unwrap_or_default();
-		let transcript = transcript.trim();
+			.first()
+			.map_or("", |alternative| alternative.transcript.as_ref())
+			.trim();
 
-		if !results.is_final {
+		if !is_final {
 			if !transcript.is_empty() {
 				out.partial(self.segment, transcript);
 				self.drafted = true;
@@ -131,6 +216,10 @@ impl Adapter for Deepgram {
 		false
 	}
 
+	fn needs_decoded_samples(&self) -> bool {
+		false
+	}
+
 	fn audio(&mut self, samples: &[i16], out: &mut Outbox) {
 		out.messages.push(Message::binary(encode_pcm16(samples)));
 		self.last_sent = Instant::now();
@@ -151,16 +240,21 @@ impl Adapter for Deepgram {
 	}
 
 	fn receive(&mut self, text: &str, out: &mut Outbox) -> Result<(), ProviderError> {
-		let event: serde_json::Value =
+		let event: Incoming<'_> =
 			serde_json::from_str(text).map_err(|_| ProviderError::Malformed)?;
 
-		match event["type"].as_str().unwrap_or_default() {
+		match event.kind.as_str() {
 			"Results" => {
-				let results =
-					serde_json::from_value(event).map_err(|_| ProviderError::Malformed)?;
-				self.results(results, out);
+				let channel = event.channel.0.ok_or(ProviderError::Malformed)?;
+				self.results(event.is_final, &channel, out);
 			}
-			"Error" => return Err(ProviderError::Remote(error_message(&event))),
+			"Error" => {
+				return Err(ProviderError::Remote(format_error_message(
+					&event.error,
+					&event.message,
+					&event.description,
+				)));
+			}
 			_ => {}
 		}
 

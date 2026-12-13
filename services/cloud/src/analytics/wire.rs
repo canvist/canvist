@@ -13,7 +13,17 @@
 //! Timestamps are moved by the gap between the sender's clock (`sent_at`)
 //! and the server's, so a skewed clock does not move events in time.
 
+use std::borrow::Cow;
+use std::fmt;
+
+use serde::Deserialize;
+use serde::Deserializer;
+use serde::de::IgnoredAny;
+use serde::de::MapAccess;
+use serde::de::SeqAccess;
+use serde::de::Visitor;
 use serde_json::Map;
+use serde_json::Number;
 use serde_json::Value as Json;
 
 use super::Agent;
@@ -48,113 +58,511 @@ impl Batch {
 	/// at `received_at` (Unix milliseconds). `None` when the body is not a
 	/// batch at all.
 	pub fn parse(body: &[u8], agent: &Agent, received_at: i64) -> Option<Self> {
-		let batch: Json = serde_json::from_slice(body).ok()?;
-		let raw = batch.get("events")?.as_array()?;
+		let batch: RawBatch<'_> = serde_json::from_slice(body).ok()?;
 		let skew = batch
-			.get("sent_at")
-			.and_then(Json::as_i64)
+			.sent_at
+			.0
 			.map_or(0, |sent_at| received_at.saturating_sub(sent_at));
-		let events: Vec<Event> = raw
-			.iter()
-			.take(MAX_EVENTS)
-			.filter_map(|event| parse_event(event, agent, skew, received_at))
+		let total = batch.events.total;
+		let events: Vec<Event> = batch
+			.events
+			.items
+			.into_iter()
+			.filter_map(|raw| parse_event(raw?, agent, skew, received_at))
 			.collect();
 
 		Some(Self {
-			dropped: raw.len() - events.len(),
+			dropped: total - events.len(),
 			events,
 		})
 	}
 }
 
-fn parse_event(raw: &Json, agent: &Agent, skew: i64, received_at: i64) -> Option<Event> {
-	let at = raw.get("timestamp")?.as_i64()?.saturating_add(skew);
+#[derive(Deserialize)]
+struct RawBatch<'a> {
+	#[serde(default)]
+	sent_at: LenientI64,
+	#[serde(borrow)]
+	events: RawEvents<'a>,
+}
 
-	if at < received_at.saturating_sub(MAX_AGE_MILLIS) {
+/// An `i64` field that ignores any non-integer JSON value rather than failing
+/// the containing batch or event.
+#[derive(Default)]
+struct LenientI64(Option<i64>);
+
+struct LenientI64Visitor;
+
+impl<'de> Visitor<'de> for LenientI64Visitor {
+	type Value = LenientI64;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("any JSON value")
+	}
+
+	fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+		Ok(LenientI64(Some(value)))
+	}
+
+	fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+		Ok(LenientI64(i64::try_from(value).ok()))
+	}
+
+	fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+		Ok(LenientI64(None))
+	}
+
+	fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+		Ok(LenientI64(None))
+	}
+
+	fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
+		Ok(LenientI64(None))
+	}
+
+	fn visit_unit<E>(self) -> Result<Self::Value, E> {
+		Ok(LenientI64(None))
+	}
+
+	fn visit_none<E>(self) -> Result<Self::Value, E> {
+		Ok(LenientI64(None))
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		while seq.next_element::<IgnoredAny>()?.is_some() {}
+
+		Ok(LenientI64(None))
+	}
+
+	fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+		while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+
+		Ok(LenientI64(None))
+	}
+}
+
+impl<'de> Deserialize<'de> for LenientI64 {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_any(LenientI64Visitor)
+	}
+}
+
+/// A string field that borrows unescaped JSON strings and treats any non-string
+/// JSON value as absent rather than failing the event.
+#[derive(Default)]
+struct LenientStr<'a>(Option<Cow<'a, str>>);
+
+struct LenientStrVisitor;
+
+impl<'de> Visitor<'de> for LenientStrVisitor {
+	type Value = LenientStr<'de>;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("any JSON value")
+	}
+
+	fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+		Ok(LenientStr(Some(Cow::Borrowed(value))))
+	}
+
+	fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+		Ok(LenientStr(Some(Cow::Owned(value.to_owned()))))
+	}
+
+	fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+		Ok(LenientStr(Some(Cow::Owned(value))))
+	}
+
+	fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+		Ok(LenientStr(None))
+	}
+
+	fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+		Ok(LenientStr(None))
+	}
+
+	fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+		Ok(LenientStr(None))
+	}
+
+	fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+		Ok(LenientStr(None))
+	}
+
+	fn visit_unit<E>(self) -> Result<Self::Value, E> {
+		Ok(LenientStr(None))
+	}
+
+	fn visit_none<E>(self) -> Result<Self::Value, E> {
+		Ok(LenientStr(None))
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		while seq.next_element::<IgnoredAny>()?.is_some() {}
+
+		Ok(LenientStr(None))
+	}
+
+	fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+		while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+
+		Ok(LenientStr(None))
+	}
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for LenientStr<'a> {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_any(LenientStrVisitor)
+	}
+}
+
+/// Up to [`MAX_EVENTS`] parsed events plus the total count seen in `"events"`.
+struct RawEvents<'a> {
+	items: Vec<Option<RawEvent<'a>>>,
+	total: usize,
+}
+
+struct RawEventsVisitor;
+
+impl<'de> Visitor<'de> for RawEventsVisitor {
+	type Value = RawEvents<'de>;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("an array of events")
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(MAX_EVENTS));
+		let mut total = 0usize;
+
+		while items.len() < MAX_EVENTS {
+			let Some(slot) = seq.next_element::<RawEventSlot<'de>>()? else {
+				return Ok(RawEvents { items, total });
+			};
+			total += 1;
+			items.push(slot.0);
+		}
+
+		while seq.next_element::<IgnoredAny>()?.is_some() {
+			total += 1;
+		}
+
+		Ok(RawEvents { items, total })
+	}
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for RawEvents<'a> {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_seq(RawEventsVisitor)
+	}
+}
+
+struct RawEventSlot<'a>(Option<RawEvent<'a>>);
+
+#[derive(Default)]
+struct RawEvent<'a> {
+	timestamp: Option<i64>,
+	uuid: Option<Cow<'a, str>>,
+	name: Option<Cow<'a, str>>,
+	visitor: Option<Cow<'a, str>>,
+	session: Option<Cow<'a, str>>,
+	path: Option<Cow<'a, str>>,
+	source: Option<Cow<'a, str>>,
+	properties: Map<String, Json>,
+}
+
+struct RawEventVisitor;
+
+impl<'de> Visitor<'de> for RawEventVisitor {
+	type Value = RawEventSlot<'de>;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("an event object or ignored value")
+	}
+
+	fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+		let mut event = RawEvent::default();
+
+		while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+			match key.as_ref() {
+				"timestamp" => event.timestamp = map.next_value::<LenientI64>()?.0,
+				"uuid" => event.uuid = map.next_value::<LenientStr<'de>>()?.0,
+				"name" => event.name = map.next_value::<LenientStr<'de>>()?.0,
+				"visitor" => event.visitor = map.next_value::<LenientStr<'de>>()?.0,
+				"session" => event.session = map.next_value::<LenientStr<'de>>()?.0,
+				"path" => event.path = map.next_value::<LenientStr<'de>>()?.0,
+				"source" => event.source = map.next_value::<LenientStr<'de>>()?.0,
+				"properties" => event.properties = map.next_value::<RawProperties>()?.0,
+				_ => {
+					map.next_value::<IgnoredAny>()?;
+				}
+			}
+		}
+
+		Ok(RawEventSlot(Some(event)))
+	}
+
+	fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+		Ok(RawEventSlot(None))
+	}
+
+	fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+		Ok(RawEventSlot(None))
+	}
+
+	fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+		Ok(RawEventSlot(None))
+	}
+
+	fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+		Ok(RawEventSlot(None))
+	}
+
+	fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
+		Ok(RawEventSlot(None))
+	}
+
+	fn visit_unit<E>(self) -> Result<Self::Value, E> {
+		Ok(RawEventSlot(None))
+	}
+
+	fn visit_none<E>(self) -> Result<Self::Value, E> {
+		Ok(RawEventSlot(None))
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		while seq.next_element::<IgnoredAny>()?.is_some() {}
+
+		Ok(RawEventSlot(None))
+	}
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for RawEventSlot<'a> {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_any(RawEventVisitor)
+	}
+}
+
+/// Flat properties parsed directly without building an intermediate DOM tree:
+/// strings (cut to [`MAX_VALUE`] characters, without NUL, which Postgres cannot
+/// store in `jsonb`), finite numbers, and booleans, at most [`MAX_PROPERTIES`].
+struct RawProperties(Map<String, Json>);
+
+struct RawPropertiesVisitor;
+
+impl<'de> Visitor<'de> for RawPropertiesVisitor {
+	type Value = RawProperties;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("a properties object or ignored value")
+	}
+
+	fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+		let mut out = Map::new();
+
+		while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+			let valid_key =
+				!key.is_empty() && key.chars().count() <= MAX_KEY && !key.contains('\0');
+
+			if !valid_key || (out.len() >= MAX_PROPERTIES && !out.contains_key(key.as_ref())) {
+				map.next_value::<IgnoredAny>()?;
+				continue;
+			}
+
+			if let Some(value) = map.next_value::<PropertyValue>()?.0 {
+				out.insert(key.into_owned(), value);
+			}
+		}
+
+		Ok(RawProperties(out))
+	}
+
+	fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+		Ok(RawProperties(Map::new()))
+	}
+
+	fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+		Ok(RawProperties(Map::new()))
+	}
+
+	fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+		Ok(RawProperties(Map::new()))
+	}
+
+	fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+		Ok(RawProperties(Map::new()))
+	}
+
+	fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
+		Ok(RawProperties(Map::new()))
+	}
+
+	fn visit_unit<E>(self) -> Result<Self::Value, E> {
+		Ok(RawProperties(Map::new()))
+	}
+
+	fn visit_none<E>(self) -> Result<Self::Value, E> {
+		Ok(RawProperties(Map::new()))
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		while seq.next_element::<IgnoredAny>()?.is_some() {}
+
+		Ok(RawProperties(Map::new()))
+	}
+}
+
+impl<'de> Deserialize<'de> for RawProperties {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_any(RawPropertiesVisitor)
+	}
+}
+
+struct PropertyValue(Option<Json>);
+
+struct PropertyValueVisitor;
+
+impl<'de> Visitor<'de> for PropertyValueVisitor {
+	type Value = PropertyValue;
+
+	fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		formatter.write_str("a scalar property value")
+	}
+
+	fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+		Ok(PropertyValue(Some(Json::Bool(value))))
+	}
+
+	fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+		Ok(PropertyValue(Some(Json::Number(value.into()))))
+	}
+
+	fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+		Ok(PropertyValue(Some(Json::Number(value.into()))))
+	}
+
+	fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E> {
+		Ok(PropertyValue(Number::from_f64(value).map(Json::Number)))
+	}
+
+	fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+		let clean = if !value.contains('\0') && value.chars().count() <= MAX_VALUE {
+			value.to_owned()
+		} else {
+			value
+				.chars()
+				.filter(|character| *character != '\0')
+				.take(MAX_VALUE)
+				.collect()
+		};
+
+		Ok(PropertyValue(Some(Json::String(clean))))
+	}
+
+	fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+		let clean = if !value.contains('\0') && value.chars().count() <= MAX_VALUE {
+			value
+		} else {
+			value
+				.chars()
+				.filter(|character| *character != '\0')
+				.take(MAX_VALUE)
+				.collect()
+		};
+
+		Ok(PropertyValue(Some(Json::String(clean))))
+	}
+
+	fn visit_unit<E>(self) -> Result<Self::Value, E> {
+		Ok(PropertyValue(None))
+	}
+
+	fn visit_none<E>(self) -> Result<Self::Value, E> {
+		Ok(PropertyValue(None))
+	}
+
+	fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+		while seq.next_element::<IgnoredAny>()?.is_some() {}
+
+		Ok(PropertyValue(None))
+	}
+
+	fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+		while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+
+		Ok(PropertyValue(None))
+	}
+}
+
+impl<'de> Deserialize<'de> for PropertyValue {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		deserializer.deserialize_any(PropertyValueVisitor)
+	}
+}
+
+fn parse_event(raw: RawEvent<'_>, agent: &Agent, skew: i64, received_at: i64) -> Option<Event> {
+	let timestamp = raw.timestamp?.saturating_add(skew);
+
+	if timestamp < received_at.saturating_sub(MAX_AGE_MILLIS) {
 		return None;
 	}
 
 	Some(Event {
-		uuid: id(raw.get("uuid"))?,
-		name: text(raw.get("name"), MAX_NAME)?,
-		visitor: id(raw.get("visitor"))?,
-		session: Some(id(raw.get("session"))?),
+		uuid: id(raw.uuid.as_deref())?,
+		name: text(raw.name.as_deref(), MAX_NAME)?,
+		visitor: id(raw.visitor.as_deref())?,
+		session: Some(id(raw.session.as_deref())?),
 		// An event from the future happened now.
-		at: at.min(received_at),
-		path: Some(path(raw.get("path"))?),
-		source: raw.get("source").and_then(source),
+		at: timestamp.min(received_at),
+		path: Some(path(raw.path.as_deref())?),
+		source: raw.source.as_deref().and_then(source),
 		device: agent.device,
 		browser: Some(agent.browser.to_owned()),
 		os: Some(agent.os.to_owned()),
-		properties: raw.get("properties").map(properties).unwrap_or_default(),
+		properties: raw.properties,
 	})
 }
 
 /// Trimmed text of 1 to `max` characters. NUL is refused: Postgres cannot
 /// store it in `text`, and one such event would fail a whole batch.
-fn text(value: Option<&Json>, max: usize) -> Option<String> {
-	let text = value?.as_str()?.trim();
-	(!text.is_empty() && text.chars().count() <= max && !text.contains('\0'))
-		.then(|| text.to_owned())
+fn valid_text(value: Option<&str>, max: usize) -> Option<&str> {
+	let text = value?.trim();
+	(!text.is_empty() && text.chars().count() <= max && !text.contains('\0')).then_some(text)
+}
+
+fn text(value: Option<&str>, max: usize) -> Option<String> {
+	valid_text(value, max).map(str::to_owned)
 }
 
 /// An id the sender made: letters, digits, `-` and `_`.
-fn id(value: Option<&Json>) -> Option<String> {
-	text(value, MAX_ID).filter(|id| {
-		id.chars()
-			.all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
-	})
+fn id(value: Option<&str>) -> Option<String> {
+	let id = valid_text(value, MAX_ID)?;
+	id.bytes()
+		.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+		.then(|| id.to_owned())
 }
 
 /// A path without its query string or fragment.
-fn path(value: Option<&Json>) -> Option<String> {
-	let path = text(value, MAX_PATH)?;
+fn path(value: Option<&str>) -> Option<String> {
+	let path = valid_text(value, MAX_PATH)?;
 	let end = path.find(['?', '#']).unwrap_or(path.len());
 	let path = &path[..end];
 	path.starts_with('/').then(|| path.to_owned())
 }
 
 /// A host or campaign name, lowercased, without `www.`.
-fn source(value: &Json) -> Option<String> {
-	let source = text(Some(value), MAX_SOURCE)?.to_ascii_lowercase();
-	let source = source.strip_prefix("www.").unwrap_or(&source);
-	source
-		.chars()
-		.all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'))
-		.then(|| source.to_owned())
-}
-
-/// Flat properties: strings (cut to [`MAX_VALUE`] characters, without NUL,
-/// which Postgres cannot store in `jsonb`), finite numbers, and booleans, at
-/// most [`MAX_PROPERTIES`] of them.
-fn properties(value: &Json) -> Map<String, Json> {
-	let Some(object) = value.as_object() else {
-		return Map::new();
+fn source(value: &str) -> Option<String> {
+	let source = valid_text(Some(value), MAX_SOURCE)?;
+	let source = if source.len() >= 4 && source.as_bytes()[..4].eq_ignore_ascii_case(b"www.") {
+		&source[4..]
+	} else {
+		source
 	};
 
-	object
-		.iter()
-		.filter(|(key, _)| !key.is_empty() && key.chars().count() <= MAX_KEY && !key.contains('\0'))
-		.filter_map(|(key, value)| {
-			let value = match value {
-				Json::String(text) => {
-					Json::String(
-						text.chars()
-							.filter(|character| *character != '\0')
-							.take(MAX_VALUE)
-							.collect(),
-					)
-				}
-				Json::Number(number) if number.as_f64().is_some_and(f64::is_finite) => {
-					value.clone()
-				}
-				Json::Bool(_) => value.clone(),
-				_ => return None,
-			};
-			Some((key.clone(), value))
-		})
-		.take(MAX_PROPERTIES)
-		.collect()
+	source
+		.bytes()
+		.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+		.then(|| source.to_ascii_lowercase())
 }
 
 #[cfg(test)]
@@ -165,6 +573,8 @@ mod tests {
 	use crate::analytics::Device;
 
 	const NOW: i64 = 1_767_225_600_000;
+	const ONE_HOUR_MS: i64 = 3_600_000;
+	const FIVE_SECONDS_MS: i64 = 5_000;
 
 	fn agent() -> Agent {
 		Agent {
@@ -183,9 +593,11 @@ mod tests {
 			"timestamp": NOW - 1_000,
 			"path": "/pricing",
 		});
+
 		if let (Some(event), Some(overrides)) = (event.as_object_mut(), overrides.as_object()) {
 			event.extend(overrides.clone());
 		}
+
 		event
 	}
 
@@ -259,14 +671,14 @@ mod tests {
 	#[test]
 	fn skewed_clocks_are_corrected_and_the_future_is_now() {
 		// The sender's clock runs an hour behind.
-		let hour = 3_600_000;
 		let batch = parse(&json!({
-			"sent_at": NOW - hour,
-			"events": [event(&json!({ "timestamp": NOW - hour - 5_000 }))],
+			"sent_at": NOW - ONE_HOUR_MS,
+			"events": [event(&json!({ "timestamp": NOW - ONE_HOUR_MS - FIVE_SECONDS_MS }))],
 		}));
-		assert_eq!(batch.events[0].at, NOW - 5_000);
+		assert_eq!(batch.events[0].at, NOW - FIVE_SECONDS_MS);
 
-		let batch = parse(&json!({ "events": [event(&json!({ "timestamp": NOW + hour }))] }));
+		let batch =
+			parse(&json!({ "events": [event(&json!({ "timestamp": NOW + ONE_HOUR_MS }))] }));
 		assert_eq!(batch.events[0].at, NOW);
 	}
 

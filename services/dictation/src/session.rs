@@ -56,6 +56,8 @@ use crate::vad::Vad;
 
 /// The longest the provider handshake may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Per-direction WebSocket buffer size for the upstream provider socket.
+const WS_BUFFER_BYTES: usize = 8 * 1024;
 
 /// Close codes the relay uses.
 mod codes {
@@ -193,7 +195,7 @@ async fn open(
 
 	let mut adapter = provider::adapter(&app.config.provider, &start.options);
 	let request = adapter.request().map_err(|error| Fatal::provider(&error))?;
-	let mut provider = connect(request)
+	let mut provider = connect(request, app.connector.clone())
 		.await
 		.map_err(|error| Fatal::provider(&error))?;
 
@@ -207,6 +209,7 @@ async fn open(
 				.await
 				.map_err(|error| Fatal::provider(&ProviderError::Connect(error.to_string())))?;
 		}
+
 		provider
 			.flush()
 			.await
@@ -295,13 +298,17 @@ fn parse_start(text: &str) -> Result<Start, Fatal> {
 	})
 }
 
-async fn connect(request: Request) -> Result<ProviderSocket, ProviderError> {
+async fn connect(
+	request: Request,
+	connector: Option<tokio_tungstenite::Connector>,
+) -> Result<ProviderSocket, ProviderError> {
 	let config = WebSocketConfig::default()
-		.read_buffer_size(8 * 1024)
-		.write_buffer_size(8 * 1024);
+		.read_buffer_size(WS_BUFFER_BYTES)
+		.write_buffer_size(WS_BUFFER_BYTES);
 	// Disable Nagle's algorithm so 20 ms audio frames leave immediately
 	// without waiting for delayed ACKs.
-	let connecting = tokio_tungstenite::connect_async_with_config(request, Some(config), true);
+	let connecting =
+		tokio_tungstenite::connect_async_tls_with_config(request, Some(config), true, connector);
 
 	match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
 		Ok(Ok((socket, _))) => Ok(socket),
@@ -346,13 +353,18 @@ impl Client {
 	}
 }
 
-/// Reusable pinned timers so `Session::wait` avoids registering four fresh
-/// timers on every 20 ms audio frame.
+/// Reusable pinned timers so `Session::wait` avoids registering or mutating
+/// timer-wheel entries on every 20 ms audio frame.
+///
+/// Both `idle` and `tick` are armed lazily: extending a deadline (e.g. every
+/// incoming audio frame pushing `last_audio` / keepalive forward) never
+/// resets the timer wheel. When a timer wakes, the handler checks the current
+/// deadline and re-arms once for the remaining delta.
 struct Timers {
 	tick: Pin<Box<Sleep>>,
 	tick_at: Instant,
+	tick_armed: bool,
 	idle: Pin<Box<Sleep>>,
-	idle_at: Instant,
 	ends: Pin<Box<Sleep>>,
 	finish: Pin<Box<Sleep>>,
 	finish_at: Instant,
@@ -363,8 +375,8 @@ impl Timers {
 		Self {
 			tick: Box::pin(sleep_until(ends_at)),
 			tick_at: ends_at,
+			tick_armed: false,
 			idle: Box::pin(sleep_until(idle_at)),
-			idle_at,
 			ends: Box::pin(sleep_until(ends_at)),
 			finish: Box::pin(sleep_until(ends_at)),
 			finish_at: ends_at,
@@ -383,6 +395,8 @@ struct Session {
 	vad: Vad,
 	/// The decoded samples of the latest frame, reused between frames.
 	samples: Vec<i16>,
+	/// Reusable adapter output buffers, retained across frames.
+	outbox: Outbox,
 	segments: Segments,
 	/// The polish pass, when the relay has one and the client wants it.
 	polisher: Option<Polisher>,
@@ -449,6 +463,7 @@ impl Session {
 			adapter,
 			vad: Vad::new(),
 			samples: Vec::new(),
+			outbox: Outbox::default(),
 			segments: Segments::default(),
 			polishing: FuturesUnordered::new(),
 			context: start.context,
@@ -476,22 +491,15 @@ impl Session {
 	}
 
 	/// Keep the pinned deadline timers aligned with current session state.
-	fn sync_timers(
-		&mut self,
-		adapter_deadline: Option<Instant>,
-		idle_at: Instant,
-		streaming: bool,
-	) {
-		if let Some(tick_at) = adapter_deadline
-			&& tick_at != self.timers.tick_at
-		{
-			self.timers.tick.as_mut().reset(tick_at);
-			self.timers.tick_at = tick_at;
-		}
-
-		if streaming && idle_at != self.timers.idle_at {
-			self.timers.idle.as_mut().reset(idle_at);
-			self.timers.idle_at = idle_at;
+	fn sync_timers(&mut self, adapter_deadline: Option<Instant>) {
+		if let Some(tick_at) = adapter_deadline {
+			if !self.timers.tick_armed || tick_at < self.timers.tick_at {
+				self.timers.tick.as_mut().reset(tick_at);
+				self.timers.tick_at = tick_at;
+				self.timers.tick_armed = true;
+			}
+		} else {
+			self.timers.tick_armed = false;
 		}
 
 		if let Some(finish_by) = self.finishing
@@ -504,12 +512,10 @@ impl Session {
 
 	/// Wait for the next message, polish, or deadline.
 	async fn wait(&mut self) -> Wake {
-		let limits = &self.app.config.limits;
 		let adapter_deadline = self.adapter.deadline();
-		let idle_at = self.last_audio + limits.idle;
 		let streaming = self.finishing.is_none();
 
-		self.sync_timers(adapter_deadline, idle_at, streaming);
+		self.sync_timers(adapter_deadline);
 
 		tokio::select! {
 			message = self.client.0.recv() => Wake::Client(message),
@@ -524,33 +530,48 @@ impl Session {
 	}
 
 	async fn handle(&mut self, wake: Wake) -> Step {
-		let limits = &self.app.config.limits;
-
 		match wake {
 			Wake::Client(message) => self.client_message(message).await,
 			Wake::Provider(message) => self.provider_message(message).await,
 			Wake::Polished(polished) => self.polished(polished).await,
 			Wake::Tick => {
-				let mut out = Outbox::default();
-				self.adapter.tick(Instant::now(), &mut out);
-				self.flush(out).await
+				self.timers.tick_armed = false;
+				self.outbox.clear();
+				self.adapter.tick(Instant::now(), &mut self.outbox);
+				self.flush_outbox().await
 			}
-			Wake::Idle => {
-				let message = format!("no audio for {} seconds", limits.idle.as_secs());
-				self.limit(message).await
-			}
+			Wake::Idle => self.handle_idle().await,
 			Wake::Expired => {
-				let seconds = limits.max_session.as_secs();
+				let seconds = self.app.config.limits.max_session.as_secs();
 				self.limit(format!("the session reached its {seconds} second limit"))
 					.await
 			}
-			Wake::Stopping if *self.stopped.borrow_and_update() => {
-				self.restarting = true;
-				self.begin_finish().await
-			}
-			Wake::Stopping => Step::Continue,
+			Wake::Stopping => self.handle_stopping().await,
 			Wake::FinishTimedOut => self.give_up().await,
 		}
+	}
+
+	async fn handle_idle(&mut self) -> Step {
+		let idle = self.app.config.limits.idle;
+		let idle_at = self.last_audio + idle;
+
+		if Instant::now() < idle_at {
+			self.timers.idle.as_mut().reset(idle_at);
+
+			return Step::Continue;
+		}
+
+		let message = format!("no audio for {} seconds", idle.as_secs());
+		self.limit(message).await
+	}
+
+	async fn handle_stopping(&mut self) -> Step {
+		if !*self.stopped.borrow_and_update() {
+			return Step::Continue;
+		}
+
+		self.restarting = true;
+		self.begin_finish().await
 	}
 
 	async fn client_message(&mut self, message: Option<Result<Message, axum::Error>>) -> Step {
@@ -591,47 +612,58 @@ impl Session {
 			return Step::Continue;
 		}
 
-		let mut out = Outbox::default();
-
-		if !self.adapter.needs_vad() {
-			if !bytes.len().is_multiple_of(BYTES_PER_SAMPLE) {
-				let message = "audio frames must hold whole 16-bit samples";
-
-				return self.fail(Fatal::new(ErrorCode::BadRequest, message)).await;
-			}
-
-			self.last_audio = Instant::now();
-			self.adapter.audio_bytes(bytes, &[], &mut out);
-
-			return self.flush(out).await;
-		}
-
-		if !decode_pcm16(&bytes, &mut self.samples) {
+		if !bytes.len().is_multiple_of(BYTES_PER_SAMPLE) {
 			let message = "audio frames must hold whole 16-bit samples";
 
 			return self.fail(Fatal::new(ErrorCode::BadRequest, message)).await;
 		}
 
-		let now = Instant::now();
-		let turn_ended = self.vad.push(&self.samples);
-		self.last_audio = now;
-		self.adapter.audio_bytes(bytes, &self.samples, &mut out);
+		self.outbox.clear();
 
-		if turn_ended {
-			self.adapter.end_of_turn(now, &mut out);
+		if !self.adapter.needs_vad() {
+			self.last_audio = Instant::now();
+			self.adapter.audio_bytes(bytes, &[], &mut self.outbox);
+
+			return self.flush_outbox().await;
 		}
 
-		self.flush(out).await
+		let now = Instant::now();
+		let turn_ended = if self.adapter.needs_decoded_samples() {
+			if !decode_pcm16(&bytes, &mut self.samples) {
+				let message = "audio frames must hold whole 16-bit samples";
+
+				return self.fail(Fatal::new(ErrorCode::BadRequest, message)).await;
+			}
+
+			let ended = self.vad.push(&self.samples);
+			self.last_audio = now;
+			self.adapter
+				.audio_bytes(bytes, &self.samples, &mut self.outbox);
+			ended
+		} else {
+			let ended = self.vad.push_pcm16_le(&bytes);
+			self.last_audio = now;
+			self.adapter.audio_bytes(bytes, &[], &mut self.outbox);
+			ended
+		};
+
+		if turn_ended {
+			self.adapter.end_of_turn(now, &mut self.outbox);
+		}
+
+		self.flush_outbox().await
 	}
 
 	async fn provider_message(
 		&mut self,
 		message: Option<Result<tungstenite::Message, tungstenite::Error>>,
 	) -> Step {
-		let mut out = Outbox::default();
+		self.outbox.clear();
 
 		let result = match message {
-			Some(Ok(tungstenite::Message::Text(text))) => self.adapter.receive(&text, &mut out),
+			Some(Ok(tungstenite::Message::Text(text))) => {
+				self.adapter.receive(&text, &mut self.outbox)
+			}
 			Some(Ok(tungstenite::Message::Close(_))) | None => {
 				self.provider_open = false;
 				self.adapter.closed()
@@ -644,38 +676,77 @@ impl Session {
 		};
 
 		if let Err(error) = result {
+			self.outbox.clear();
+
 			return self.fail(Fatal::provider(&error)).await;
 		}
 
-		self.flush(out).await
+		self.flush_outbox().await
 	}
 
-	/// Send the adapter's messages to the provider and its events to the
-	/// client.
-	async fn flush(&mut self, out: Outbox) -> Step {
-		if self.provider_open && !out.messages.is_empty() {
-			for message in out.messages {
-				if let Err(error) = self.provider.feed(message).await {
-					return self
-						.fail(Fatal::provider(&ProviderError::Connect(error.to_string())))
-						.await;
-				}
-			}
+	/// Send the adapter's queued messages to the provider and its events to the
+	/// client while keeping the outbox buffers allocated for reuse.
+	async fn flush_outbox(&mut self) -> Step {
+		if let Some(end) = self.flush_provider_messages().await {
+			return end;
+		}
 
-			if let Err(error) = self.provider.flush().await {
-				return self
-					.fail(Fatal::provider(&ProviderError::Connect(error.to_string())))
-					.await;
+		self.flush_outbox_events().await
+	}
+
+	async fn flush_provider_messages(&mut self) -> Option<Step> {
+		if !self.provider_open || self.outbox.messages.is_empty() {
+			self.outbox.messages.clear();
+
+			return None;
+		}
+
+		let mut messages = std::mem::take(&mut self.outbox.messages);
+		let mut send_error = None;
+
+		for message in messages.drain(..) {
+			if let Err(error) = self.provider.feed(message).await {
+				send_error = Some(error);
+				break;
 			}
 		}
 
-		for event in out.events {
+		messages.clear();
+		self.outbox.messages = messages;
+
+		let error = match send_error {
+			Some(error) => Some(error),
+			None => self.provider.flush().await.err(),
+		};
+
+		if let Some(error) = error {
+			self.outbox.clear();
+			let fatal = Fatal::provider(&ProviderError::Connect(error.to_string()));
+
+			return Some(self.fail(fatal).await);
+		}
+
+		None
+	}
+
+	async fn flush_outbox_events(&mut self) -> Step {
+		if self.outbox.events.is_empty() {
+			return Step::Continue;
+		}
+
+		let mut events = std::mem::take(&mut self.outbox.events);
+		let mut step = Step::Continue;
+
+		for event in events.drain(..) {
 			if let Step::End(end) = self.event(event).await {
-				return Step::End(end);
+				step = Step::End(end);
+				break;
 			}
 		}
 
-		Step::Continue
+		events.clear();
+		self.outbox.events = events;
+		step
 	}
 
 	async fn event(&mut self, event: Event) -> Step {
@@ -751,9 +822,9 @@ impl Session {
 		}
 
 		self.finishing = Some(Instant::now() + self.app.config.limits.finish_timeout);
-		let mut out = Outbox::default();
-		self.adapter.finish(&mut out);
-		self.flush(out).await
+		self.outbox.clear();
+		self.adapter.finish(&mut self.outbox);
+		self.flush_outbox().await
 	}
 
 	/// The provider ran out of time: close what it left open.

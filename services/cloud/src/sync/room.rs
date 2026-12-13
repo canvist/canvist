@@ -22,6 +22,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use axum::body::Bytes;
 use canvist_crdt::AwarenessDelta;
 use canvist_crdt::CrdtDoc;
 use canvist_crdt::CrdtError;
@@ -69,7 +70,7 @@ pub enum Fanout {
 		/// The peer the change came from.
 		from: Option<PeerId>,
 		/// The encoded direct frame.
-		message: axum::body::Bytes,
+		message: Bytes,
 	},
 	/// The room closed: the document was deleted.
 	Closed,
@@ -93,6 +94,17 @@ pub struct Limits {
 	pub max_update_bytes: usize,
 	/// The largest document plus retained updates, in encoded bytes, approximately.
 	pub max_document_bytes: usize,
+}
+
+/// What one flush tick should do with a room, decided under a single state lock.
+pub(super) enum TickAction {
+	/// The room is idle past TTL or unwritten with no peers; evict it.
+	Evict,
+	/// The room stays loaded; flush if dirty and notify due webhook changes.
+	Active {
+		dirty: bool,
+		due_changes: Option<Box<Changes>>,
+	},
 }
 
 /// A loaded document.
@@ -122,7 +134,7 @@ enum AwarenessCache {
 	#[default]
 	Uncached,
 	Empty,
-	Encoded(Arc<[u8]>),
+	Encoded(Bytes),
 }
 
 struct RoomState {
@@ -134,7 +146,7 @@ struct RoomState {
 	retained_bytes: usize,
 	awareness: AwarenessTable,
 	/// Deltas not yet in the store, oldest first.
-	pending: Vec<Vec<u8>>,
+	pending: Vec<Bytes>,
 	/// Update rows in the store since its snapshot.
 	stored_rows: usize,
 	/// The newest stored sequence number.
@@ -148,9 +160,9 @@ struct RoomState {
 	/// the first skip the store.
 	admitted: Option<Month>,
 	/// Cached encoded `SyncStep1` frame invalidated on document mutation.
-	cached_step1: Option<Arc<[u8]>>,
+	cached_step1: Option<Bytes>,
 	/// Cached encoded full `SyncStep2` snapshot for empty/stale joiners.
-	cached_full_step2: Option<Arc<[u8]>>,
+	cached_full_step2: Option<Bytes>,
 	/// Cached encoded awareness snapshot invalidated on presence mutation.
 	cached_awareness: AwarenessCache,
 }
@@ -311,43 +323,72 @@ impl Room {
 
 	/// Sync step 1 carrying the room's version vector, cached across concurrent
 	/// joiners until the document changes.
-	pub fn step1(&self) -> Arc<[u8]> {
+	pub fn step1(&self) -> Bytes {
 		let mut state = self.lock();
 
 		if let Some(cached) = &state.cached_step1 {
-			return Arc::clone(cached);
+			return cached.clone();
 		}
 
-		let encoded: Arc<[u8]> = protocol::step1(&state.doc.version_vector()).into();
-		state.cached_step1 = Some(Arc::clone(&encoded));
+		let encoded = Bytes::from(protocol::step1(&state.doc.version_vector()));
+		state.cached_step1 = Some(encoded.clone());
 		encoded
 	}
 
-	/// Sync step 2: what a peer with `state` is missing. Empty or pre-epoch
+	/// Sync step 2: what a peer with `remote` is missing. Empty or pre-epoch
 	/// joiners share a cached full snapshot frame zero-copy.
-	pub fn step2(&self, remote: &VersionVector) -> Arc<[u8]> {
+	pub fn step2(&self, remote: &VersionVector) -> Bytes {
 		let mut state = self.lock();
 
 		if remote.is_empty() || remote.epoch < state.doc.epoch() {
 			if let Some(cached) = &state.cached_full_step2 {
-				return Arc::clone(cached);
+				return cached.clone();
 			}
 
-			let encoded: Arc<[u8]> = protocol::step2(state.doc.encode_snapshot()).into();
-			state.cached_full_step2 = Some(Arc::clone(&encoded));
+			let encoded = Bytes::from(protocol::step2(state.doc.encode_snapshot()));
+			state.cached_full_step2 = Some(encoded.clone());
 			return encoded;
 		}
 
-		protocol::step2(state.doc.encode_diff(remote)).into()
+		Bytes::from(protocol::step2(state.doc.encode_diff(remote)))
+	}
+
+	/// Async variant of [`Self::step2`] that serves cache hits and small documents
+	/// inline while offloading multi-kilobyte snapshot/diff encoding to the
+	/// blocking pool so Tokio workers stay responsive.
+	pub async fn step2_async(self: &Arc<Self>, remote: VersionVector) -> Bytes {
+		{
+			let mut state = self.lock();
+			let full_snapshot = remote.is_empty() || remote.epoch < state.doc.epoch();
+
+			if full_snapshot && let Some(cached) = &state.cached_full_step2 {
+				return cached.clone();
+			}
+
+			if state.size < BLOCKING_LOAD_THRESHOLD {
+				if full_snapshot {
+					let encoded = Bytes::from(protocol::step2(state.doc.encode_snapshot()));
+					state.cached_full_step2 = Some(encoded.clone());
+					return encoded;
+				}
+
+				return Bytes::from(protocol::step2(state.doc.encode_diff(&remote)));
+			}
+		}
+
+		let room = Arc::clone(self);
+		tokio::task::spawn_blocking(move || room.step2(&remote))
+			.await
+			.unwrap_or_else(|_| self.step2(&VersionVector::default()))
 	}
 
 	/// Active peer presence snapshot, cached across concurrent joiners until
 	/// awareness changes.
-	pub fn awareness(&self) -> Option<Arc<[u8]>> {
+	pub fn awareness(&self) -> Option<Bytes> {
 		let mut state = self.lock();
 
 		match &state.cached_awareness {
-			AwarenessCache::Encoded(cached) => return Some(Arc::clone(cached)),
+			AwarenessCache::Encoded(cached) => return Some(cached.clone()),
 			AwarenessCache::Empty => return None,
 			AwarenessCache::Uncached => {}
 		}
@@ -355,9 +396,9 @@ impl Room {
 		let encoded = state
 			.awareness
 			.snapshot()
-			.map(|delta| Arc::<[u8]>::from(protocol::awareness(delta)));
+			.map(|delta| Bytes::from(protocol::awareness(delta)));
 		state.cached_awareness = match &encoded {
-			Some(bytes) => AwarenessCache::Encoded(Arc::clone(bytes)),
+			Some(bytes) => AwarenessCache::Encoded(bytes.clone()),
 			None => AwarenessCache::Empty,
 		};
 		encoded
@@ -366,6 +407,21 @@ impl Room {
 	/// The whole document as one columnar snapshot (`CVSN`).
 	pub fn encode_state(&self) -> Vec<u8> {
 		self.lock().doc.encode_snapshot()
+	}
+
+	/// Async variant of [`Self::encode_state`] that offloads large snapshots
+	/// (`>= 16 KiB`) to the blocking pool.
+	pub async fn encode_state_async(self: &Arc<Self>) -> Vec<u8> {
+		let size = self.lock().size;
+
+		if size < BLOCKING_LOAD_THRESHOLD {
+			return self.encode_state();
+		}
+
+		let room = Arc::clone(self);
+		tokio::task::spawn_blocking(move || room.encode_state())
+			.await
+			.unwrap_or_else(|_| self.encode_state())
 	}
 
 	/// Apply `update` from `peer`, acting for `editor`, and broadcast what
@@ -395,48 +451,7 @@ impl Room {
 			self.send(peer, encoded);
 		}
 
-		state.pending.push(delta);
-		Ok(true)
-	}
-
-	/// Apply a batch of updates (e.g. a concurrent multi-agent burst) under one
-	/// room lock and broadcast a single coalesced delta frame instead of `N`
-	/// individual frames.
-	pub fn apply_batch(
-		&self,
-		peer: Option<PeerId>,
-		editor: &Arc<str>,
-		updates: &[&[u8]],
-		limits: Limits,
-	) -> Result<bool, Rejected> {
-		for &update in updates {
-			validate::check(update, limits.max_update_bytes)?;
-		}
-
-		let mut state = self.lock();
-		let mut integrated = Vec::new();
-
-		for &update in updates {
-			if let Some(delta) = state.admit_and_integrate(update, limits)? {
-				integrated.push(delta);
-			}
-		}
-
-		if integrated.is_empty() {
-			return Ok(false);
-		}
-
-		let merged = coalesce_deltas(integrated);
-		state.size += merged.len();
-		state.invalidate_doc_caches();
-		state.note_change(editor);
-
-		if self.fanout.receiver_count() > 0 {
-			let encoded = protocol::update_bytes(&merged);
-			self.send(peer, encoded);
-		}
-
-		state.pending.push(merged);
+		state.pending.push(Bytes::from(delta));
 		Ok(true)
 	}
 
@@ -459,7 +474,7 @@ impl Room {
 		}
 	}
 
-	fn send(&self, from: Option<PeerId>, message: impl Into<axum::body::Bytes>) {
+	fn send(&self, from: Option<PeerId>, message: impl Into<Bytes>) {
 		// No receivers is fine: nobody else is connected.
 		let _ = self.fanout.send(Fanout::Message {
 			from,
@@ -519,6 +534,50 @@ impl Room {
 		!self.is_closed() && !self.lock().pending.is_empty()
 	}
 
+	/// Inspect idle eviction, dirty state, and due webhook changes under one
+	/// room mutex acquisition per flush tick.
+	pub(super) fn inspect_tick(
+		&self,
+		now: Instant,
+		idle_ttl: std::time::Duration,
+		webhook_debounce: std::time::Duration,
+		webhook_max_wait: std::time::Duration,
+	) -> TickAction {
+		let mut state = self.lock();
+		let idle = state
+			.idle_since
+			.is_some_and(|since| now.duration_since(since) >= idle_ttl);
+		let evictable_unwritten = self.peers.load(Ordering::SeqCst) == 0
+			&& state.stored_rows == 0
+			&& state.pending.is_empty()
+			&& state.retained.is_empty()
+			&& state.size == 0;
+
+		if idle || evictable_unwritten {
+			return TickAction::Evict;
+		}
+
+		if self.is_closed() {
+			return TickAction::Active {
+				dirty: false,
+				due_changes: None,
+			};
+		}
+
+		let dirty = !state.pending.is_empty();
+		let due_changes = state
+			.changes
+			.as_ref()
+			.is_some_and(|changes| {
+				now.duration_since(changes.last) >= webhook_debounce
+					|| now.duration_since(changes.first) >= webhook_max_wait
+			})
+			.then(|| state.changes.take().map(Box::new))
+			.flatten();
+
+		TickAction::Active { dirty, due_changes }
+	}
+
 	/// The changes due for a webhook: quiet for `debounce`, or pending for
 	/// `max_wait` while edits keep coming.
 	pub fn take_due_changes(
@@ -551,7 +610,7 @@ impl Room {
 	/// Write queued changes to the store as one merged update, then compact
 	/// once `compact_after` rows have built up, or whenever `force_compact`.
 	pub async fn persist(
-		&self,
+		self: &Arc<Self>,
 		store: &Store,
 		compact_after: usize,
 		force_compact: bool,
@@ -566,7 +625,7 @@ impl Room {
 
 		if !rows.is_empty() {
 			let batch: Vec<(&DocumentKey, &[u8])> =
-				rows.iter().map(|row| (&self.key, row.as_slice())).collect();
+				rows.iter().map(|row| (&self.key, row.as_ref())).collect();
 
 			match store.append_batch(&batch).await {
 				Ok(appended) => {
@@ -603,23 +662,30 @@ impl Room {
 
 	/// Take the queued updates, and the rows to store for them: chunks of at
 	/// most [`MERGE_CHUNK`] merged into one, or the updates one by one if a
-	/// chunk does not merge.
-	pub(super) fn take_rows(&self) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+	/// chunk does not merge. Single-update chunks share the same [`Bytes`]
+	/// buffer without copying bytes.
+	pub(super) fn take_rows(&self) -> (Vec<Bytes>, Vec<Bytes>) {
 		let pending = std::mem::take(&mut self.lock().pending);
+
+		if pending.len() <= 1 {
+			let rows = pending.clone();
+			return (pending, rows);
+		}
+
 		let rows = pending
 			.chunks(MERGE_CHUNK)
 			.flat_map(|chunk| {
 				if chunk.len() == 1 {
-					return chunk.to_vec();
+					return vec![chunk[0].clone()];
 				}
 
-				let slices: Vec<&[u8]> = chunk.iter().map(Vec::as_slice).collect();
+				let slices: Vec<&[u8]> = chunk.iter().map(Bytes::as_ref).collect();
 				canvist_crdt::merge_updates(&slices, DecodeLimits::relay_default()).map_or_else(
 					|error| {
 						tracing::error!(document = %self.key, %error, "merging pending updates failed; storing them one by one");
 						chunk.to_vec()
 					},
-					|merged| vec![merged],
+					|merged| vec![Bytes::from(merged)],
 				)
 			})
 			.collect();
@@ -640,10 +706,16 @@ impl Room {
 	}
 
 	/// Put updates that failed to store back at the front of the queue.
-	pub(super) fn requeue(&self, mut updates: Vec<Vec<u8>>) {
+	pub(super) fn requeue(&self, mut updates: Vec<Bytes>) {
 		let mut state = self.lock();
 		updates.append(&mut state.pending);
 		state.pending = updates;
+	}
+
+	fn compact_and_encode(&self) -> (Vec<u8>, i64) {
+		let mut state = self.lock();
+		state.compact_in_memory(self.peers() == 0);
+		(state.doc.encode_snapshot(), state.last_seq)
 	}
 
 	/// Fold the stored updates into a snapshot of the current state. The
@@ -652,33 +724,28 @@ impl Room {
 	/// Reclaims dead text bytes via live-safe `compact_gc()`, and runs full
 	/// `compact_epoch()` (pruning dead ephemeral peer IDs from `PeerTable` and
 	/// `VersionVector`) when no peers are connected or when ephemeral churn
-	/// crosses [`EPOCH_COMPACT_PEER_THRESHOLD`].
-	pub(super) async fn compact(&self, store: &Store) -> Result<(), StoreError> {
+	/// crosses [`EPOCH_COMPACT_PEER_THRESHOLD`]. Large documents offload
+	/// compaction and snapshot encoding to the blocking pool.
+	pub(super) async fn compact(self: &Arc<Self>, store: &Store) -> Result<(), StoreError> {
 		if self.is_closed() {
 			return Ok(());
 		}
 
-		let (snapshot, through) = {
-			let mut state = self.lock();
-			state.compact_in_memory(self.peers() == 0);
-			(state.doc.encode_snapshot(), state.last_seq)
+		let size = self.lock().size;
+		let (snapshot, through) = if size >= BLOCKING_LOAD_THRESHOLD {
+			let room = Arc::clone(self);
+			tokio::task::spawn_blocking(move || room.compact_and_encode())
+				.await
+				.unwrap_or_else(|_| self.compact_and_encode())
+		} else {
+			self.compact_and_encode()
 		};
 		store.compact(&self.key, &snapshot, through).await?;
 		let mut state = self.lock();
 		state.stored_rows = 0;
-		state.size = snapshot.len() + state.pending.iter().map(Vec::len).sum::<usize>();
+		state.size = snapshot.len() + state.pending.iter().map(Bytes::len).sum::<usize>();
 		Ok(())
 	}
-}
-
-fn coalesce_deltas(mut deltas: Vec<Vec<u8>>) -> Vec<u8> {
-	if deltas.len() == 1 {
-		return deltas.pop().unwrap_or_default();
-	}
-
-	let slices: Vec<&[u8]> = deltas.iter().map(Vec::as_slice).collect();
-	canvist_crdt::merge_updates(&slices, DecodeLimits::relay_default())
-		.unwrap_or_else(|_| deltas.pop().unwrap_or_default())
 }
 
 impl RoomState {
@@ -1278,7 +1345,7 @@ mod tests {
 	}
 
 	#[test]
-	fn cached_greetings_and_full_step2_share_arc_until_mutation() {
+	fn cached_greetings_and_full_step2_share_buffer_until_mutation() {
 		let mut seed = doc(1);
 		let (block, first) = create_block(&mut seed, "hello");
 		let room = room();
@@ -1286,56 +1353,20 @@ mod tests {
 
 		let step1_a = room.step1();
 		let step1_b = room.step1();
-		assert!(Arc::ptr_eq(&step1_a, &step1_b));
+		assert!(std::ptr::eq(step1_a.as_ptr(), step1_b.as_ptr()));
 
 		let empty_vv = VersionVector::default();
 		let step2_a = room.step2(&empty_vv);
 		let step2_b = room.step2(&empty_vv);
-		assert!(Arc::ptr_eq(&step2_a, &step2_b));
+		assert!(std::ptr::eq(step2_a.as_ptr(), step2_b.as_ptr()));
 
 		let second = append_text(&mut seed, block, " world");
 		assert_eq!(apply(&room, &second, LIMITS), Ok(true));
 
 		let step1_c = room.step1();
 		let step2_c = room.step2(&empty_vv);
-		assert!(!Arc::ptr_eq(&step1_a, &step1_c));
-		assert!(!Arc::ptr_eq(&step2_a, &step2_c));
-	}
-
-	#[test]
-	fn apply_batch_coalesces_multi_agent_burst_into_one_fanout_frame() {
-		let mut seed = doc(1);
-		let (block, first) = create_block(&mut seed, "doc:");
-		let snap = seed.encode_snapshot();
-		let room = room();
-		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
-
-		let mut subscriber = room.join();
-		let mut agent_deltas = Vec::new();
-
-		for agent_id in 2..=21u64 {
-			let mut agent =
-				CrdtDoc::decode_snapshot(CrdtPeerId::new(agent_id).expect("peer"), &snap)
-					.expect("decode");
-			agent.insert_text(block, 4, &format!("[A{agent_id}]"), Track::Untracked);
-			agent_deltas.push(agent.take_delta());
-		}
-
-		let slices: Vec<&[u8]> = agent_deltas.iter().map(Vec::as_slice).collect();
-		let editor = Arc::from("agent-orchestrator");
-		assert_eq!(room.apply_batch(None, &editor, &slices, LIMITS), Ok(true));
-
-		assert!(matches!(
-			subscriber.receiver.try_recv(),
-			Ok(Fanout::Message { .. })
-		));
-		assert!(subscriber.receiver.try_recv().is_err());
-
-		let final_text = room.lock().doc.block_text(block).expect("text");
-
-		for agent_id in 2..=21u64 {
-			assert!(final_text.contains(&format!("[A{agent_id}]")));
-		}
+		assert!(!std::ptr::eq(step1_a.as_ptr(), step1_c.as_ptr()));
+		assert!(!std::ptr::eq(step2_a.as_ptr(), step2_c.as_ptr()));
 	}
 
 	#[test]

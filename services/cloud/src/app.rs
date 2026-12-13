@@ -2,7 +2,7 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::RwLock;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -23,6 +23,7 @@ use crate::auth::Principal;
 use crate::auth::Scope;
 use crate::auth::TokenSigner;
 use crate::config::Config;
+use crate::config::Delivery;
 use crate::convert::Converter;
 use crate::error::ApiError;
 use crate::metering::Admission;
@@ -40,6 +41,8 @@ use crate::sync::Rooms;
 const API_KEY_CACHE_TTL: Duration = Duration::from_secs(30);
 /// Maximum verified API keys cached per instance.
 const API_KEY_CACHE_MAX: usize = 4_096;
+/// Timeout shared by outbound API HTTP clients (Stripe and Resend).
+const OUTBOUND_HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Shared server state.
 #[derive(Debug)]
@@ -63,7 +66,7 @@ pub struct App {
 	/// How many analytics batches one address may send.
 	events: RateLimit,
 	/// Short-lived cache of verified API keys to avoid a store round-trip per REST request.
-	api_keys: Mutex<FxHashMap<KeyHash, (ProjectId, Environment, Instant)>>,
+	api_keys: RwLock<FxHashMap<KeyHash, (ProjectId, Environment, Instant)>>,
 	readiness: leptoskit_axum::Readiness,
 	shutdown: watch::Receiver<bool>,
 	sockets: TaskTracker,
@@ -82,13 +85,29 @@ impl App {
 		shutdown: watch::Receiver<bool>,
 		sockets: TaskTracker,
 	) -> Self {
+		let needs_http =
+			config.stripe.is_some() || matches!(config.admin.delivery, Delivery::Resend(_));
+		let shared_http = needs_http.then(|| {
+			reqwest::Client::builder()
+				.timeout(OUTBOUND_HTTP_TIMEOUT)
+				.build()
+				.expect("the outbound HTTP client configuration is valid")
+		});
+
 		Self {
 			signer: TokenSigner::new(config.token_secret.expose()),
 			converter: Converter::new(config.convert.clone()),
-			stripe: config.stripe.clone().map(StripeClient::new),
-			admins: Admins::new(&config),
+			stripe: config.stripe.clone().map(|stripe| {
+				StripeClient::with_client(
+					stripe,
+					shared_http
+						.clone()
+						.expect("shared client built when Stripe is configured"),
+				)
+			}),
+			admins: Admins::with_http_client(&config, shared_http),
 			events: RateLimit::events(),
-			api_keys: Mutex::default(),
+			api_keys: RwLock::default(),
 			config,
 			store,
 			rooms,
@@ -163,7 +182,7 @@ impl App {
 			if let Some((project, environment)) = {
 				let cache = self
 					.api_keys
-					.lock()
+					.read()
 					.unwrap_or_else(std::sync::PoisonError::into_inner);
 				cache
 					.get(&hash)
@@ -186,14 +205,26 @@ impl App {
 			{
 				let mut cache = self
 					.api_keys
-					.lock()
+					.write()
 					.unwrap_or_else(std::sync::PoisonError::into_inner);
+
 				if cache.len() >= API_KEY_CACHE_MAX {
 					cache.retain(|_, (_, _, expires)| *expires > now);
+
 					if cache.len() >= API_KEY_CACHE_MAX {
-						cache.clear();
+						let mut entries: Vec<(KeyHash, Instant)> = cache
+							.iter()
+							.map(|(key, (_, _, expires))| (*key, *expires))
+							.collect();
+						let evict = entries.len() / 2;
+						entries.select_nth_unstable_by_key(evict, |&(_, expires)| expires);
+
+						for (key, _) in &entries[..evict] {
+							cache.remove(key);
+						}
 					}
 				}
+
 				cache.insert(
 					hash,
 					(

@@ -1,5 +1,5 @@
-# The canvist dictation relay: the `canvist-dictation` binary on a small
-# Debian base.
+# The canvist dictation relay: the `canvist-dictation` binary on a minimal
+# distroless Debian base.
 #
 # Build from the repository root, which the workspace needs:
 #
@@ -11,21 +11,19 @@ WORKDIR /src
 # stops rustup from installing the toolchain file's editor components.
 ENV RUSTUP_TOOLCHAIN=1.96.0 \
 	CARGO_TERM_COLOR=never \
-	CARGO_INCREMENTAL=0
+	CARGO_INCREMENTAL=0 \
+	CARGO_PROFILE_RELEASE_STRIP=symbols
 COPY . .
 RUN cargo build --release --locked -p canvist_dictation_relay --bin canvist-dictation \
 	&& cp target/release/canvist-dictation /usr/local/bin/canvist-dictation \
 	&& rm -rf target
 
-FROM debian:trixie-slim
-# Root certificates for the speech providers and polish models.
-RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates \
-	&& rm -rf /var/lib/apt/lists/* \
-	&& useradd --system --uid 10001 --no-create-home canvist
+# Match Debian 13 (trixie) glibc from the builder; distroless ships CA roots
+# and the `nonroot` user (65532:65532) without a shell or package manager.
+FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=build /usr/local/bin/canvist-dictation /usr/local/bin/canvist-dictation
 # Numeric UID:GID satisfies Kubernetes PodSecurity `runAsNonRoot: true`.
-USER 10001:10001
+USER 65532:65532
 ENV CANVIST_LOG_FORMAT=json \
 	PORT=8080
 EXPOSE 8080

@@ -37,7 +37,7 @@ const WEBHOOK_DRAIN: Duration = Duration::from_secs(5);
 
 /// Background workers that finish their queues at shutdown.
 struct Workers {
-	webhooks: WebhookWorker,
+	webhooks: Option<WebhookWorker>,
 	stripe: Option<ReporterWorker>,
 }
 
@@ -92,7 +92,13 @@ impl Server {
 		let (stop, stopped) = watch::channel(false);
 		let readiness = Readiness::new();
 
-		let (webhooks, worker) = Webhooks::start(store.clone(), config.sync.webhook_allow_private);
+		let (webhooks, worker) = if config.role.serves_sync() {
+			let (webhooks, worker) =
+				Webhooks::start(store.clone(), config.sync.webhook_allow_private);
+			(webhooks, Some(worker))
+		} else {
+			(Webhooks::disabled(), None)
+		};
 		let meter = Meter::new(store.clone());
 		let rooms = Rooms::new(store.clone(), config.sync.clone(), webhooks);
 		let sockets = TaskTracker::new();
@@ -204,9 +210,16 @@ async fn run(
 		tracing::warn!("sockets still open after the drain period");
 	}
 
-	let persist_failures = app.rooms.flush_all().await;
+	let persist_failures = if app.config.role.serves_sync() {
+		app.rooms.flush_all().await
+	} else {
+		0
+	};
 	drop(app);
-	workers.webhooks.drain(WEBHOOK_DRAIN).await;
+
+	if let Some(webhooks) = workers.webhooks {
+		webhooks.drain(WEBHOOK_DRAIN).await;
+	}
 
 	if let Some(stripe) = workers.stripe {
 		stripe.drain(WEBHOOK_DRAIN).await;

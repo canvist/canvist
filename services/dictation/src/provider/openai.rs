@@ -9,17 +9,20 @@
 
 use std::collections::HashMap;
 
+use serde::Deserialize;
 use serde_json::json;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::handshake::client::Request;
 
 use super::Adapter;
+use super::ErrorField;
 use super::Event;
+use super::OptStr;
 use super::Outbox;
 use super::ProviderError;
 use super::SessionOptions;
 use super::append_audio_json;
-use super::error_message;
+use super::format_error_message;
 use super::request;
 use crate::audio::Resampler;
 use crate::audio::encode_pcm16_into;
@@ -34,6 +37,24 @@ const MIN_COMMIT_SAMPLES: usize = 1_600;
 /// The error the API sends for a commit with too little audio; the buffer is
 /// kept, so it is not a failure.
 const COMMIT_EMPTY: &str = "input_audio_buffer_commit_empty";
+
+#[derive(Deserialize)]
+struct Incoming<'a> {
+	#[serde(rename = "type", default, borrow)]
+	kind: OptStr<'a>,
+	#[serde(default, borrow)]
+	item_id: OptStr<'a>,
+	#[serde(default, borrow)]
+	delta: OptStr<'a>,
+	#[serde(default, borrow)]
+	transcript: OptStr<'a>,
+	#[serde(default, borrow)]
+	error: ErrorField<'a>,
+	#[serde(default, borrow)]
+	message: OptStr<'a>,
+	#[serde(default, borrow)]
+	description: OptStr<'a>,
+}
 
 /// An OpenAI Realtime transcription session.
 #[derive(Debug)]
@@ -110,19 +131,33 @@ impl OpenAi {
 		let segment = self.next_segment;
 		self.next_segment += 1;
 
-		let item = self.items.entry(item_id.to_owned()).or_default();
-		item.segment = Some(segment);
+		if let Some(item) = self.items.get_mut(item_id) {
+			item.segment = Some(segment);
 
-		if let Some(transcript) = item.completed.take() {
-			self.items.remove(item_id);
-			out.final_text(segment, &transcript);
-		} else if !item.text.trim().is_empty() {
-			out.partial(segment, &item.text);
+			if let Some(transcript) = item.completed.take() {
+				self.items.remove(item_id);
+				out.final_text(segment, &transcript);
+			} else if !item.text.trim().is_empty() {
+				out.partial(segment, &item.text);
+			}
+			return;
 		}
+
+		self.items.insert(
+			item_id.to_owned(),
+			Item {
+				segment: Some(segment),
+				..Item::default()
+			},
+		);
 	}
 
-	fn delta(&mut self, item_id: String, delta: &str, out: &mut Outbox) {
-		let item = self.items.entry(item_id).or_default();
+	fn delta(&mut self, item_id: &str, delta: &str, out: &mut Outbox) {
+		let item = if let Some(item) = self.items.get_mut(item_id) {
+			item
+		} else {
+			self.items.entry(item_id.to_owned()).or_default()
+		};
 		item.text.push_str(delta);
 
 		if let Some(segment) = item.segment
@@ -132,17 +167,24 @@ impl OpenAi {
 		}
 	}
 
-	fn completed(&mut self, item_id: &str, transcript: String, out: &mut Outbox) {
-		let item = self.items.entry(item_id.to_owned()).or_default();
-
-		let Some(segment) = item.segment else {
-			item.completed = Some(transcript);
-
+	fn completed(&mut self, item_id: &str, transcript: &str, out: &mut Outbox) {
+		if let Some(item) = self.items.get_mut(item_id) {
+			if let Some(segment) = item.segment {
+				self.items.remove(item_id);
+				out.final_text(segment, transcript);
+			} else {
+				item.completed = Some(transcript.to_owned());
+			}
 			return;
-		};
+		}
 
-		self.items.remove(item_id);
-		out.final_text(segment, &transcript);
+		self.items.insert(
+			item_id.to_owned(),
+			Item {
+				completed: Some(transcript.to_owned()),
+				..Item::default()
+			},
+		);
 	}
 }
 
@@ -196,36 +238,41 @@ impl Adapter for OpenAi {
 	}
 
 	fn receive(&mut self, text: &str, out: &mut Outbox) -> Result<(), ProviderError> {
-		let event: serde_json::Value =
+		let event: Incoming<'_> =
 			serde_json::from_str(text).map_err(|_| ProviderError::Malformed)?;
-		let item_id = event["item_id"].as_str().unwrap_or_default().to_owned();
-		let text_field = |name: &str| event[name].as_str().unwrap_or_default().to_owned();
+		let item_id = event.item_id.as_str();
 
-		match event["type"].as_str().unwrap_or_default() {
-			"input_audio_buffer.committed" => self.committed(&item_id, out),
+		match event.kind.as_str() {
+			"input_audio_buffer.committed" => self.committed(item_id, out),
 			"conversation.item.input_audio_transcription.delta" => {
-				self.delta(item_id, &text_field("delta"), out);
+				self.delta(item_id, event.delta.as_str(), out);
 			}
 			"conversation.item.input_audio_transcription.completed" => {
-				self.completed(&item_id, text_field("transcript"), out);
+				self.completed(item_id, event.transcript.as_str(), out);
 			}
 			"conversation.item.input_audio_transcription.failed" => {
 				// Keep what was heard, so the segment still closes in order.
 				let heard = self
 					.items
-					.get(&item_id)
+					.get(item_id)
 					.map(|item| item.text.clone())
 					.unwrap_or_default();
 				out.events.push(Event::Warning(format!(
 					"a segment failed to transcribe: {}",
-					error_message(&event)
+					format_error_message(&event.error, &event.message, &event.description)
 				)));
-				self.completed(&item_id, heard, out);
+				self.completed(item_id, &heard, out);
 			}
-			"error" if event["error"]["code"] == COMMIT_EMPTY => {
+			"error" if event.error.code.as_deref() == Some(COMMIT_EMPTY) => {
 				self.pending_commits = self.pending_commits.saturating_sub(1);
 			}
-			"error" => return Err(ProviderError::Remote(error_message(&event))),
+			"error" => {
+				return Err(ProviderError::Remote(format_error_message(
+					&event.error,
+					&event.message,
+					&event.description,
+				)));
+			}
 			_ => {}
 		}
 

@@ -278,7 +278,8 @@ impl Connection {
 		};
 		let replies = open
 			.session
-			.handle_sync_message(message)
+			.handle_sync_message_async(message)
+			.await
 			.map_err(|_| Some((codes::INVALID, "malformed message")))?;
 		let frames: Vec<Vec<u8>> = replies
 			.into_iter()
@@ -399,7 +400,10 @@ impl Connection {
 			return Ok(());
 		};
 
-		for message in [room.step1(), room.step2(&VersionVector::default())] {
+		for message in [
+			room.step1(),
+			room.step2_async(VersionVector::default()).await,
+		] {
 			self.send(protocol::reframe(address, &message)).await?;
 		}
 

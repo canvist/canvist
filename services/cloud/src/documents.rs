@@ -14,13 +14,16 @@ use crate::sync::validate::Rejected;
 /// The editor name recorded for changes made through the REST API.
 const SERVER: &str = "server";
 
-/// `key`'s current state as one Yjs v1 update: live from its room when
-/// loaded, otherwise from the store. A room that has never held content
+/// Minimum stored payload size offloaded to the blocking pool.
+const BLOCKING_MERGE_THRESHOLD: usize = 16 * 1024;
+
+/// `key`'s current state as one `canvist_crdt` snapshot: live from its room
+/// when loaded, otherwise from the store. A room that has never held content
 /// does not count: an unwritten name reads as missing, as it would with
 /// no room loaded at all.
 pub async fn current_state(app: &App, key: &DocumentKey) -> Result<Vec<u8>, ApiError> {
 	if let Some(room) = app.rooms.get(key).filter(|room| !room.is_unwritten()) {
-		return Ok(room.encode_state());
+		return Ok(room.encode_state_async().await);
 	}
 
 	let stored = app.store.load(key).await?;
@@ -29,22 +32,39 @@ pub async fn current_state(app: &App, key: &DocumentKey) -> Result<Vec<u8>, ApiE
 		return Err(ApiError::not_found("no such document"));
 	}
 
-	let parts: Vec<&[u8]> = stored
-		.snapshot
-		.iter()
-		.chain(&stored.updates)
-		.map(Vec::as_slice)
-		.collect();
-	canvist_crdt::merge_updates(&parts, canvist_crdt::DecodeLimits::relay_default()).map_err(
-		|error| {
-			tracing::error!(document = %key, %error, "stored document does not decode");
+	let total_bytes = stored.snapshot.as_ref().map_or(0, Vec::len)
+		+ stored.updates.iter().map(Vec::len).sum::<usize>();
+	let merge = move || {
+		let parts: Vec<&[u8]> = stored
+			.snapshot
+			.iter()
+			.chain(&stored.updates)
+			.map(Vec::as_slice)
+			.collect();
+		canvist_crdt::merge_updates(&parts, canvist_crdt::DecodeLimits::relay_default())
+	};
+
+	let result = if total_bytes >= BLOCKING_MERGE_THRESHOLD {
+		tokio::task::spawn_blocking(merge).await.map_err(|error| {
+			tracing::error!(document = %key, %error, "document merge task panicked");
 			ApiError::new(
 				StatusCode::INTERNAL_SERVER_ERROR,
 				"corrupt_document",
 				"the stored document could not be read",
 			)
-		},
-	)
+		})?
+	} else {
+		merge()
+	};
+
+	result.map_err(|error| {
+		tracing::error!(document = %key, %error, "stored document does not decode");
+		ApiError::new(
+			StatusCode::INTERNAL_SERVER_ERROR,
+			"corrupt_document",
+			"the stored document could not be read",
+		)
+	})
 }
 
 /// Apply an `update` to `key` as the server, as a connected peer would.

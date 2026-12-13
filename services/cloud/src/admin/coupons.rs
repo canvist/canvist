@@ -20,6 +20,7 @@ use axum::extract::Path;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
+use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value as JsonValue;
@@ -226,17 +227,22 @@ impl CodeView {
 
 impl CouponView {
 	fn of(coupon: &JsonValue, codes: &[JsonValue]) -> Option<Self> {
+		let id = coupon.get("id").and_then(JsonValue::as_str)?;
+		let codes = codes
+			.iter()
+			.filter(|code| coupon_of(code) == Some(id))
+			.filter_map(CodeView::of)
+			.collect();
+		Self::from_codes(coupon, codes)
+	}
+
+	fn from_codes(coupon: &JsonValue, codes: Vec<CodeView>) -> Option<Self> {
 		let id = text(coupon, "id")?;
 		let metadata = |key| {
 			coupon
 				.get("metadata")
 				.and_then(|metadata| text(metadata, key))
 		};
-		let codes: Vec<CodeView> = codes
-			.iter()
-			.filter(|code| coupon_of(code).as_deref() == Some(&id))
-			.filter_map(CodeView::of)
-			.collect();
 		// Coupons made elsewhere have no visibility: a code bound to a
 		// customer makes one private.
 		let private = match metadata(VISIBILITY).as_deref() {
@@ -273,12 +279,11 @@ fn number(value: &JsonValue, field: &str) -> Option<u64> {
 
 /// The coupon a promotion code redeems: `promotion.coupon` in this API
 /// version, as an id or an expanded object.
-fn coupon_of(code: &JsonValue) -> Option<String> {
+fn coupon_of(code: &JsonValue) -> Option<&str> {
 	let coupon = code.get("promotion")?.get("coupon")?;
 	coupon
 		.as_str()
-		.map(str::to_owned)
-		.or_else(|| text(coupon, "id"))
+		.or_else(|| coupon.get("id").and_then(JsonValue::as_str))
 }
 
 /// The configured Stripe client, or `404` where billing is off.
@@ -348,14 +353,28 @@ pub(super) async fn remove_coupon(
 
 /// The newest coupons with their codes.
 async fn list_all(stripe: &StripeClient) -> Result<Vec<CouponView>, BillingError> {
-	let coupons = stripe.get("/v1/coupons", &[("limit", "100")]).await?;
-	let codes = stripe
-		.get("/v1/promotion_codes", &[("limit", "100")])
-		.await?;
+	let (coupons, codes) = tokio::try_join!(
+		stripe.get("/v1/coupons", &[("limit", "100")]),
+		stripe.get("/v1/promotion_codes", &[("limit", "100")]),
+	)?;
+
+	let raw_codes = list(&codes);
+	let mut codes_by_coupon: FxHashMap<&str, Vec<CodeView>> = FxHashMap::default();
+	for code in raw_codes {
+		if let Some(coupon_id) = coupon_of(code)
+			&& let Some(view) = CodeView::of(code)
+		{
+			codes_by_coupon.entry(coupon_id).or_default().push(view);
+		}
+	}
 
 	Ok(list(&coupons)
 		.iter()
-		.filter_map(|coupon| CouponView::of(coupon, list(&codes)))
+		.filter_map(|coupon| {
+			let id = coupon.get("id").and_then(JsonValue::as_str)?;
+			let codes = codes_by_coupon.remove(id).unwrap_or_default();
+			CouponView::from_codes(coupon, codes)
+		})
 		.collect())
 }
 
