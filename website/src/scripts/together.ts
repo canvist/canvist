@@ -15,12 +15,11 @@ import {
  * into view the carets appear where they will type (a fade and a 4 px
  * settle, never a flight across the page), then type on a clock; the loop
  * runs only while the room is visible and repaints only when something
- * changed. The sentence plays `PASSES` times (once: under six seconds),
- * fading out between passes. Shortly after the edits merge, the name flags
- * and carets fade out and the space held for the flags closes, so the room
- * rests as a plain paragraph and nothing moves for long (WCAG 2.2.2). The
- * layout hangs from the top: the title and the lines above the shared line
- * never move, and only the lines below it close up.
+ * changed. The sentence plays once (under six seconds). Shortly after the
+ * edits merge, the name flags and carets fade out and the space held for the
+ * flags closes, so the room rests as a plain paragraph and nothing moves for
+ * long (WCAG 2.2.2). The layout hangs from the top: the title and the lines
+ * above the shared line never move, and only the lines below it close up.
  *
  * Name flags never cover text: they fade in once each caret has landed, the
  * shared line has two flags' height of clear space above it while they
@@ -43,7 +42,7 @@ interface Actor {
 }
 
 const BASE = "Meet at the canvas.";
-const FINAL = "Meet me at the big blue canvas tonight.";
+export const FINAL = "Meet me at the big blue canvas tonight.";
 
 const ACTORS: Actor[] = [
 	{
@@ -89,12 +88,8 @@ const FILLER_BEFORE = [
 	"Bring brushes, rollers and the big sheets.",
 ];
 const FILLER_AFTER = ["Nobody leaves until the drips are dry."];
-const HOLD_MS = 2600;
 /** The carets fade in and settle 4 px onto the line over this long. */
 const APPROACH_MS = 420;
-const PASSES = 1;
-/** Matches `--dur-2`, the canvas's opacity transition (Together.astro). */
-const FADE_MS = 280;
 /** Flags fade in over this long once the carets have landed. */
 const FLAG_FADE_MS = 220;
 /** After the edits merge, the room waits this long, then comes to rest. */
@@ -141,7 +136,7 @@ function typeOne(room: Room, caret: Caret): void {
 	caret.typed += 1;
 }
 
-function finishedRoom(): Room {
+export function finishedRoom(): Room {
 	const room = freshRoom();
 	let progressed = true;
 	while (progressed) {
@@ -154,12 +149,6 @@ function finishedRoom(): Room {
 		}
 	}
 	return room;
-}
-
-if (finishedRoom().text !== FINAL) {
-	throw new Error(
-		`Together demo converges to "${finishedRoom().text}", expected "${FINAL}"`,
-	);
 }
 
 const ease = (t: number): number => 1 - (1 - t) ** 3;
@@ -177,15 +166,9 @@ export function mountTogether(root: HTMLElement): void {
 		throw new Error("Together section markup is incomplete");
 	}
 	const ctx = context;
-	const surface = canvas;
 
 	const LINES = [...FILLER_BEFORE, "", ...FILLER_AFTER];
 	const SHARED_INDEX = FILLER_BEFORE.length;
-	const FINISHED_AT = Math.max(
-		...ACTORS.map((actor) =>
-			actor.delayMs + actor.msPerChar * actor.insert.length
-		),
-	);
 
 	let width = 0;
 	let height = 0;
@@ -206,8 +189,6 @@ export function mountTogether(root: HTMLElement): void {
 	let visible = false;
 	let frame = 0;
 	let lastLog = "";
-	let passes = 1;
-	let fading = false;
 	let resting = false;
 	let landedAt: number | undefined;
 	let lastNow: number | undefined;
@@ -499,7 +480,7 @@ export function mountTogether(root: HTMLElement): void {
 					? "All four edits merged. Same text for everyone."
 					: "4 people in this document",
 			);
-			if (done && passes >= PASSES) {
+			if (done) {
 				mergedAt ??= now;
 				rest = Math.min(
 					1,
@@ -509,17 +490,6 @@ export function mountTogether(root: HTMLElement): void {
 					resting = true;
 					setReplayState(false);
 				}
-			} else if (elapsed > FINISHED_AT + HOLD_MS && !fading) {
-				// Fade out, start the sentence again, fade back in.
-				fading = true;
-				surface.style.opacity = "0";
-				window.setTimeout(() => {
-					room = freshRoom();
-					typingStartedAt = undefined;
-					passes += 1;
-					fading = false;
-					surface.style.opacity = "";
-				}, FADE_MS);
 			}
 		} else {
 			writeLog(

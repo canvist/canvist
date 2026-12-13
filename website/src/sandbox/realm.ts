@@ -1,8 +1,7 @@
 import { compile, errorLine, evaluate } from "./compile.ts";
 import { formatArgs } from "./inspect.ts";
 import { importsOf } from "./modules.ts";
-import type { LogLevel, RealmEvent, RunError } from "./protocol.ts";
-import { yieldToMain } from "./yield.ts";
+import type { Compiled, LogLevel, RealmEvent, RunError } from "./protocol.ts";
 
 /**
  * What the server realm and browser realms share: a `console` that reports
@@ -84,6 +83,7 @@ export function runError(error: unknown, file: string): RunError {
 export interface RunOptions {
 	readonly file: string;
 	readonly source: string;
+	readonly compiled?: Compiled | undefined;
 	readonly console: Console;
 	/** Loads the module `specifier` names, or `undefined` when the realm hasn't got it. */
 	readonly load: (specifier: string) => Promise<unknown> | undefined;
@@ -94,13 +94,15 @@ export interface RunOptions {
 /** Runs a file, resolving when its top level finishes and rejecting with what it threw. */
 export async function runFile(options: RunOptions): Promise<void> {
 	// Start fetching statically imported modules (and their WebAssembly) before
-	// Sucrase compiles synchronously, so network and compilation overlap.
+	// compilation (if needed), so network and compilation overlap.
 	const preloaded = new Map<string, Promise<unknown>>();
-	for (const specifier of importsOf(options.source)) {
+	for (
+		const specifier of options.compiled?.requires ?? importsOf(options.source)
+	) {
 		const loading = options.load(specifier);
 		if (loading !== undefined) preloaded.set(specifier, loading);
 	}
-	const compiled = compile(options.source);
+	const compiled = options.compiled ?? await compile(options.source);
 	const modules = new Map<string, unknown>();
 	await Promise.all(
 		compiled.requires.map(async (specifier) => {
@@ -119,8 +121,6 @@ export async function runFile(options: RunOptions): Promise<void> {
 			});
 		}),
 	);
-	// The modules' own start-up and the sample's run are separate tasks.
-	await yieldToMain();
 	await evaluate(compiled, options.file, {
 		console: options.console,
 		require: (specifier) => {

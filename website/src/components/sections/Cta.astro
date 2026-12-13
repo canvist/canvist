@@ -16,10 +16,19 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 				<div class="install">
 					<span class="install__prompt" aria-hidden="true">$</span>
 					<code class="install__cmd" data-install-cmd>npm install <wbr />@canvist/web</code>
-					<button type="button" class="install__copy" data-install-copy>
+					<button
+						type="button"
+						class="install__copy"
+						data-install-copy
+						data-copy-button
+						data-copy-target="[data-install-cmd]"
+						data-copy-status="[data-install-status]"
+						data-copy-copied="Install command copied"
+						data-copy-selected="Install command selected, ready to copy"
+					>
 						<span class="install__words">
 							<span class="install__sizer" aria-hidden="true">Selected</span>
-							<span data-install-word>Copy</span>
+							<span data-install-word data-copy-word>Copy</span>
 						</span><span class="visually-hidden"> install command</span>
 					</button>
 					<span class="visually-hidden" role="status" data-install-status></span>
@@ -28,33 +37,6 @@ import { GITHUB_URL, mark } from "../../lib/brand.ts";
 		</div>
 	</div>
 </section>
-
-<script is:inline>
-	(() => {
-		const button = document.querySelector("[data-install-copy]");
-		const word = button?.querySelector("[data-install-word]");
-		const command = document.querySelector("[data-install-cmd]");
-		const status = document.querySelector("[data-install-status]");
-		let reset;
-		button?.addEventListener("click", async () => {
-			if (!command || !status || !word) return;
-			let copied = false;
-			try {
-				await navigator.clipboard.writeText(command.textContent ?? "");
-				copied = true;
-			} catch {
-				getSelection()?.selectAllChildren(command);
-			}
-			word.textContent = copied ? "Copied" : "Selected";
-			status.textContent = copied ? "Install command copied" : "Install command selected, ready to copy";
-			clearTimeout(reset);
-			reset = setTimeout(() => {
-				word.textContent = "Copy";
-				status.textContent = "";
-			}, 1600);
-		});
-	})();
-</script>
 
 <style>
 	/*

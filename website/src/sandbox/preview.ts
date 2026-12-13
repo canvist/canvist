@@ -1,6 +1,5 @@
-import { core, starterKit } from "@canvist/headless/extensions";
 import type { Editor, Extensions } from "@canvist/web";
-import { pageScheme } from "./host.ts";
+import { colorScheme, onColorSchemeChange } from "../lib/scheme.ts";
 import { fitMirror } from "./mirror.ts";
 import type { DocSnapshot } from "./protocol.ts";
 
@@ -69,7 +68,7 @@ export class DocumentPreview {
 	readonly #picker: HTMLSelectElement;
 	readonly #pickerLabel: HTMLElement;
 	readonly #id = nextPreview++;
-	readonly #schemeQuery = matchMedia("(prefers-color-scheme: dark)");
+	readonly #stopScheme: () => void;
 	#editable: boolean;
 	#documents: readonly DocSnapshot[] = [];
 	#chosen: number | undefined;
@@ -79,6 +78,7 @@ export class DocumentPreview {
 		| {
 			readonly editor: Editor<Extensions>;
 			readonly key: string;
+			readonly disconnectMirror: () => void;
 			snapshot: DocSnapshot;
 		}
 		| undefined;
@@ -130,13 +130,10 @@ export class DocumentPreview {
 		);
 		this.#hint.hidden = true;
 		root.append(bar, this.#hint, this.#panel);
-		document.addEventListener("canvist:theme", this.#onTheme);
-		this.#schemeQuery.addEventListener("change", this.#onTheme);
+		this.#stopScheme = onColorSchemeChange(() => {
+			if (this.#documents.length > 0) this.#render();
+		});
 	}
-
-	readonly #onTheme = () => {
-		if (this.#documents.length > 0) this.#render();
-	};
 
 	/** Shows the most recent of `documents`, or the one picked earlier if it's still there. */
 	show(documents: readonly DocSnapshot[]): void {
@@ -171,8 +168,8 @@ export class DocumentPreview {
 	}
 
 	destroy(): void {
-		document.removeEventListener("canvist:theme", this.#onTheme);
-		this.#schemeQuery.removeEventListener("change", this.#onTheme);
+		this.#stopScheme();
+		this.#editor?.disconnectMirror();
 		this.#editor?.editor.destroy();
 		this.#editor = undefined;
 		this.#root.replaceChildren();
@@ -277,7 +274,7 @@ export class DocumentPreview {
 
 	async #paint(snapshot: DocSnapshot): Promise<void> {
 		const full = !isStarterKit(snapshot.extensions);
-		const scheme = pageScheme();
+		const scheme = colorScheme();
 		// Every editor has the core extensions; the rest are the ones the document used.
 		const key = `${full ? "full" : "web"}|${
 			[...snapshot.extensions].sort().join(",")
@@ -300,6 +297,7 @@ export class DocumentPreview {
 			prevHost !== null &&
 			prevHost.contains(document.activeElement);
 		const prevScrollTop = sameSnapshot && prevHost ? prevHost.scrollTop : 0;
+		current?.disconnectMirror();
 		current?.editor.destroy();
 		this.#editor = undefined;
 		const host = element("div", "");
@@ -335,15 +333,40 @@ export class DocumentPreview {
 		this.#editor = {
 			editor: editor as unknown as Editor<Extensions>,
 			key,
+			disconnectMirror: fitMirror(host),
 			snapshot,
 		};
-		fitMirror(host);
 	}
 }
 
-const STARTER_KIT_NAMES: ReadonlySet<string> = new Set(
-	[...core, ...starterKit].map((extension) => extension.name),
-);
+/**
+ * Extension names included in `@canvist/headless/extensions`'s `core` and
+ * `starterKit`. Kept as a static set so previewing doesn't bundle the
+ * headless extension registry into the browser.
+ */
+const STARTER_KIT_NAMES: ReadonlySet<string> = new Set([
+	"doc",
+	"paragraph",
+	"baseKeymap",
+	"undoInputRule",
+	"trailingNode",
+	"heading",
+	"blockquote",
+	"codeBlock",
+	"hardBreak",
+	"horizontalRule",
+	"bulletList",
+	"orderedList",
+	"listItem",
+	"taskList",
+	"bold",
+	"italic",
+	"underline",
+	"strike",
+	"code",
+	"link",
+	"history",
+]);
 
 /** Whether a document with `extensions` paints in `@canvist/web`, which has the StarterKit only, rather than `@canvist/web/full`. */
 function isStarterKit(extensions: readonly string[]): boolean {
@@ -356,7 +379,7 @@ function htmlFrame(html: string): HTMLIFrameElement {
 	// Same origin, so the page can fit the frame to its content; no scripts.
 	frame.setAttribute("sandbox", "allow-same-origin");
 	frame.srcdoc =
-		`<!doctype html><html style="color-scheme:${pageScheme()}"><head>${HTML_PREVIEW_HEAD}</head><body>${html}</body></html>`;
+		`<!doctype html><html style="color-scheme:${colorScheme()}"><head>${HTML_PREVIEW_HEAD}</head><body>${html}</body></html>`;
 	frame.addEventListener("load", () => {
 		const doc = frame.contentDocument;
 		const fit = () => {

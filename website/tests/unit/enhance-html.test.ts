@@ -1,5 +1,6 @@
 import { assertEquals, assertStringIncludes } from "@std/assert";
 import { copyTarget } from "../../src/components/docs/code-name.ts";
+import { glyphCssFor } from "../../src/components/docs/docs-glyphs.ts";
 import {
 	breakAtSeparators,
 	diagramText,
@@ -391,5 +392,29 @@ Deno.test("comma-qualified code fence languages like rust,ignore display as thei
 	const html = enhanceDocsHtml(
 		'<pre class="astro-code" data-language="rust,ignore"><code>fn main() {}</code></pre>',
 	);
-	assertStringIncludes(html, '<span class="docs-code__lang">Rust</span>');
+	assertStringIncludes(
+		html,
+		'<span class="docs-code__lang" aria-hidden="true">Rust</span>',
+	);
+	assertStringIncludes(html, 'class="docs-copy"');
+	assertStringIncludes(html, '<span class="visually-hidden"> Rust code</span>');
+});
+
+Deno.test("live code blocks emit build-time Run buttons alongside Copy", () => {
+	const html = enhanceDocsHtml(
+		'<pre class="astro-code" data-language="ts" data-live="server"><code>console.log(1);</code></pre>',
+	);
+	assertStringIncludes(html, 'class="docs-copy"');
+	assertStringIncludes(html, 'class="docs-run"');
+});
+
+Deno.test("glyphCssFor emits only the glyph masks present in the page HTML", () => {
+	assertEquals(glyphCssFor("<p>Plain prose</p>"), "");
+	const css = glyphCssFor(
+		'<p><span class="docs-glyph docs-glyph--rarr">→</span></p>',
+	);
+	assertStringIncludes(css, ".docs-glyph{");
+	assertStringIncludes(css, ".docs-glyph--rarr{");
+	assertEquals(css.includes(".docs-glyph--larr"), false);
+	assertEquals(css.includes(".docs-glyph--cell"), false);
 });

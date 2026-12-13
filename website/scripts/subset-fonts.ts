@@ -21,7 +21,7 @@ const ASCII = Array.from(
  * a fallback font. (U+2011, the no-break hyphen, isn't in either face, so
  * compounds are kept whole with a wrapper instead.)
  */
-const EXTRA = "–—‘’“”…·•µ×éè\u00a0";
+const EXTRA = "–—‘’“”…·•µ×\u00a0";
 const CHARACTERS = ASCII + EXTRA;
 /**
  * Symbols the docs show in code (the typography extension's input rules),

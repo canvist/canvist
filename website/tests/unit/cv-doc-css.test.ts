@@ -24,12 +24,22 @@ Deno.test("pageColor fails loudly when the stylesheet has no page colour", () =>
 	assertThrows(() => pageColor(".cv-m-code{background-color:#eeeeff;}"));
 });
 
-Deno.test("themedCss applies the dark stylesheet wherever the site is dark", () => {
+Deno.test("themedCss merges differing colours into light-dark() in one stylesheet", () => {
 	assertEquals(
-		themedCss(".cv-doc{color:#000}", ".cv-doc{color:#fff}"),
-		".cv-doc{color:#000}" +
-			'@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){.cv-doc{color:#fff}}}' +
-			':root[data-theme="dark"]{.cv-doc{color:#fff}}',
+		themedCss(
+			".cv-doc{color:#000;border:1px solid #8a8580;font-size:20px}",
+			".cv-doc{color:#fff;border:1px solid #444;font-size:20px}",
+		),
+		".cv-doc{color:light-dark(#000,#fff);border:1px solid light-dark(#8a8580,#444);font-size:20px}",
+	);
+	assertEquals(
+		themedCss(
+			".cv-doc{color:#000;font-weight:400}",
+			".cv-doc{color:#fff;font-weight:500}",
+		),
+		".cv-doc{color:light-dark(#000,#fff);font-weight:400}" +
+			'@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){.cv-doc{font-weight:500}}}' +
+			':root[data-theme="dark"]{.cv-doc{font-weight:500}}',
 	);
 });
 

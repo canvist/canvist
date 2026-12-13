@@ -19,13 +19,13 @@ import still from "../assets/film-still.png";
 import stillDark from "../assets/film-still-dark.png";
 
 interface Props {
-	poster: ImageMetadata;
+	poster?: ImageMetadata;
 	src?: string;
 	class?: string;
 }
 
 const { src, poster, class: className } = Astro.props;
-const posterUrl = src === undefined ? undefined : (await getImage({ src: poster, width: 1280, format: "webp" })).src;
+const posterUrl = src === undefined || poster === undefined ? undefined : (await getImage({ src: poster, width: 1280, format: "webp" })).src;
 const widths = [480, 720, 960, 1297];
 // Stacked, the film is the viewport less the page gutters and the figure's padding (5.5rem), capped at 40rem.
 const sizes = "(max-width: 56rem) min(calc(100vw - 5.5rem), 40rem), (max-width: 80rem) 32vw, 30rem";
@@ -69,10 +69,15 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 						// On the first sign of a theme switch (a pointer over the toggle,
 						// or focus on it), fetch the other still, so the swap never shows
 						// the old frame on the new page while the file arrives.
-						const warm = (event) => {
-							if (!(event.target instanceof Element) || !event.target.closest("[data-theme-toggle]")) return;
-							document.removeEventListener("pointerover", warm);
-							document.removeEventListener("focusin", warm);
+						const toggles = document.querySelectorAll("[data-theme-toggle]");
+						let warmed = false;
+						const warm = () => {
+							if (warmed) return;
+							warmed = true;
+							for (const toggle of toggles) {
+								toggle.removeEventListener("pointerenter", warm);
+								toggle.removeEventListener("focus", warm);
+							}
 							for (const source of document.querySelectorAll("[data-video-slot] source[data-scheme=dark]")) {
 								const img = source.parentElement?.querySelector("img");
 								if (!img) continue;
@@ -81,8 +86,10 @@ const dark = await getImage({ src: stillDark, widths, sizes, format: "webp" });
 								other.srcset = matchMedia(source.media).matches ? img.srcset : source.srcset;
 							}
 						};
-						document.addEventListener("pointerover", warm);
-						document.addEventListener("focusin", warm);
+						for (const toggle of toggles) {
+							toggle.addEventListener("pointerenter", warm, { once: true });
+							toggle.addEventListener("focus", warm, { once: true });
+						}
 					})();
 				</script>
 			</div>

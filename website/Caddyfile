@@ -53,10 +53,13 @@
 		header_up X-Forwarded-For {client_ip}
 	}
 
-	# Hashed build output and Pagefind chunks never change; everything else revalidates.
-	@hashed path /_astro/* /pagefind/fragment/* /pagefind/index/* /pagefind/wasm.*
+	# Hashed build output and Pagefind index assets never change within a deploy;
+	# root brand icons cache for a week; everything else revalidates.
+	@hashed path /_astro/* /pagefind/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
-	@rest not path /_astro/* /pagefind/fragment/* /pagefind/index/* /pagefind/wasm.* /v1/* /healthz /readyz
+	@icons path /favicon.ico /favicon.svg /apple-touch-icon.png /icon-192.png /icon-512.png /icon-maskable-512.png /og-image.png /site.webmanifest
+	header @icons Cache-Control "public, max-age=604800, stale-while-revalidate=86400"
+	@rest not path /_astro/* /pagefind/* /favicon.ico /favicon.svg /apple-touch-icon.png /icon-192.png /icon-512.png /icon-maskable-512.png /og-image.png /site.webmanifest /v1/* /healthz /readyz
 	header @rest Cache-Control "public, max-age=0, must-revalidate"
 
 	@wasm path *.wasm

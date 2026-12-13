@@ -1,12 +1,9 @@
 import { type Dialer, sandboxFetch, sandboxWebSocket } from "./client.ts";
-import { denoNamespace } from "./deno.ts";
 import { DocumentTracker } from "./documents.ts";
 import { SERVER_MODULES, type ServerModule, serverModule } from "./modules.ts";
 import { Network } from "./network.ts";
 import { Buffer } from "./node/buffer.ts";
 import { EventEmitter } from "./node/events.ts";
-import { httpModule } from "./node/http.ts";
-import { wsModule } from "./node/ws.ts";
 import type { RealmEvent, WorkerCommand } from "./protocol.ts";
 import { capturedConsole, runError, runFile } from "./realm.ts";
 
@@ -24,6 +21,7 @@ const scope = globalThis as unknown as {
 	console: Console;
 	WebSocket: typeof WebSocket;
 	fetch: typeof fetch;
+	Deno?: unknown;
 	postMessage(message: RealmEvent): void;
 	close(): void;
 	addEventListener: typeof addEventListener;
@@ -78,7 +76,6 @@ Object.assign(scope, {
 	console,
 	Buffer,
 	process: new Process(),
-	Deno: denoNamespace(network, env, report),
 	WebSocket: sandboxWebSocket(dial, scope.WebSocket),
 	fetch: sandboxFetch(dial, scope.fetch.bind(scope)),
 });
@@ -101,8 +98,9 @@ const LOADERS: Record<ServerModule, () => Promise<unknown>> = {
 	"@canvist/collab": () => import("@canvist/collab").then(watched),
 	"@canvist/collab/full": () => import("@canvist/collab/full").then(watched),
 	"@canvist/ssr": () => import("@canvist/ssr"),
-	ws: () => Promise.resolve(wsModule(network)),
-	"node:http": () => Promise.resolve(httpModule(network)),
+	ws: () => import("./node/ws.ts").then(({ wsModule }) => wsModule(network)),
+	"node:http": () =>
+		import("./node/http.ts").then(({ httpModule }) => httpModule(network)),
 	"node:events": () => Promise.resolve({ EventEmitter, default: EventEmitter }),
 };
 
@@ -136,13 +134,21 @@ scope.addEventListener("message", (event: MessageEvent<WorkerCommand>) => {
 		return;
 	}
 	file = command.file;
-	runFile({
-		file,
-		source: command.source,
-		console,
-		load,
-		available: SERVER_MODULES,
-	}).then(
+	const prepare = /\bDeno\b/.test(command.source) && scope.Deno === undefined
+		? import("./deno.ts").then(({ denoNamespace }) => {
+			scope.Deno = denoNamespace(network, env, report);
+		})
+		: Promise.resolve();
+	prepare.then(() =>
+		runFile({
+			file,
+			source: command.source,
+			compiled: command.compiled,
+			console,
+			load,
+			available: SERVER_MODULES,
+		})
+	).then(
 		() => {
 			tracker.flush();
 			emit({ type: "settled" });

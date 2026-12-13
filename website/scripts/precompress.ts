@@ -29,8 +29,7 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 const root = Deno.args[0] ?? new URL("../dist", import.meta.url).pathname;
 
 /** Text and WebAssembly; images, fonts, and video are compressed already. */
-const COMPRESSIBLE =
-	/\.(html|js|mjs|css|json|wasm|svg|txt|xml|riv|webmanifest)$/;
+const COMPRESSIBLE = /\.(html|js|mjs|css|json|wasm|svg|txt|xml|webmanifest)$/;
 
 function worthIt(raw: number, compressed: number): boolean {
 	return compressed <= raw * 0.95 && raw - compressed >= 64;
@@ -54,10 +53,9 @@ for await (
 			// 24 bits, the largest window browsers decode.
 			[constants.BROTLI_PARAM_LGWIN]: constants.BROTLI_MAX_WINDOW_BITS,
 			[constants.BROTLI_PARAM_SIZE_HINT]: source.byteLength,
-			[constants.BROTLI_PARAM_MODE]:
-				entry.path.endsWith(".wasm") || entry.path.endsWith(".riv")
-					? constants.BROTLI_MODE_GENERIC
-					: constants.BROTLI_MODE_TEXT,
+			[constants.BROTLI_PARAM_MODE]: entry.path.endsWith(".wasm")
+				? constants.BROTLI_MODE_GENERIC
+				: constants.BROTLI_MODE_TEXT,
 		},
 	});
 	const gzip = gzipSync(source, { level: 9 });

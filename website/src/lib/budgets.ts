@@ -127,9 +127,6 @@ export function loadBudgets(path: string): BudgetTable {
 	return splitBudgets(parseBudgetTable(readFileSync(path, "utf8")));
 }
 
-/** One frame at 60 Hz, the unit a reader already feels. */
-export const FRAME_SECONDS = 1 / 60;
-
 export function findBudget(table: BudgetTable, prefix: string): MeasuredBudget {
 	const row = table.measured.find((entry) => entry.metric.startsWith(prefix));
 	if (!row) throw new Error(`No measured budget row starts with "${prefix}"`);

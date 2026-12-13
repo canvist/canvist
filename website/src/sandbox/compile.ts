@@ -1,4 +1,6 @@
-import { transform } from "sucrase";
+import type { Compiled } from "./protocol.ts";
+
+export type { Compiled };
 
 /**
  * TypeScript to something a realm can run: types stripped, and `import`s
@@ -7,18 +9,13 @@ import { transform } from "sucrase";
  * working because the realm runs the result inside an async function.
  *
  * Sucrase keeps every statement on its own line, so line numbers in errors
- * point at the code as written.
+ * point at the code as written. It is loaded lazily so precompiled examples
+ * run without downloading or parsing the transpiler.
  */
-export interface Compiled {
-	/** The function body to run. */
-	readonly code: string;
-	/** Every module the code requires, to load before it runs. */
-	readonly requires: readonly string[];
-}
-
 const REQUIRE = /\brequire\((["'])([^"']+)\1\)/g;
 
-export function compile(source: string): Compiled {
+export async function compile(source: string): Promise<Compiled> {
+	const { transform } = await import("sucrase");
 	const { code } = transform(source, {
 		transforms: ["typescript", "imports"],
 		disableESTransforms: true,

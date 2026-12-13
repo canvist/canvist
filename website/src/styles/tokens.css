@@ -103,7 +103,6 @@
 	--paint: #3b2cf5;
 	--paper: #f5f3ff;
 	--paint-on-dark: #8a80ff;
-	--tile: #ffffff;
 	/* Semantic: a type error, a failed budget. Never used for the caret. */
 	--error: light-dark(#c4153b, #ff7a93);
 
@@ -157,7 +156,6 @@
 	--w-display: 780;
 	--font-sans: "Bricolage", "Bricolage fallback", "Bricolage fallback roboto", ui-sans-serif, system-ui, sans-serif;
 	--font-mono: "Geist Mono", "Geist Mono fallback", "Geist Mono fallback wide", ui-monospace, "SF Mono", Menlo, monospace;
-	--t-mega: clamp(3.25rem, 10.5vw, 10.5rem);
 	--t-1: clamp(2.375rem, 6.2vw, 5.75rem);
 	--t-2: clamp(1.75rem, 3.4vw, 3rem);
 	--t-3: clamp(1.25rem, 1.8vw, 1.5rem);
@@ -194,8 +192,6 @@
 
 	/* Motion */
 	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-	/* The CSS paint fallback's stroke only: matched to the Rive stroke's curve. */
-	--ease-paint: cubic-bezier(0.65, 0, 0.35, 1);
 	/* The one easing for arrivals: fast, then a long wet settle. */
 	--ease-wet: cubic-bezier(0.16, 1, 0.3, 1);
 	/* Presses and state changes. */
@@ -204,12 +200,9 @@
 	/* Arrivals: a chip settling, a frame crossfading in. */
 	--dur-3: 600ms;
 	--dur-4: 900ms;
-	/* The authored moment (hero only): the stroke, the caret's blink, the fan. */
-	--dur-paint: 1.4s;
+	/* The authored moment (hero only): the caret's blink and the fan. */
 	--dur-blink: 1s;
 	--dur-fan: 1.2s;
-	/* How long the caret waits for Rive before the CSS stroke starts by itself. */
-	--paint-wait: 2.8s;
 }
 
 :root[data-theme="light"] {

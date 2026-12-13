@@ -8,6 +8,8 @@
  * headings carry one `id`, and tables and `<pre>` blocks never nest.
  */
 
+import { copyTarget } from "./code-name.ts";
+
 const HEADING = /<h([2-4]) id="([^"]+)">([\s\S]*?)<\/h\1>/g;
 
 /**
@@ -216,10 +218,10 @@ const LANGUAGES: Record<string, string> = {
 };
 
 /**
- * Each block gets a header row: its language on the left, and (once the
- * page's script runs) Copy and Run on the right, so no button ever sits on
- * a line of code. The row is in the HTML from the start, so adding the
- * buttons never moves anything.
+ * Each block gets a header row: its language on the left, and build-time Copy
+ * (and Run, for live samples) buttons on the right, so no script has to create
+ * buttons on page load and nothing ever shifts. Without JS, `.docs-code__actions`
+ * stays hidden via `html:not(.docs-js)`.
  */
 function frameCode(html: string): string {
 	return html.replace(
@@ -230,8 +232,16 @@ function frameCode(html: string): string {
 			const language = /data-language="([^"]*)"/.exec(pre)?.[1] ?? "";
 			const baseLanguage = language.split(",")[0] ?? language;
 			const name = diagram ? "Diagram" : (LANGUAGES[baseLanguage] ?? "");
+			const live = /data-live="(?:server|browser)"/.test(pre);
+			const copyButton =
+				`<button type="button" class="docs-copy" data-copy-button data-copy-status="[data-docs-announce]"><span class="docs-copy__word"><span data-copy-word>Copy</span><span aria-hidden="true">Selected</span></span><span class="visually-hidden"> ${
+					copyTarget(name)
+				}</span></button>`;
+			const runButton = live
+				? `<button type="button" class="docs-run"><span>Run</span><span class="visually-hidden"> this sample, and edit it live</span></button>`
+				: "";
 			const head =
-				`<div class="docs-code__head" data-pagefind-ignore><span class="docs-code__lang">${name}</span></div>`;
+				`<div class="docs-code__head" data-pagefind-ignore><span class="docs-code__lang" aria-hidden="true">${name}</span><div class="docs-code__actions">${copyButton}${runButton}</div></div>`;
 			// Search ranks code low, so a word in a sample doesn't outrank the
 			// page that explains it, and excerpts favour prose over markup.
 			return `<div class="${

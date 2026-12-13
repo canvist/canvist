@@ -8,38 +8,27 @@
 	</svg>
 </button>
 
-<script>
-	const STORAGE_KEY = "canvist-theme";
-	type Theme = "light" | "dark";
-
-	function systemTheme(): Theme {
-		return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-	}
-
-	function currentTheme(): Theme {
-		const pinned = document.documentElement.dataset["theme"];
-		return pinned === "light" || pinned === "dark" ? pinned : systemTheme();
-	}
-
-	function label(button: HTMLButtonElement): void {
-		const next = currentTheme() === "dark" ? "light" : "dark";
-		button.setAttribute("aria-label", `Use ${next} theme`);
-	}
-
-	for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]")) {
-		label(button);
-		button.addEventListener("click", () => {
-			const next: Theme = currentTheme() === "dark" ? "light" : "dark";
-			document.documentElement.dataset["theme"] = next;
-			try {
-				localStorage.setItem(STORAGE_KEY, next);
-			} catch {
-				// Blocked storage only means the choice lasts for this page.
-			}
+<script is:inline>
+	(() => {
+		const scheme = () => {
+			const pinned = document.documentElement.dataset.theme;
+			if (pinned === "light" || pinned === "dark") return pinned;
+			return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+		};
+		const label = (b) => b.setAttribute("aria-label", `Use ${scheme() === "dark" ? "light" : "dark"} theme`);
+		for (const button of document.querySelectorAll("[data-theme-toggle]")) {
 			label(button);
-			document.dispatchEvent(new CustomEvent("canvist:theme", { detail: next }));
-		});
-	}
+			button.addEventListener("click", () => {
+				const next = scheme() === "dark" ? "light" : "dark";
+				document.documentElement.dataset.theme = next;
+				try {
+					localStorage.setItem("canvist-theme", next);
+				} catch {}
+				label(button);
+				document.dispatchEvent(new CustomEvent("canvist:theme", { detail: next }));
+			});
+		}
+	})();
 </script>
 
 <style>

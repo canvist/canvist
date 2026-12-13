@@ -31,85 +31,8 @@ const titleId = `docs-toc-title-${variant}`;
 
 {
 	headings.length > 0 && variant === "inline" && (
-		<details class="docs-toc-inline" data-pagefind-ignore="all">
+		<details class="docs-toc-inline" data-docs-toc-inline data-pagefind-ignore="all">
 			<summary>On this page</summary>
-			<ul class="docs-toc__list" data-docs-toc>
-				{headings.map((heading) => (
-					<li data-depth={heading.depth}>
-						<a href={`#${heading.slug}`} set:html={keepCompoundsInText(heading.text)} />
-					</li>
-				))}
-			</ul>
 		</details>
 	)
 }
-
-<script>
-	/**
-	 * Scroll-spy: the current section is the last heading whose top has passed
-	 * a reading line just below the sticky docs bar.
-	 */
-	const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-docs-toc] a")];
-	const headings = [...new Set(links.map((link) => decodeURIComponent(link.hash.slice(1))))]
-		.map((id) => document.getElementById(id))
-		.filter((heading): heading is HTMLElement => heading !== null);
-
-	let current: string | undefined;
-	let queued = false;
-	let tops: number[] = [];
-	let maxScroll = 0;
-
-	function measure(): void {
-		const scroll = scrollY;
-		tops = headings.map((heading) => heading.getBoundingClientRect().top + scroll);
-		maxScroll = document.documentElement.scrollHeight - innerHeight - 2;
-	}
-
-	function activeId(): string | undefined {
-		const y = scrollY;
-		// At the bottom the last section is current, but only once the reader has
-		// scrolled: a page that opens at the top is on its first section.
-		if (y > 0 && y >= maxScroll) return headings.at(-1)?.id;
-		const threshold = y + Math.min(innerHeight * 0.3, 160);
-		// Above the first heading, the reader is still headed into it.
-		let active = headings[0]?.id;
-		for (let i = 0; i < headings.length; i++) {
-			if (tops[i]! > threshold) break;
-			active = headings[i]!.id;
-		}
-		return active;
-	}
-
-	function update(): void {
-		queued = false;
-		const next = activeId();
-		if (next === current) return;
-		current = next;
-		for (const link of links) {
-			if (decodeURIComponent(link.hash.slice(1)) === next) link.setAttribute("aria-current", "true");
-			else link.removeAttribute("aria-current");
-		}
-	}
-
-	function schedule(): void {
-		if (queued) return;
-		queued = true;
-		requestAnimationFrame(update);
-	}
-
-	if (headings.length > 0) {
-		const remeasure = () => {
-			measure();
-			schedule();
-		};
-		measure();
-		addEventListener("scroll", schedule, { passive: true });
-		addEventListener("resize", remeasure, { passive: true });
-		const article = document.querySelector(".docs-article");
-		if (article && typeof ResizeObserver !== "undefined") {
-			new ResizeObserver(remeasure).observe(article);
-		}
-		void document.fonts.ready.then(remeasure);
-		update();
-	}
-</script>

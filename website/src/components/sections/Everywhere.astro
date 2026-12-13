@@ -30,10 +30,19 @@ const doc = {
 							type="button"
 							role="tab"
 							id={`host-tab-${platform.id}`}
-							aria-controls={`host-${platform.id}`}
+							aria-controls="host-stage"
 							aria-selected={index === 0 ? "true" : "false"}
 							tabindex={index === 0 ? 0 : -1}
 							data-host={platform.id}
+							data-host-name={platform.name}
+							data-phone={
+								platform.id === "ios" ||
+								platform.id === "android" ||
+								platform.id === "react-native" ||
+								platform.id === "lynx"
+									? ""
+									: undefined
+							}
 							data-live={platform.status === "live" ? "" : undefined}
 						>
 							{platform.name}<span class="visually-hidden">{platform.status === "live" ? ", runs today" : ", in preview"}</span>
@@ -62,53 +71,40 @@ const doc = {
 		</div>
 
 		<div class="stage">
-			{
-				platforms.map((platform, index) => (
-					<div
-						class="device"
-						id={`host-${platform.id}`}
-						role="tabpanel"
-						aria-labelledby={`host-tab-${platform.id}`}
-						data-device={platform.id}
-						hidden={index === 0 ? undefined : true}
-					>
-						<div class="device__bar" aria-hidden="true">
-							<i />
-							<i />
-							<i />
+			<div
+				class="device"
+				id="host-stage"
+				role="tabpanel"
+				aria-labelledby={`host-tab-${platforms[0]?.id ?? "web"}`}
+				data-device={platforms[0]?.id ?? "web"}
+			>
+				<div class="device__bar" aria-hidden="true">
+					<i />
+					<i />
+					<i />
+				</div>
+				<p class="visually-hidden" data-device-label>The same note, painted by canvist on {platforms[0]?.name ?? "Web"}.</p>
+				<div class="device__screen" aria-hidden="true">
+					<article class="doc">
+						<p class="doc__title">{doc.title}</p>
+						<p class="doc__body" set:html={doc.body} />
+						<ul>
+							{doc.items.map((item) => <li data-done={item.done ? "" : undefined}>{item.text}</li>)}
+						</ul>
+						<p class="doc__quote">{doc.quote}</p>
+						<p class="doc__more">{doc.more}</p>
+						<div class="doc__bar">
+							<b>B</b>
+							<span>H</span>
+							<span class="doc__list"></span>
+							<span class="doc__task"></span>
 						</div>
-						<p class="visually-hidden">The same note, painted by canvist on {platform.name}.</p>
-						<div class="device__screen" aria-hidden="true">
-							<article class="doc">
-								<p class="doc__title">{doc.title}</p>
-								<p class="doc__body" set:html={doc.body} />
-								<ul>
-									{doc.items.map((item) => <li data-done={item.done ? "" : undefined}>{item.text}</li>)}
-								</ul>
-								<p class="doc__quote">{doc.quote}</p>
-								<p class="doc__more">{doc.more}</p>
-								<div class="doc__bar">
-									<b>B</b>
-									<span>H</span>
-									<span class="doc__list"></span>
-									<span class="doc__task"></span>
-								</div>
-							</article>
-						</div>
-					</div>
-				))
-			}
+					</article>
+				</div>
+			</div>
 		</div>
 	</div>
 </section>
-
-<script>
-	import { platforms } from "../../data/platforms.ts";
-	import { mountEverywhere } from "../../scripts/everywhere.ts";
-
-	const root = document.querySelector<HTMLElement>("[data-everywhere]");
-	if (root) mountEverywhere(root, platforms);
-</script>
 
 <style>
 	/* The stage hangs from the title's top, like the other beats' sheets. */
@@ -275,7 +271,7 @@ const doc = {
 		white-space: nowrap;
 	}
 
-	/* ---------- The stage: every device is stacked here and crossfades ---------- */
+	/* ---------- The stage: one device frame reshapes per host ---------- */
 
 	.stage {
 		position: relative;
@@ -316,24 +312,6 @@ const doc = {
 		box-shadow:
 			0 0 0 1px color-mix(in oklab, var(--chip-fg) 16%, transparent),
 			0 30px 50px -34px color-mix(in oklab, var(--ink) 70%, transparent);
-		opacity: 1;
-		transform: none;
-		/* The incoming frame waits for the outgoing one to mostly fade: no double exposure. */
-		transition:
-			opacity var(--dur-3) var(--ease-wet) 180ms,
-			transform var(--dur-3) var(--ease-wet) 180ms;
-	}
-
-	/* The hidden frames stay in the stack so the crossfade has something to fade. */
-	.device[hidden] {
-		display: grid;
-		visibility: hidden;
-		opacity: 0;
-		transform: translateY(0.75rem) scale(0.97);
-		transition:
-			opacity var(--dur-2) var(--ease-wet),
-			transform var(--dur-2) var(--ease-wet),
-			visibility 0s linear var(--dur-2);
 	}
 
 	.device[data-device="desktop"] {
@@ -348,7 +326,7 @@ const doc = {
 		border-radius: 1.25rem;
 	}
 
-	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) {
+	.device[data-phone] {
 		--ratio: 9 / 18;
 		width: auto;
 		height: 100%;
@@ -374,15 +352,15 @@ const doc = {
 		background: color-mix(in oklab, var(--paper) 35%, transparent);
 	}
 
-	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .device__bar {
+	.device[data-phone] .device__bar {
 		justify-content: center;
 	}
 
-	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .device__bar i:not(:first-child) {
+	.device[data-phone] .device__bar i:not(:first-child) {
 		display: none;
 	}
 
-	.device:is([data-device="ios"], [data-device="react-native"], [data-device="lynx"]) .device__bar i:first-child {
+	.device[data-phone]:not([data-device="android"]) .device__bar i:first-child {
 		width: 3.5rem;
 		height: 0.875rem;
 		border-radius: 999px;
@@ -400,7 +378,7 @@ const doc = {
 		overflow: hidden;
 	}
 
-	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .device__screen {
+	.device[data-phone] .device__screen {
 		border-radius: 1.5rem;
 	}
 
@@ -423,7 +401,7 @@ const doc = {
 	 * fills the screen top to bottom, and ends in a formatting bar, as a notes
 	 * app on a phone would.
 	 */
-	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc {
+	.device[data-phone] .doc {
 		display: flex;
 		flex-direction: column;
 		block-size: 100%;
@@ -454,7 +432,7 @@ const doc = {
 	 * flourish, is the line that goes.
 	 */
 	@container (max-width: 20rem) {
-		.device:not([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__quote {
+		.device:not([data-phone]) .doc__quote {
 			display: none;
 		}
 	}
@@ -471,16 +449,16 @@ const doc = {
 	 * note larger and let it run one line longer, as a real note would.
 	 */
 	@container (min-width: 11rem) {
-		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc {
+		.device[data-phone] .doc {
 			font-size: clamp(0.75rem, 8cqi, 1.5rem);
 		}
 
-		.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__more {
+		.device[data-phone] .doc__more {
 			display: block;
 		}
 	}
 
-	.device:is([data-device="ios"], [data-device="android"], [data-device="react-native"], [data-device="lynx"]) .doc__bar {
+	.device[data-phone] .doc__bar {
 		display: flex;
 		justify-content: space-around;
 		align-items: center;

@@ -1,3 +1,7 @@
+import { colorScheme, onColorSchemeChange } from "../lib/scheme.ts";
+
+export { colorScheme, onColorSchemeChange };
+
 /**
  * Shared motion helpers for the landing page.
  *
@@ -8,28 +12,13 @@
  * runs, and every section's resting state is its final state.
  */
 
-const reducedQuery = matchMedia("(prefers-reduced-motion: reduce)");
+let reducedQuery: MediaQueryList | undefined;
 
 export function prefersReducedMotion(): boolean {
-	return reducedQuery.matches;
-}
-
-/** Calls `callback` once the element first comes within `margin` of the viewport. */
-export function whenNear(
-	element: Element,
-	callback: () => void,
-	margin = "25%",
-): void {
-	const observer = new IntersectionObserver(
-		(entries) => {
-			if (entries.some((entry) => entry.isIntersecting)) {
-				observer.disconnect();
-				callback();
-			}
-		},
-		{ rootMargin: margin },
-	);
-	observer.observe(element);
+	if (reducedQuery === undefined && typeof matchMedia === "function") {
+		reducedQuery = matchMedia("(prefers-reduced-motion: reduce)");
+	}
+	return reducedQuery?.matches ?? false;
 }
 
 /** Tracks whether an element is on screen, for loops that should pause off screen. */
@@ -119,22 +108,4 @@ export function resolveColor(scope: Element, expression: string): string {
 	const color = getComputedStyle(probe).color;
 	probe.remove();
 	return color;
-}
-
-const darkQuery = matchMedia("(prefers-color-scheme: dark)");
-
-/** The site's colour scheme: pinned by `data-theme`, or the system's. */
-export function colorScheme(): "light" | "dark" {
-	const pinned = document.documentElement.dataset["theme"];
-	if (pinned === "light" || pinned === "dark") return pinned;
-	return darkQuery.matches ? "dark" : "light";
-}
-
-/**
- * Calls `callback` whenever the colour scheme may have changed: the theme
- * toggle pinned one, or the system switched.
- */
-export function onColorSchemeChange(callback: () => void): void {
-	document.addEventListener("canvist:theme", callback);
-	darkQuery.addEventListener("change", callback);
 }

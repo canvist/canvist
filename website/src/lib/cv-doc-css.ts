@@ -27,18 +27,165 @@ export function pageColor(css: string): string {
 	return color;
 }
 
-/**
- * The light stylesheet, overridden by the dark one wherever the site is
- * dark: when `data-theme` pins it, or when the system is dark and nothing
- * pins light (as `src/styles/tokens.css` decides). Nesting scopes the dark
- * rules under `:root`, which also makes them win over the light ones.
- */
-export function themedCss(light: string, dark: string): string {
+interface Rule {
+	selector: string;
+	declarations: [string, string][];
+}
+
+const COLOR_VALUE =
+	/^(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]+\)|transparent|currentColor)$/i;
+
+function parseRules(css: string): Rule[] | undefined {
+	const rules: Rule[] = [];
+	let i = 0;
+	while (i < css.length) {
+		while (i < css.length && /\s/.test(css[i]!)) i += 1;
+		if (i >= css.length) break;
+		if (css[i] === "@") return undefined;
+		const open = css.indexOf("{", i);
+		if (open < 0) return undefined;
+		const selector = css.slice(i, open).trim();
+		const close = css.indexOf("}", open + 1);
+		if (close < 0) return undefined;
+		const body = css.slice(open + 1, close);
+		if (body.includes("{")) return undefined;
+		const declarations: [string, string][] = [];
+		for (const raw of splitDeclarations(body)) {
+			const trimmed = raw.trim();
+			if (!trimmed) continue;
+			const colon = trimmed.indexOf(":");
+			if (colon < 0) return undefined;
+			declarations.push([
+				trimmed.slice(0, colon).trim(),
+				trimmed.slice(colon + 1).trim(),
+			]);
+		}
+		rules.push({ selector, declarations });
+		i = close + 1;
+	}
+	return rules;
+}
+
+function splitDeclarations(body: string): string[] {
+	const out: string[] = [];
+	let start = 0;
+	let quote = "";
+	let depth = 0;
+	for (let i = 0; i < body.length; i += 1) {
+		const ch = body[i]!;
+		if (quote) {
+			if (ch === "\\" && i + 1 < body.length) i += 1;
+			else if (ch === quote) quote = "";
+			continue;
+		}
+		if (ch === '"' || ch === "'") quote = ch;
+		else if (ch === "(") depth += 1;
+		else if (ch === ")" && depth > 0) depth -= 1;
+		else if (ch === ";" && depth === 0) {
+			out.push(body.slice(start, i));
+			start = i + 1;
+		}
+	}
+	out.push(body.slice(start));
+	return out;
+}
+
+function mergeColorValue(light: string, dark: string): string | undefined {
+	if (COLOR_VALUE.test(light) && COLOR_VALUE.test(dark)) {
+		return `light-dark(${light},${dark})`;
+	}
+	// Handle shorthands like `1px solid #8a8580` where only one color token differs.
+	const colorToken =
+		/#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\([^)]+\)/gi;
+	const lightTokens = [...light.matchAll(colorToken)];
+	const darkTokens = [...dark.matchAll(colorToken)];
+	if (
+		lightTokens.length !== darkTokens.length ||
+		lightTokens.length === 0
+	) {
+		return undefined;
+	}
+	let out = "";
+	let lPos = 0;
+	let dPos = 0;
+	for (let i = 0; i < lightTokens.length; i += 1) {
+		const lt = lightTokens[i]!;
+		const dt = darkTokens[i]!;
+		const lPrefix = light.slice(lPos, lt.index);
+		const dPrefix = dark.slice(dPos, dt.index);
+		if (lPrefix !== dPrefix) return undefined;
+		out += lPrefix;
+		out += lt[0] === dt[0] ? lt[0] : `light-dark(${lt[0]},${dt[0]})`;
+		lPos = lt.index + lt[0].length;
+		dPos = dt.index + dt[0].length;
+	}
+	if (light.slice(lPos) !== dark.slice(dPos)) return undefined;
+	return out + light.slice(lPos);
+}
+
+function fallbackDarkCss(light: string, dark: string): string {
 	return [
 		light,
 		`@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${dark}}}`,
 		`:root[data-theme="dark"]{${dark}}`,
 	].join("");
+}
+
+/**
+ * Merges the light and dark stylesheets into a single stylesheet using CSS
+ * `light-dark()` (governed by `:root`'s `color-scheme` in `tokens.css`), so
+ * the full `.cv-doc` stylesheet is only emitted once. Falls back to scoped
+ * dark overrides if any declaration differs in a non-color property.
+ */
+export function themedCss(light: string, dark: string): string {
+	if (light === dark) return light;
+	const lightRules = parseRules(light);
+	const darkRules = parseRules(dark);
+	if (
+		!lightRules ||
+		!darkRules ||
+		lightRules.length !== darkRules.length
+	) {
+		return fallbackDarkCss(light, dark);
+	}
+	const merged: string[] = [];
+	const darkOverrides: string[] = [];
+	for (let i = 0; i < lightRules.length; i += 1) {
+		const lr = lightRules[i]!;
+		const dr = darkRules[i]!;
+		if (
+			lr.selector !== dr.selector ||
+			lr.declarations.length !== dr.declarations.length
+		) {
+			return fallbackDarkCss(light, dark);
+		}
+		const decls: string[] = [];
+		const overrides: string[] = [];
+		for (let j = 0; j < lr.declarations.length; j += 1) {
+			const [lProp, lVal] = lr.declarations[j]!;
+			const [dProp, dVal] = dr.declarations[j]!;
+			if (lProp !== dProp) return fallbackDarkCss(light, dark);
+			if (lVal === dVal) {
+				decls.push(`${lProp}:${lVal}`);
+				continue;
+			}
+			const combined = mergeColorValue(lVal, dVal);
+			if (combined !== undefined) {
+				decls.push(`${lProp}:${combined}`);
+			} else {
+				decls.push(`${lProp}:${lVal}`);
+				overrides.push(`${dProp}:${dVal}`);
+			}
+		}
+		merged.push(`${lr.selector}{${decls.join(";")}}`);
+		if (overrides.length > 0) {
+			darkOverrides.push(`${dr.selector}{${overrides.join(";")}}`);
+		}
+	}
+	const base = merged.join("");
+	return darkOverrides.length > 0
+		? fallbackDarkCss(base, darkOverrides.join(""))
+		: base;
 }
 
 /**

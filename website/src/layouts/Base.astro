@@ -15,9 +15,11 @@ interface Props {
 	skipTarget?: string;
 	/** Utility routes like /404 and /admin stay out of search indices. */
 	noindex?: boolean | string;
+	/** Whether to load first-party pageview analytics; `/admin` skips it. */
+	analytics?: boolean;
 }
 
-const { title, description, preloadMono = false, skipTarget = "#main", noindex = false } = Astro.props;
+const { title, description, preloadMono = false, skipTarget = "#main", noindex = false, analytics = true } = Astro.props;
 const robotsContent = typeof noindex === "string" ? noindex : noindex ? "noindex" : undefined;
 const canonical = new URL(routePath(Astro.url.pathname), Astro.site);
 const ogImage = new URL("/og-image.png", Astro.site);
@@ -66,9 +68,16 @@ const fullTitle = title === "canvist" ? "canvist: the editor that owns every pix
 			<slot />
 		</main>
 		<SiteFooter />
-		<script>
-			import "../scripts/analytics.ts";
-		</script>
+		{
+			analytics && (
+				<script>
+					import "../scripts/analytics.ts";
+					import { mountCopyButtons } from "../lib/copy.ts";
+
+					mountCopyButtons();
+				</script>
+			)
+		}
 		<slot name="scripts" />
 	</body>
 </html>

@@ -28,16 +28,26 @@ async function walk(directory: string): Promise<string[]> {
 	return nested.flat();
 }
 
+/** Unused legacy assets in `docs/src/images` that no published page references. */
+function isPublishedImage(rel: string): boolean {
+	const normalized = rel.replaceAll("\\", "/");
+	return normalized !== "editor.png" && !normalized.startsWith("brand/");
+}
+
 export const getStaticPaths = (async () => {
 	const files = await walk(IMAGES);
 	return files
 		.filter((file) => TYPES[extname(file).toLowerCase()] !== undefined)
-		.map((file) => ({ params: { file: relative(IMAGES, file) } }));
+		.map((file) => relative(IMAGES, file))
+		.filter(isPublishedImage)
+		.map((file) => ({ params: { file } }));
 }) satisfies GetStaticPaths;
 
 export const GET: APIRoute = async ({ params }) => {
 	const file = params["file"];
-	if (file === undefined) return new Response(null, { status: 404 });
+	if (file === undefined || !isPublishedImage(file)) {
+		return new Response(null, { status: 404 });
+	}
 	const type = TYPES[extname(file).toLowerCase()];
 	if (type === undefined) return new Response(null, { status: 404 });
 	return new Response(await readFile(join(IMAGES, file)), {

@@ -100,8 +100,7 @@ html:has(.docs) {
 
 .docs-menu,
 .docs-search-open,
-.docs-drawer__close,
-.docs-search__close {
+.docs-drawer__close {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--s-2);
@@ -124,8 +123,7 @@ html:has(.docs) {
 @media (hover: hover) and (pointer: fine) {
 	.docs-menu:hover,
 	.docs-search-open:hover,
-	.docs-drawer__close:hover,
-	.docs-search__close:hover {
+	.docs-drawer__close:hover {
 		border-color: color-mix(in oklab, var(--accent) 55%, var(--line-strong));
 	}
 }
@@ -691,150 +689,9 @@ html:not(.docs-js) .docs-search-open {
 }
 
 /*
- * Symbols the subset fonts don't have (arrows, comparisons, ›, ▸). The
- * build wraps each in `.docs-glyph` (see enhance-html.ts); CSS paints the
- * shape in the text colour over the real character, which stays in the
- * page for copying, search and screen readers but is never seen, so no
- * fallback font shows. Shapes are on a 16-unit em with the baseline at 12.8.
+ * Drawn `.docs-glyph` masks are inlined per page by `docs-glyphs.ts` only for
+ * the symbols that page actually uses.
  */
-:root {
-	--glyph-rarr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 8.3h10.5M9.4 4.7l3.6 3.6-3.6 3.6'/%3E%3C/svg%3E");
-	--glyph-larr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13.5 8.3H3M6.6 4.7 3 8.3l3.6 3.6'/%3E%3C/svg%3E");
-	--glyph-harr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 8.3h11M5.6 5.2 2.5 8.3l3.1 3.1M10.4 5.2l3.1 3.1-3.1 3.1'/%3E%3C/svg%3E");
-	--glyph-uarr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.6V2.4M1.6 5.8 5 2.4l3.4 3.4'/%3E%3C/svg%3E");
-	--glyph-darr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 2.4v10.2M1.6 9.2 5 12.6l3.4-3.4'/%3E%3C/svg%3E");
-	--glyph-le: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3.6 2 7l7 3.4M2 12.6h7'/%3E%3C/svg%3E");
-	--glyph-ge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 3.6 9 7l-7 3.4M2 12.6h7'/%3E%3C/svg%3E");
-	--glyph-ne: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6.6h7M2 10h7M7.4 3.6 3.6 13'/%3E%3C/svg%3E");
-	--glyph-sm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 3.6c-.4-.5-1-.7-1.6-.7-.9 0-1.5.5-1.5 1.2 0 1.6 3.3.9 3.3 2.6 0 .8-.7 1.3-1.7 1.3-.7 0-1.3-.3-1.7-.8M7 8.2V3l2.4 3.4L11.8 3v5.2'/%3E%3C/svg%3E");
-	--glyph-minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 8.3h7'/%3E%3C/svg%3E");
-	--glyph-tri: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='%23000'%3E%3Cpath d='M3 4.8l5 3.5-5 3.5z'/%3E%3C/svg%3E");
-	--glyph-rarr-cell: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M.8 8.3h8.4M5.8 4.9l3.4 3.4-3.4 3.4'/%3E%3C/svg%3E");
-	--glyph-cmd: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.4 6.2h3.2v3.2H3.4zM3.4 6.2H1.9a1.5 1.5 0 1 1 1.5-1.5zM6.6 6.2V4.7a1.5 1.5 0 1 1 1.5 1.5zM6.6 9.4h1.5a1.5 1.5 0 1 1-1.5 1.5zM3.4 9.4v1.5a1.5 1.5 0 1 1-1.5-1.5z'/%3E%3C/svg%3E");
-	--glyph-shift: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.1' stroke-linejoin='round'%3E%3Cpath d='M5 2.8l4.4 4.8H7v4.8H3V7.6H.6z'/%3E%3C/svg%3E");
-	--glyph-opt: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M.6 3.6h2.8l3.2 8.8h2.8M6 3.6h3.4'/%3E%3C/svg%3E");
-	--glyph-ctrl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23000' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.4 7.4 5 3.4l3.6 4'/%3E%3C/svg%3E");
-	--glyph-rsaquo: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.2l3 3.1-3 3.1'/%3E%3C/svg%3E");
-}
-
-.docs-glyph {
-	display: inline-block;
-	width: var(--glyph-width, 1em);
-	height: 1em;
-	/*
-	 * The hidden character's line box matches the 1em box, so nothing is
-	 * clipped at any text size (the mask is sized to the box, not the line).
-	 * Overflow stays hidden: it puts the box's baseline on its bottom edge,
-	 * which the vertical-align below counts from.
-	 */
-	line-height: 1;
-	overflow: hidden;
-	vertical-align: -0.2em;
-	white-space: nowrap;
-	-webkit-text-fill-color: transparent;
-	background: currentColor;
-	-webkit-mask: var(--glyph) center / 100% 100% no-repeat;
-	mask: var(--glyph) center / 100% 100% no-repeat;
-}
-
-/*
- * High contrast forces backgrounds to Canvas; draw the shape in CanvasText,
- * or LinkText inside a link, so it matches the words around it.
- */
-@media (forced-colors: active) {
-	.docs-glyph {
-		forced-color-adjust: none;
-		background: CanvasText;
-	}
-
-	a .docs-glyph {
-		background: LinkText;
-	}
-}
-
-.docs-glyph--rarr {
-	--glyph: var(--glyph-rarr);
-}
-
-.docs-glyph--larr {
-	--glyph: var(--glyph-larr);
-}
-
-.docs-glyph--harr {
-	--glyph: var(--glyph-harr);
-}
-
-.docs-glyph--uarr {
-	--glyph: var(--glyph-uarr);
-	--glyph-width: 0.625em;
-}
-
-.docs-glyph--darr {
-	--glyph: var(--glyph-darr);
-	--glyph-width: 0.625em;
-}
-
-.docs-glyph--le {
-	--glyph: var(--glyph-le);
-	--glyph-width: 0.6875em;
-}
-
-.docs-glyph--ge {
-	--glyph: var(--glyph-ge);
-	--glyph-width: 0.6875em;
-}
-
-.docs-glyph--ne {
-	--glyph: var(--glyph-ne);
-	--glyph-width: 0.6875em;
-}
-
-.docs-glyph--sm {
-	--glyph: var(--glyph-sm);
-	--glyph-width: 0.8125em;
-}
-
-.docs-glyph--minus {
-	--glyph: var(--glyph-minus);
-	--glyph-width: 0.6875em;
-}
-
-.docs-glyph--tri {
-	--glyph: var(--glyph-tri);
-	--glyph-width: 0.625em;
-}
-
-.docs-glyph--rsaquo {
-	--glyph: var(--glyph-rsaquo);
-	--glyph-width: 0.5em;
-}
-
-/* In a code block a drawn symbol takes one Geist Mono cell, so columns stay put. */
-.docs-glyph--cell {
-	--glyph-width: 0.6em;
-	-webkit-mask-size: contain;
-	mask-size: contain;
-}
-
-.docs-glyph--cell.docs-glyph--rarr {
-	--glyph: var(--glyph-rarr-cell);
-}
-
-.docs-glyph--cmd {
-	--glyph: var(--glyph-cmd);
-}
-
-.docs-glyph--shift {
-	--glyph: var(--glyph-shift);
-}
-
-.docs-glyph--opt {
-	--glyph: var(--glyph-opt);
-}
-
-.docs-glyph--ctrl {
-	--glyph: var(--glyph-ctrl);
-}
 
 /* Footnote numbers: Bricolage's own digits, raised, without opening the line. */
 .docs-article sup {
@@ -1061,6 +918,10 @@ html:not(.docs-js) .docs-search-open {
 	gap: var(--s-1);
 }
 
+html:not(.docs-js) .docs-code__actions {
+	display: none;
+}
+
 /* The header's padding holds the focus ring, so the panel never clips it. */
 .docs-code__actions :focus-visible {
 	outline-offset: 1px;
@@ -1101,7 +962,7 @@ html:not(.docs-js) .docs-search-open {
 	}
 }
 
-/* ---------- Live samples: edit and run on the page ---------- */
+/* ---------- Live samples: Run button (live workspace CSS loads lazily in docs-live.css) ---------- */
 
 .docs-run {
 	display: inline-flex;
@@ -1138,146 +999,6 @@ html:not(.docs-js) .docs-search-open {
 	cursor: progress;
 	opacity: 0.7;
 	transform: none;
-}
-
-/* A live sample keeps its block's panel and header; the editor replaces the code. */
-.docs-live {
-	overflow: hidden;
-}
-
-.docs-live__editor .cm-editor {
-	max-height: 36rem;
-}
-
-.docs-live__bar {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--s-2);
-	padding: var(--s-2) var(--s-3);
-	border-top: 1px solid var(--line);
-	font-size: var(--t-micro);
-}
-
-/* The status is a readout (times, counts), so it alone is mono. */
-.docs-live__status {
-	display: flex;
-	flex: 1 1 14rem;
-	align-items: center;
-	gap: var(--s-2);
-	margin: 0;
-	color: var(--text-muted);
-	font-family: var(--font-mono);
-	font-size: var(--t-micro);
-	letter-spacing: 0;
-}
-
-.docs-live__hint {
-	margin: 0;
-	color: var(--text-muted);
-	line-height: 1.9;
-}
-
-@media (hover: none) and (pointer: coarse) {
-	.docs-live__hint {
-		display: none;
-	}
-}
-
-.docs-live__status::before {
-	content: "";
-	flex: none;
-	width: 0.5rem;
-	height: 0.5rem;
-	border-radius: 50%;
-	background: currentColor;
-}
-
-.docs-live[data-state="ok"] .docs-live__status::before {
-	background: var(--accent);
-}
-
-@media (forced-colors: active) {
-	.docs-live__status::before {
-		forced-color-adjust: none;
-		background: CanvasText;
-	}
-
-	.docs-live[data-state="ok"] .docs-live__status::before {
-		background: Highlight;
-	}
-}
-
-.docs-live[data-state="error"] .docs-live__status {
-	color: var(--error);
-}
-
-.docs-live[data-state="running"] .docs-live__status::before {
-	animation: docs-live-pulse 0.9s steps(2, jump-none) infinite;
-}
-
-@keyframes docs-live-pulse {
-	to {
-		opacity: 0.2;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.docs-live[data-state="running"] .docs-live__status::before {
-		animation: none;
-	}
-}
-
-.docs-live__action {
-	min-height: 1.75rem;
-	padding: 0 var(--s-3);
-	border: 1px solid var(--line-strong);
-	border-radius: 999px;
-	background: transparent;
-	color: var(--text-muted);
-	font: inherit;
-	font-weight: var(--w-label);
-	cursor: pointer;
-	transition:
-		color var(--dur-1) var(--ease-out),
-		border-color var(--dur-1) var(--ease-out),
-		transform var(--dur-1) var(--ease-out);
-}
-
-.docs-live__action:disabled {
-	opacity: 0.45;
-	cursor: default;
-}
-
-.docs-live__action:focus-visible {
-	outline-offset: 1px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.docs-live__action:hover:not(:disabled) {
-		color: var(--accent);
-		border-color: color-mix(in oklab, var(--accent) 55%, var(--line-strong));
-	}
-}
-
-.docs-live__output {
-	border-top: 1px solid var(--line);
-}
-
-.docs-live__output > :empty {
-	display: none;
-}
-
-.docs-live__browser .sandbox-frame {
-	min-height: 6rem;
-}
-
-@media (max-width: 30rem) {
-	.docs-live {
-		margin-inline: calc(var(--gutter) * -1);
-		border-inline: 0;
-		border-radius: 0;
-	}
 }
 
 /* ---------- Tables scroll in their own region ---------- */
@@ -1637,291 +1358,7 @@ html:not(.docs-js) .docs-search-open {
 	justify-content: center;
 }
 
-/* ---------- Search modal ---------- */
-
-.docs-search {
-	width: min(40rem, 100% - 2 * var(--s-4));
-	max-width: none;
-	max-height: min(36rem, 100dvh - 2 * var(--s-6));
-	margin: max(var(--s-6), 10vh) auto auto;
-	padding: 0;
-	border: 1px solid var(--line);
-	border-radius: calc(var(--r-2) * 1.5);
-	background: var(--raised);
-	color: var(--text);
-	box-shadow: 0 24px 64px -24px light-dark(color-mix(in oklab, var(--ink) 45%, transparent), rgb(0 0 0 / 0.72));
-	overflow: hidden;
-}
-
-.docs-search[open] {
-	display: flex;
-}
-
-.docs-search::backdrop {
-	background: color-mix(in oklab, var(--ink) 35%, transparent);
-	backdrop-filter: blur(3px);
-}
-
-.docs-search__panel {
-	display: flex;
-	flex-direction: column;
-	width: 100%;
-	min-height: 0;
-}
-
-.docs-search__field {
-	display: flex;
-	align-items: center;
-	gap: var(--s-3);
-	padding: var(--s-3) var(--s-3) var(--s-3) var(--s-5);
-	border-bottom: 1px solid var(--line);
-	color: var(--text-muted);
-}
-
-.docs-search__field svg {
-	flex: none;
-}
-
-.docs-search__field input {
-	flex: 1;
-	min-width: 0;
-	min-height: 2.75rem;
-	border: 0;
-	background: transparent;
-	color: var(--text);
-	font-size: 1.0625rem;
-	outline: none;
-}
-
-.docs-search__field input::-webkit-search-cancel-button {
-	display: none;
-}
-
-.docs-search__field:focus-within {
-	border-bottom-color: var(--accent);
-	box-shadow: inset 0 -1px 0 var(--accent);
-}
-
-.docs-search__clear {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: none;
-	width: 2rem;
-	height: 2rem;
-	padding: 0;
-	border: 1px solid transparent;
-	border-radius: 999px;
-	background: transparent;
-	color: var(--text-muted);
-	cursor: pointer;
-	transition:
-		color var(--dur-1) var(--ease-out),
-		background-color var(--dur-1) var(--ease-out),
-		transform var(--dur-1) var(--ease-out);
-}
-
-.docs-search__clear[hidden] {
-	display: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.docs-search__clear:hover {
-		background: var(--docs-hover);
-		color: var(--text);
-	}
-}
-
-.docs-search__close {
-	padding: 0 var(--s-2);
-	border-color: transparent;
-	background: transparent;
-}
-
-.docs-search__close-word {
-	display: none;
-	font-size: var(--t-small);
-	font-weight: var(--w-label);
-}
-
-.docs-search__results {
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	padding: var(--s-2);
-	--search-bg: var(--raised);
-	--search-shade: color-mix(in oklab, var(--text) 14%, transparent);
-	background:
-		linear-gradient(to top, var(--search-bg) 35%, transparent) bottom / 100% 2.25rem no-repeat local,
-		radial-gradient(farthest-side at 50% 100%, var(--search-shade), transparent) bottom / 100% 0.625rem no-repeat scroll,
-		var(--search-bg);
-}
-
-.docs-search__results:empty {
-	display: none;
-}
-
-.docs-search__hit {
-	display: grid;
-	gap: var(--s-1);
-	padding: var(--s-3) var(--s-4);
-	border-radius: var(--r-2);
-	text-decoration: none;
-	color: var(--text);
-}
-
-.docs-search__hit[aria-selected="true"] {
-	background: var(--docs-tint);
-	box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-.docs-search__hit-title {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 var(--s-2);
-	font-weight: var(--w-strong);
-	line-height: 1.3;
-}
-
-.docs-search__hit[aria-selected="true"] .docs-search__hit-title {
-	color: light-dark(var(--paint), var(--chip-5));
-}
-
-.docs-search__hit-section {
-	font-weight: var(--w-text);
-	font-size: var(--t-small);
-	color: var(--text-muted);
-}
-
-.docs-search__hit-section::before {
-	/* Drawn, like the article's symbols: the subset has no "›". */
-	content: "";
-	display: inline-block;
-	width: 0.5em;
-	height: 1em;
-	margin-right: var(--s-2);
-	vertical-align: -0.2em;
-	background: currentColor;
-	-webkit-mask: var(--glyph-rsaquo) center / 100% 100% no-repeat;
-	mask: var(--glyph-rsaquo) center / 100% 100% no-repeat;
-}
-
-.docs-search__hit-excerpt {
-	font-size: var(--t-small);
-	line-height: 1.5;
-	color: var(--text-muted);
-	overflow-wrap: anywhere;
-}
-
-.docs-search__hit-excerpt mark {
-	background: color-mix(in oklab, var(--accent) 18%, transparent);
-	color: var(--text);
-	border-radius: 0.2em;
-	padding-inline: 0.1em;
-}
-
-/*
- * High contrast: the selected hit is Highlight (global.css), so everything in
- * it takes HighlightText; the drawn "›" needs a system colour to show at all.
- */
-@media (forced-colors: active) {
-	.docs-search__field:focus-within {
-		outline: 3px solid Highlight;
-		outline-offset: -3px;
-	}
-
-	.docs-search__hit-section::before {
-		forced-color-adjust: none;
-		background: CanvasText;
-	}
-
-	.docs-search__hit[aria-selected="true"] *,
-	.docs-search__hit[aria-selected="true"] .docs-search__hit-title {
-		color: HighlightText;
-		background-color: transparent;
-	}
-
-	.docs-search__hit[aria-selected="true"] .docs-search__hit-section::before {
-		background: HighlightText;
-	}
-
-	.docs-search__hit[aria-selected="true"] mark {
-		outline: 1px solid HighlightText;
-	}
-
-	/* A matched word: the system's opaque Mark colours, not the 18% tint. */
-	.docs-search__hit:not([aria-selected="true"]) mark {
-		forced-color-adjust: none;
-		background-color: Mark;
-		color: MarkText;
-	}
-}
-
-.docs-search__foot {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	justify-content: center;
-	column-gap: var(--s-3);
-	padding: var(--s-5);
-	font-size: var(--t-small);
-	color: var(--text-muted);
-	text-align: center;
-}
-
-.docs-search__status {
-	text-wrap: pretty;
-}
-
-.docs-search__results:not(:empty) + .docs-search__foot {
-	padding-block: var(--s-2);
-	border-top: 1px solid var(--line);
-	font-size: var(--t-micro);
-}
-
-/* Past the first eight: the rest of the matches, on the status line. */
-.docs-search__more {
-	padding: var(--s-1) var(--s-2);
-	margin-block: calc(var(--s-1) * -1);
-	border: 0;
-	border-radius: var(--r-1);
-	background: none;
-	color: var(--accent);
-	font: inherit;
-	font-weight: var(--w-label);
-	cursor: pointer;
-	transition: background-color var(--dur-1) var(--ease-out), transform var(--dur-1) var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-	.docs-search__more:hover {
-		background: var(--docs-hover);
-	}
-}
-
-.docs-search__more[hidden] {
-	display: none;
-}
-
-.docs-search__keys {
-	display: flex;
-	gap: var(--s-4);
-	justify-content: flex-end;
-	padding: var(--s-2) var(--s-4);
-	border-top: 1px solid var(--line);
-	background: var(--surface);
-	font-size: var(--t-micro);
-	color: var(--text-muted);
-}
-
-.docs-search__keys kbd + kbd {
-	margin-left: 2px;
-}
-
-.docs-search__keys kbd svg {
-	display: inline-block;
-	vertical-align: -0.05em;
-}
+/* Search modal styles live in `docs-search.css` and load lazily on first intent. */
 
 /* ---------- Breakpoints ---------- */
 
@@ -1954,12 +1391,18 @@ html:not(.docs-js) .docs-search-open {
 		grid-template-columns: var(--docs-side) minmax(0, 1fr);
 	}
 
-	.docs-toc {
+	.docs-js .docs-toc {
 		display: none;
 	}
 
-	.docs-toc-inline {
+	.docs-js .docs-toc-inline {
 		display: block;
+	}
+
+	html:not(.docs-js) .docs-toc {
+		position: static;
+		max-height: none;
+		padding-top: 0;
 	}
 }
 
@@ -1968,11 +1411,11 @@ html:not(.docs-js) .docs-search-open {
 		grid-template-columns: var(--docs-side) minmax(0, 1fr);
 	}
 
-	.docs-toc {
+	.docs-js .docs-toc {
 		display: none;
 	}
 
-	.docs-toc-inline {
+	.docs-js .docs-toc-inline {
 		display: block;
 	}
 }
@@ -2021,8 +1464,7 @@ html:not(.docs-js) .docs-search-open {
 	}
 
 	.docs-search-open__more,
-	.docs-search-open__kbd,
-	.docs-search__keys {
+	.docs-search-open__kbd {
 		display: none;
 	}
 
@@ -2087,26 +1529,14 @@ html:not(.docs-js) .docs-search-open {
 	.docs-menu,
 	.docs-search-open,
 	.docs-drawer__close,
-	.docs-search__close,
 	.docs-crumbs a,
-	.docs-edit,
-	.docs-live__action {
+	.docs-edit {
 		min-height: 2.75rem;
 	}
 
-	.docs-drawer__close,
-	.docs-search__clear {
+	.docs-drawer__close {
 		width: 2.75rem;
 		height: 2.75rem;
-	}
-
-	/* No Esc key on a touch screen: the close button says what it does. */
-	.docs-search__close kbd {
-		display: none;
-	}
-
-	.docs-search__close-word {
-		display: inline;
 	}
 
 	.docs-nav a,

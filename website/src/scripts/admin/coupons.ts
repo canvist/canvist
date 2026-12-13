@@ -12,9 +12,25 @@ import {
 	PRESETS,
 	type Project,
 } from "../../lib/admin.ts";
-import { copyWithFallback } from "../../lib/copy.ts";
 import * as api from "./api.ts";
 import { announce, clearAnnouncement, h, need, showRetryError } from "./dom.ts";
+
+async function copyText(
+	text: string,
+	fallback: Node,
+): Promise<"copied" | "selected"> {
+	try {
+		await navigator.clipboard.writeText(text);
+		return "copied";
+	} catch {
+		const range = document.createRange();
+		range.selectNodeContents(fallback);
+		const selection = getSelection();
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+		return "selected";
+	}
+}
 
 /** The form's controls, found once. */
 interface Controls {
@@ -299,7 +315,7 @@ function buildCopyPill(
 	);
 	let reset: number | undefined;
 	button.addEventListener("click", async () => {
-		const outcome = await copyWithFallback(codeText, codeEl);
+		const outcome = await copyText(codeText, codeEl);
 		word.textContent = outcome === "copied" ? "Copied" : "Selected";
 		announce(
 			copyLive,

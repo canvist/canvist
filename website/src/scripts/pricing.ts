@@ -303,8 +303,15 @@ export function mountPricing(scope: ParentNode): void {
 		render();
 	}
 
-	range.value = String(madsToSlider(mads));
-	describeRange();
+	const calculator = scope.querySelector<HTMLElement>("[data-calculator]");
+	const ssrMads = calculator?.dataset["ssrMads"];
+	const initialSlider = String(madsToSlider(mads));
+	const matchesSsr = ssrMads !== undefined && mads === Number(ssrMads) &&
+		range.value === initialSlider && !osi.checked && !small.checked;
+	if (!matchesSsr) {
+		range.value = initialSlider;
+		describeRange();
+	}
 	// The slider has 1,000 steps but rounds to two significant figures, so
 	// neighbouring steps can name the same count. An arrow key moves to the
 	// next step that names a different one, so every press says something new.
@@ -362,6 +369,6 @@ export function mountPricing(scope: ParentNode): void {
 				?.focus();
 		});
 	}
-	// The first render fills in the page; it isn't news.
-	render(false);
+	// SSR already matches the starting state; only re-render when restored form state differs.
+	if (!matchesSsr) render(false);
 }

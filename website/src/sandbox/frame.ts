@@ -7,7 +7,6 @@ import {
 } from "./modules.ts";
 import type { FrameCommand, FrameMessage, RealmEvent } from "./protocol.ts";
 import { capturedConsole, runError, runFile } from "./realm.ts";
-import { yieldToMain } from "./yield.ts";
 
 /**
  * A browser realm: the page at `/sandbox/frame`, which runs one file of
@@ -49,6 +48,7 @@ interface SwappableEditor {
 	) => Promise<unknown>;
 	readonly options: { theme?: Record<string, unknown>; [key: string]: unknown };
 	current: Record<string, unknown>;
+	disconnectMirror: () => void;
 	readonly listeners: Map<
 		(...args: unknown[]) => void,
 		(() => void) | undefined
@@ -75,6 +75,7 @@ async function swapAllSchemes(nextScheme: "light" | "dark"): Promise<void> {
 		const hadFocus = entry.element.contains(document.activeElement);
 		const caretShown = Boolean(old["focused"]);
 		const scrollTop = entry.element.scrollTop;
+		entry.disconnectMirror();
 		destroy.call(old);
 		const fresh = (await entry.create(entry.element, {
 			...entry.options,
@@ -82,7 +83,7 @@ async function swapAllSchemes(nextScheme: "light" | "dark"): Promise<void> {
 			theme: { scheme: nextScheme, ...entry.options.theme },
 		})) as Record<string, unknown>;
 		entry.current = fresh;
-		fitMirror(entry.element);
+		entry.disconnectMirror = fitMirror(entry.element);
 		if (selection && typeof fresh["select"] === "function") {
 			(fresh["select"] as (a: unknown, h: unknown) => void)(
 				selection.anchor,
@@ -125,81 +126,71 @@ function followScheme(
 		element: HTMLElement,
 		options: Record<string, unknown>,
 	) => Promise<unknown>;
-	// The entry's WebAssembly loader (`load`, or `loadCollab` for collab).
-	const loader = module["load"] ?? module["loadCollab"];
 	return {
 		...module,
-		createEditor: (
+		createEditor: async (
 			element: HTMLElement,
 			options: { theme?: Record<string, unknown>; wasm?: unknown } = {},
-		) =>
-			// Each step of an editor's start is a task of its own: the sample's
-			// code up to here, the WebAssembly's instantiation, then the editor.
-			// Its screen-reader copy then nests under the page's "Browser" heading.
-			yieldToMain().then(async () => {
-				if (options.wasm === undefined && typeof loader === "function") {
-					await loader();
-					await yieldToMain();
-				}
-				const editor = (await createFn(element, {
-					...options,
-					theme: { scheme, ...options.theme },
-				})) as Record<string, unknown>;
-				fitMirror(element);
-				if (!swappable || typeof editor !== "object" || editor === null) {
-					return editor;
-				}
-				const entry: SwappableEditor = {
-					element,
-					create: createFn,
-					options,
-					current: editor,
-					listeners: new Map(),
-					destroyed: false,
-				};
-				swappableEditors.add(entry);
-				return new Proxy(editor, {
-					get(_target, prop) {
-						if (prop === "subscribe") {
-							return (listener: (...args: unknown[]) => void) => {
-								const fn = entry.current["subscribe"];
-								const unsub = typeof fn === "function"
-									? (fn as (f: (...a: unknown[]) => void) => unknown).call(
-										entry.current,
-										listener,
-									)
-									: undefined;
-								entry.listeners.set(
+		) => {
+			const editor = (await createFn(element, {
+				...options,
+				theme: { scheme, ...options.theme },
+			})) as Record<string, unknown>;
+			const disconnectMirror = fitMirror(element);
+			if (!swappable || typeof editor !== "object" || editor === null) {
+				return editor;
+			}
+			const entry: SwappableEditor = {
+				element,
+				create: createFn,
+				options,
+				current: editor,
+				disconnectMirror,
+				listeners: new Map(),
+				destroyed: false,
+			};
+			swappableEditors.add(entry);
+			return new Proxy(editor, {
+				get(_target, prop) {
+					if (prop === "subscribe") {
+						return (listener: (...args: unknown[]) => void) => {
+							const fn = entry.current["subscribe"];
+							const unsub = typeof fn === "function"
+								? (fn as (f: (...a: unknown[]) => void) => unknown).call(
+									entry.current,
 									listener,
-									typeof unsub === "function"
-										? (unsub as () => void)
-										: undefined,
-								);
-								return () => {
-									const currentUnsub = entry.listeners.get(listener);
-									entry.listeners.delete(listener);
-									currentUnsub?.();
-								};
-							};
-						}
-						if (prop === "destroy") {
+								)
+								: undefined;
+							entry.listeners.set(
+								listener,
+								typeof unsub === "function" ? (unsub as () => void) : undefined,
+							);
 							return () => {
-								entry.destroyed = true;
-								swappableEditors.delete(entry);
-								const fn = entry.current["destroy"];
-								if (typeof fn === "function") return fn.call(entry.current);
+								const currentUnsub = entry.listeners.get(listener);
+								entry.listeners.delete(listener);
+								currentUnsub?.();
 							};
-						}
-						const value = Reflect.get(entry.current, prop, entry.current);
-						return typeof value === "function"
-							? value.bind(entry.current)
-							: value;
-					},
-					set(_target, prop, value) {
-						return Reflect.set(entry.current, prop, value, entry.current);
-					},
-				});
-			}),
+						};
+					}
+					if (prop === "destroy") {
+						return () => {
+							entry.destroyed = true;
+							entry.disconnectMirror();
+							swappableEditors.delete(entry);
+							const fn = entry.current["destroy"];
+							if (typeof fn === "function") return fn.call(entry.current);
+						};
+					}
+					const value = Reflect.get(entry.current, prop, entry.current);
+					return typeof value === "function"
+						? value.bind(entry.current)
+						: value;
+				},
+				set(_target, prop, value) {
+					return Reflect.set(entry.current, prop, value, entry.current);
+				},
+			});
+		},
 	};
 }
 
@@ -215,9 +206,24 @@ const LOADERS: Record<BrowserModule, () => Promise<unknown>> = {
 	"@canvist/headless/full": () => import("@canvist/headless/full"),
 };
 
+const loaded = new Map<BrowserModule, Promise<unknown>>();
+
 function load(specifier: string): Promise<unknown> | undefined {
 	const name = browserModule(specifier);
-	return name === undefined ? undefined : LOADERS[name]();
+	if (name === undefined) return undefined;
+	let loading = loaded.get(name);
+	if (loading === undefined) {
+		loading = LOADERS[name]();
+		loaded.set(name, loading);
+	}
+	return loading;
+}
+
+if (location.hash === "#preload=web") {
+	void load("@canvist/web")?.then((module) => {
+		const init = (module as Record<string, unknown>)["load"];
+		if (typeof init === "function") void (init as () => Promise<unknown>)();
+	});
 }
 
 window.addEventListener("error", (event) => {
@@ -261,6 +267,7 @@ window.addEventListener("message", (event: MessageEvent<FrameCommand>) => {
 	runFile({
 		file,
 		source: command.source,
+		compiled: command.compiled,
 		console,
 		load,
 		available: BROWSER_MODULES,
