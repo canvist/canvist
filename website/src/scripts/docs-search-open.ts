@@ -8,7 +8,20 @@
  */
 
 import { searchOnArrival } from "../components/docs/search-arrival.ts";
+import docsSearchCssUrl from "../styles/docs-search.css?url";
 import type { DocsSearch } from "./docs-search.ts";
+
+let searchCssLoaded = false;
+function ensureSearchCss(): void {
+	if (searchCssLoaded) return;
+	searchCssLoaded = true;
+	if (!document.querySelector(`link[href="${docsSearchCssUrl}"]`)) {
+		const link = document.createElement("link");
+		link.rel = "stylesheet";
+		link.href = docsSearchCssUrl;
+		document.head.append(link);
+	}
+}
 
 function isEditable(target: EventTarget | null): boolean {
 	return target instanceof HTMLElement &&
@@ -28,6 +41,7 @@ export function mountDocsSearchOpener(): void {
 
 	let loading: Promise<DocsSearch> | undefined;
 	function load(): Promise<DocsSearch> {
+		ensureSearchCss();
 		loading ??= import("./docs-search.ts").then((module) =>
 			module.mountDocsSearch(dialog)
 		);
@@ -46,6 +60,7 @@ export function mountDocsSearchOpener(): void {
 	}
 
 	function open(): Promise<DocsSearch> {
+		ensureSearchCss();
 		if (!dialog.open) dialog.showModal();
 		input?.select();
 		for (const trigger of triggers) {

@@ -25,12 +25,21 @@ function themable(svg: string, label: string): string {
 		);
 }
 
-export const lockup = themable(lockupSvg, "canvist");
-/** Header copy of the lockup wrapping its paths in `#canvist-lockup` so the footer can `<use>` it. */
-export const lockupDef = lockup.replace(
-	/(<svg\b[^>]*>)([\s\S]*)(<\/svg>)/,
-	'$1<g id="canvist-lockup">$2</g>$3',
-);
+const lockup = themable(lockupSvg, "canvist");
+/** Header copy of the lockup with `#canvist-lockup`, `#canvist-words`, and `#canvist-caret` so hero and footer can `<use>` them. */
+export const lockupDef = lockup
+	.replace(
+		/(<svg\b[^>]*>)([\s\S]*)(<\/svg>)/,
+		'$1<g id="canvist-lockup">$2</g>$3',
+	)
+	.replace(
+		/<path(?=[^>]*fill="var\(--logo-ink)/,
+		'<path id="canvist-words"',
+	)
+	.replace(
+		/<path(?=[^>]*class="logo-caret")/,
+		'<path id="canvist-caret"',
+	);
 /** Lightweight footer reference to the header's `#canvist-lockup` paths. */
 export const lockupUse =
 	'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240.1 64" role="img" aria-label="canvist"><use href="#canvist-lockup"/></svg>';

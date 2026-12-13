@@ -1,7 +1,11 @@
 ---
 import { extras, starterKit } from "@canvist/headless/full";
+import { Code } from "astro:components";
 import Base from "../layouts/Base.astro";
-import { DEFAULT_EXAMPLE, EXAMPLES, EXTENSION_COUNT, SWITCH_NOTE } from "../playground/examples.ts";
+import { canvistDark, canvistLight } from "../lib/code-theme.ts";
+import { DEFAULT_EXAMPLE, EXAMPLES, SWITCH_NOTE } from "../playground/examples.ts";
+import { compile } from "../sandbox/compile.ts";
+import type { Compiled } from "../sandbox/protocol.ts";
 import "../styles/sandbox.css";
 
 /**
@@ -16,11 +20,37 @@ const groups = [
 	{ id: "extras", title: "Beyond the StarterKit", note: "In <code>@canvist/headless/full</code>.", extensions: extras },
 ];
 const catalog = { starterKit: starterKit.map((extension) => extension.name), extras: extras.map((extension) => extension.name) };
-const description = `Try canvist in your browser: switch any of its ${EXTENSION_COUNT} extensions on and off, edit the code, and run collaboration servers in the same tab.`;
+const extensionCount = new Set([...catalog.starterKit, ...catalog.extras]).size;
+const description = `Try canvist in your browser: switch any of its ${extensionCount} extensions on and off, edit the code, and run collaboration servers in the same tab.`;
+
+const defaultExample = EXAMPLES.find((candidate) => candidate.id === DEFAULT_EXAMPLE) ?? EXAMPLES[0]!;
+const precompiled: Record<string, Compiled> = {};
+if (defaultExample.server !== undefined) {
+	precompiled[`${defaultExample.id}/server.ts`] = await compile(defaultExample.server.replace(/\n$/, ""));
+}
+if (defaultExample.client !== undefined) {
+	precompiled[`${defaultExample.id}/client.ts`] = await compile(defaultExample.client.replace(/\n$/, ""));
+}
+const precompiledJson = JSON.stringify(precompiled).replace(/</g, "\\u003c");
+
+const defaultFiles = (
+	[
+		{ name: "server.ts", key: "server", lang: "ts" },
+		{ name: "client.ts", key: "client", lang: "ts" },
+		{ name: "index.html", key: "html", lang: "html" },
+	] as const
+)
+	.filter((entry) => defaultExample[entry.key] !== undefined)
+	.map((entry) => ({
+		name: entry.name,
+		lang: entry.lang,
+		code: defaultExample[entry.key]!.replace(/\n$/, ""),
+	}));
 ---
 
 <Base title="Playground" description={description} preloadMono>
 	<div class="deck pg" data-playground data-state="loading" data-catalog={JSON.stringify(catalog)} data-default-example={DEFAULT_EXAMPLE}>
+		<script type="application/json" data-precompiled set:html={precompiledJson}></script>
 		<section class="pg-head chip split" data-chip="1" aria-labelledby="pg-title">
 			<div class="pg-head__text">
 				<h1 id="pg-title" class="pg-head__title page-title">Playground</h1>
@@ -35,7 +65,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 						<label class="pg-example">
 							<input type="radio" name="example" value={example.id} checked={example.id === DEFAULT_EXAMPLE} />
 							<span class="pg-example__title">{example.title}</span>
-							<span class="pg-example__summary">{example.summary}</span>
+							<span class="pg-example__summary">{example.summary.replace("{count}", String(extensionCount))}</span>
 						</label>
 					))
 				}
@@ -125,9 +155,59 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 			<section class="pg-panel pg-code" aria-labelledby="pg-code-title">
 				<div class="pg-panel__head">
 					<h2 id="pg-code-title" class="pg-panel__title" tabindex="-1">Code</h2>
-					<div class="pg-files" role="tablist" aria-label="Files" data-files></div>
+					<div class="pg-files" role="tablist" aria-label="Files" data-files>
+						{
+							defaultFiles.map((entry, index) => {
+								const id = `pg-file-${entry.name.replace(".", "-")}`;
+								return (
+									<button
+										type="button"
+										id={id}
+										role="tab"
+										aria-controls={`${id}-panel`}
+										aria-selected={index === 0 ? "true" : "false"}
+										tabindex={index === 0 ? 0 : -1}
+										data-file={entry.name}
+									>
+										{entry.name}
+									</button>
+								);
+							})
+						}
+					</div>
 				</div>
-				<div class="pg-code__editors" data-editors></div>
+				<div class="pg-code__editors" data-editors data-ssr-example={defaultExample.id}>
+					{
+						defaultFiles.map((entry, index) => {
+							const id = `pg-file-${entry.name.replace(".", "-")}`;
+							return (
+								<div
+									id={`${id}-panel`}
+									role="tabpanel"
+									aria-labelledby={id}
+									hidden={index !== 0}
+									data-file-panel={entry.name}
+								>
+									<div
+										class="pg-code__static"
+										tabindex="0"
+										role="textbox"
+										aria-multiline="true"
+										aria-label={`${entry.name}, editable`}
+										aria-describedby="pg-code-hint"
+									>
+										<Code
+											code={entry.code}
+											lang={entry.lang}
+											themes={{ light: canvistLight, dark: canvistDark }}
+											defaultColor={false}
+										/>
+									</div>
+								</div>
+							);
+						})
+					}
+				</div>
 				<div class="pg-code__bar">
 					<button class="pg-run" type="button" data-run>Run</button>
 					<span class="pg-code__hint" id="pg-code-hint">
@@ -623,6 +703,7 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	}
 
 	.pg-code__editors > :global([role="tabpanel"]:not([hidden])) {
+		position: relative;
 		display: flex;
 		flex: 1 1 auto;
 		flex-direction: column;
@@ -631,6 +712,75 @@ const description = `Try canvist in your browser: switch any of its ${EXTENSION_
 	.pg-code__editors :global(.cm-editor) {
 		flex: 1 1 auto;
 		height: var(--pg-code-height);
+	}
+
+	.pg-code__editors :global(.pg-code__static) {
+		flex: 1 1 auto;
+		height: var(--pg-code-height);
+		overflow: auto;
+		background: var(--raised);
+		color: var(--text);
+		cursor: text;
+		scrollbar-width: thin;
+		scrollbar-color: var(--line) transparent;
+	}
+
+	.pg-code__editors :global(.pg-code__static:focus-visible) {
+		outline: none;
+		box-shadow: inset 0 0 0 3px var(--focus);
+	}
+
+	.pg-code__editors :global(.pg-code__static pre) {
+		margin: 0;
+		padding: var(--s-3) 0;
+		background: transparent !important;
+		color: light-dark(var(--shiki-light, var(--text)), var(--shiki-dark, var(--text)));
+		font-family: var(--font-mono);
+		font-size: 0.875rem;
+		line-height: 1.6;
+		tab-size: 2;
+		white-space: normal;
+	}
+
+	.pg-code__editors :global(.pg-code__static span[style*="--shiki-light"]) {
+		color: light-dark(var(--shiki-light), var(--shiki-dark));
+	}
+
+	.pg-code__editors :global(.pg-code__static code) {
+		display: block;
+		counter-reset: pg-line;
+		font-size: inherit;
+		letter-spacing: 0;
+	}
+
+	.pg-code__editors :global(.pg-code__static .line) {
+		position: relative;
+		display: block;
+		min-height: 1.6em;
+		padding-left: calc(3.25rem + 2ch);
+		padding-right: var(--s-3);
+		text-indent: -2ch;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.pg-code__editors :global(.pg-code__static .line::before) {
+		counter-increment: pg-line;
+		content: counter(pg-line);
+		position: absolute;
+		left: 0;
+		width: 2.5rem;
+		padding-left: var(--s-2);
+		padding-right: 0.25rem;
+		color: var(--text-muted);
+		text-align: right;
+		text-indent: 0;
+		font-variant-numeric: tabular-nums;
+		user-select: none;
+	}
+
+	.pg-code__editors :global(.pg-code__static .line.pg-error-line) {
+		background-color: color-mix(in oklab, var(--error) 14%, transparent);
 	}
 
 	.pg-code__bar {

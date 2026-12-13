@@ -1,6 +1,7 @@
 ---
 import type { GetStaticPaths } from "astro";
 import { getCollection, render } from "astro:content";
+import { glyphCssFor } from "../../components/docs/docs-glyphs.ts";
 import { enhanceDocsHtml, setsMonoSymbols } from "../../components/docs/enhance-html.ts";
 import DocsLayout from "../../layouts/DocsLayout.astro";
 import { buildDocsNav, EDIT_BASE, firstParagraph, flatten, readSummary, SUMMARY_PATH } from "../../lib/docs-nav.ts";
@@ -59,6 +60,8 @@ const { nav, link, html, headings, description, prev, next } = Astro.props;
 	preloadBox={html.includes("docs-code--diagram")}
 	preloadSymbols={setsMonoSymbols(html)}
 	hasLiveSamples={html.includes("data-live=")}
+	glyphCss={glyphCssFor(html)}
+	hasDarkPictures={html.includes('data-scheme="dark"')}
 >
 	<Fragment set:html={html} />
 </DocsLayout>

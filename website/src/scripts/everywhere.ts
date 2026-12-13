@@ -1,23 +1,20 @@
-import type { Platform } from "../data/platforms.ts";
 import { prefersReducedMotion, trackVisibility } from "./motion.ts";
 
 const AUTO_ADVANCE_MS = 2800;
 
 /**
- * "Everywhere": the platform pills are an ARIA tab list over a stack of
- * device frames. Selecting a host crossfades its frame in (opacity and
- * transform only, in CSS). With motion allowed, the hosts advance on a timer
- * once round, back to the first, while the stage is on screen and nobody is
- * pointing at or focused in the section. A visible button pauses or replays
- * the tour (WCAG 2.2.2), and picking a host ends it.
+ * "Everywhere": the platform pills are an ARIA tab list over one device
+ * frame whose shape changes per host. Selecting a host animates the incoming
+ * frame (opacity and transform only). With motion allowed, the hosts advance
+ * on a timer once round, back to the first, while the stage is on screen and
+ * nobody is pointing at or focused in the section. A visible button pauses
+ * or replays the tour (WCAG 2.2.2), and picking a host ends it.
  */
-export function mountEverywhere(
-	root: HTMLElement,
-	platforms: Platform[],
-): void {
+export function mountEverywhere(root: HTMLElement): void {
 	const tabs = [...root.querySelectorAll<HTMLButtonElement>("[data-host]")];
-	const frames = [...root.querySelectorAll<HTMLElement>("[data-device]")];
-	if (tabs.length !== platforms.length || frames.length !== platforms.length) {
+	const frame = root.querySelector<HTMLElement>("[data-device]");
+	const label = root.querySelector<HTMLElement>("[data-device-label]");
+	if (tabs.length === 0 || !frame) {
 		throw new Error("Everywhere section markup is incomplete");
 	}
 
@@ -25,18 +22,42 @@ export function mountEverywhere(
 	let userChose = false;
 	let timer: number | undefined;
 	let kickoff: number | undefined;
+	let transition: Animation | undefined;
 	const toggle = root.querySelector<HTMLButtonElement>("[data-tour-toggle]");
 	const toggleLabel = toggle?.querySelector<HTMLElement>("[data-tour-label]");
 
 	function select(index: number, focus = false): void {
 		const tab = tabs[index];
-		if (!tab) return;
+		if (!tab || !frame) return;
+		const changed = index !== current;
 		current = index;
 		for (const [i, other] of tabs.entries()) {
 			other.setAttribute("aria-selected", String(i === index));
 			other.tabIndex = i === index ? 0 : -1;
 		}
-		for (const [i, frame] of frames.entries()) frame.hidden = i !== index;
+		const host = tab.dataset["host"] ?? "web";
+		const name = tab.dataset["hostName"] ?? host;
+		frame.dataset["device"] = host;
+		frame.toggleAttribute("data-phone", tab.hasAttribute("data-phone"));
+		frame.setAttribute("aria-labelledby", tab.id);
+		if (label) {
+			label.textContent = `The same note, painted by canvist on ${name}.`;
+		}
+		if (
+			changed && !prefersReducedMotion() && typeof frame.animate === "function"
+		) {
+			transition?.cancel();
+			transition = frame.animate(
+				[
+					{ opacity: 0, transform: "translateY(0.75rem) scale(0.97)" },
+					{ opacity: 1, transform: "none" },
+				],
+				{
+					duration: 280,
+					easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+				},
+			);
+		}
 		if (focus) tab.focus();
 	}
 
@@ -84,8 +105,8 @@ export function mountEverywhere(
 
 	function advance(): void {
 		steps += 1;
-		select((current + 1) % platforms.length);
-		if (steps >= platforms.length) {
+		select((current + 1) % tabs.length);
+		if (steps >= tabs.length) {
 			stopped = true;
 			run();
 		}

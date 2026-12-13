@@ -1,6 +1,4 @@
 ---
-import poster from "../../../../assets/brand/video-poster.png";
-import { lockup } from "../../lib/brand.ts";
 import VideoSlot from "../VideoSlot.astro";
 
 /**
@@ -8,27 +6,43 @@ import VideoSlot from "../VideoSlot.astro";
  * Outermost first, so the deck darkens as it opens away from the film.
  */
 const swatches = [7, 4, 3, 2, 1] as const;
-
-/**
- * The CSS fallback paints the stroke by sliding a chip-coloured cover off the
- * ink (transform only). It sits between the ink and the caret. In the
- * 240.1 × 64 view box the ink ends at x 220.12 and the caret's left edge rests
- * at 227.1, 6.98 to its right. The caret sweeps in from -92.9% (223.05), so the
- * cover starts 6.98 left of the caret's start (x -2.93) and is 223.05 wide:
- * both travel the same distance on the same curve, and the caret leads the
- * paint by its resting gap on every frame.
- */
-const heroLockup = lockup.replace(
-	/<path(?=[^>]*class="logo-caret")/,
-	'<rect class="logo-cover" x="-2.93" y="0" width="223.05" height="64"/><path',
-);
 ---
 
-<section class="chip hero" data-chip="0" data-paint="waiting" id="top" aria-labelledby="hero-title">
+<section class="chip hero" data-chip="0" id="top" aria-labelledby="hero-title">
 	<div class="chip-inner hero__grid">
-		<div class="hero__stage" data-hero-stage data-state="waiting">
-			<div class="hero__lockup" data-hero-lockup set:html={heroLockup} />
-			<canvas class="hero__rive" data-hero-rive aria-hidden="true" width="960" height="256"></canvas>
+		<div class="hero__stage">
+			<div class="hero__lockup">
+				{/*
+				 * Pure-CSS/SVG Wet Caret starting at t=0: reuses the header's
+				 * `#canvist-words` and `#canvist-caret` geometry (zero duplicate paths,
+				 * zero JS, zero WASM). A chip-coloured cover slides off the wordmark
+				 * behind the sweeping caret stem, a single crisp drip drops from the
+				 * stem's foot as it settles, and the complete caret blinks 3× then rests
+				 * solid (WCAG 2.2.2). Reduced motion and forced colours show the static
+				 * lockup immediately.
+				 */}
+				<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240.1 64" role="img" aria-label="canvist">
+					<defs>
+						<clipPath id="hero-stem-clip">
+							<rect x="223" y="0" width="16" height="50.5"></rect>
+						</clipPath>
+						<clipPath id="hero-drip-clip">
+							<rect x="223" y="49.5" width="16" height="14.5"></rect>
+						</clipPath>
+					</defs>
+					<use href="#canvist-words"></use>
+					<rect class="logo-cover" x="-2.93" y="0" width="223.05" height="64"></rect>
+					<g class="hero-caret">
+						<g class="hero-caret__pieces">
+							<use href="#canvist-caret" clip-path="url(#hero-stem-clip)"></use>
+							<g class="hero-caret__drip">
+								<use href="#canvist-caret" clip-path="url(#hero-drip-clip)"></use>
+							</g>
+						</g>
+						<use class="hero-caret__full" href="#canvist-caret"></use>
+					</g>
+				</svg>
+			</div>
 		</div>
 
 		<div class="hero__copy">
@@ -46,7 +60,7 @@ const heroLockup = lockup.replace(
 			<div class="fan" aria-hidden="true">
 				{swatches.map((chip, index) => <span style={`--i: ${index}; --fan-bg: var(--chip-${chip});`} />)}
 			</div>
-			<VideoSlot poster={poster} />
+			<VideoSlot />
 		</div>
 	</div>
 </section>
@@ -70,13 +84,10 @@ const heroLockup = lockup.replace(
 		grid-area: stage;
 		position: relative;
 		width: min(100%, 52rem, 90svh);
-		/* Whole pixels, so Rive's canvas and the still master land on the same grid. */
-		width: round(down, min(100%, 52rem, 90svh), 1px);
 		aspect-ratio: 240.1 / 64;
 	}
 
-	.hero__lockup,
-	.hero__rive {
+	.hero__lockup {
 		position: absolute;
 		inset: 0;
 		width: 100%;
@@ -84,86 +95,136 @@ const heroLockup = lockup.replace(
 	}
 
 	/* The "c" has side bearing; pull it back so it lines up with the headline. */
-	.hero__lockup :global(svg),
-	.hero__rive {
+	.hero__lockup svg {
+		width: 100%;
+		height: 100%;
 		translate: -2.2% 0;
 	}
 
-	.hero__lockup :global(svg) {
-		width: 100%;
-		height: 100%;
-	}
-
-	.hero__rive {
-		opacity: 0;
-	}
-
-	/* Once Rive paints, its canvas replaces the static master. */
-	.hero__stage[data-state="rive"] .hero__rive {
-		opacity: 1;
-	}
-
-	.hero__stage[data-state="rive"] .hero__lockup {
-		visibility: hidden;
-	}
-
-	/*
-	 * Rive hands back to the still lockup by fading its canvas out over the
-	 * master (the two differ by a hair, so an instant swap would tick).
-	 */
-	.hero__stage[data-state="static"] .hero__rive {
-		transition: opacity var(--dur-2) var(--ease-wet);
-	}
-
-	/*
-	 * Waiting for the painter: the wordmark is not on the canvas yet and the
-	 * caret blinks where the stroke will start. `motion-ok` is set before first
-	 * paint (see Base.astro), so the full lockup never flashes. If no script
-	 * takes over, the CSS stroke below starts on its own.
-	 */
-	/* The cover only exists while a CSS paint can run; the still lockup never shows it. */
-	.hero__lockup :global(.logo-cover) {
+	/* Static / reduced-motion / forced-colours default: complete lockup, no cover or pieces. */
+	.logo-cover {
 		display: none;
 		fill: var(--chip-bg);
 		transform-box: fill-box;
 	}
 
-	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(.logo-cover) {
-		display: inline;
-		animation: paint-reveal-late var(--dur-paint) var(--ease-paint) var(--paint-wait) both;
+	.hero-caret__pieces {
+		display: none;
 	}
 
-	:global(.motion-ok) .hero__stage[data-state="waiting"] .hero__lockup :global(.logo-caret) {
+	/*
+	 * Motion path (`motion-ok` is set synchronously before first paint in Base.astro):
+	 * - 0s → 1.15s: caret stem sweeps across the wordmark (slight overshoot + settle)
+	 *   while the cover slides off in lockstep (transform-only).
+	 * - 1.05s → 1.58s: a single crisp wet ink drip drops from the caret's foot (y = 50).
+	 * - 1.58s+: full unclipped caret takes over seamlessly and blinks 3× (1.62s → 4.62s,
+	 *   inside WCAG 2.2.2's 5 s limit), then rests solid.
+	 */
+	:global(.motion-ok) .logo-cover {
+		display: inline;
+		animation: paint-reveal 1.15s both;
+	}
+
+	:global(.motion-ok) .hero-caret {
 		transform-box: view-box;
-		animation:
-			paint-sweep-late var(--dur-paint) var(--ease-paint) var(--paint-wait) both,
-			caret-blink var(--dur-blink) steps(1, end) 4;
+		animation: paint-sweep 1.15s both;
 	}
 
-	/* Rive missed its deadline or failed: paint the stroke in CSS now. */
-	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-cover) {
+	:global(.motion-ok) .hero-caret__pieces {
 		display: inline;
-		animation: paint-reveal var(--dur-paint) var(--ease-paint) both;
+		animation: pieces-hide 1.58s steps(1, end) both;
+	}
+
+	:global(.motion-ok) .hero-caret__drip {
+		transform-box: view-box;
+		transform-origin: 231px 50px;
+		animation: drip-fall 0.53s cubic-bezier(0.55, 0, 0.3, 1) 1.05s both;
+	}
+
+	:global(.motion-ok) .hero-caret__full {
+		animation:
+			full-show 1.58s steps(1, end) both,
+			caret-blink var(--dur-blink) steps(1, end) 1.62s 3;
 	}
 
 	/* Forced colours repaint the chip but not the cover's fill: show the ink whole. */
 	@media (forced-colors: active) {
-		:global(.motion-ok) .hero__stage[data-state] .hero__lockup :global(.logo-cover) {
+		:global(.motion-ok) .logo-cover,
+		:global(.motion-ok) .hero-caret__pieces {
 			display: none;
+		}
+
+		:global(.motion-ok) .hero-caret__full {
+			opacity: 1;
+			animation: caret-blink var(--dur-blink) steps(1, end) 1.62s 3;
 		}
 	}
 
-	:global(.motion-ok) .hero__stage[data-state="css"] .hero__lockup :global(.logo-caret) {
-		transform-box: view-box;
-		animation:
-			paint-sweep var(--dur-paint) var(--ease-paint) both,
-			caret-blink var(--dur-blink) steps(1, end) 1.6s 3;
+	@keyframes paint-reveal {
+		0% {
+			transform: translateX(0);
+			animation-timing-function: cubic-bezier(0.3, 0.6, 0.25, 1);
+		}
+
+		82% {
+			transform: translateX(100.4%);
+			animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+		}
+
+		100% {
+			transform: translateX(100%);
+			visibility: hidden;
+		}
 	}
 
-	/*
-	 * The caret blinks a few times after the paint, then rests solid: every
-	 * blink on the page is over within five seconds (WCAG 2.2.2).
-	 */
+	@keyframes paint-sweep {
+		0% {
+			transform: translateX(-92.9%);
+			animation-timing-function: cubic-bezier(0.3, 0.6, 0.25, 1);
+		}
+
+		82% {
+			transform: translateX(0.42%);
+			animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+		}
+
+		100% {
+			transform: translateX(0);
+		}
+	}
+
+	@keyframes drip-fall {
+		from {
+			transform: scaleY(0);
+		}
+
+		to {
+			transform: scaleY(1);
+		}
+	}
+
+	@keyframes pieces-hide {
+		0%,
+		99.9% {
+			opacity: 1;
+		}
+
+		100% {
+			opacity: 0;
+		}
+	}
+
+	@keyframes full-show {
+		0%,
+		99.9% {
+			opacity: 0;
+		}
+
+		100% {
+			opacity: 1;
+		}
+	}
+
 	@keyframes caret-blink {
 		0%,
 		50% {
@@ -173,49 +234,6 @@ const heroLockup = lockup.replace(
 		50.01%,
 		100% {
 			opacity: 0;
-		}
-	}
-
-	@keyframes paint-reveal {
-		from {
-			transform: translateX(0);
-		}
-
-		to {
-			transform: translateX(100%);
-			visibility: hidden;
-		}
-	}
-
-	@keyframes paint-sweep {
-		from {
-			transform: translateX(-92.9%);
-		}
-
-		to {
-			transform: translateX(0);
-		}
-	}
-
-	/* Same strokes under new names: switching names restarts the animation. */
-	@keyframes paint-reveal-late {
-		from {
-			transform: translateX(0);
-		}
-
-		to {
-			transform: translateX(100%);
-			visibility: hidden;
-		}
-	}
-
-	@keyframes paint-sweep-late {
-		from {
-			transform: translateX(-92.9%);
-		}
-
-		to {
-			transform: translateX(0);
 		}
 	}
 
@@ -270,9 +288,7 @@ const heroLockup = lockup.replace(
 	 * The rest of the deck, fanned behind the film: colour only, no labels.
 	 * Each swatch is the film's size and turns on the centre of the film's
 	 * lower-left corner, so its rounded corner never shows past the film's and
-	 * the deck opens upward in stepped edges. It opens once the
-	 * wordmark has painted (`data-paint` mirrors the stage), and under reduced
-	 * motion it is simply open.
+	 * the deck opens upward in stepped edges right after the wordmark paints.
 	 */
 	.fan {
 		--fan-step: 2.2deg;
@@ -292,27 +308,11 @@ const heroLockup = lockup.replace(
 		transform: rotate(calc((var(--i) - 5) * var(--fan-step)));
 	}
 
-	/* Closed while the caret waits; without a script it opens after the CSS stroke. */
-	:global(.motion-ok) .hero[data-paint="waiting"] .fan span {
-		animation: fan-open-late var(--dur-fan) var(--ease-wet) calc(4.4s + (4 - var(--i)) * 70ms) backwards;
-	}
-
-	:global(.motion-ok) .hero[data-paint="rive"] .fan span {
-		animation: fan-open var(--dur-fan) var(--ease-wet) calc(1.45s + (4 - var(--i)) * 70ms) backwards;
-	}
-
-	:global(.motion-ok) .hero[data-paint="css"] .fan span {
-		animation: fan-open var(--dur-fan) var(--ease-wet) calc(1.3s + (4 - var(--i)) * 70ms) backwards;
+	:global(.motion-ok) .fan span {
+		animation: fan-open var(--dur-fan) var(--ease-wet) calc(1.25s + (4 - var(--i)) * 70ms) backwards;
 	}
 
 	@keyframes fan-open {
-		from {
-			transform: rotate(0deg);
-		}
-	}
-
-	/* The same opening under another name, so a state change restarts it. */
-	@keyframes fan-open-late {
 		from {
 			transform: rotate(0deg);
 		}

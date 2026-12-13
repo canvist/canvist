@@ -4,7 +4,7 @@ import { Code } from "astro:components";
 import { plans } from "../../data/plans.ts";
 import { type Service, services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
-import { GITHUB_MARK_PATH, GITHUB_URL } from "../../lib/brand.ts";
+import { GITHUB_URL } from "../../lib/brand.ts";
 import { cloudDocsFor } from "../../lib/cloud-docs.ts";
 import { canvistDark, canvistLight } from "../../lib/code-theme.ts";
 
@@ -45,9 +45,6 @@ const priceLine: Record<string, string | undefined> = {
 		: undefined,
 };
 const price = service.status === "next" ? undefined : priceLine[service.id];
-
-/** The GitHub mark (as in the site header): the button says where it goes. */
-const githubMark = GITHUB_MARK_PATH;
 ---
 
 <Base title={`canvist ${service.name}`} description={`canvist ${service.name}: ${service.summary}`} preloadMono>
@@ -75,8 +72,8 @@ const githubMark = GITHUB_MARK_PATH;
 						earlyAccess && (
 							<a class="btn" href={earlyAccess} data-capture={`service: ${service.id} early access`}>
 								Ask for early access<span class="visually-hidden"> to {service.name} on GitHub</span>
-								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-									<path fill="currentColor" d={githubMark} />
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">
+									<use href="#icon-github" />
 								</svg>
 							</a>
 						)
@@ -85,8 +82,8 @@ const githubMark = GITHUB_MARK_PATH;
 						interest && (
 							<a class="btn" href={interest} data-capture={`service: ${service.id} interest`}>
 								Tell us you need it<span class="visually-hidden"> on GitHub</span>
-								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-									<path fill="currentColor" d={githubMark} />
+								<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">
+									<use href="#icon-github" />
 								</svg>
 							</a>
 						)
@@ -108,10 +105,18 @@ const githubMark = GITHUB_MARK_PATH;
 					{
 						!provisional && (
 							<span class="service__tools">
-								<button type="button" class="service__copy" data-service-copy hidden>
+								<button
+									type="button"
+									class="service__copy"
+									data-service-copy
+									data-copy-button
+									data-copy-copied="Code copied to clipboard"
+									data-copy-selected="Code selected, ready to copy"
+									hidden
+								>
 									<span class="service__copy-words">
 										<span class="service__copy-sizer" aria-hidden="true">Selected</span>
-										<span class="service__copy-label" data-copy-label>Copy</span>
+										<span class="service__copy-label" data-copy-label data-copy-word>Copy</span>
 									</span><span class="visually-hidden"> {language} code</span>
 								</button>
 								<span class="visually-hidden" role="status" data-copy-status></span>
@@ -173,35 +178,6 @@ const githubMark = GITHUB_MARK_PATH;
 			}
 		</nav>
 	</div>
-	{
-		!provisional && (
-			<script is:inline slot="scripts">
-				for (const button of document.querySelectorAll("[data-service-copy]")) {
-					const label = button.querySelector("[data-copy-label]");
-					const status = button.parentElement.querySelector("[data-copy-status]");
-					const pre = button.closest("figure").querySelector("pre");
-					let reset;
-					button.hidden = false;
-					button.addEventListener("click", async () => {
-						let copied = false;
-						try {
-							await navigator.clipboard.writeText(pre.innerText.replace(/\n$/, ""));
-							copied = true;
-						} catch {
-							getSelection()?.selectAllChildren(pre);
-						}
-						if (label) label.textContent = copied ? "Copied" : "Selected";
-						if (status) status.textContent = copied ? "Code copied to clipboard" : "Code selected, ready to copy";
-						clearTimeout(reset);
-						reset = setTimeout(() => {
-							if (label) label.textContent = "Copy";
-							if (status) status.textContent = "";
-						}, 1600);
-					});
-				}
-			</script>
-		)
-	}
 </Base>
 
 <style>

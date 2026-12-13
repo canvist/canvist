@@ -17,12 +17,12 @@ import {
 } from "../sandbox/host.ts";
 import type { DocumentPreview } from "../sandbox/preview.ts";
 import type {
+	Compiled,
 	DocSnapshot,
 	LogLevel,
 	RealmEvent,
 	RunError,
 } from "../sandbox/protocol.ts";
-import { yieldToMain } from "../sandbox/yield.ts";
 import {
 	EXAMPLES,
 	isSyncServer,
@@ -134,9 +134,18 @@ interface OpenFile {
 	readonly language: Language;
 	readonly tab: HTMLButtonElement;
 	readonly panel: HTMLElement;
+	readonly originalCode: string;
+	precompiled?: Compiled | undefined;
+	staticView?: HTMLElement | undefined;
 	code: string;
-	editor?: CodeEditor;
+	editor?: CodeEditor | undefined;
+	mounting?: Promise<CodeEditor | undefined> | undefined;
 	markedLine?: number | undefined;
+}
+
+interface MountIntent {
+	focus?: boolean | undefined;
+	coords?: { x: number; y: number } | undefined;
 }
 
 interface Peer {
@@ -149,6 +158,31 @@ interface Peer {
 const loadEditorModule = () => import("../sandbox/editor.ts");
 const loadPreviewModule = () => import("../sandbox/preview.ts");
 
+function renderStaticCode(host: HTMLElement, code: string): void {
+	const pre = document.createElement("pre");
+	const codeEl = document.createElement("code");
+	for (const line of code.split("\n")) {
+		const span = document.createElement("span");
+		span.className = "line";
+		span.textContent = line;
+		codeEl.append(span);
+	}
+	pre.append(codeEl);
+	host.replaceChildren(pre);
+}
+
+function createStaticView(name: FileName, code: string): HTMLElement {
+	const view = document.createElement("div");
+	view.className = "pg-code__static";
+	view.tabIndex = 0;
+	view.setAttribute("role", "textbox");
+	view.setAttribute("aria-multiline", "true");
+	view.setAttribute("aria-label", `${name}, editable`);
+	view.setAttribute("aria-describedby", "pg-code-hint");
+	renderStaticCode(view, code);
+	return view;
+}
+
 export function mountPlayground(root: HTMLElement): void {
 	const find = <E extends Element>(selector: string): E => {
 		const found = root.querySelector<E>(selector);
@@ -158,6 +192,20 @@ export function mountPlayground(root: HTMLElement): void {
 		return found;
 	};
 	const catalog = JSON.parse(root.dataset["catalog"] ?? "{}") as Catalog;
+	const precompiled = JSON.parse(
+		root.querySelector<HTMLScriptElement>("script[data-precompiled]")
+			?.textContent ?? "{}",
+	) as Record<string, Compiled>;
+	let allPrecompiledLoading: Promise<void> | undefined;
+	function ensureAllPrecompiled(): Promise<void> {
+		allPrecompiledLoading ??= fetch("/playground/precompiled.json")
+			.then((response) => (response.ok ? response.json() : {}))
+			.then((all: Record<string, Compiled>) => {
+				Object.assign(precompiled, all);
+			})
+			.catch(() => {});
+		return allPrecompiledLoading;
+	}
 	const tabs = find<HTMLElement>("[data-files]");
 	const editors = find<HTMLElement>("[data-editors]");
 	const status = find<HTMLElement>("[data-status]");
@@ -210,7 +258,6 @@ export function mountPlayground(root: HTMLElement): void {
 		return previewLoading;
 	}
 
-	let firstRun = true;
 	let example: PlaygroundExample = EXAMPLES[0]!;
 	let files: OpenFile[] = [];
 	let loadToken = 0;
@@ -223,26 +270,77 @@ export function mountPlayground(root: HTMLElement): void {
 	let lastEvent = 0;
 
 	const file = (name: FileName) => files.find((open) => open.name === name);
+	const activeFile = () => files.find((open) => !open.panel.hidden) ?? files[0];
 	const codeOf = (open: OpenFile) => open.editor?.value ?? open.code;
+	const compiledOf = (open: OpenFile): Compiled | undefined =>
+		codeOf(open) === open.originalCode ? open.precompiled : undefined;
 	const setCodeOf = (open: OpenFile, value: string) => {
 		open.code = value;
-		open.editor?.setValue(value);
+		if (open.editor) {
+			open.editor.setValue(value);
+		} else if (open.staticView) {
+			renderStaticCode(open.staticView, value);
+			if (open.markedLine !== undefined) markStaticLine(open, open.markedLine);
+		}
+	};
+	const markStaticLine = (open: OpenFile, line: number | undefined) => {
+		if (!open.staticView) return;
+		for (const el of open.staticView.querySelectorAll(".pg-error-line")) {
+			el.classList.remove("pg-error-line");
+		}
+		if (line === undefined || line < 1) return;
+		const lines = open.staticView.querySelectorAll(".line");
+		lines[line - 1]?.classList.add("pg-error-line");
 	};
 	const markLineOf = (open: OpenFile, line: number | undefined) => {
 		open.markedLine = line;
-		open.editor?.markLine(line);
+		if (open.editor) open.editor.markLine(line);
+		else markStaticLine(open, line);
 	};
+
+	const pendingIntents = new WeakMap<OpenFile, MountIntent>();
+
+	function applyIntent(editor: CodeEditor, intent: MountIntent | undefined) {
+		if (!intent?.focus) return;
+		if (intent.coords) {
+			const pos = editor.view.posAtCoords(intent.coords);
+			if (pos !== null) {
+				editor.view.dispatch({ selection: { anchor: pos } });
+			}
+		}
+		editor.view.focus();
+	}
 
 	function mountEditor(
 		open: OpenFile,
 		token: number,
+		intent?: MountIntent,
 	): Promise<CodeEditor | undefined> {
-		if (open.editor) return Promise.resolve(open.editor);
-		return loadEditorModule().then(async ({ createCodeEditor }) => {
-			// CodeMirror's evaluation and its first mount are separate tasks.
-			await yieldToMain();
+		if (intent?.focus) {
+			const prev = pendingIntents.get(open);
+			pendingIntents.set(open, {
+				focus: true,
+				coords: intent.coords ?? prev?.coords,
+			});
+		}
+		if (open.editor) {
+			if (intent?.focus) {
+				applyIntent(open.editor, intent);
+				pendingIntents.delete(open);
+			}
+			return Promise.resolve(open.editor);
+		}
+		if (open.mounting) return open.mounting;
+		const mounting = loadEditorModule().then(({ createCodeEditor }) => {
 			if (token !== loadToken) return undefined;
 			if (open.editor) return open.editor;
+			const staticView = open.staticView;
+			const scrollTop = staticView?.scrollTop ?? 0;
+			const hadFocus = staticView !== undefined &&
+				staticView.contains(document.activeElement);
+			if (hadFocus && !pendingIntents.get(open)?.focus) {
+				pendingIntents.set(open, { focus: true });
+			}
 			const editor = createCodeEditor(open.panel, {
 				doc: open.code,
 				language: open.language,
@@ -261,63 +359,155 @@ export function mountPlayground(root: HTMLElement): void {
 			});
 			if (open.markedLine !== undefined) editor.markLine(open.markedLine);
 			open.editor = editor;
+			// Keep the SSR static code visible until CodeMirror finishes its first measure,
+			// swapping in one frame with zero flicker or layout shift.
+			if (staticView) {
+				editor.view.dom.style.position = "absolute";
+				editor.view.dom.style.inset = "0";
+				const reveal = () => {
+					staticView.remove();
+					open.staticView = undefined;
+					editor.view.dom.style.position = "";
+					editor.view.dom.style.inset = "";
+					editor.view.dom.style.visibility = "";
+					editor.view.scrollDOM.scrollTop = scrollTop;
+					const pending = pendingIntents.get(open);
+					pendingIntents.delete(open);
+					applyIntent(editor, pending);
+				};
+				editor.view.requestMeasure({
+					read: () => undefined,
+					write: () => requestAnimationFrame(reveal),
+				});
+				setTimeout(() => {
+					if (open.staticView === staticView) reveal();
+				}, 500);
+			} else {
+				const pending = pendingIntents.get(open);
+				pendingIntents.delete(open);
+				applyIntent(editor, pending);
+			}
 			return editor;
 		});
+		open.mounting = mounting;
+		return mounting;
 	}
+
+	// Hydrate CodeMirror on first intent over the code pane (hover, click/tap, or keyboard focus),
+	// keeping ~117 KiB of CodeMirror off the initial load and out of WASM startup's way.
+	editors.addEventListener("pointerenter", () => {
+		const active = activeFile();
+		if (active && !active.editor) void mountEditor(active, loadToken);
+	});
+	editors.addEventListener("pointerdown", (event) => {
+		const active = activeFile();
+		if (active && !active.editor) {
+			void mountEditor(active, loadToken, {
+				focus: true,
+				coords: { x: event.clientX, y: event.clientY },
+			});
+		}
+	});
+	editors.addEventListener("focusin", (event) => {
+		const target = event.target as HTMLElement | null;
+		if (!target?.closest(".pg-code__static")) return;
+		const active = activeFile();
+		if (active && !active.editor) {
+			void mountEditor(active, loadToken, { focus: true });
+		}
+	});
 
 	// ---------- Examples and files ----------
 
-	function load(next: PlaygroundExample): Promise<RunResult> {
+	function bindTab(open: OpenFile): void {
+		open.tab.addEventListener("click", () => select(open.name));
+		open.tab.addEventListener("keydown", (event) => {
+			const step = event.key === "ArrowRight"
+				? 1
+				: event.key === "ArrowLeft"
+				? -1
+				: 0;
+			if (step === 0 && event.key !== "Home" && event.key !== "End") return;
+			event.preventDefault();
+			const index = files.indexOf(open);
+			const nextIndex = event.key === "Home"
+				? 0
+				: event.key === "End"
+				? files.length - 1
+				: (index + step + files.length) % files.length;
+			const target = files[nextIndex];
+			if (target) {
+				select(target.name);
+				target.tab.focus();
+			}
+		});
+	}
+
+	async function load(next: PlaygroundExample): Promise<RunResult> {
 		const token = ++loadToken;
 		example = next;
 		for (const open of files) open.editor?.destroy();
 		files = [];
-		tabs.replaceChildren();
-		editors.replaceChildren();
+		const adoptSsr = editors.dataset["ssrExample"] === next.id;
+		delete editors.dataset["ssrExample"];
+		if (!adoptSsr) {
+			tabs.replaceChildren();
+			editors.replaceChildren();
+		}
+		const builtin = EXAMPLES.some((candidate) => candidate.id === next.id);
+		let missingPrecompiled = false;
 		for (const { name, key, language } of FILES) {
-			const code = next[key];
-			if (code === undefined) continue;
-			const tab = document.createElement("button");
-			tab.type = "button";
-			tab.textContent = name;
-			tab.id = `pg-file-${name.replace(".", "-")}`;
-			tab.setAttribute("role", "tab");
-			const panel = document.createElement("div");
-			panel.id = `${tab.id}-panel`;
-			panel.setAttribute("role", "tabpanel");
-			panel.setAttribute("aria-labelledby", tab.id);
-			tab.setAttribute("aria-controls", panel.id);
-			editors.append(panel);
-			tabs.append(tab);
+			const raw = next[key];
+			if (raw === undefined) continue;
+			const code = raw.replace(/\n$/, "");
+			const compiled = precompiled[`${next.id}/${name}`];
+			if (builtin && language === "ts" && compiled === undefined) {
+				missingPrecompiled = true;
+			}
+			const existingTab = adoptSsr
+				? tabs.querySelector<HTMLButtonElement>(`[data-file="${name}"]`)
+				: null;
+			const existingPanel = adoptSsr
+				? editors.querySelector<HTMLElement>(`[data-file-panel="${name}"]`)
+				: null;
+			const existingStatic = existingPanel?.querySelector<HTMLElement>(
+				".pg-code__static",
+			);
+			let tab: HTMLButtonElement;
+			let panel: HTMLElement;
+			let staticView: HTMLElement;
+			if (existingTab && existingPanel && existingStatic) {
+				tab = existingTab;
+				panel = existingPanel;
+				staticView = existingStatic;
+			} else {
+				tab = document.createElement("button");
+				tab.type = "button";
+				tab.textContent = name;
+				tab.id = `pg-file-${name.replace(".", "-")}`;
+				tab.setAttribute("role", "tab");
+				panel = document.createElement("div");
+				panel.id = `${tab.id}-panel`;
+				panel.setAttribute("role", "tabpanel");
+				panel.setAttribute("aria-labelledby", tab.id);
+				tab.setAttribute("aria-controls", panel.id);
+				staticView = createStaticView(name, code);
+				panel.append(staticView);
+				editors.append(panel);
+				tabs.append(tab);
+			}
 			const open: OpenFile = {
 				name,
 				language,
 				tab,
 				panel,
-				code: code.replace(/\n$/, ""),
+				originalCode: code,
+				precompiled: compiled,
+				staticView,
+				code,
 			};
 			files.push(open);
-			tab.addEventListener("click", () => select(name));
-			tab.addEventListener("keydown", (event) => {
-				const step = event.key === "ArrowRight"
-					? 1
-					: event.key === "ArrowLeft"
-					? -1
-					: 0;
-				if (step === 0 && event.key !== "Home" && event.key !== "End") return;
-				event.preventDefault();
-				const index = files.indexOf(open);
-				const nextIndex = event.key === "Home"
-					? 0
-					: event.key === "End"
-					? files.length - 1
-					: (index + step + files.length) % files.length;
-				const target = files[nextIndex];
-				if (target) {
-					select(target.name);
-					target.tab.focus();
-				}
-			});
+			bindTab(open);
 		}
 		const initial = files[0]?.name ?? "client.ts";
 		for (const open of files) {
@@ -336,17 +526,14 @@ export function mountPlayground(root: HTMLElement): void {
 		);
 		if (radio) radio.checked = true;
 		syncExtensions();
-		// Mount only the visible tab's CodeMirror on the next task. The page's
-		// first run waits for an idle moment after first paint, so the editor,
-		// the frame and canvist's WASM don't start up in one long task on a slow
-		// phone; every later run starts at once.
-		const running = firstRun ? whenIdle().then(run) : run();
-		firstRun = false;
-		const active = file(initial);
-		if (active) {
-			setTimeout(() => void mountEditor(active, token), 0);
+		if (missingPrecompiled) {
+			await ensureAllPrecompiled();
+			if (token !== loadToken) return snapshot();
+			for (const open of files) {
+				open.precompiled ??= precompiled[`${next.id}/${open.name}`];
+			}
 		}
-		return running;
+		return run();
 	}
 
 	function select(name: FileName): void {
@@ -423,7 +610,11 @@ export function mountPlayground(root: HTMLElement): void {
 			const listening = new Promise<void>((resolve) => {
 				onListening = resolve;
 			});
-			const settled = sandbox.runServer("server.ts", codeOf(server));
+			const settled = sandbox.runServer(
+				"server.ts",
+				codeOf(server),
+				compiledOf(server),
+			);
 			waits.push(settled);
 			// Peers connect once the server listens, or has finished starting without listening.
 			await Promise.race([settled, listening, delay(SERVER_START_MS)]);
@@ -475,6 +666,7 @@ export function mountPlayground(root: HTMLElement): void {
 		const label = `peer ${slot + 1}`;
 		const color = PEER_COLORS[slot % PEER_COLORS.length] ?? PEER_COLORS[0]!;
 		const shared = syncs();
+
 		const element = document.createElement("div");
 		element.className = "pg-peer";
 		element.style.setProperty("--peer", color);
@@ -495,6 +687,7 @@ export function mountPlayground(root: HTMLElement): void {
 		const peer = sandbox.addBrowser(element, {
 			file: "client.ts",
 			source: codeOf(client),
+			compiled: compiledOf(client),
 			html: htmlFile ? codeOf(htmlFile) : "",
 			title: shared
 				? `Peer ${slot + 1}: client.ts running`
@@ -912,15 +1105,4 @@ function emptyResult(): Omit<RunResult, "ok"> {
 
 function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/** Resolves at the browser's next idle moment, or after a second at most. */
-function whenIdle(): Promise<void> {
-	return new Promise((resolve) => {
-		if ("requestIdleCallback" in window) {
-			requestIdleCallback(() => resolve(), { timeout: 1000 });
-		} else {
-			setTimeout(resolve, 200);
-		}
-	});
 }

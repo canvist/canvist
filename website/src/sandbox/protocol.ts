@@ -78,9 +78,22 @@ export type ClientMessage =
 	| { readonly type: "message"; readonly data: Frame }
 	| { readonly type: "close"; readonly code: number; readonly reason: string };
 
+/** Precompiled TypeScript ready to evaluate without loading Sucrase. */
+export interface Compiled {
+	/** The function body to run. */
+	readonly code: string;
+	/** Every module the code requires, to load before it runs. */
+	readonly requires: readonly string[];
+}
+
 /** What the page asks of the server realm. */
 export type WorkerCommand =
-	| { readonly type: "run"; readonly file: string; readonly source: string }
+	| {
+		readonly type: "run";
+		readonly file: string;
+		readonly source: string;
+		readonly compiled?: Compiled | undefined;
+	}
 	| Dial;
 
 /** What the page asks of a browser realm: to run its code, update its colour scheme, or close its connections before it goes. */
@@ -93,6 +106,7 @@ export interface FrameRun {
 	readonly type: "run";
 	readonly file: string;
 	readonly source: string;
+	readonly compiled?: Compiled | undefined;
 	/** Markup for the frame's body, before the code runs. */
 	readonly html: string;
 	/** The page's colour scheme, so the frame matches it. */

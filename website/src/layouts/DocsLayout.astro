@@ -26,6 +26,10 @@ interface Props {
 	preloadSymbols?: boolean;
 	/** The page includes runnable live samples, so sandbox loaders should attach. */
 	hasLiveSamples?: boolean;
+	/** Minimal `.docs-glyph` mask rules for only the symbols this page renders. */
+	glyphCss?: string;
+	/** The page contains `<source data-scheme="dark">` pictures that track theme toggles. */
+	hasDarkPictures?: boolean;
 }
 
 const {
@@ -40,6 +44,8 @@ const {
 	preloadBox = false,
 	preloadSymbols = false,
 	hasLiveSamples = false,
+	glyphCss = "",
+	hasDarkPictures = false,
 } = Astro.props;
 const section = sidebarGroupOf(current);
 // The folded "On this page" list (narrow layouts) goes after the title and
@@ -54,6 +60,7 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 		</script>
 		{preloadBox && <link rel="preload" href={geistBox} as="font" type="font/woff2" crossorigin />}
 		{preloadSymbols && <link rel="preload" href={geistSymbols} as="font" type="font/woff2" crossorigin />}
+		{glyphCss && <style is:inline set:html={glyphCss} />}
 	</Fragment>
 
 	<div class="docs">
@@ -88,17 +95,21 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 					<DocsToc headings={headings} variant="inline" />
 					<Fragment set:html={body} />
 				</article>
-				<script is:inline>
-					(() => {
-						const point = () => {
-							const theme = document.documentElement.dataset.theme;
-							const media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
-							for (const source of document.querySelectorAll("#content source[data-scheme=dark]")) source.media = media;
-						};
-						point();
-						document.addEventListener("canvist:theme", point);
-					})();
-				</script>
+				{
+					hasDarkPictures && (
+						<script is:inline>
+							(() => {
+								const point = () => {
+									const theme = document.documentElement.dataset.theme;
+									const media = theme === "dark" ? "all" : theme === "light" ? "not all" : "(prefers-color-scheme: dark)";
+									for (const source of document.querySelectorAll("#content source[data-scheme=dark]")) source.media = media;
+								};
+								point();
+								document.addEventListener("canvist:theme", point);
+							})();
+						</script>
+					)
+				}
 				<DocsPager prev={prev} next={next} editUrl={editUrl} />
 			</div>
 
@@ -124,19 +135,11 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 
 	<Fragment slot="scripts">
 		<script>
-			import { copyTarget } from "../components/docs/code-name.ts";
-			import { copyWithFallback } from "../lib/copy.ts";
+			import { mountDocsSearchOpener } from "../scripts/docs-search-open.ts";
+			import { mountDocsToc } from "../scripts/docs-toc.ts";
 
-			function actionsOf(frame: HTMLElement): HTMLElement {
-				const head = frame.querySelector<HTMLElement>(":scope > .docs-code__head") ?? frame;
-				let actions = head.querySelector<HTMLElement>(":scope > .docs-code__actions");
-				if (actions === null) {
-					actions = document.createElement("div");
-					actions.className = "docs-code__actions";
-					head.append(actions);
-				}
-				return actions;
-			}
+			mountDocsSearchOpener();
+			mountDocsToc();
 
 			/**
 			 * Opens a scrolling nav at the page being read, without moving the window.
@@ -213,53 +216,6 @@ const [opening, body] = splitAfterLede(await Astro.slots.render("default"));
 				matchMedia("(min-width: 60rem)").addEventListener("change", (event) => {
 					if (event.matches) drawer.close();
 				});
-			}
-
-			// Copy buttons on code blocks, with selection fallback when the clipboard is unavailable.
-			const announce = document.querySelector<HTMLElement>("[data-docs-announce]");
-			let announceTimer: number | undefined;
-			function say(text: string): void {
-				if (!announce) return;
-				announce.textContent = "";
-				requestAnimationFrame(() => {
-					announce.textContent = text;
-				});
-				clearTimeout(announceTimer);
-				announceTimer = window.setTimeout(() => {
-					announce.textContent = "";
-				}, 1800);
-			}
-			for (const frame of document.querySelectorAll<HTMLElement>(".docs-code")) {
-				const pre = frame.querySelector("pre");
-				if (!pre) continue;
-				const button = document.createElement("button");
-				button.type = "button";
-				button.className = "docs-copy";
-				const lang = frame.querySelector<HTMLElement>(".docs-code__lang");
-				const words = document.createElement("span");
-				words.className = "docs-copy__word";
-				const word = document.createElement("span");
-				word.textContent = "Copy";
-				const sizer = document.createElement("span");
-				sizer.setAttribute("aria-hidden", "true");
-				sizer.textContent = "Selected";
-				words.append(word, sizer);
-				const target = document.createElement("span");
-				target.className = "visually-hidden";
-				target.textContent = ` ${copyTarget(lang?.textContent ?? "")}`;
-				button.append(words, target);
-				lang?.setAttribute("aria-hidden", "true");
-				let reset: number | undefined;
-				button.addEventListener("click", async () => {
-					const outcome = await copyWithFallback(pre.innerText.replace(/\n$/, ""), pre);
-					word.textContent = outcome === "copied" ? "Copied" : "Selected";
-					say(outcome === "copied" ? "Code copied to clipboard" : "Code selected — press Ctrl+C or Cmd+C to copy");
-					clearTimeout(reset);
-					reset = window.setTimeout(() => {
-						word.textContent = "Copy";
-					}, 1600);
-				});
-				actionsOf(frame).append(button);
 			}
 		</script>
 		{

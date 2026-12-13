@@ -140,7 +140,7 @@ Deno.test("expected output is the comments after each console.log", () => {
 Deno.test("compiled code keeps top-level await, requires its imports, and reports lines as written", async () => {
 	const source =
 		`import { double } from "math";\nconst value: number = await Promise.resolve(21);\nconsole.log(double(value));\nthrow new Error("on line four");\n`;
-	const compiled = compile(source);
+	const compiled = await compile(source);
 	assertEquals(compiled.requires, ["math"]);
 	const printed: unknown[] = [];
 	const error = await assertRejects(() =>
@@ -274,7 +274,7 @@ Deno.test("every playground example compiles and imports only what its realm has
 			} catch {
 				continue;
 			}
-			const { requires } = compile(source);
+			const { requires } = await compile(source);
 			const known = file === "server.ts"
 				? requires.every((name) => serverModule(name))
 				: requires.every((name) =>

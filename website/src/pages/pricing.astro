@@ -1,7 +1,7 @@
 ---
 import { estimate, plans, SMALL_TEAM_MAX_PEOPLE } from "../data/plans.ts";
 import Base from "../layouts/Base.astro";
-import { GITHUB_MARK_PATH, GITHUB_URL } from "../lib/brand.ts";
+import { GITHUB_URL } from "../lib/brand.ts";
 import { madsToSlider } from "../scripts/pricing.ts";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2, minimumFractionDigits: 0 });
@@ -25,9 +25,6 @@ const nextStep = {
 	scale: { href: earlyAccess("Scale"), label: "Early access", ghost: true, github: true, name: "Ask for early access to Scale on GitHub" },
 	enterprise: { href: "mailto:support@canvist.dev", label: "Talk to us", ghost: true, github: false, name: "Talk to us about Enterprise" },
 } as const;
-
-/** The GitHub mark (as in the site header): the button says where it goes. */
-const githubMark = GITHUB_MARK_PATH;
 
 /** SSR the exact starting calculator state so nothing flashes on hydration. */
 const INITIAL_MADS = 25_000;
@@ -160,8 +157,8 @@ const faqs = [
 								>
 									{nextStep[plan.id].label}
 									{nextStep[plan.id].github && (
-										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-											<path fill="currentColor" d={githubMark} />
+										<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">
+											<use href="#icon-github" />
 										</svg>
 									)}
 								</a>
@@ -175,7 +172,7 @@ const faqs = [
 			</p>
 		</section>
 
-		<section class="chip calc split" data-chip="3" aria-labelledby="calc-title" data-calculator>
+		<section class="chip calc split" data-chip="3" aria-labelledby="calc-title" data-calculator data-ssr-mads={INITIAL_MADS}>
 			<div class="calc__intro">
 				<h2 id="calc-title" class="calc__title">What would you pay?</h2>
 				<p>Drag to the number of documents people open or change in a month. A document edited by a hundred people still counts once.</p>
@@ -238,8 +235,8 @@ const faqs = [
 			</div>
 			<a class="btn btn--ghost calc__cta" href={initialCta.href} aria-label={initialCta.name} data-calc-cta data-capture="pricing: calculator">
 				<span data-calc-cta-label>{initialCta.label} to {initialBest ? initialBest.plan.name : "Enterprise"}</span>
-				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" data-calc-cta-github>
-					<path fill="currentColor" d={githubMark} />
+				<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor" data-calc-cta-github>
+					<use href="#icon-github" />
 				</svg>
 			</a>
 		</section>

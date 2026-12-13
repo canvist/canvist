@@ -276,8 +276,12 @@ export function mountPixelDemo(root: HTMLElement): void {
 
 	// Once the document scrolls inside the sheet, its top edge fades instead
 	// of cutting a line in half.
+	let scrolled = false;
 	element.addEventListener("scroll", () => {
-		paper.toggleAttribute("data-scrolled", element.scrollTop > 1);
+		const next = element.scrollTop > 1;
+		if (next === scrolled) return;
+		scrolled = next;
+		paper.toggleAttribute("data-scrolled", next);
 	}, { passive: true });
 
 	// Start the editor when the section is on screen and scrolling has

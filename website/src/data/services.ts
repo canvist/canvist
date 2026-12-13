@@ -118,9 +118,3 @@ await history.restore("notes/launch-plan", v.id);`,
 		},
 	},
 ];
-
-export function serviceById(id: ServiceId): Service {
-	const service = services.find((entry) => entry.id === id);
-	if (!service) throw new Error(`Unknown service "${id}"`);
-	return service;
-}

@@ -1,3 +1,4 @@
+import docsLiveCssUrl from "../styles/docs-live.css?url";
 import sandboxCssUrl from "../styles/sandbox.css?url";
 import { ConsoleView } from "./console-view.ts";
 import { createCodeEditor } from "./editor.ts";
@@ -5,7 +6,7 @@ import { expectedOutput } from "./expected.ts";
 import { savePlaygroundHandoff } from "./handoff.ts";
 import { type BrowserPeer, type RealmSource, Sandbox } from "./host.ts";
 import type { Realm } from "./modules.ts";
-import { DocumentPreview } from "./preview.ts";
+import type { DocumentPreview } from "./preview.ts";
 import type { RealmEvent } from "./protocol.ts";
 
 /**
@@ -15,22 +16,25 @@ import type { RealmEvent } from "./protocol.ts";
  * the markup in the `html` sample before them.
  */
 
-// Attach sandbox styles once when live-sample.ts is dynamically loaded (on Run hover/focus/click),
-// keeping ~5.6 KB of unused sandbox CSS out of every static docs HTML page.
-if (
-	typeof document !== "undefined" &&
-	!document.querySelector(`link[href="${sandboxCssUrl}"]`)
-) {
-	const link = document.createElement("link");
-	link.rel = "stylesheet";
-	link.href = sandboxCssUrl;
-	document.head.append(link);
+// Attach sandbox & live-sample styles once when live-sample.ts is dynamically loaded
+// (on Run hover/focus/click), keeping ~9 KB of unused CSS out of static docs pages.
+if (typeof document !== "undefined") {
+	for (const href of [sandboxCssUrl, docsLiveCssUrl]) {
+		if (!document.querySelector(`link[href="${href}"]`)) {
+			const link = document.createElement("link");
+			link.rel = "stylesheet";
+			link.href = href;
+			document.head.append(link);
+		}
+	}
 }
 
 const RERUN_DELAY_MS = 600;
 const DEFAULT_MARKUP = '<div id="editor"></div>';
 /** Numbers each sample's hint, so its editor can point at it. */
 let samples = 0;
+
+const loadPreviewModule = () => import("./preview.ts");
 
 export interface LiveSampleOptions {
 	/** The `.docs-code` frame around the sample. */
@@ -75,7 +79,16 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 	pre.after(editorHost, bar, output);
 
 	const sandbox = new Sandbox(onEvent, { fitFrames: true });
-	const preview = new DocumentPreview(previewHost, { editable: true });
+	let preview: DocumentPreview | undefined;
+	let previewLoading: Promise<DocumentPreview> | undefined;
+	function ensurePreview(): Promise<DocumentPreview> {
+		if (preview) return Promise.resolve(preview);
+		previewLoading ??= loadPreviewModule().then(({ DocumentPreview }) => {
+			preview = new DocumentPreview(previewHost, { editable: true });
+			return preview;
+		});
+		return previewLoading;
+	}
 	const log = new ConsoleView(consoleHost, (line) => {
 		editor.markLine(line);
 		const clamped = Math.max(1, Math.min(line, editor.view.state.doc.lines));
@@ -166,10 +179,14 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 						: `Failed on line ${event.error.line}`,
 				);
 				return;
-			case "documents":
+			case "documents": {
+				const thisRun = run;
 				sawDocuments = true;
-				preview.show(event.documents);
+				void ensurePreview().then((view) => {
+					if (thisRun === run) view.show(event.documents);
+				});
 				return;
+			}
 			case "listening":
 				log.note(`Listening on localhost:${event.port} in this tab`);
 				return;
@@ -185,7 +202,7 @@ export function mountLiveSample(options: LiveSampleOptions): void {
 		runSettled = true;
 		const thisRun = run;
 		const elapsed = Math.round(performance.now() - started);
-		if (realm === "server" && !sawDocuments) preview.clear();
+		if (realm === "server" && !sawDocuments) preview?.clear();
 		if (error) {
 			log.error(error);
 			editor.markLine(error.line);

@@ -1,6 +1,8 @@
+import { colorScheme, onColorSchemeChange } from "../lib/scheme.ts";
 import { type Dialer, sandboxFetch } from "./client.ts";
 import { importsOf } from "./modules.ts";
 import type {
+	Compiled,
 	Dial,
 	FrameCommand,
 	FrameMessage,
@@ -27,6 +29,7 @@ export type RealmSource = { readonly realm: "server" } | {
 export interface BrowserRun {
 	readonly file: string;
 	readonly source: string;
+	readonly compiled?: Compiled | undefined;
 	readonly html: string;
 	/** The frame's accessible name. */
 	readonly title: string;
@@ -58,7 +61,7 @@ export class Sandbox {
 			onMessage: (message: FrameMessage, ports: readonly MessagePort[]) => void;
 		}
 	>();
-	readonly #schemeQuery = matchMedia("(prefers-color-scheme: dark)");
+	readonly #stopScheme: () => void;
 	#worker: Worker | undefined;
 	#nextPeer = 1;
 	/** Frames fit their content's height, unless the page sizes them. */
@@ -71,8 +74,7 @@ export class Sandbox {
 		this.#onEvent = onEvent;
 		this.#fitFrames = options.fitFrames ?? false;
 		addEventListener("message", this.#onWindowMessage);
-		document.addEventListener("canvist:theme", this.#onTheme);
-		this.#schemeQuery.addEventListener("change", this.#onTheme);
+		this.#stopScheme = onColorSchemeChange(this.#onTheme);
 	}
 
 	/** Whether a server realm is running. */
@@ -84,7 +86,11 @@ export class Sandbox {
 	 * Starts a fresh server realm running `source`, stopping the last one,
 	 * and resolves when the file's top level has finished.
 	 */
-	runServer(file: string, source: string): Promise<void> {
+	runServer(
+		file: string,
+		source: string,
+		compiled?: Compiled,
+	): Promise<void> {
 		this.stopServer();
 		const worker = new Worker(new URL("./server-worker.ts", import.meta.url), {
 			type: "module",
@@ -105,7 +111,7 @@ export class Sandbox {
 				error: { message: event.message || "The server realm failed to start" },
 			});
 		});
-		this.#post(worker, { type: "run", file, source });
+		this.#post(worker, { type: "run", file, source, compiled });
 		return settled;
 	}
 
@@ -116,9 +122,9 @@ export class Sandbox {
 
 	/** Runs browser code in a new frame inside `container`. */
 	addBrowser(container: HTMLElement, run: BrowserRun): BrowserPeer {
-		const frame = document.createElement("iframe");
-		const imported = importsOf(run.source);
+		const imported = run.compiled?.requires ?? importsOf(run.source);
 		const usesCollab = imported.includes("@canvist/web/collab");
+		const frame = document.createElement("iframe");
 		const preload = imported.includes("@canvist/web") ? "#preload=web" : "";
 		frame.src =
 			(run.params
@@ -126,6 +132,7 @@ export class Sandbox {
 				: FRAME_URL) + preload;
 		frame.title = run.title;
 		frame.className = "sandbox-frame";
+		container.append(frame);
 		const number = this.#nextPeer++;
 		const source: RealmSource = { realm: "browser", peer: number };
 		let settle: () => void = () => {};
@@ -148,7 +155,6 @@ export class Sandbox {
 				setTimeout(() => frame.remove(), FRAME_CLOSE_MS);
 			},
 		};
-		container.append(frame);
 		const target = frame.contentWindow;
 		if (target === null) throw new Error("The sandbox frame has no window");
 
@@ -162,8 +168,9 @@ export class Sandbox {
 							type: "run",
 							file: run.file,
 							source: run.source,
+							compiled: run.compiled,
 							html: run.html,
-							scheme: pageScheme(),
+							scheme: colorScheme(),
 						};
 						target.postMessage(command, location.origin);
 						return;
@@ -202,8 +209,7 @@ export class Sandbox {
 		this.stopServer();
 		for (const { peer } of this.#frames.values()) peer.remove();
 		removeEventListener("message", this.#onWindowMessage);
-		document.removeEventListener("canvist:theme", this.#onTheme);
-		this.#schemeQuery.removeEventListener("change", this.#onTheme);
+		this.#stopScheme();
 	}
 
 	#route(dial: Dial, channel: MessagePort | undefined): void {
@@ -226,7 +232,7 @@ export class Sandbox {
 	}
 
 	readonly #onTheme = () => {
-		const scheme = pageScheme();
+		const scheme = colorScheme();
 		const command: FrameCommand = { type: "scheme", scheme };
 		for (const [target, entry] of this.#frames) {
 			target.postMessage(command, location.origin);
@@ -249,11 +255,4 @@ export class Sandbox {
 			event.ports,
 		);
 	};
-}
-
-/** The colour scheme the page shows: pinned by the theme toggle, or the system's. */
-export function pageScheme(): "light" | "dark" {
-	const pinned = document.documentElement.dataset["theme"];
-	if (pinned === "light" || pinned === "dark") return pinned;
-	return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }

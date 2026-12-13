@@ -1,17 +1,15 @@
 ---
 import { services } from "../../data/services.ts";
 import Base from "../../layouts/Base.astro";
-import { GITHUB_MARK_PATH, GITHUB_URL } from "../../lib/brand.ts";
+import { GITHUB_URL } from "../../lib/brand.ts";
 
 /** Early-access projects are set up by hand, from an issue (docs/src/cloud/readme.md). */
 const earlyAccess = `${GITHUB_URL}/issues/new?title=${encodeURIComponent("Early access: canvist Cloud")}`;
-const githubMark = GITHUB_MARK_PATH;
 ---
 
 <Base
 	title="Services"
 	description="canvist Cloud runs Sync, Convert and History for you, billed per monthly active document. Every service is open source and self-hostable from the same source canvist deploys."
-	preloadMono
 >
 	<div class="deck services-page">
 		<section class="chip intro split split--rev" data-chip="0" aria-labelledby="services-title">
@@ -62,8 +60,8 @@ const githubMark = GITHUB_MARK_PATH;
 			<div class="next__actions">
 				<a class="btn next__primary" href={earlyAccess} aria-label="Ask for early access on GitHub" data-capture="services: early access">
 					Ask for early access
-					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-						<path fill="currentColor" d={githubMark} />
+					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor">
+						<use href="#icon-github" />
 					</svg>
 				</a>
 				<a class="btn btn--ghost" href="/pricing" data-astro-prefetch>See preview pricing</a>
