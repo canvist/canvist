@@ -298,7 +298,7 @@ impl SelectTool {
 		}
 
 		let steps = originals.translate(canvas.scene(), offset);
-		canvas.apply(steps, *merge)?;
+		canvas.apply_quiet(steps, *merge)?;
 		*merge = true;
 		Ok(Outcome::Redraw)
 	}
@@ -343,7 +343,7 @@ impl SelectTool {
 		};
 
 		let steps = originals.steps(canvas.scene(), frame, &next);
-		canvas.apply(steps, *merge)?;
+		canvas.apply_quiet(steps, *merge)?;
 		*merge = true;
 		Ok(Outcome::Redraw)
 	}
@@ -401,7 +401,7 @@ impl SelectTool {
 			"ArrowDown" => Vec2::new(0.0, step),
 			"Backspace" | "Delete" => {
 				let nodes = canvas.selection().nodes().to_vec();
-				canvas.edit(false, |transaction| transaction.remove(&nodes))?;
+				canvas.edit_quiet(false, |transaction| transaction.remove(&nodes))?;
 				canvas.selection_mut().clear();
 				return Ok(Outcome::Redraw);
 			}
@@ -416,7 +416,7 @@ impl SelectTool {
 			Originals::capture(canvas.scene(), canvas.index(), canvas.selection().nodes());
 		let steps = originals.translate(canvas.scene(), nudge);
 
-		canvas.apply(steps, false)?;
+		canvas.apply_quiet(steps, false)?;
 		Ok(Outcome::Redraw)
 	}
 }
@@ -550,8 +550,8 @@ pub(crate) fn screen_outline(canvas: &CanvasState, id: NodeId) -> Option<BezPath
 	let geometry = canvas.index().get(id)?;
 	let to_screen = canvas.camera().world_to_screen() * geometry.world;
 
-	if let Some(outline) = &geometry.outline {
-		Some(to_screen * (**outline).clone())
+	if let Some(path) = geometry.outline_to_path() {
+		Some(to_screen * path)
 	} else {
 		let bounds = geometry.extent;
 		Some(canvas.camera().world_to_screen() * bounds.to_path(0.1))

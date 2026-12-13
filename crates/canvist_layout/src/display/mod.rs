@@ -12,7 +12,6 @@ use std::sync::Arc;
 use canvist_model::BlockId;
 use canvist_model::EmbedTypeId;
 use canvist_model::Selection;
-use rustc_hash::FxHashMap;
 
 use crate::Caret;
 use crate::Color;
@@ -99,18 +98,28 @@ pub struct TextRun {
 }
 
 impl PartialEq for TextRun {
+	// Hand-written so runs sharing the same `Arc<str>` short-circuit with
+	// `Arc::ptr_eq` instead of comparing the entire backing buffer.
 	fn eq(&self, other: &Self) -> bool {
 		self.block == other.block
 			&& self.range == other.range
 			&& self.font == other.font
-			&& self.x == other.x
+			&& self.same_layout(other)
+			&& (Arc::ptr_eq(&self.source, &other.source) || self.source == other.source)
+	}
+}
+
+impl TextRun {
+	#[inline]
+	#[allow(clippy::float_cmp)]
+	fn same_layout(&self, other: &Self) -> bool {
+		self.x == other.x
 			&& self.baseline == other.baseline
 			&& self.width == other.width
 			&& self.color == other.color
 			&& self.letter_spacing == other.letter_spacing
 			&& self.rtl == other.rtl
 			&& self.bounds == other.bounds
-			&& (Arc::ptr_eq(&self.source, &other.source) || self.source == other.source)
 	}
 }
 
@@ -338,38 +347,283 @@ impl DisplayList {
 	/// `self` exactly.
 	#[must_use]
 	pub fn damage(&self, previous: &Self) -> Vec<Rect> {
-		if self.items.len() == previous.items.len()
-			&& self
-				.items
-				.iter()
-				.zip(&previous.items)
-				.all(|(new, old)| same_item(previous, old, self, new))
-		{
+		if same_slice(previous, &previous.items, self, &self.items) {
 			return Vec::new();
 		}
 
-		let now = groups(self);
-		let before = groups(previous);
-		let mut rects = Vec::new();
-
-		for (key, group) in &now {
-			let old = before.get(key);
-
-			if old.is_some_and(|old| same_items(previous, &old.items, self, &group.items)) {
-				continue;
-			}
-
-			rects.extend(old.and_then(|old| old.bounds));
-			rects.extend(group.bounds);
+		if let Some(rects) = damage_lockstep(previous, self) {
+			return rects;
 		}
 
-		for (key, old) in &before {
-			if !now.contains_key(key) {
-				rects.extend(old.bounds);
-			}
+		damage_sorted(previous, self)
+	}
+}
+
+const MAX_SMALL_DIRTY: usize = 8;
+
+/// Fast path for `DisplayList::damage` when `previous` and `self` share the
+/// same sequence of contiguous `block()` runs (plus an optional trailing run
+/// such as a blinking caret) and at most 8 distinct blocks differ.
+///
+/// Allocates zero `HashMap`s and zero intermediate `Vec`s.
+fn damage_lockstep(previous: &DisplayList, list: &DisplayList) -> Option<Vec<Rect>> {
+	let (dirty, dirty_len) = collect_lockstep_dirty(previous, list)?;
+	let keys = &dirty[..dirty_len];
+	let old_bounds = accumulate_key_bounds(&previous.items, keys);
+	let new_bounds = accumulate_key_bounds(&list.items, keys);
+	let mut rects = Vec::with_capacity(dirty_len * 2);
+
+	for (slot, &key) in keys.iter().enumerate() {
+		if same_key_items(previous, list, key) {
+			continue;
 		}
 
-		rects
+		if let Some(rect) = old_bounds[slot] {
+			rects.push(rect);
+		}
+
+		if let Some(rect) = new_bounds[slot] {
+			rects.push(rect);
+		}
+	}
+
+	Some(rects)
+}
+
+fn record_dirty_key(
+	dirty: &mut [Option<BlockId>; MAX_SMALL_DIRTY],
+	dirty_len: &mut usize,
+	key: Option<BlockId>,
+) -> bool {
+	if dirty[..*dirty_len].contains(&key) {
+		return true;
+	}
+
+	if *dirty_len >= MAX_SMALL_DIRTY {
+		return false;
+	}
+
+	dirty[*dirty_len] = key;
+	*dirty_len += 1;
+
+	true
+}
+
+fn collect_lockstep_dirty(
+	previous: &DisplayList,
+	list: &DisplayList,
+) -> Option<([Option<BlockId>; MAX_SMALL_DIRTY], usize)> {
+	let mut old_pos = 0usize;
+	let mut new_pos = 0usize;
+	let mut dirty = [None; MAX_SMALL_DIRTY];
+	let mut dirty_len = 0usize;
+
+	while let (Some((old_key, old_range)), Some((new_key, new_range))) = (
+		next_block_run(&previous.items, old_pos),
+		next_block_run(&list.items, new_pos),
+	) {
+		if old_key != new_key {
+			return None;
+		}
+
+		let differs = !same_slice(
+			previous,
+			&previous.items[old_range.clone()],
+			list,
+			&list.items[new_range.clone()],
+		);
+
+		if differs && !record_dirty_key(&mut dirty, &mut dirty_len, old_key) {
+			return None;
+		}
+
+		old_pos = old_range.end;
+		new_pos = new_range.end;
+	}
+
+	record_trailing_run(&previous.items, old_pos, &mut dirty, &mut dirty_len)?;
+	record_trailing_run(&list.items, new_pos, &mut dirty, &mut dirty_len)?;
+
+	Some((dirty, dirty_len))
+}
+
+fn record_trailing_run(
+	items: &[DisplayItem],
+	pos: usize,
+	dirty: &mut [Option<BlockId>; MAX_SMALL_DIRTY],
+	dirty_len: &mut usize,
+) -> Option<()> {
+	if pos >= items.len() {
+		return Some(());
+	}
+
+	let (key, range) = next_block_run(items, pos)?;
+
+	if range.end != items.len() || !record_dirty_key(dirty, dirty_len, key) {
+		return None;
+	}
+
+	Some(())
+}
+
+fn accumulate_key_bounds(
+	items: &[DisplayItem],
+	keys: &[Option<BlockId>],
+) -> [Option<Rect>; MAX_SMALL_DIRTY] {
+	let mut bounds = [None::<Rect>; MAX_SMALL_DIRTY];
+
+	for item in items {
+		if let Some(slot) = keys.iter().position(|&key| key == item.block()) {
+			let item_bounds = item.bounds();
+			bounds[slot] = Some(bounds[slot].map_or(item_bounds, |acc| acc.union(&item_bounds)));
+		}
+	}
+
+	bounds
+}
+
+/// General fallback for `DisplayList::damage` when structural changes or
+/// scrolling reorder or add/remove block runs: groups items with two flat
+/// sorted index vectors and a linear two-pointer merge (zero `HashMap`s and
+/// zero per-block `Vec`s).
+fn damage_sorted(previous: &DisplayList, list: &DisplayList) -> Vec<Rect> {
+	let old_idx = sorted_block_indices(&previous.items);
+	let new_idx = sorted_block_indices(&list.items);
+	let mut rects = Vec::new();
+	let mut old_pos = 0usize;
+	let mut new_pos = 0usize;
+
+	while old_pos < old_idx.len() || new_pos < new_idx.len() {
+		let old_key = old_idx.get(old_pos).map(|&(key, _)| key);
+		let new_key = new_idx.get(new_pos).map(|&(key, _)| key);
+
+		match (old_key, new_key) {
+			(Some(old_id), Some(new_id)) if old_id == new_id => {
+				let old_end = run_end(&old_idx, old_pos, old_id);
+				let new_end = run_end(&new_idx, new_pos, new_id);
+				let old_group = &old_idx[old_pos..old_end];
+				let new_group = &new_idx[new_pos..new_end];
+
+				push_changed_group_bounds(&mut rects, previous, old_group, list, new_group);
+				old_pos = old_end;
+				new_pos = new_end;
+			}
+			(Some(old_id), Some(new_id)) if old_id < new_id => {
+				let old_end = run_end(&old_idx, old_pos, old_id);
+				push_group_bounds(&mut rects, &previous.items, &old_idx[old_pos..old_end]);
+				old_pos = old_end;
+			}
+			(Some(old_id), None) => {
+				let old_end = run_end(&old_idx, old_pos, old_id);
+				push_group_bounds(&mut rects, &previous.items, &old_idx[old_pos..old_end]);
+				old_pos = old_end;
+			}
+			(_, Some(new_id)) => {
+				let new_end = run_end(&new_idx, new_pos, new_id);
+				push_group_bounds(&mut rects, &list.items, &new_idx[new_pos..new_end]);
+				new_pos = new_end;
+			}
+			(None, None) => break,
+		}
+	}
+
+	rects
+}
+
+fn sorted_block_indices(items: &[DisplayItem]) -> Vec<(Option<BlockId>, u32)> {
+	let mut indices: Vec<(Option<BlockId>, u32)> = items
+		.iter()
+		.enumerate()
+		.map(|(idx, item)| (item.block(), idx as u32))
+		.collect();
+	indices.sort_unstable();
+
+	indices
+}
+
+fn push_changed_group_bounds(
+	rects: &mut Vec<Rect>,
+	previous: &DisplayList,
+	old_group: &[(Option<BlockId>, u32)],
+	list: &DisplayList,
+	new_group: &[(Option<BlockId>, u32)],
+) {
+	let equal = old_group.len() == new_group.len()
+		&& old_group
+			.iter()
+			.zip(new_group)
+			.all(|(&(_, old_i), &(_, new_i))| {
+				same_item(
+					previous,
+					&previous.items[old_i as usize],
+					list,
+					&list.items[new_i as usize],
+				)
+			});
+
+	if !equal {
+		push_group_bounds(rects, &previous.items, old_group);
+		push_group_bounds(rects, &list.items, new_group);
+	}
+}
+
+fn push_group_bounds(
+	rects: &mut Vec<Rect>,
+	items: &[DisplayItem],
+	group: &[(Option<BlockId>, u32)],
+) {
+	if let Some(bounds) = group_bounds(items, group) {
+		rects.push(bounds);
+	}
+}
+
+fn next_block_run(items: &[DisplayItem], start: usize) -> Option<(Option<BlockId>, Range<usize>)> {
+	let key = items.get(start)?.block();
+	let mut end = start + 1;
+
+	while let Some(item) = items.get(end) {
+		if item.block() != key {
+			break;
+		}
+
+		end += 1;
+	}
+
+	Some((key, start..end))
+}
+
+fn run_end(entries: &[(Option<BlockId>, u32)], start: usize, key: Option<BlockId>) -> usize {
+	let mut end = start + 1;
+
+	while entries.get(end).is_some_and(|&(k, _)| k == key) {
+		end += 1;
+	}
+
+	end
+}
+
+fn group_bounds(items: &[DisplayItem], indices: &[(Option<BlockId>, u32)]) -> Option<Rect> {
+	let mut bounds: Option<Rect> = None;
+
+	for &(_, idx) in indices {
+		let rect = items[idx as usize].bounds();
+		bounds = Some(bounds.map_or(rect, |acc| acc.union(&rect)));
+	}
+
+	bounds
+}
+
+fn same_key_items(previous: &DisplayList, list: &DisplayList, key: Option<BlockId>) -> bool {
+	let mut old_iter = previous.items.iter().filter(|item| item.block() == key);
+	let mut new_iter = list.items.iter().filter(|item| item.block() == key);
+
+	loop {
+		match (old_iter.next(), new_iter.next()) {
+			(Some(old), Some(new)) if !same_item(previous, old, list, new) => return false,
+			(Some(_), Some(_)) => {}
+			(None, None) => return true,
+			_ => return false,
+		}
 	}
 }
 
@@ -405,41 +659,17 @@ fn same_item(
 	}
 }
 
-/// Whether two groups paint the same, comparing strokes by their points
-/// rather than their ranges, which differ from list to list.
-fn same_items(
+fn same_slice(
 	previous: &DisplayList,
-	old: &[&DisplayItem],
+	old: &[DisplayItem],
 	list: &DisplayList,
-	new: &[&DisplayItem],
+	new: &[DisplayItem],
 ) -> bool {
 	old.len() == new.len()
 		&& old
 			.iter()
 			.zip(new)
 			.all(|(old, new)| same_item(previous, old, list, new))
-}
-
-struct Group<'a> {
-	items: Vec<&'a DisplayItem>,
-	bounds: Option<Rect>,
-}
-
-fn groups(list: &DisplayList) -> FxHashMap<Option<BlockId>, Group<'_>> {
-	let mut groups: FxHashMap<Option<BlockId>, Group<'_>> =
-		FxHashMap::with_capacity_and_hasher(list.items.len() / 4 + 4, rustc_hash::FxBuildHasher);
-
-	for item in &list.items {
-		let group = groups.entry(item.block()).or_insert(Group {
-			items: Vec::new(),
-			bounds: None,
-		});
-		let bounds = item.bounds();
-		group.items.push(item);
-		group.bounds = Some(group.bounds.map_or(bounds, |b| b.union(&bounds)));
-	}
-
-	groups
 }
 
 #[cfg(test)]

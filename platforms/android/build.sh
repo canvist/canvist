@@ -40,7 +40,7 @@ fi
 	--target x86_64 \
 	--platform 24 \
 	--output-dir "$module/jniLibs" \
-	build --locked --release --package canvist_ffi --lib
+	build --locked --profile ffi-release --package canvist_ffi --lib
 
 rm -f "$module/kotlin/io/github/ifiokjr/canvist/canvist_ffi.kt"
 cargo run --locked --quiet --package canvist_ffi --features bindgen --bin uniffi-bindgen -- \
@@ -49,5 +49,10 @@ cargo run --locked --quiet --package canvist_ffi --features bindgen --bin uniffi
 	--language kotlin \
 	--no-format \
 	--out-dir "$module/kotlin"
+
+llvm_strip="$(find "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -n 1 || true)"
+if [ -n "$llvm_strip" ]; then
+	find "$module/jniLibs" -name '*.so' -exec "$llvm_strip" --strip-unneeded {} +
+fi
 
 echo "Built $(find "$module/jniLibs" -name '*.so' | sort | tr '\n' ' ')"

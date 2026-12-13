@@ -27,7 +27,6 @@ use crate::Scene;
 use crate::SceneError;
 use crate::SceneSchema;
 use crate::Shape;
-use crate::Step;
 
 /// The `type` of a scene JSON document.
 pub const SCENE_TYPE: &str = "canvist-scene";
@@ -38,12 +37,20 @@ impl Scene {
 	/// Serialize to canonical scene JSON.
 	#[must_use]
 	pub fn to_json(&self) -> Json {
-		let mut defaults = FxHashMap::default();
-		let nodes: Vec<Json> = self
-			.subtree(NodeId::ROOT)
-			.into_iter()
-			.filter_map(|id| self.write_node(id, &mut defaults))
-			.collect();
+		let mut defaults = [const { None }; 13];
+		let mut nodes = Vec::with_capacity(self.nodes.len());
+		let mut stack = Vec::with_capacity(256);
+		stack.push(NodeId::ROOT);
+
+		while let Some(id) = stack.pop() {
+			if !id.is_root()
+				&& let Some(node) = self.write_node(id, &mut defaults)
+			{
+				nodes.push(node);
+			}
+
+			stack.extend(self.children(id).iter().rev());
+		}
 
 		json!({ "type": SCENE_TYPE, "version": SCENE_VERSION, "nodes": nodes })
 	}
@@ -51,25 +58,30 @@ impl Scene {
 	/// The JSON of one node, without its children.
 	#[must_use]
 	pub fn node_json(&self, id: NodeId) -> Option<Json> {
-		self.write_node(id, &mut FxHashMap::default())
+		let mut defaults = [const { None }; 13];
+		self.write_node(id, &mut defaults)
 	}
 
 	/// One node's JSON, reusing each kind's default props across calls.
-	fn write_node(&self, id: NodeId, defaults: &mut FxHashMap<NodeKind, Props>) -> Option<Json> {
+	fn write_node(&self, id: NodeId, defaults: &mut [Option<Props>; 13]) -> Option<Json> {
 		let node = self.node(id)?;
-		let kind = self.schema().spec(node.kind).kind();
-		let defaults = defaults
-			.entry(kind)
-			.or_insert_with(|| Props::for_kind(kind));
+		let spec = self.schema().spec(node.kind);
+		let kind = spec.kind();
+		let default_props = defaults[kind as usize].get_or_insert_with(|| Props::for_kind(kind));
 		let mut out = Map::new();
-		out.insert("id".into(), json!(id.to_string()));
-		out.insert("type".into(), json!(self.schema().spec(node.kind).name()));
-		out.insert("parent".into(), json!(node.parent.to_string()));
-		out.insert("key".into(), json!(node.key.as_str()));
-		out.insert("props".into(), props_json(&node.props, defaults));
+		out.insert("id".to_owned(), Json::String(format_node_id(id)));
+		out.insert("key".to_owned(), Json::String(node.key.as_str().to_owned()));
+		out.insert(
+			"parent".to_owned(),
+			Json::String(format_node_id(node.parent)),
+		);
+		out.insert("props".to_owned(), props_json(&node.props, default_props));
+		out.insert("type".to_owned(), Json::String(spec.name().to_owned()));
 
-		if let Some(doc) = self.text(id) {
-			out.insert("text".into(), doc.to_json());
+		if !self.texts.is_empty()
+			&& let Some(doc) = self.text(id)
+		{
+			out.insert("text".to_owned(), doc.to_json());
 		}
 
 		Some(Json::Object(out))
@@ -95,7 +107,7 @@ impl Scene {
 			.ok_or_else(|| SceneError::json("nodes", "expected an array"))?;
 		let mut scene = Self::empty(schema, client);
 		let records = Reader::new(&mut scene).read(nodes)?;
-		scene.apply_steps([Step::InsertNodes { nodes: records }])?;
+		crate::step::insert_records_direct(&mut scene, records)?;
 		Ok(scene)
 	}
 }
@@ -109,13 +121,39 @@ pub fn props_to_json(props: &Props, kind: NodeKind) -> Json {
 }
 
 fn props_json(props: &Props, defaults: &Props) -> Json {
-	let map = props
-		.changed_from(defaults)
-		.into_iter()
-		.map(|prop| (prop.key().to_string(), prop.to_json()))
-		.collect();
+	crate::codec::props_diff_to_json(props, defaults)
+}
 
-	Json::Object(map)
+/// Format a [`NodeId`] into a single `String` via a stack buffer, matching
+/// `NodeId::Display` without intermediate `base36` allocations.
+fn format_node_id(id: NodeId) -> String {
+	if id.is_root() {
+		return "root".to_owned();
+	}
+
+	let mut buf = [0u8; 16];
+	let mut pos = buf.len();
+	pos = write_base36_rev(id.seq(), &mut buf, pos);
+	pos -= 1;
+	buf[pos] = b'.';
+	pos = write_base36_rev(id.client(), &mut buf, pos);
+	std::str::from_utf8(&buf[pos..])
+		.unwrap_or_default()
+		.to_owned()
+}
+
+fn write_base36_rev(mut value: u32, buf: &mut [u8; 16], mut pos: usize) -> usize {
+	const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+
+	loop {
+		pos -= 1;
+		buf[pos] = DIGITS[(value % 36) as usize];
+		value /= 36;
+
+		if value == 0 {
+			return pos;
+		}
+	}
 }
 
 /// A flattened node before ids, parents, and keys are resolved.
@@ -362,21 +400,16 @@ fn props_from_json(
 /// Sort records so each comes after its parent, keeping list order among
 /// records at the same depth.
 fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, SceneError> {
-	#[derive(Clone, Copy)]
-	enum Depth {
-		Unvisited,
-		Visiting,
-		Complete(usize),
-	}
+	const UNVISITED: usize = usize::MAX;
+	const VISITING: usize = usize::MAX - 1;
 
 	let index: FxHashMap<NodeId, usize> = records
 		.iter()
 		.enumerate()
 		.map(|(at, record)| (record.id, at))
 		.collect();
-	let mut depths = vec![Depth::Unvisited; records.len()];
+	let mut depths = vec![UNVISITED; records.len()];
 	let mut path = Vec::new();
-
 	let mut max_depth = 0usize;
 
 	// Resolve each parent link once, without recursing on attacker-chosen chains.
@@ -384,12 +417,12 @@ fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, Scen
 		let mut at = start;
 		let mut depth = loop {
 			match depths[at] {
-				Depth::Complete(depth) => break depth + 1,
-				Depth::Visiting => return Err(SceneError::Cycle(records[start].id)),
-				Depth::Unvisited => {}
+				UNVISITED => {}
+				VISITING => return Err(SceneError::Cycle(records[start].id)),
+				resolved => break resolved + 1,
 			}
 
-			depths[at] = Depth::Visiting;
+			depths[at] = VISITING;
 			path.push(at);
 			let Some(&parent) = index.get(&records[at].parent) else {
 				break 0;
@@ -398,54 +431,20 @@ fn order_parents_first(records: Vec<NodeRecord>) -> Result<Vec<NodeRecord>, Scen
 		};
 
 		for at in path.drain(..).rev() {
-			depths[at] = Depth::Complete(depth);
+			depths[at] = depth;
 			max_depth = max_depth.max(depth);
 			depth += 1;
 		}
 	}
 
-	#[cfg(not(target_arch = "wasm32"))]
-	{
-		let _ = max_depth;
-		let mut keyed: Vec<_> = depths
-			.into_iter()
-			.zip(records)
-			.map(|(depth, record)| {
-				let Depth::Complete(depth) = depth else {
-					unreachable!("all parent depths have been resolved");
-				};
-
-				(depth, record)
-			})
-			.collect();
-		keyed.sort_by_key(|(depth, _)| *depth);
-
-		Ok(keyed.into_iter().map(|(_, record)| record).collect())
-	}
-
-	#[cfg(target_arch = "wasm32")]
-	{
-		let resolved: Vec<usize> = depths
-			.into_iter()
-			.map(|depth| {
-				let Depth::Complete(depth) = depth else {
-					unreachable!("all parent depths have been resolved");
-				};
-
-				depth
-			})
-			.collect();
-
-		Ok(order_by_depth_counting(records, &resolved, max_depth))
-	}
+	Ok(order_by_depth_counting(records, &depths, max_depth))
 }
 
 /// Stable O(n) counting sort by resolved node depth.
 ///
-/// Used on `wasm32` so JSON loading preserves input order within each depth
-/// without pulling a `driftsort` monomorphization for `(usize, NodeRecord)`
-/// into WebAssembly bundles.
-#[cfg(any(target_arch = "wasm32", test))]
+/// Preserves input order within each depth in linear time on both native and
+/// `wasm32`, avoiding a `driftsort` monomorphization and intermediate copies
+/// of `(usize, NodeRecord)`.
 fn order_by_depth_counting<T>(mut items: Vec<T>, depths: &[usize], max_depth: usize) -> Vec<T> {
 	if max_depth == 0 || items.len() < 2 {
 		return items;

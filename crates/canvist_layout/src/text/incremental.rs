@@ -126,7 +126,8 @@ pub(crate) struct Partial {
 	window_end: u32,
 	/// The first line to break again.
 	first_line: usize,
-	styles: Vec<RunStyle>,
+	/// New styles discovered in the re-itemized window, appended after `previous.styles`.
+	added_styles: Vec<RunStyle>,
 	drafts: Vec<DraftItem>,
 }
 
@@ -168,12 +169,11 @@ pub(crate) fn prepare(
 		levels: &[],
 		breaks: &breaks,
 	};
-	let (styles, drafts) =
-		items::itemize_window(context, base, inline, old.styles.clone(), &window);
+	let (added_styles, drafts) = items::itemize_window(context, base, inline, &old.styles, &window);
 	request_edge_kerning(context, text, &old, edit, &plan, &drafts);
 
 	if slice(text, &plan.range).contains('\t') {
-		context.cache.request(styles[0].font, " ");
+		context.cache.request(old.styles[0].font, " ");
 	}
 
 	Some(Draft::Partial(Partial {
@@ -183,7 +183,7 @@ pub(crate) fn prepare(
 		items: plan.items,
 		window_end: shift(plan.range.end, -edit.delta()),
 		first_line: plan.first_line,
-		styles,
+		added_styles,
 		drafts,
 	}))
 }
@@ -249,7 +249,9 @@ fn reusable(old: &TextLayout, edit: TextEdit, text: &str, width: f32) -> bool {
 		&& old.width.to_bits() == width.to_bits()
 		&& edit.old_end as usize <= old.text.len()
 		&& lengths_match
-		&& inserted.is_some_and(|inserted| !inserted.chars().any(items::is_bidi_sensitive))
+		&& inserted.is_some_and(|inserted| {
+			inserted.is_ascii() || !inserted.chars().any(items::is_bidi_sensitive)
+		})
 }
 
 /// Choose the window: from the line before the one where the edited
@@ -403,12 +405,18 @@ fn splice_items(
 		text,
 		edit,
 		items: replaced,
-		mut styles,
+		added_styles,
 		drafts,
 		..
 	} = partial;
 	let mut layout = Arc::try_unwrap(previous).unwrap_or_else(|shared| (*shared).clone());
-	let window = items::measure_items(&text, drafts, &mut styles, cache)?;
+	let style_start = layout.styles.len();
+
+	if !added_styles.is_empty() {
+		layout.styles.extend(added_styles);
+	}
+
+	let window = items::measure_items(&text, drafts, &mut layout.styles, style_start, cache)?;
 	let window_has_tabs = window.iter().any(|item| item.kind == items::ItemKind::Tab);
 	let inserted = window.len();
 	let by = Shift {
@@ -427,7 +435,6 @@ fn splice_items(
 	}
 
 	layout.text = text;
-	layout.styles = styles;
 	// Kern the window's items, and the item before it with the window's
 	// first one.
 	let kerned = replaced.start.saturating_sub(1)..replaced.start + inserted + 1;

@@ -7,14 +7,14 @@ use canvist_layout::TextRun;
 use kurbo::Affine;
 use kurbo::BezPath;
 use kurbo::Rect;
-use kurbo::Shape as _;
 use peniko::Brush;
 use peniko::Color;
-use peniko::Fill;
 
 use crate::convert;
 use crate::painter::Draw;
 use crate::painter::Painter;
+use crate::painter::RectDraw;
+use crate::painter::RoundedRectDraw;
 use crate::painter::Text;
 
 /// Text whose font is smaller than this many screen pixels draws as bars.
@@ -82,9 +82,20 @@ fn paint_item<P: Painter + ?Sized>(
 			radius,
 			..
 		} => {
-			let shape = kurbo::RoundedRect::from_rect(layout_rect(*rect), f64::from(*radius))
-				.to_path(tolerance());
-			fill(painter, &shape, convert::layout_color(*color), style);
+			let rect = layout_rect(*rect);
+			let color = convert::layout_color(*color);
+
+			if *radius <= 0.0 {
+				fill_rect(painter, rect, color, style);
+			} else {
+				let brush = Brush::Solid(color);
+				painter.fill_rounded_rect(&RoundedRectDraw {
+					rect: kurbo::RoundedRect::from_rect(rect, f64::from(*radius)),
+					transform: style.transform,
+					brush: &brush,
+					brush_transform: None,
+				});
+			}
 		}
 		DisplayItem::Decoration {
 			x,
@@ -102,7 +113,7 @@ fn paint_item<P: Painter + ?Sized>(
 				f64::from(*y) + half,
 			);
 			let color = style.fill.unwrap_or_else(|| convert::layout_color(*color));
-			fill(painter, &line.to_path(tolerance()), color, style);
+			fill_rect(painter, line, color, style);
 		}
 		DisplayItem::Stroke {
 			points,
@@ -192,25 +203,17 @@ fn paint_run<P: Painter + ?Sized>(
 		f64::from(run.x + run.width),
 		top + height,
 	);
-	fill(
-		painter,
-		&bar.to_path(tolerance()),
-		color.multiply_alpha(GREEK_ALPHA),
-		style,
-	);
+	fill_rect(painter, bar, color.multiply_alpha(GREEK_ALPHA), style);
 }
 
-fn fill<P: Painter + ?Sized>(painter: &mut P, path: &BezPath, color: Color, style: &DisplayStyle) {
+fn fill_rect<P: Painter + ?Sized>(painter: &mut P, rect: Rect, color: Color, style: &DisplayStyle) {
 	let brush = Brush::Solid(color);
-	painter.fill(
-		&Draw {
-			path,
-			transform: style.transform,
-			brush: &brush,
-			brush_transform: None,
-		},
-		Fill::NonZero,
-	);
+	painter.fill_rect(&RectDraw {
+		rect,
+		transform: style.transform,
+		brush: &brush,
+		brush_transform: None,
+	});
 }
 
 /// A layout rectangle as a kurbo rectangle.
@@ -221,8 +224,4 @@ fn layout_rect(rect: canvist_layout::Rect) -> Rect {
 		f64::from(rect.x + rect.width),
 		f64::from(rect.y + rect.height),
 	)
-}
-
-fn tolerance() -> f64 {
-	canvist_canvas::geometry::TOLERANCE
 }

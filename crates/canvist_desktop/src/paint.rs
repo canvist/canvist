@@ -6,25 +6,26 @@ use canvist_layout::Color;
 use canvist_layout::DisplayItem;
 use canvist_layout::Rect;
 use canvist_layout::SlotKind;
+use canvist_paint::CpuError;
 use canvist_paint::CpuPainter;
 use canvist_paint::DisplayStyle;
 use canvist_paint::Draw;
-use canvist_paint::Layer;
 use canvist_paint::Painter;
+use canvist_paint::Pixmap;
+use canvist_paint::RectDraw;
+use canvist_paint::RectLayer;
+use canvist_paint::RoundedRectDraw;
 use canvist_paint::convert::layout_color;
 use canvist_paint::peniko::BlendMode;
 use canvist_paint::peniko::Brush;
-use canvist_paint::peniko::Fill;
+use canvist_paint::peniko::ImageAlphaType;
 use kurbo::Affine;
 use kurbo::BezPath;
-use kurbo::Shape as _;
 use kurbo::Stroke;
 
 use crate::DesktopEditor;
 use crate::DesktopResult;
 
-/// Flattening tolerance for shapes, in logical pixels.
-const TOLERANCE: f64 = 0.1;
 /// The composition underline's thickness, in logical pixels.
 const UNDERLINE: f32 = 1.5;
 /// A checkbox's corner radius and stroke, as fractions of its side.
@@ -43,13 +44,17 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 			0.0,
 			f64::from(viewport.width),
 			f64::from(viewport.height),
-		)
-		.to_path(TOLERANCE);
+		);
 		let background = Brush::Solid(layout_color(self.options.theme.chrome().background));
 
-		painter.fill(&draw(&area, to_screen, &background), Fill::NonZero);
-		painter.push_layer(&Layer {
-			clip: Some(&area),
+		painter.fill_rect(&RectDraw {
+			rect: area,
+			transform: to_screen,
+			brush: &background,
+			brush_transform: None,
+		});
+		painter.push_layer_rect(&RectLayer {
+			clip: Some(area),
 			transform: to_screen,
 			blend: BlendMode::default(),
 			alpha: 1.0,
@@ -68,14 +73,21 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 	/// rasterised on the CPU: screenshots, thumbnails, and pixel tests.
 	pub fn render_rgba8(&self) -> DesktopResult<(u32, u32, Vec<u8>)> {
 		let (width, height) = self.pixel_size();
-		let rgba = self.with_cpu_painter(width, height, |painter| Ok(painter.render_rgba8()))?;
+		let rgba = self.with_cpu_painter(width, height, |pixmap| {
+			Ok(pixmap.clone().take_rgba8(ImageAlphaType::Alpha))
+		})?;
 		Ok((width, height, rgba))
 	}
 
 	/// The last frame as a PNG file, at the viewport's scale.
 	pub fn render_png(&self) -> DesktopResult<Vec<u8>> {
 		let (width, height) = self.pixel_size();
-		self.with_cpu_painter(width, height, |painter| Ok(painter.render_png()?))
+		self.with_cpu_painter(width, height, |pixmap| {
+			Ok(pixmap
+				.clone()
+				.into_png()
+				.map_err(|error| CpuError::Png(error.to_string()))?)
+		})
 	}
 
 	/// The viewport in physical pixels.
@@ -91,24 +103,29 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		&self,
 		width: u32,
 		height: u32,
-		finish: impl FnOnce(&mut CpuPainter) -> DesktopResult<T>,
+		finish: impl FnOnce(&Pixmap) -> DesktopResult<T>,
 	) -> DesktopResult<T> {
-		let mut painter = CpuPainter::new(width, height)?;
 		let generation = self.fonts.generation();
 		let mut slot = self
-			.cpu_shaper
+			.cpu_painter
 			.lock()
 			.unwrap_or_else(std::sync::PoisonError::into_inner);
-		let mut cached = slot
-			.take()
-			.filter(|(saved_gen, _)| *saved_gen == generation)
-			.map_or_else(|| self.fonts.shaper(), |(_, shaper)| shaper);
-		std::mem::swap(painter.shaper_mut(), &mut cached);
-		self.paint(&mut painter, Affine::scale(f64::from(self.viewport.scale)));
-		let result = finish(&mut painter);
-		std::mem::swap(painter.shaper_mut(), &mut cached);
-		*slot = Some((generation, cached));
-		result
+		let (painter, pixmap) = match slot.as_deref_mut() {
+			Some((saved_gen, painter, pixmap)) if *saved_gen == generation => {
+				painter.reset(width, height)?;
+				(painter, pixmap)
+			}
+			_ => {
+				let painter = CpuPainter::with_shaper(width, height, self.fonts.shaper())?;
+				let pixmap = Pixmap::new(1, 1);
+				let (_, painter, pixmap) =
+					&mut **slot.insert(Box::new((generation, painter, pixmap)));
+				(painter, pixmap)
+			}
+		};
+		self.paint(painter, Affine::scale(f64::from(self.viewport.scale)));
+		painter.render_into(pixmap);
+		finish(pixmap)
 	}
 
 	/// Draw the views the display list reserves slots for: task checkboxes.
@@ -141,9 +158,13 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 				f64::from(rect.y + rect.height - UNDERLINE),
 				f64::from(rect.x + rect.width),
 				f64::from(rect.y + rect.height),
-			)
-			.to_path(TOLERANCE);
-			painter.fill(&draw(&line, document, &color), Fill::NonZero);
+			);
+			painter.fill_rect(&RectDraw {
+				rect: line,
+				transform: document,
+				brush: &color,
+				brush_transform: None,
+			});
 		}
 	}
 }
@@ -173,18 +194,30 @@ impl Checkbox {
 		let side = f64::from(rect.width.min(rect.height));
 		let origin = kurbo::Point::new(f64::from(rect.x), f64::from(rect.y));
 		let bounds = kurbo::Rect::from_origin_size(origin, (side, side));
-		let shape =
-			kurbo::RoundedRect::from_rect(bounds, side * CHECKBOX_RADIUS).to_path(TOLERANCE);
+		let shape = kurbo::RoundedRect::from_rect(bounds, side * CHECKBOX_RADIUS);
 		let stroke = Stroke::new(side * CHECKBOX_STROKE);
 
 		if !checked {
 			let brush = Brush::Solid(layout_color(self.outline).multiply_alpha(UNCHECKED_ALPHA));
-			painter.stroke(&draw(&shape, document, &brush), &stroke);
+			painter.stroke_rounded_rect(
+				&RoundedRectDraw {
+					rect: shape,
+					transform: document,
+					brush: &brush,
+					brush_transform: None,
+				},
+				&stroke,
+			);
 			return;
 		}
 
 		let fill = Brush::Solid(layout_color(self.accent));
-		painter.fill(&draw(&shape, document, &fill), Fill::NonZero);
+		painter.fill_rounded_rect(&RoundedRectDraw {
+			rect: shape,
+			transform: document,
+			brush: &fill,
+			brush_transform: None,
+		});
 
 		let mut tick = BezPath::new();
 

@@ -59,7 +59,22 @@ const AUTOSCROLL_TICK: Duration = Duration::from_millis(16);
 #[derive(Debug, Default)]
 struct AccessRequests {
 	active: bool,
+	needs_initial: bool,
 	actions: Vec<ActionRequest>,
+}
+
+/// Fields that affect the accessibility tree; when unchanged across frames
+/// (such as caret-blink-only redraws), rebuilding the tree is skipped.
+#[derive(Clone, Copy, PartialEq)]
+struct A11ySnapshot {
+	doc_version: u64,
+	selection: canvist_headless::canvist_model::Selection,
+	scroll_bits: u32,
+	layout_height_bits: u32,
+	viewport: Viewport,
+	focused: bool,
+	fonts: u64,
+	to_window: [u64; 6],
 }
 
 struct Handler {
@@ -76,7 +91,10 @@ impl Handler {
 
 impl ActivationHandler for Handler {
 	fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-		self.with(|requests| requests.active = true);
+		self.with(|requests| {
+			requests.active = true;
+			requests.needs_initial = true;
+		});
 		None
 	}
 }
@@ -89,7 +107,10 @@ impl ActionHandler for Handler {
 
 impl DeactivationHandler for Handler {
 	fn deactivate_accessibility(&mut self) {
-		self.with(|requests| requests.active = false);
+		self.with(|requests| {
+			requests.active = false;
+			requests.needs_initial = false;
+		});
 	}
 }
 
@@ -106,6 +127,8 @@ pub struct EditorWindow<Handles> {
 	input: WinitInput,
 	adapter: accesskit_winit::Adapter,
 	access: Arc<Mutex<AccessRequests>>,
+	/// Snapshot of the last emitted accessibility tree, to skip blink redraws.
+	a11y_snapshot: Option<A11ySnapshot>,
 	/// Where the editor sits in the window, in logical pixels, or `None` for
 	/// the whole window.
 	bounds: Option<Rect>,
@@ -152,9 +175,11 @@ impl<Handles: Copy> EditorWindow<Handles> {
 		);
 		window.set_visible(visible);
 		let gpu = GpuSurface::new(window.clone())?;
+		let fonts = editor.fonts().generation();
+		let painter = canvist_paint::VelloPainter::with_shaper(editor.fonts().shaper());
 		let mut host = Self {
-			painter: canvist_paint::VelloPainter::new(),
-			fonts: u64::MAX,
+			painter,
+			fonts,
 			editor,
 			window,
 			gpu,
@@ -163,6 +188,7 @@ impl<Handles: Copy> EditorWindow<Handles> {
 			input: WinitInput::new(),
 			adapter,
 			access,
+			a11y_snapshot: None,
 			bounds: None,
 			title,
 			started: Instant::now(),
@@ -411,18 +437,36 @@ impl<Handles: Copy> EditorWindow<Handles> {
 	}
 
 	fn update_accessibility(&mut self, to_window: Affine) {
-		let active = self
-			.access
-			.lock()
-			.unwrap_or_else(PoisonError::into_inner)
-			.active;
+		let (active, needs_initial) = {
+			let mut requests = self.access.lock().unwrap_or_else(PoisonError::into_inner);
+			(requests.active, std::mem::take(&mut requests.needs_initial))
+		};
 
-		if active {
-			let editor = &mut self.editor;
-			let title = &self.title;
-			self.adapter
-				.update_if_active(|| editor.accessibility_tree(title, to_window));
+		if !active {
+			self.a11y_snapshot = None;
+			return;
 		}
+
+		let snapshot = A11ySnapshot {
+			doc_version: self.editor.doc().document().version(),
+			selection: self.editor.doc().selection(),
+			scroll_bits: self.editor.scroll_top().to_bits(),
+			layout_height_bits: self.editor.layout().height().to_bits(),
+			viewport: self.editor.viewport(),
+			focused: self.editor.is_focused(),
+			fonts: self.editor.fonts().generation(),
+			to_window: to_window.as_coeffs().map(f64::to_bits),
+		};
+
+		if !needs_initial && self.a11y_snapshot == Some(snapshot) {
+			return;
+		}
+
+		let editor = &mut self.editor;
+		let title = &self.title;
+		self.adapter
+			.update_if_active(|| editor.accessibility_tree(title, to_window));
+		self.a11y_snapshot = Some(snapshot);
 	}
 }
 

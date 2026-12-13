@@ -145,6 +145,11 @@ impl Doc {
 			return None;
 		};
 
+		if anchor == head {
+			let pos = self.position(anchor)?;
+			return Some((pos.clone(), pos));
+		}
+
 		Some((self.position(anchor)?, self.position(head)?))
 	}
 
@@ -239,10 +244,17 @@ impl Doc {
 		self.can(&command)
 	}
 
+	/// Answer the query an extension registered as `name`, returning the
+	/// native [`canvist_model::Value`] directly without bouncing through
+	/// [`serde_json::Value`].
+	pub fn query_value(&self, name: &str, args: &Json) -> Result<Value, HeadlessError> {
+		Ok(self.editor.query(name, &attrs(name, args)?)?)
+	}
+
 	/// Answer the query an extension registered as `name`, such as `isBold`
 	/// or `headingLevel`.
 	pub fn query(&self, name: &str, args: &Json) -> Result<Json, HeadlessError> {
-		let value = self.editor.query(name, &attrs(name, args)?)?;
+		let value = self.query_value(name, args)?;
 		Ok(value_to_json(&value))
 	}
 

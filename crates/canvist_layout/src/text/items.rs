@@ -338,12 +338,34 @@ pub(crate) struct ItemContext<'a> {
 	pub(crate) break_override: Option<BreakOverride>,
 }
 
+/// Owned UAX #9 bidi data retained between [`itemize`] and line reordering so
+/// [`BidiInfo::new`] runs at most once per bidi paragraph.
+pub(crate) struct BidiData {
+	pub(crate) original_classes: Vec<unicode_bidi::BidiClass>,
+	pub(crate) levels: Vec<Level>,
+	pub(crate) paragraphs: Vec<unicode_bidi::ParagraphInfo>,
+}
+
+impl BidiData {
+	/// Reassemble a [`BidiInfo`] borrowing `text` in `O(1)` without
+	/// recomputing bidi levels.
+	pub(crate) fn into_bidi_info(self, text: &str) -> BidiInfo<'_> {
+		BidiInfo {
+			text,
+			original_classes: self.original_classes,
+			levels: self.levels,
+			paragraphs: self.paragraphs,
+		}
+	}
+}
+
 /// Run styles and draft items for one block, plus its paragraph direction.
 pub(crate) struct Itemized {
 	pub(crate) styles: Vec<RunStyle>,
 	pub(crate) items: Vec<DraftItem>,
 	pub(crate) rtl: bool,
 	pub(crate) bidi: bool,
+	pub(crate) bidi_data: Option<BidiData>,
 }
 
 /// Itemize `inline`, queueing every segment the cache lacks.
@@ -354,23 +376,34 @@ pub(crate) fn itemize(
 	direction: Direction,
 ) -> Itemized {
 	let text = inline.as_str();
-	let rtl = direction.is_rtl(text);
-	let bidi = rtl || text.chars().any(is_bidi_sensitive);
-	let levels = bidi_levels(text, rtl, bidi);
+	let is_ascii = text.is_ascii();
+	let rtl = direction.is_rtl(text, is_ascii);
+	let bidi = rtl || (!is_ascii && text.chars().any(is_bidi_sensitive));
+	let bidi_data = bidi.then(|| {
+		let info = BidiInfo::new(text, Some(paragraph_level(rtl)));
+		BidiData {
+			original_classes: info.original_classes,
+			levels: info.levels,
+			paragraphs: info.paragraphs,
+		}
+	});
+	let levels = bidi_data.as_ref().map_or(&[][..], |data| &data.levels);
 	let breaks = super::breaks::soft_breaks(text, context.break_override);
-	let styles = vec![RunStyle::new(base.clone(), context.cache)];
+	let mut styles = vec![RunStyle::new(base.clone(), context.cache)];
 	let window = Window {
 		range: 0..text.len() as u32,
-		levels: &levels,
+		levels,
 		breaks: &breaks,
 	};
-	let (styles, items) = itemize_window(context, base, inline, styles, &window);
+	let (added_styles, items) = itemize_window(context, base, inline, &styles, &window);
+	styles.extend(added_styles);
 
 	Itemized {
 		styles,
 		items,
 		rtl,
 		bidi,
+		bidi_data,
 	}
 }
 
@@ -379,18 +412,19 @@ pub(crate) struct Window<'a> {
 	/// The byte range to itemize. Items are cut at both ends.
 	pub(crate) range: Range<u32>,
 	/// Bidi levels per byte of the whole text, or empty when all are zero.
-	pub(crate) levels: &'a [u8],
+	pub(crate) levels: &'a [Level],
 	/// Sorted soft wrap opportunities covering `range`.
 	pub(crate) breaks: &'a [u32],
 }
 
-/// Itemize the runs of `inline` inside `window`, adding to `styles` and
+/// Itemize the runs of `inline` inside `window`, returning only newly added
+/// [`RunStyle`]s (appended after `existing_styles`) and the draft items while
 /// queueing every segment the cache lacks.
 pub(crate) fn itemize_window(
 	context: &mut ItemContext<'_>,
 	base: &TextStyle,
 	inline: &InlineText,
-	styles: Vec<RunStyle>,
+	existing_styles: &[RunStyle],
 	window: &Window<'_>,
 ) -> (Vec<RunStyle>, Vec<DraftItem>) {
 	let mut builder = Builder {
@@ -398,15 +432,40 @@ pub(crate) fn itemize_window(
 		levels: window.levels,
 		breaks: window.breaks,
 		next_break: 0,
-		styles,
+		existing_styles,
+		added_styles: Vec::new(),
 		items: Vec::new(),
 	};
+
+	if inline.run_count() == 1
+		&& let Some(run) = inline.runs().next()
+		&& run.range.end > window.range.start
+		&& run.range.start < window.range.end
+	{
+		let range = run.range.start.max(window.range.start)..run.range.end.min(window.range.end);
+
+		if let Some(embed) = run.embed {
+			let style = context.styles.run_style(base, run.marks);
+			builder.embed(context, range, &style, embed);
+		} else if run.marks.is_empty() {
+			builder.text_run(range, 0);
+		} else {
+			let style = context.styles.run_style(base, run.marks);
+			let index = builder.style(style, context.cache);
+			builder.text_run(range, index);
+		}
+
+		builder.request_measurements(context.cache);
+		return (builder.added_styles, builder.items);
+	}
+
 	let runs = inline
 		.runs()
 		.skip_while(|run| run.range.end <= window.range.start)
 		.take_while(|run| run.range.start < window.range.end);
 
-	let mut mark_cache: Vec<(&canvist_model::MarkSet, u16)> = Vec::new();
+	let mut mark_cache: [Option<(&canvist_model::MarkSet, u16)>; 16] = [None; 16];
+	let mut mark_cache_len = 0usize;
 
 	for run in runs {
 		let range = run.range.start.max(window.range.start)..run.range.end.min(window.range.end);
@@ -417,16 +476,19 @@ pub(crate) fn itemize_window(
 		} else if run.marks.is_empty() {
 			builder.text_run(range, 0);
 		} else {
-			let index = if let Some(&(_, cached)) =
-				mark_cache.iter().find(|&&(marks, _)| marks == run.marks)
-			{
+			let cached = mark_cache[..mark_cache_len]
+				.iter()
+				.flatten()
+				.find_map(|&(marks, idx)| (marks == run.marks).then_some(idx));
+			let index = if let Some(cached) = cached {
 				cached
 			} else {
 				let style = context.styles.run_style(base, run.marks);
 				let index = builder.style(style, context.cache);
 
-				if mark_cache.len() < 16 {
-					mark_cache.push((run.marks, index));
+				if mark_cache_len < mark_cache.len() {
+					mark_cache[mark_cache_len] = Some((run.marks, index));
+					mark_cache_len += 1;
 				}
 
 				index
@@ -437,19 +499,7 @@ pub(crate) fn itemize_window(
 
 	builder.request_measurements(context.cache);
 
-	(builder.styles, builder.items)
-}
-
-/// The resolved bidi embedding level of every byte of `text`, or none when
-/// the text is not `bidi`, since every level is then zero.
-fn bidi_levels(text: &str, rtl: bool, bidi: bool) -> Vec<u8> {
-	if !bidi {
-		return Vec::new();
-	}
-
-	let info = BidiInfo::new(text, Some(paragraph_level(rtl)));
-
-	info.levels.iter().map(Level::number).collect()
+	(builder.added_styles, builder.items)
 }
 
 /// The paragraph direction requested by a block's `dir` attribute.
@@ -463,36 +513,57 @@ pub(crate) enum Direction {
 impl Direction {
 	/// Whether the paragraph runs right to left. `Auto` follows the first
 	/// strong character, per UAX #9 rules P2 and P3.
-	fn is_rtl(self, text: &str) -> bool {
+	fn is_rtl(self, text: &str, is_ascii: bool) -> bool {
 		match self {
 			Self::Ltr => false,
 			Self::Rtl => true,
-			Self::Auto => unicode_bidi::get_base_direction(text) == unicode_bidi::Direction::Rtl,
+			Self::Auto => {
+				!is_ascii && unicode_bidi::get_base_direction(text) == unicode_bidi::Direction::Rtl
+			}
 		}
 	}
 }
 
 struct Builder<'a> {
 	text: &'a str,
-	levels: &'a [u8],
+	levels: &'a [Level],
 	breaks: &'a [u32],
 	next_break: usize,
-	styles: Vec<RunStyle>,
+	existing_styles: &'a [RunStyle],
+	added_styles: Vec<RunStyle>,
 	items: Vec<DraftItem>,
 }
 
 impl Builder<'_> {
+	fn style_at(&self, index: u16) -> &RunStyle {
+		let index = index as usize;
+
+		if index < self.existing_styles.len() {
+			&self.existing_styles[index]
+		} else {
+			&self.added_styles[index - self.existing_styles.len()]
+		}
+	}
+
 	fn style(&mut self, style: TextStyle, cache: &mut MeasureCache) -> u16 {
-		if let Some(index) = self.styles.iter().position(|run| run.style == style) {
+		if let Some(index) = self
+			.existing_styles
+			.iter()
+			.position(|run| run.style == style)
+		{
 			return index as u16;
 		}
 
-		self.styles.push(RunStyle::new(style, cache));
-		(self.styles.len() - 1) as u16
+		if let Some(index) = self.added_styles.iter().position(|run| run.style == style) {
+			return (self.existing_styles.len() + index) as u16;
+		}
+
+		self.added_styles.push(RunStyle::new(style, cache));
+		(self.existing_styles.len() + self.added_styles.len() - 1) as u16
 	}
 
 	fn level(&self, offset: u32) -> u8 {
-		self.levels.get(offset as usize).copied().unwrap_or(0)
+		self.levels.get(offset as usize).map_or(0, Level::number)
 	}
 
 	/// Whether `offset` is a soft break opportunity. Offsets must be queried
@@ -538,7 +609,7 @@ impl Builder<'_> {
 	/// soft wrap opportunity falls, so every item measures in one direction
 	/// and lines only end between items.
 	fn text_run(&mut self, range: Range<u32>, style: u16) {
-		let font = self.styles[style as usize].font;
+		let font = self.style_at(style).font;
 		let mut start = range.start;
 
 		for (index, character) in slice(self.text, &range).char_indices() {
@@ -619,7 +690,7 @@ impl Builder<'_> {
 				DraftKind::Embed(DraftEmbed {
 					label: Some(label), ..
 				}) => {
-					let font = self.styles[label.style as usize].font;
+					let font = self.style_at(label.style).font;
 					cache.request(font, &label.text);
 				}
 				DraftKind::Tab | DraftKind::Break | DraftKind::Embed(_) => {}
@@ -686,15 +757,17 @@ pub(crate) fn kerning_pair<'t>(
 	}
 }
 
-/// Turn draft items into measured items. Fails only if the cache lacks a
-/// segment, which means it was not flushed after itemizing.
+/// Turn draft items into measured items, populating metrics for styles from
+/// `style_start` onwards. Fails only if the cache lacks a segment, which means
+/// it was not flushed after itemizing.
 pub(crate) fn measure_items(
 	text: &str,
 	drafts: Vec<DraftItem>,
 	styles: &mut [RunStyle],
+	style_start: usize,
 	cache: &MeasureCache,
 ) -> Result<Vec<Item>, LayoutError> {
-	for style in styles.iter_mut() {
+	for style in &mut styles[style_start..] {
 		style.metrics = cache
 			.metrics(style.font)
 			.ok_or(LayoutError::MissingMeasurement)?;

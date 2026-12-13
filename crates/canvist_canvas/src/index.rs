@@ -13,10 +13,14 @@
 use std::sync::Arc;
 
 use canvist_layout::LayoutError;
+use canvist_scene::FillRule;
+use canvist_scene::Node;
 use canvist_scene::NodeId;
 use canvist_scene::NodeKind;
+use canvist_scene::Prop;
 use canvist_scene::Scene;
 use canvist_scene::SceneCommit;
+use canvist_scene::Shape;
 use canvist_scene::Sizing;
 use canvist_scene::Step;
 use canvist_scene::StrokeAlign;
@@ -36,10 +40,15 @@ use rustc_hash::FxHashSet;
 
 use crate::TextLayouts;
 use crate::geometry;
+use crate::geometry::Outline;
 use crate::layout::FlowItem;
 use crate::layout::flow;
 
 type TreeEntry = GeomWithData<Rectangle<[f64; 2]>, NodeId>;
+
+/// Recompute DFS paint order eagerly after structural inserts/moves when the
+/// scene has at most this many nodes.
+const EAGER_ORDER_LIMIT: usize = 2_048;
 
 /// Derived geometry of one node.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,7 +59,8 @@ pub struct NodeGeometry {
 	/// the `size` prop.
 	pub size: Vec2,
 	/// The outline in the node's own coordinates, for nodes with a shape.
-	pub outline: Option<Arc<BezPath>>,
+	/// Plain axis-aligned rectangles are stored inline as [`Outline::Rect`].
+	pub outline: Option<Outline>,
 	/// The world bounds of what the node itself paints, strokes included.
 	/// Groups, which paint nothing themselves, take the union of their
 	/// children's bounds. So do pages, but a page's bounds, like `extent`,
@@ -62,6 +72,48 @@ pub struct NodeGeometry {
 	pub extent: Rect,
 	/// Whether hit testing considers the node.
 	pub hittable: bool,
+	/// Pre-order DFS rank in the scene, valid when `SceneIndex::order_valid`
+	/// is set.
+	pub(crate) paint_order: u32,
+}
+
+impl NodeGeometry {
+	/// The node's own local box `(0, 0)..size`.
+	#[must_use]
+	pub fn local_rect(&self) -> Rect {
+		Rect::from_origin_size(Point::ORIGIN, self.size.to_size())
+	}
+
+	/// Whether local `point` lies inside this node's outline under `rule`.
+	#[must_use]
+	pub fn outline_contains(&self, rule: FillRule, point: Point) -> bool {
+		match &self.outline {
+			None => false,
+			Some(Outline::Rect) => geometry::rect_contains(self.size, point),
+			Some(Outline::Path(path)) => geometry::contains(path, rule, point),
+		}
+	}
+
+	/// The Euclidean distance from local `point` to this node's outline, if
+	/// the node has an outline.
+	#[must_use]
+	pub fn outline_distance(&self, point: Point) -> Option<f64> {
+		match &self.outline {
+			None => None,
+			Some(Outline::Rect) => Some(geometry::distance_to_rect(self.size, point)),
+			Some(Outline::Path(path)) => Some(geometry::distance_to_outline(path, point)),
+		}
+	}
+
+	/// Materialise this node's outline as a [`BezPath`] in local coordinates.
+	#[must_use]
+	pub fn outline_to_path(&self) -> Option<BezPath> {
+		match &self.outline {
+			None => None,
+			Some(Outline::Rect) => Some(self.local_rect().to_path(geometry::TOLERANCE)),
+			Some(Outline::Path(path)) => Some((**path).clone()),
+		}
+	}
 }
 
 /// Derived geometry for a whole scene.
@@ -69,6 +121,7 @@ pub struct NodeGeometry {
 pub struct SceneIndex {
 	nodes: FxHashMap<NodeId, NodeGeometry>,
 	tree: RTree<TreeEntry>,
+	order_valid: bool,
 }
 
 impl SceneIndex {
@@ -77,6 +130,7 @@ impl SceneIndex {
 		let mut index = Self {
 			nodes: FxHashMap::with_capacity_and_hasher(scene.len(), FxBuildHasher),
 			tree: RTree::default(),
+			order_valid: true,
 		};
 		let mut entries = Vec::with_capacity(scene.len());
 		let mut builder = Builder {
@@ -84,10 +138,13 @@ impl SceneIndex {
 			texts,
 			nodes: &mut index.nodes,
 			entries: &mut entries,
+			tree: None,
+			next_order: 0,
+			inserted_new: false,
 		};
 
 		for &page in scene.pages() {
-			builder.place(page, Affine::IDENTITY, None)?;
+			builder.place(page, Affine::IDENTITY, None, false)?;
 		}
 
 		index.tree = RTree::bulk_load(entries);
@@ -101,13 +158,33 @@ impl SceneIndex {
 		commit: &SceneCommit,
 		texts: &mut TextLayouts,
 	) -> Result<(), LayoutError> {
+		if !commit.structural && self.try_apply_transforms(scene, commit) {
+			return Ok(());
+		}
+
 		for record in removed(commit) {
 			self.forget(record);
 			texts.remove(record);
 		}
 
+		let added_or_moved = commit.structural
+			&& commit
+				.steps
+				.iter()
+				.any(|step| matches!(step, Step::InsertNodes { .. } | Step::Move { .. }));
+
 		let changed = changed(scene, commit);
-		self.refresh(scene, &changed, texts)
+		self.refresh_inner(scene, &changed, texts)?;
+
+		if added_or_moved {
+			if self.nodes.len() <= EAGER_ORDER_LIMIT {
+				self.recompute_paint_order(scene);
+			} else {
+				self.order_valid = false;
+			}
+		}
+
+		Ok(())
 	}
 
 	/// Recompute the geometry of `ids` (and whatever depends on them), for
@@ -119,25 +196,76 @@ impl SceneIndex {
 		ids: &[NodeId],
 		texts: &mut TextLayouts,
 	) -> Result<(), LayoutError> {
-		let roots = roots(scene, ids);
+		self.refresh_inner(scene, ids, texts)
+	}
 
-		for &root in &roots {
-			for id in scene.subtree(root) {
-				self.forget(id);
-			}
+	fn refresh_inner(
+		&mut self,
+		scene: &Scene,
+		ids: &[NodeId],
+		texts: &mut TextLayouts,
+	) -> Result<(), LayoutError> {
+		if ids.is_empty() {
+			return Ok(());
 		}
 
+		if let &[single] = ids {
+			if !scene.contains(single) {
+				return Ok(());
+			}
+
+			let root = climb(scene, single);
+			let parent_world = self.parent_world(scene, root);
+			let in_boolean = inside_boolean(scene, root);
+			let mut entries = Vec::new();
+			let inserted_new = {
+				let mut builder = Builder {
+					scene,
+					texts,
+					nodes: &mut self.nodes,
+					entries: &mut entries,
+					tree: Some(&mut self.tree),
+					next_order: 0,
+					inserted_new: false,
+				};
+				builder.place(root, parent_world, None, in_boolean)?;
+				builder.inserted_new
+			};
+
+			if inserted_new {
+				self.order_valid = false;
+			}
+
+			for entry in entries {
+				self.tree.insert(entry);
+			}
+
+			self.grow_ancestors(scene, root);
+			return Ok(());
+		}
+
+		let roots = roots(scene, ids);
 		let mut entries = Vec::new();
+		let mut inserted_new = false;
 
 		for &root in &roots {
 			let parent_world = self.parent_world(scene, root);
+			let in_boolean = inside_boolean(scene, root);
 			let mut builder = Builder {
 				scene,
 				texts,
 				nodes: &mut self.nodes,
 				entries: &mut entries,
+				tree: Some(&mut self.tree),
+				next_order: 0,
+				inserted_new: false,
 			};
-			builder.place(root, parent_world, None)?;
+			builder.place(root, parent_world, None, in_boolean)?;
+			inserted_new |= builder.inserted_new;
+		}
+
+		if inserted_new {
+			self.order_valid = false;
 		}
 
 		for entry in entries {
@@ -149,6 +277,197 @@ impl SceneIndex {
 		}
 
 		Ok(())
+	}
+
+	/// Fast path for commits containing only `SetProp(Prop::Transform(_))`
+	/// steps on nodes whose ancestors do not depend on their children: update
+	/// transforms, bounds, extents, and R-tree entries in place without
+	/// rebuilding outlines or allocating working sets.
+	fn try_apply_transforms(&mut self, scene: &Scene, commit: &SceneCommit) -> bool {
+		if commit.steps.is_empty() {
+			return true;
+		}
+
+		if let [
+			Step::SetProp {
+				node: id,
+				prop: Prop::Transform(_),
+			},
+		] = commit.steps.as_slice()
+		{
+			let id = *id;
+			let Some(node) = scene.node(id) else {
+				return false;
+			};
+
+			if !self.nodes.contains_key(&id) || climb(scene, id) != id {
+				return false;
+			}
+
+			if scene.children(id).is_empty() {
+				self.update_leaf_transform_node(scene, node);
+				return true;
+			}
+
+			if subtree_has_no_auto_layout(scene, id) {
+				let parent_world = self
+					.nodes
+					.get(&node.parent())
+					.map_or(Affine::IDENTITY, |g| g.world);
+				self.update_subtree_transform(scene, id, parent_world);
+				self.grow_ancestors(scene, id);
+				return true;
+			}
+
+			return false;
+		}
+
+		let mut all_leaves = true;
+
+		for step in &commit.steps {
+			let Step::SetProp {
+				node,
+				prop: Prop::Transform(_),
+			} = step
+			else {
+				return false;
+			};
+
+			if !scene.contains(*node) || !self.nodes.contains_key(node) {
+				return false;
+			}
+
+			if climb(scene, *node) != *node {
+				return false;
+			}
+
+			if !scene.children(*node).is_empty() {
+				all_leaves = false;
+			}
+		}
+
+		if all_leaves {
+			for step in &commit.steps {
+				if let Step::SetProp { node, .. } = step
+					&& let Some(node_ref) = scene.node(*node)
+				{
+					self.update_leaf_transform_node(scene, node_ref);
+				}
+			}
+
+			return true;
+		}
+
+		false
+	}
+
+	fn update_leaf_transform_node(&mut self, scene: &Scene, node: &Node) {
+		let id = node.id();
+		let parent_world = self
+			.nodes
+			.get(&node.parent())
+			.map_or(Affine::IDENTITY, |geometry| geometry.world);
+		let world = parent_world * node.props().transform;
+		let reach = stroke_reach(node);
+
+		let Some(geometry) = self.nodes.get_mut(&id) else {
+			return;
+		};
+		let old_bounds = geometry.bounds;
+		let bounds = match &geometry.outline {
+			Some(Outline::Rect) => world_bounds_rect(world, geometry.size, reach),
+			Some(Outline::Path(path)) => world_bounds_path(world, path, reach),
+			None => Rect::from_origin_size(world * Point::ORIGIN, (0.0, 0.0)),
+		};
+		let hittable = geometry.hittable;
+		geometry.world = world;
+		geometry.bounds = bounds;
+		geometry.extent = bounds;
+
+		if hittable && old_bounds != bounds {
+			self.tree.remove(&entry(old_bounds, id));
+			self.tree.insert(entry(bounds, id));
+		}
+
+		self.grow_ancestors_with(scene, id, bounds, bounds);
+	}
+
+	fn update_subtree_transform(
+		&mut self,
+		scene: &Scene,
+		id: NodeId,
+		parent_world: Affine,
+	) -> (Rect, Rect) {
+		let Some(node) = scene.node(id) else {
+			return (Rect::ZERO, Rect::ZERO);
+		};
+		let world = parent_world * node.props().transform;
+		let children = scene.children(id);
+		let mut children_bounds: Option<Rect> = None;
+		let mut children_extent: Option<Rect> = None;
+
+		for &child in children {
+			let (child_bounds, child_extent) = self.update_subtree_transform(scene, child, world);
+			children_bounds = Some(match children_bounds {
+				Some(acc) => acc.union(child_bounds),
+				None => child_bounds,
+			});
+			children_extent = Some(match children_extent {
+				Some(acc) => acc.union(child_extent),
+				None => child_extent,
+			});
+		}
+
+		let reach = stroke_reach(node);
+		let Some(geometry) = self.nodes.get_mut(&id) else {
+			return (Rect::ZERO, Rect::ZERO);
+		};
+		let old_bounds = geometry.bounds;
+		let own = match &geometry.outline {
+			Some(Outline::Rect) => Some(world_bounds_rect(world, geometry.size, reach)),
+			Some(Outline::Path(path)) => Some(world_bounds_path(world, path, reach)),
+			None => None,
+		};
+		let bounds = own
+			.or(children_bounds)
+			.unwrap_or_else(|| Rect::from_origin_size(world * Point::ORIGIN, (0.0, 0.0)));
+		let extent = children_extent.map_or(bounds, |children| bounds.union(children));
+		let hittable = geometry.hittable;
+
+		geometry.world = world;
+		geometry.bounds = bounds;
+		geometry.extent = extent;
+
+		if hittable && old_bounds != bounds {
+			self.tree.remove(&entry(old_bounds, id));
+			self.tree.insert(entry(bounds, id));
+		}
+
+		(bounds, extent)
+	}
+
+	/// Whether cached DFS paint order ranks are up to date for every node.
+	#[must_use]
+	pub(crate) fn has_paint_order(&self) -> bool {
+		self.order_valid
+	}
+
+	/// The cached pre-order DFS paint rank of `id`, when valid.
+	#[must_use]
+	pub(crate) fn paint_order_of(&self, id: NodeId) -> Option<u32> {
+		self.order_valid
+			.then(|| self.nodes.get(&id).map(|geometry| geometry.paint_order))
+			.flatten()
+	}
+
+	fn recompute_paint_order(&mut self, scene: &Scene) {
+		let mut next = 0u32;
+
+		for &page in scene.pages() {
+			assign_paint_order(scene, &mut self.nodes, page, &mut next);
+		}
+
+		self.order_valid = true;
 	}
 
 	/// The geometry of node `id`.
@@ -211,7 +530,10 @@ impl SceneIndex {
 			return;
 		};
 		let (bounds, extent) = (geometry.bounds, geometry.extent);
+		self.grow_ancestors_with(scene, id, bounds, extent);
+	}
 
+	fn grow_ancestors_with(&mut self, scene: &Scene, id: NodeId, bounds: Rect, extent: Rect) {
 		for ancestor in scene.ancestors(id) {
 			let is_page = scene.kind(ancestor) == Some(NodeKind::Page);
 
@@ -225,6 +547,22 @@ impl SceneIndex {
 				geometry.bounds = geometry.bounds.union(bounds);
 			}
 		}
+	}
+}
+
+fn assign_paint_order(
+	scene: &Scene,
+	nodes: &mut FxHashMap<NodeId, NodeGeometry>,
+	id: NodeId,
+	next: &mut u32,
+) {
+	if let Some(geometry) = nodes.get_mut(&id) {
+		geometry.paint_order = *next;
+		*next = next.saturating_add(1);
+	}
+
+	for &child in scene.children(id) {
+		assign_paint_order(scene, nodes, child, next);
 	}
 }
 
@@ -248,7 +586,7 @@ fn removed(commit: &SceneCommit) -> impl Iterator<Item = NodeId> + '_ {
 /// removed nodes when those parents take their geometry from children.
 /// Other parents keep their geometry: only their extent may need to grow.
 fn changed(scene: &Scene, commit: &SceneCommit) -> Vec<NodeId> {
-	let mut out = Vec::new();
+	let mut out = Vec::with_capacity(commit.steps.len());
 
 	for (step, inverse) in commit.steps.iter().zip(&commit.inverses) {
 		match (step, inverse) {
@@ -256,7 +594,11 @@ fn changed(scene: &Scene, commit: &SceneCommit) -> Vec<NodeId> {
 				out.extend(nodes.iter().map(|record| record.parent));
 			}
 			(Step::Move { node, .. }, Step::Move { parent, .. }) => out.extend([*node, *parent]),
-			_ => out.extend(step.nodes()),
+			(Step::Move { node, .. } | Step::SetProp { node, .. } | Step::Text { node, .. }, _) => {
+				out.push(*node);
+			}
+			(Step::InsertNodes { nodes }, _) => out.extend(nodes.iter().map(|record| record.id)),
+			(Step::RemoveNodes { ids }, _) => out.extend(ids.iter().copied()),
 		}
 	}
 
@@ -269,7 +611,17 @@ fn changed(scene: &Scene, commit: &SceneCommit) -> Vec<NodeId> {
 /// Whether `id` appears in the commit only as a parent whose child list
 /// changed.
 fn is_parent_only(commit: &SceneCommit, id: NodeId) -> bool {
-	!commit.steps.iter().any(|step| step.nodes().contains(&id))
+	!commit.steps.iter().any(|step| step_touches_node(step, id))
+}
+
+fn step_touches_node(step: &Step, id: NodeId) -> bool {
+	match step {
+		Step::InsertNodes { nodes } => nodes.iter().any(|record| record.id == id),
+		Step::RemoveNodes { ids } => ids.contains(&id),
+		Step::Move { node, .. } | Step::SetProp { node, .. } | Step::Text { node, .. } => {
+			*node == id
+		}
+	}
 }
 
 /// The subtrees to recompute for changes to `ids`: each id climbs to the
@@ -293,7 +645,7 @@ fn roots(scene: &Scene, ids: &[NodeId]) -> Vec<NodeId> {
 }
 
 fn climb(scene: &Scene, mut id: NodeId) -> NodeId {
-	while let Some(parent) = scene.node(id).map(canvist_scene::Node::parent) {
+	while let Some(parent) = scene.node(id).map(Node::parent) {
 		if parent.is_root() || !depends_on_children(scene, parent) {
 			break;
 		}
@@ -311,11 +663,35 @@ fn depends_on_children(scene: &Scene, id: NodeId) -> bool {
 		return false;
 	};
 
-	match scene.kind(id) {
-		Some(NodeKind::Group | NodeKind::Boolean) => true,
-		Some(NodeKind::Frame | NodeKind::Component) => node.props().layout.is_some(),
+	match scene.schema().spec(node.kind()).kind() {
+		NodeKind::Group | NodeKind::Boolean => true,
+		NodeKind::Frame | NodeKind::Component => node.props().layout.is_some(),
 		_ => false,
 	}
+}
+
+/// Whether `id` or any descendant uses auto-layout.
+fn subtree_has_no_auto_layout(scene: &Scene, id: NodeId) -> bool {
+	let Some(node) = scene.node(id) else {
+		return true;
+	};
+	let kind = scene.schema().spec(node.kind()).kind();
+
+	if matches!(kind, NodeKind::Frame | NodeKind::Component) && node.props().layout.is_some() {
+		return false;
+	}
+
+	scene
+		.children(id)
+		.iter()
+		.all(|&child| subtree_has_no_auto_layout(scene, child))
+}
+
+/// Children of a boolean paint and hit as part of it.
+fn inside_boolean(scene: &Scene, id: NodeId) -> bool {
+	scene
+		.ancestors(id)
+		.any(|ancestor| scene.kind(ancestor) == Some(NodeKind::Boolean))
 }
 
 fn entry(bounds: Rect, id: NodeId) -> TreeEntry {
@@ -331,6 +707,11 @@ struct Builder<'a> {
 	texts: &'a mut TextLayouts,
 	nodes: &'a mut FxHashMap<NodeId, NodeGeometry>,
 	entries: &'a mut Vec<TreeEntry>,
+	/// Present during incremental refreshes so replaced R-tree entries are
+	/// removed in place without a separate subtree forget pass.
+	tree: Option<&'a mut RTree<TreeEntry>>,
+	next_order: u32,
+	inserted_new: bool,
 }
 
 impl Builder<'_> {
@@ -341,31 +722,67 @@ impl Builder<'_> {
 		id: NodeId,
 		parent_world: Affine,
 		slot: Option<(Affine, Vec2)>,
+		in_boolean: bool,
 	) -> Result<(), LayoutError> {
 		let Some(node) = self.scene.node(id) else {
 			return Ok(());
 		};
+		let spec = self.scene.schema().spec(node.kind());
+		let kind = spec.kind();
+		let children = self.scene.children(id);
+		let paint_order = if self.tree.is_none() {
+			let rank = self.next_order;
+			self.next_order = self.next_order.saturating_add(1);
+			rank
+		} else {
+			0
+		};
 
 		let (local, size) = match slot {
 			Some(slot) => slot,
-			None => (node.props().transform, self.intrinsic_size(id)?),
+			None => {
+				(
+					node.props().transform,
+					self.intrinsic_size_of(id, node, kind, children)?,
+				)
+			}
 		};
 
 		let world = parent_world * local;
-		self.place_children(id, world, size)?;
+		let child_in_boolean = in_boolean || kind == NodeKind::Boolean;
 
-		let spec = self.scene.schema().spec(node.kind());
+		if !children.is_empty() {
+			self.place_children(node, kind, children, world, size, child_in_boolean)?;
+		}
 
-		let outline = match spec.kind() {
-			NodeKind::Boolean => Some(self.boolean_outline(id, world)),
-			_ => geometry::outline(node, spec, size),
+		let outline = match kind {
+			NodeKind::Boolean => Some(Outline::Path(Arc::new(self.boolean_outline(id, world)))),
+			_ => geometry::node_outline(node, spec, size),
 		};
 
-		let own = outline
-			.as_ref()
-			.map(|path| world_bounds(world, path, stroke_reach(node)));
-		let (bounds, extent) = self.bounds_and_extent(id, world, own);
-		let hittable = own.is_some() && !self.inside_boolean(id);
+		let reach = stroke_reach(node);
+		let own = match &outline {
+			Some(Outline::Rect) => Some(world_bounds_rect(world, size, reach)),
+			Some(Outline::Path(path)) => Some(world_bounds_path(world, path, reach)),
+			None => None,
+		};
+		let (bounds, extent) = self.bounds_and_extent(children, world, own);
+		let hittable = own.is_some() && !in_boolean;
+
+		let preserved_order = if let Some(tree) = self.tree.as_deref_mut() {
+			if let Some(old) = self.nodes.get(&id) {
+				if old.hittable {
+					tree.remove(&entry(old.bounds, id));
+				}
+
+				old.paint_order
+			} else {
+				self.inserted_new = true;
+				paint_order
+			}
+		} else {
+			paint_order
+		};
 
 		if hittable {
 			self.entries.push(entry(bounds, id));
@@ -376,10 +793,11 @@ impl Builder<'_> {
 			NodeGeometry {
 				world,
 				size,
-				outline: outline.map(Arc::new),
+				outline,
 				bounds,
 				extent,
 				hittable,
+				paint_order: preserved_order,
 			},
 		);
 		Ok(())
@@ -388,48 +806,82 @@ impl Builder<'_> {
 	/// A placed node's bounds (its own, else its children's, else an empty
 	/// rectangle at its origin) and its extent (the bounds plus its
 	/// children's extents).
-	fn bounds_and_extent(&self, id: NodeId, world: Affine, own: Option<Rect>) -> (Rect, Rect) {
-		let empty = || Rect::from_origin_size(world * Point::ORIGIN, (0.0, 0.0));
+	fn bounds_and_extent(
+		&self,
+		children: &[NodeId],
+		world: Affine,
+		own: Option<Rect>,
+	) -> (Rect, Rect) {
+		if children.is_empty() {
+			let bounds =
+				own.unwrap_or_else(|| Rect::from_origin_size(world * Point::ORIGIN, (0.0, 0.0)));
+			return (bounds, bounds);
+		}
+
+		let mut children_bounds: Option<Rect> = None;
+		let mut children_extent: Option<Rect> = None;
+
+		for child in children {
+			let Some(geometry) = self.nodes.get(child) else {
+				continue;
+			};
+
+			if own.is_none() {
+				children_bounds = Some(match children_bounds {
+					Some(acc) => acc.union(geometry.bounds),
+					None => geometry.bounds,
+				});
+			}
+
+			children_extent = Some(match children_extent {
+				Some(acc) => acc.union(geometry.extent),
+				None => geometry.extent,
+			});
+		}
+
 		let bounds = own
-			.or_else(|| self.children_union(id, |child| child.bounds))
-			.unwrap_or_else(empty);
-		let extent = self
-			.children_union(id, |child| child.extent)
-			.map_or(bounds, |children| bounds.union(children));
+			.or(children_bounds)
+			.unwrap_or_else(|| Rect::from_origin_size(world * Point::ORIGIN, (0.0, 0.0)));
+		let extent = children_extent.map_or(bounds, |children| bounds.union(children));
 
 		(bounds, extent)
 	}
 
-	fn place_children(&mut self, id: NodeId, world: Affine, size: Vec2) -> Result<(), LayoutError> {
-		if self.layout_of(id).is_none() {
-			for &child in self.scene.children(id) {
-				self.place(child, world, None)?;
+	fn place_children(
+		&mut self,
+		node: &Node,
+		kind: NodeKind,
+		children: &[NodeId],
+		world: Affine,
+		size: Vec2,
+		in_boolean: bool,
+	) -> Result<(), LayoutError> {
+		let layout = layout_of_node(node, kind);
+
+		let Some(layout) = layout else {
+			for &child in children {
+				self.place(child, world, None, in_boolean)?;
 			}
 
 			return Ok(());
-		}
+		};
 
-		let children = self.scene.children(id).to_vec();
-		let slots = self.layout_slots(id, size, &children)?;
+		let slots = self.layout_slots(layout, size, children)?;
 
-		for (child, slot) in children.into_iter().zip(slots) {
-			self.place(child, world, slot)?;
+		for (&child, slot) in children.iter().zip(slots) {
+			self.place(child, world, slot, in_boolean)?;
 		}
 
 		Ok(())
 	}
 
-	/// Auto-layout slots for `children`, or `None` for each when the node
-	/// does not lay them out.
+	/// Auto-layout slots for `children`.
 	fn layout_slots(
 		&mut self,
-		id: NodeId,
+		layout: canvist_scene::AutoLayout,
 		size: Vec2,
 		children: &[NodeId],
 	) -> Result<Vec<Option<(Affine, Vec2)>>, LayoutError> {
-		let Some(layout) = self.layout_of(id) else {
-			return Ok(vec![None; children.len()]);
-		};
 		let items = self.flow_items(children)?;
 		let result = flow(&layout, size, (false, false), &items);
 
@@ -454,64 +906,62 @@ impl Builder<'_> {
 	}
 
 	fn flow_items(&mut self, children: &[NodeId]) -> Result<Vec<FlowItem>, LayoutError> {
-		children
-			.iter()
-			.map(|&child| {
-				let props = self.scene.node(child).map(canvist_scene::Node::props);
-				Ok(FlowItem {
-					size: self.intrinsic_size(child)?,
-					child: props.map_or_else(Default::default, |props| {
-						let mut layout_child = props.layout_child;
-						layout_child.absolute |= !props.visible;
-						layout_child
-					}),
-				})
-			})
-			.collect()
-	}
+		let mut items = Vec::with_capacity(children.len());
 
-	fn layout_of(&self, id: NodeId) -> Option<canvist_scene::AutoLayout> {
-		match self.scene.kind(id)? {
-			NodeKind::Frame | NodeKind::Component => self.scene.node(id)?.props().layout,
-			_ => None,
+		for &child in children {
+			let Some(node) = self.scene.node(child) else {
+				items.push(FlowItem {
+					size: Vec2::ZERO,
+					child: canvist_scene::LayoutChild::default(),
+				});
+				continue;
+			};
+			let kind = self.scene.schema().spec(node.kind()).kind();
+			let grand_children = self.scene.children(child);
+			let size = self.intrinsic_size_of(child, node, kind, grand_children)?;
+			let props = node.props();
+			let mut layout_child = props.layout_child;
+			layout_child.absolute |= !props.visible;
+			items.push(FlowItem {
+				size,
+				child: layout_child,
+			});
 		}
+
+		Ok(items)
 	}
 
 	/// The size a node takes before any parent stretches it: text frames
 	/// fit their text, and hugging auto-layout frames fit their children.
-	fn intrinsic_size(&mut self, id: NodeId) -> Result<Vec2, LayoutError> {
-		let Some(node) = self.scene.node(id) else {
-			return Ok(Vec2::ZERO);
-		};
-		let size = node.props().size;
-		let hug = (
-			node.props().layout_child.width == Sizing::Hug,
-			node.props().layout_child.height == Sizing::Hug,
-		);
+	fn intrinsic_size_of(
+		&mut self,
+		id: NodeId,
+		node: &Node,
+		kind: NodeKind,
+		children: &[NodeId],
+	) -> Result<Vec2, LayoutError> {
+		let props = node.props();
+		let size = props.size;
 
-		if let Some(text) = self.texts.ensure(self.scene, id)? {
+		if matches!(props.shape, Shape::Text(_))
+			&& let Some(text) = self.texts.ensure(self.scene, id)?
+		{
 			return Ok(text);
 		}
 
-		match self.layout_of(id) {
-			Some(layout) if hug.0 || hug.1 => {
-				let children = self.scene.children(id).to_vec();
-				let items = self.flow_items(&children)?;
-				Ok(flow(&layout, size, hug, &items).frame)
-			}
+		let hug = (
+			props.layout_child.width == Sizing::Hug,
+			props.layout_child.height == Sizing::Hug,
+		);
 
-			_ => Ok(size),
+		if (hug.0 || hug.1)
+			&& let Some(layout) = layout_of_node(node, kind)
+		{
+			let items = self.flow_items(children)?;
+			return Ok(flow(&layout, size, hug, &items).frame);
 		}
-	}
 
-	/// The union of one rectangle of each child.
-	fn children_union(&self, id: NodeId, rect: impl Fn(&NodeGeometry) -> Rect) -> Option<Rect> {
-		self.scene
-			.children(id)
-			.iter()
-			.filter_map(|child| self.nodes.get(child))
-			.map(rect)
-			.reduce(|a, b| a.union(b))
+		Ok(size)
 	}
 
 	/// A boolean's outline from its children's, in the boolean's coordinates.
@@ -519,7 +969,7 @@ impl Builder<'_> {
 		let Some(node) = self.scene.node(id) else {
 			return BezPath::new();
 		};
-		let canvist_scene::Shape::Boolean(op) = node.props().shape else {
+		let Shape::Boolean(op) = node.props().shape else {
 			return BezPath::new();
 		};
 		let to_local = world.inverse();
@@ -529,28 +979,28 @@ impl Builder<'_> {
 			.iter()
 			.filter_map(|&child| {
 				let geometry = self.nodes.get(&child)?;
-				let outline = geometry.outline.as_ref()?;
-				let path = (to_local * geometry.world) * (**outline).clone();
+				let local_path = geometry.outline_to_path()?;
+				let path = (to_local * geometry.world) * local_path;
 				Some((path, geometry::fill_rule(self.scene.node(child)?)))
 			})
 			.collect();
 
 		geometry::boolean(op, &children)
 	}
+}
 
-	/// Children of a boolean paint and hit as part of it.
-	fn inside_boolean(&self, id: NodeId) -> bool {
-		self.scene
-			.ancestors(id)
-			.any(|ancestor| self.scene.kind(ancestor) == Some(NodeKind::Boolean))
+fn layout_of_node(node: &Node, kind: NodeKind) -> Option<canvist_scene::AutoLayout> {
+	match kind {
+		NodeKind::Frame | NodeKind::Component => node.props().layout,
+		_ => None,
 	}
 }
 
 /// How far a node's stroke reaches outside its outline.
-fn stroke_reach(node: &canvist_scene::Node) -> f64 {
+fn stroke_reach(node: &Node) -> f64 {
 	let props = node.props();
 
-	if !props.strokes.iter().any(|paint| paint.visible) {
+	if props.strokes.is_empty() || !props.strokes.iter().any(|paint| paint.visible) {
 		return 0.0;
 	}
 
@@ -561,9 +1011,28 @@ fn stroke_reach(node: &canvist_scene::Node) -> f64 {
 	}
 }
 
+/// The world bounds of local rectangle `(0, 0)..size` under `world`, widened by
+/// `reach`.
+fn world_bounds_rect(world: Affine, size: Vec2, reach: f64) -> Rect {
+	world_bounds_local_rect(world, Rect::new(0.0, 0.0, size.x, size.y), reach)
+}
+
 /// The world bounds of `path` under `world`, widened by `reach`.
-fn world_bounds(world: Affine, path: &BezPath, reach: f64) -> Rect {
-	let local = path.bounding_box();
+fn world_bounds_path(world: Affine, path: &BezPath, reach: f64) -> Rect {
+	world_bounds_local_rect(world, path.bounding_box(), reach)
+}
+
+fn world_bounds_local_rect(world: Affine, local: Rect, reach: f64) -> Rect {
+	let [a, b, c, d, tx, ty] = world.as_coeffs();
+
+	if b == 0.0 && c == 0.0 && a >= 0.0 && d >= 0.0 {
+		let x0 = a * local.x0 + tx;
+		let y0 = d * local.y0 + ty;
+		let x1 = a * local.x1 + tx;
+		let y1 = d * local.y1 + ty;
+		return Rect::new(x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)).inflate(reach, reach);
+	}
+
 	let corners = [
 		Point::new(local.x0, local.y0),
 		Point::new(local.x1, local.y0),

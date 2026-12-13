@@ -4,10 +4,7 @@
 use canvist_headless::canvist_model::Block;
 use canvist_headless::canvist_model::BlockId;
 use canvist_headless::canvist_model::Document;
-use canvist_headless::canvist_model::Point;
-use canvist_headless::canvist_model::Selection;
 use canvist_headless::canvist_model::Value;
-use canvist_layout::Rect;
 
 use crate::BlockInfo;
 use crate::BlockRole;
@@ -62,31 +59,19 @@ fn block_lines(session: &Session, block: BlockId, out: &mut Vec<LineInfo>) {
 		return;
 	};
 	let text = text.as_str();
-	let Some(ranges) = session.layout.line_ranges(block) else {
+	let Some(lines) = session.layout.line_rects(block) else {
 		return;
 	};
 
-	for line in ranges {
-		let selection = Selection::text(Point::new(block, line.start), Point::new(block, line.end));
-		let bounds = session
-			.layout
-			.selection_rects(&selection)
-			.into_iter()
-			.reduce(|a, b| a.union(&b))
-			.or_else(|| {
-				let caret = canvist_layout::Caret::new(Point::new(block, line.start));
-				session.layout.caret_rect(caret)
-			});
-		let Some(bounds) = bounds else {
-			continue;
-		};
+	out.reserve(lines.len());
 
+	for (line, bounds) in lines {
 		out.push(LineInfo {
 			range: OffsetRange {
 				start: range.start + utf16_offset(text, line.start),
 				end: range.start + utf16_offset(text, line.end),
 			},
-			bounds: Bounds::from(bounds as Rect),
+			bounds: Bounds::from(bounds),
 		});
 	}
 }
@@ -96,13 +81,13 @@ fn role(doc: &Document, block: BlockId) -> BlockRole {
 	let schema = doc.schema();
 	let name = |id: BlockId| {
 		doc.block(id)
-			.map(|block| schema.block(block.kind()).name.clone())
+			.map(|block| schema.block(block.kind()).name.as_ref())
 	};
 	let Some(node) = doc.block(block) else {
 		return BlockRole::Paragraph;
 	};
 
-	match name(block).as_deref() {
+	match name(block) {
 		Some("heading") => {
 			let level = node
 				.attrs()
@@ -122,14 +107,14 @@ fn role(doc: &Document, block: BlockId) -> BlockRole {
 	while let Some(parent) = current {
 		let parent_block = doc.block(parent);
 
-		match name(parent).as_deref() {
+		match name(parent) {
 			Some("listItem" | "taskItem") => {
 				let checked = parent_block
 					.and_then(|item| item.attrs().get("checked"))
 					.and_then(Value::as_bool);
 				let list = parent_block.and_then(Block::parent).and_then(name);
 				return BlockRole::ListItem {
-					ordered: list.as_deref() == Some("orderedList"),
+					ordered: list == Some("orderedList"),
 					checked,
 				};
 			}

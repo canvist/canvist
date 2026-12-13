@@ -12,6 +12,7 @@ use std::borrow::Cow;
 
 use canvist_canvas::Camera;
 use canvist_canvas::NodeGeometry;
+use canvist_canvas::Outline;
 use canvist_canvas::SceneIndex;
 use canvist_canvas::TextLayouts;
 use canvist_scene::EffectKind;
@@ -28,7 +29,6 @@ use kurbo::Affine;
 use kurbo::BezPath;
 use kurbo::Point;
 use kurbo::Rect;
-use kurbo::Shape as _;
 use kurbo::Size;
 use peniko::Brush;
 
@@ -41,6 +41,8 @@ use crate::painter::Draw;
 use crate::painter::Image;
 use crate::painter::Layer;
 use crate::painter::Painter;
+use crate::painter::RectDraw;
+use crate::painter::RectLayer;
 
 /// Nodes smaller than this many screen pixels are not drawn.
 pub const MIN_PIXELS: f64 = 0.5;
@@ -148,11 +150,77 @@ struct Placement<'a> {
 	instance: Option<&'a Props>,
 }
 
-/// A shape being painted: its outline, its box size, and where it goes.
+/// A shape being painted: its outline (inline rect or vector path), its box
+/// size, and where it goes.
 struct Surface<'a> {
-	outline: &'a BezPath,
+	path: Option<&'a BezPath>,
 	size: kurbo::Vec2,
 	transform: Affine,
+}
+
+impl Surface<'_> {
+	fn local_rect(&self) -> Rect {
+		Rect::from_origin_size(Point::ORIGIN, self.size.to_size())
+	}
+
+	fn fill<P: Painter + ?Sized>(
+		&self,
+		painter: &mut P,
+		brush: &Brush,
+		brush_transform: Option<Affine>,
+		rule: peniko::Fill,
+	) {
+		if let Some(path) = self.path {
+			painter.fill(&draw(path, self.transform, brush, brush_transform), rule);
+		} else {
+			painter.fill_rect(&RectDraw {
+				rect: self.local_rect(),
+				transform: self.transform,
+				brush,
+				brush_transform,
+			});
+		}
+	}
+
+	fn stroke<P: Painter + ?Sized>(
+		&self,
+		painter: &mut P,
+		brush: &Brush,
+		brush_transform: Option<Affine>,
+		style: &kurbo::Stroke,
+	) {
+		if let Some(path) = self.path {
+			painter.stroke(&draw(path, self.transform, brush, brush_transform), style);
+		} else {
+			painter.stroke_rect(
+				&RectDraw {
+					rect: self.local_rect(),
+					transform: self.transform,
+					brush,
+					brush_transform,
+				},
+				style,
+			);
+		}
+	}
+
+	fn push_clip_layer<P: Painter + ?Sized>(&self, painter: &mut P) {
+		if let Some(path) = self.path {
+			painter.push_layer(&Layer {
+				clip: Some(path),
+				transform: self.transform,
+				blend: peniko::BlendMode::default(),
+				alpha: 1.0,
+			});
+		} else {
+			painter.push_layer_rect(&RectLayer {
+				clip: Some(self.local_rect()),
+				transform: self.transform,
+				blend: peniko::BlendMode::default(),
+				alpha: 1.0,
+			});
+		}
+	}
 }
 
 struct Walker<'a, P: ?Sized> {
@@ -170,16 +238,23 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 		let Some(node) = self.sources.scene.node(page) else {
 			return;
 		};
-		let area = self.visible.to_path(geometry_tolerance());
+		let fills = &node.props().fills;
+
+		if fills.is_empty() {
+			return;
+		}
+
 		let origin = Affine::translate(self.visible.origin().to_vec2());
 
-		for paint in node.props().fills.iter().filter(|paint| paint.visible) {
+		for paint in fills.iter().filter(|paint| paint.visible) {
 			if let Some((brush, unit)) = convert::brush(paint, self.visible.size().to_vec2()) {
 				let brush_transform = unit.map(|unit| origin * unit);
-				self.painter.fill(
-					&draw(&area, self.to_screen, &brush, brush_transform),
-					peniko::Fill::NonZero,
-				);
+				self.painter.fill_rect(&RectDraw {
+					rect: self.visible,
+					transform: self.to_screen,
+					brush: &brush,
+					brush_transform,
+				});
 			}
 		}
 	}
@@ -214,7 +289,8 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 
 		let transform = self.to_screen * world;
 		let kind = scene.schema().spec(node.kind()).kind();
-		let leaf = scene.children(id).is_empty();
+		let children = scene.children(id);
+		let leaf = children.is_empty();
 
 		if pixels < LOD_PIXELS && leaf {
 			self.summary(geometry, &props, transform);
@@ -224,7 +300,7 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 
 		let layered = self.open_layer(&props, geometry, transform, leaf);
 		self.body(id, kind, &props, geometry, transform);
-		self.children(id, kind, &props, world, placement);
+		self.children(children, kind, &props, world, placement);
 
 		if layered {
 			self.painter.pop_layer();
@@ -237,12 +313,14 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 			return;
 		};
 		let size = geometry.size;
-		let rect =
-			Rect::new(0.0, 0.0, size.x.max(1.0), size.y.max(1.0)).to_path(geometry_tolerance());
-		self.painter.fill(
-			&draw(&rect, transform, &Brush::Solid(color), None),
-			peniko::Fill::NonZero,
-		);
+		let rect = Rect::new(0.0, 0.0, size.x.max(1.0), size.y.max(1.0));
+		let brush = Brush::Solid(color);
+		self.painter.fill_rect(&RectDraw {
+			rect,
+			transform,
+			brush: &brush,
+			brush_transform: None,
+		});
 	}
 
 	/// Start a layer when the node fades, blends, or clips its children.
@@ -261,13 +339,45 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 			return false;
 		}
 
-		let clip = clips.then_some(geometry.outline.as_deref()).flatten();
-		self.painter.push_layer(&Layer {
-			clip,
-			transform,
-			blend: convert::blend(props.blend),
-			alpha: props.opacity as f32,
-		});
+		let blend = convert::blend(props.blend);
+		let alpha = props.opacity as f32;
+
+		if clips {
+			match &geometry.outline {
+				Some(Outline::Path(path)) => {
+					self.painter.push_layer(&Layer {
+						clip: Some(path),
+						transform,
+						blend,
+						alpha,
+					});
+				}
+				Some(Outline::Rect) => {
+					self.painter.push_layer_rect(&RectLayer {
+						clip: Some(geometry.local_rect()),
+						transform,
+						blend,
+						alpha,
+					});
+				}
+				None => {
+					self.painter.push_layer_rect(&RectLayer {
+						clip: None,
+						transform,
+						blend,
+						alpha,
+					});
+				}
+			}
+		} else {
+			self.painter.push_layer_rect(&RectLayer {
+				clip: None,
+				transform,
+				blend,
+				alpha,
+			});
+		}
+
 		true
 	}
 
@@ -279,24 +389,39 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 		geometry: &NodeGeometry,
 		transform: Affine,
 	) {
-		if self.view.quality == Quality::Full {
+		if self.view.quality == Quality::Full && !props.effects.is_empty() {
 			self.shadows(props, geometry, transform);
 		}
 
-		let Some(outline) = geometry.outline.as_deref() else {
+		let Some(outline) = &geometry.outline else {
 			return;
 		};
+		let path = match outline {
+			Outline::Rect => None,
+			Outline::Path(path) => Some(path.as_ref()),
+		};
 		let surface = Surface {
-			outline,
+			path,
 			size: geometry.size,
 			transform,
 		};
 
+		let has_strokes = !props.strokes.is_empty() && props.stroke.width > 0.0;
+
 		// Outside strokes go behind the fill, the others on top of it.
-		self.strokes(&surface, props, StrokeAlign::Outside);
+		if has_strokes && props.stroke.align == StrokeAlign::Outside {
+			self.strokes(&surface, props, StrokeAlign::Outside);
+		}
+
 		self.fills(&surface, props, kind);
-		self.strokes(&surface, props, StrokeAlign::Center);
-		self.strokes(&surface, props, StrokeAlign::Inside);
+
+		if has_strokes {
+			match props.stroke.align {
+				StrokeAlign::Center => self.strokes(&surface, props, StrokeAlign::Center),
+				StrokeAlign::Inside => self.strokes(&surface, props, StrokeAlign::Inside),
+				StrokeAlign::Outside => {}
+			}
+		}
 
 		if kind == NodeKind::Text {
 			self.text(id, props, transform);
@@ -326,7 +451,7 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 
 	/// Paint each visible fill. Text frames' fills colour their text instead.
 	fn fills(&mut self, surface: &Surface<'_>, props: &Props, kind: NodeKind) {
-		if kind == NodeKind::Text {
+		if kind == NodeKind::Text || props.fills.is_empty() {
 			return;
 		}
 
@@ -347,7 +472,7 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 		let layered = paint.blend != canvist_scene::BlendMode::Normal;
 
 		if layered {
-			self.painter.push_layer(&Layer {
+			self.painter.push_layer_rect(&RectLayer {
 				clip: None,
 				transform: Affine::IDENTITY,
 				blend: convert::blend(paint.blend),
@@ -378,7 +503,7 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 		let image_size = Size::new(f64::from(data.width), f64::from(data.height));
 		let placed = crate::fit::image_transform(fit, image_size, surface.size.to_size());
 
-		self.painter.push_layer(&clip_layer(surface));
+		surface.push_clip_layer(self.painter);
 		self.painter.image(&Image {
 			asset,
 			data,
@@ -391,17 +516,17 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 	/// A light grey box where an image that is not loaded goes.
 	fn placeholder(&mut self, surface: &Surface<'_>) {
 		let grey = Brush::Solid(PLACEHOLDER);
-		self.painter.fill(
-			&draw(surface.outline, surface.transform, &grey, None),
-			peniko::Fill::NonZero,
-		);
+		surface.fill(self.painter, &grey, None, peniko::Fill::NonZero);
 	}
 
 	/// Paint the strokes aligned with `align`. Inside and outside strokes
 	/// draw twice as wide: inside ones clipped to the outline, outside ones
 	/// behind the fill.
 	fn strokes(&mut self, surface: &Surface<'_>, props: &Props, align: StrokeAlign) {
-		if props.stroke.align != align || props.stroke.width <= 0.0 {
+		if props.stroke.align != align
+			|| props.stroke.width <= 0.0
+			|| !props.strokes.iter().any(|paint| paint.visible)
+		{
 			return;
 		}
 
@@ -415,17 +540,14 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 		let clipped = align == StrokeAlign::Inside;
 
 		if clipped {
-			self.painter.push_layer(&clip_layer(surface));
+			surface.push_clip_layer(self.painter);
 		}
 
 		for paint in props.strokes.iter().filter(|paint| paint.visible) {
 			let Some((brush, brush_transform)) = convert::brush(paint, surface.size) else {
 				continue;
 			};
-			self.painter.stroke(
-				&draw(surface.outline, surface.transform, &brush, brush_transform),
-				&style,
-			);
+			surface.stroke(self.painter, &brush, brush_transform, &style);
 		}
 
 		if clipped {
@@ -448,7 +570,7 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 
 	fn children(
 		&mut self,
-		id: NodeId,
+		children: &[NodeId],
 		kind: NodeKind,
 		props: &Props,
 		world: Affine,
@@ -458,7 +580,7 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 			// A boolean's children draw only as its outline.
 			NodeKind::Boolean => {}
 			NodeKind::Instance => self.instance(props, world),
-			_ => self.walk_all(self.sources.scene.children(id), placement),
+			_ => self.walk_all(children, placement),
 		}
 	}
 
@@ -500,46 +622,36 @@ fn solid_fill<P: Painter + ?Sized>(
 	rule: peniko::Fill,
 ) {
 	if let Some((brush, brush_transform)) = convert::brush(paint, surface.size) {
-		painter.fill(
-			&draw(surface.outline, surface.transform, &brush, brush_transform),
-			rule,
-		);
+		surface.fill(painter, &brush, brush_transform, rule);
 	}
 }
 
-/// A plain layer clipped to `surface`'s outline.
-fn clip_layer<'a>(surface: &Surface<'a>) -> Layer<'a> {
-	Layer {
-		clip: Some(surface.outline),
-		transform: surface.transform,
-		blend: peniko::BlendMode::default(),
-		alpha: 1.0,
-	}
-}
-
-/// A node's props with an instance's overrides for it applied.
+/// A node's props with an instance's overrides for it applied, borrowing
+/// directly whenever no override targets `node`.
 fn effective_props<'a>(node: &'a Node, instance: Option<&Props>) -> Cow<'a, Props> {
 	let Some(instance) = instance else {
 		return Cow::Borrowed(node.props());
 	};
-	let overrides: Vec<_> = instance
-		.overrides
-		.iter()
-		.filter(|((target, _), _)| *target == node.id())
-		.map(|(_, prop)| prop.clone())
-		.collect();
 
-	if overrides.is_empty() {
+	if instance.overrides.is_empty() {
 		return Cow::Borrowed(node.props());
 	}
 
-	let mut props = node.props().clone();
+	let id = node.id();
+	let mut owned: Option<Props> = None;
 
-	for prop in overrides {
-		props.set(prop);
+	for ((target, _), prop) in &instance.overrides {
+		if *target == id {
+			owned
+				.get_or_insert_with(|| node.props().clone())
+				.set(prop.clone());
+		}
 	}
 
-	Cow::Owned(props)
+	match owned {
+		Some(props) => Cow::Owned(props),
+		None => Cow::Borrowed(node.props()),
+	}
 }
 
 fn draw<'a>(
@@ -570,8 +682,4 @@ fn transformed_bounds(transform: Affine, rect: Rect) -> Rect {
 		Rect::from_points(corners[0], corners[0]),
 		|bounds, &corner| bounds.union_pt(corner),
 	)
-}
-
-fn geometry_tolerance() -> f64 {
-	canvist_canvas::geometry::TOLERANCE
 }

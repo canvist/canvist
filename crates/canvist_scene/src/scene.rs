@@ -37,7 +37,7 @@ pub const MAX_SCENE_DEPTH: usize = 128;
 /// access: rendering and hit testing read thousands of nodes per frame.
 #[derive(Clone, Debug)]
 pub struct Scene {
-	schema: Arc<SceneSchema>,
+	pub(crate) schema: Arc<SceneSchema>,
 	pub(crate) nodes: FxHashMap<NodeId, Node>,
 	pub(crate) children: FxHashMap<NodeId, Vec<NodeId>>,
 	pub(crate) texts: FxHashMap<NodeId, TextSlot>,
@@ -389,17 +389,27 @@ impl Scene {
 
 	/// Insert `id` into its parent's child list at its sorted position.
 	pub(crate) fn link(&mut self, id: NodeId) {
-		let Some(node) = self.nodes.get(&id) else {
+		let nodes = &self.nodes;
+		let Some(node) = nodes.get(&id) else {
 			return;
 		};
 		let parent = node.parent;
-		let probe = (node.key.clone(), id);
-		let nodes = &self.nodes;
+		let probe_key = &node.key;
 		let children = self.children.entry(parent).or_default();
+
+		if children
+			.last()
+			.and_then(|last| nodes.get(last))
+			.is_none_or(|last| (&last.key, last.id) < (probe_key, id))
+		{
+			children.push(id);
+			return;
+		}
+
 		let at = children.partition_point(|child| {
 			nodes
 				.get(child)
-				.is_some_and(|node| (&node.key, *child) < (&probe.0, probe.1))
+				.is_some_and(|node| (&node.key, *child) < (probe_key, id))
 		});
 		children.insert(at, id);
 	}

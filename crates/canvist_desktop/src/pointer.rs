@@ -208,7 +208,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		self.now = self.now.max(now);
 		let speed = self.viewport.height * (outside / AUTOSCROLL_REACH).clamp(-1.0, 1.0);
 		self.scroll_to(self.scroll + speed * elapsed.as_secs_f32());
-		self.frame(now)?;
+		self.prepare_frame(now)?;
 
 		if let Some(point) = self.point_at(position) {
 			self.extend_to(point)?;

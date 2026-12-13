@@ -77,10 +77,8 @@ insta = { default-features = false, version = "^1" }
 js-sys = { default-features = false, version = "^0.3" }
 kurbo = { default-features = false, version = "^0.13" }
 leptoskit_axum = { default-features = false, version = "^0.5" }
-log = { default-features = false, version = "^0.4" }
 playwright-rs = { default-features = false, version = "^0.20" }
 proptest = { default-features = false, version = "^1" }
-regex-lite = { default-features = false, version = "^0.1" }
 reqwest = { default-features = false, version = "^0.12" }
 rustc-hash = { default-features = false, version = "^2" }
 rustls = { default-features = false, version = "^0.23" }
@@ -92,7 +90,7 @@ thiserror = { default-features = false, version = "^2" }
 tokio = { default-features = false, version = "^1" }
 tokio-postgres = { default-features = false, version = "^0.7" }
 tokio-postgres-rustls = { default-features = false, version = "^0.14" }
-tokio-tungstenite = { default-features = false, version = "^0.28" }
+tokio-tungstenite = { default-features = false, version = "^0.29" }
 tokio-util = { default-features = false, version = "^0.7" }
 tower = { default-features = false, version = "^0.5" }
 tower-http = { default-features = false, version = "^0.6" }
@@ -183,7 +181,6 @@ cargo-ndk = { version = "4.1.2" }
 cargo-nextest = { version = "0.9.129" }
 cargo-semver-checks = { version = "0.46.0" }
 cargo-deny = { version = "0.19.0" }
-cargo-workspaces = { version = "0.4.2" }
 flutter_rust_bridge_codegen = { version = "2.13.0" }
 
 [workspace.lints.rust]
@@ -235,6 +232,11 @@ wildcard_imports = "allow"
 [profile.release]
 lto = true
 codegen-units = 1
+strip = "symbols"
+
+# Keep benchmark symbols intact for Callgrind / gungraun profiling.
+[profile.bench]
+strip = "none"
 
 # macOS 27's strip can remove metadata from host proc-macro dylibs with
 # Rust 1.96. Keep host build tools intact; WASM optimization is unchanged.
@@ -244,6 +246,14 @@ strip = "none"
 
 [profile.release.package.canvist_headless_wasm]
 opt-level = "s"
+
+# Native FFI shared/static libraries trade a small amount of peak speed for
+# dramatic mobile/desktop binary size reductions.
+[profile.ffi-release]
+inherits = "release"
+opt-level = "s"
+panic = "abort"
+strip = "debuginfo"
 
 # WebAssembly packages trade a little speed for size: `wasm-pack build
 # --profile wasm-release`.

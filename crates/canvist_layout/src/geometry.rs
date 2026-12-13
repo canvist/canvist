@@ -227,12 +227,26 @@ impl Color {
 /// Formats as CSS: `#rrggbb` when opaque, `rgba(r, g, b, a)` otherwise.
 impl fmt::Display for Color {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		const HEX: &[u8; 16] = b"0123456789abcdef";
+
 		if self.a == 255 {
-			return write!(f, "#{:02x}{:02x}{:02x}", self.r, self.g, self.b);
+			let buf = [
+				b'#',
+				HEX[(self.r >> 4) as usize],
+				HEX[(self.r & 0x0F) as usize],
+				HEX[(self.g >> 4) as usize],
+				HEX[(self.g & 0x0F) as usize],
+				HEX[(self.b >> 4) as usize],
+				HEX[(self.b & 0x0F) as usize],
+			];
+			let text = std::str::from_utf8(&buf).unwrap_or("#000000");
+
+			return f.write_str(text);
 		}
 
-		let alpha = crate::render::fixed(f64::from(self.a) / 255.0, 3);
-		write!(f, "rgba({}, {}, {}, {alpha})", self.r, self.g, self.b)
+		write!(f, "rgba({}, {}, {}, ", self.r, self.g, self.b)?;
+		crate::render::fmt_fixed(f, f64::from(self.a) / 255.0, 3)?;
+		f.write_str(")")
 	}
 }
 

@@ -302,20 +302,25 @@ pub struct Props {
 	pub overrides: BTreeMap<(NodeId, PropKey), Prop>,
 }
 
+static EMPTY_NAME: std::sync::LazyLock<Arc<str>> = std::sync::LazyLock::new(|| Arc::from(""));
+static EMPTY_PAINTS: std::sync::LazyLock<Arc<[Paint]>> = std::sync::LazyLock::new(|| Arc::from([]));
+static EMPTY_EFFECTS: std::sync::LazyLock<Arc<[Effect]>> =
+	std::sync::LazyLock::new(|| Arc::from([]));
+
 impl Default for Props {
 	fn default() -> Self {
 		Self {
-			name: "".into(),
+			name: Arc::clone(&EMPTY_NAME),
 			visible: true,
 			locked: false,
 			transform: Affine::IDENTITY,
 			size: Vec2::ZERO,
 			opacity: 1.0,
 			blend: BlendMode::Normal,
-			fills: Arc::new([]),
-			strokes: Arc::new([]),
+			fills: Arc::clone(&EMPTY_PAINTS),
+			strokes: Arc::clone(&EMPTY_PAINTS),
 			stroke: StrokeStyle::default(),
-			effects: Arc::new([]),
+			effects: Arc::clone(&EMPTY_EFFECTS),
 			radius: [0.0; 4],
 			clip: false,
 			constraints: Constraints::default(),
@@ -373,43 +378,53 @@ impl Props {
 		}
 	}
 
-	/// Set one property, returning its previous value.
+	/// Set one property, returning its previous value without cloning core fields.
 	pub fn set(&mut self, prop: Prop) -> Prop {
-		let previous = self.get(&prop.key());
-		self.assign(prop);
-		previous
-	}
-
-	fn assign(&mut self, prop: Prop) {
 		match prop {
-			Prop::Name(value) => self.name = value,
-			Prop::Visible(value) => self.visible = value,
-			Prop::Locked(value) => self.locked = value,
-			Prop::Transform(value) => self.transform = value,
-			Prop::Size(value) => self.size = value,
-			Prop::Opacity(value) => self.opacity = value,
-			Prop::Blend(value) => self.blend = value,
-			Prop::Fills(value) => self.fills = value,
-			Prop::Strokes(value) => self.strokes = value,
-			Prop::Stroke(value) => self.stroke = value,
-			Prop::Effects(value) => self.effects = value,
-			Prop::Radius(value) => self.radius = value,
-			Prop::Clip(value) => self.clip = value,
-			Prop::Constraints(value) => self.constraints = value,
-			Prop::Layout(value) => self.layout = value,
-			Prop::LayoutChild(value) => self.layout_child = value,
-			Prop::Shape(value) => self.shape = value,
+			Prop::Name(value) => Prop::Name(std::mem::replace(&mut self.name, value)),
+			Prop::Visible(value) => Prop::Visible(std::mem::replace(&mut self.visible, value)),
+			Prop::Locked(value) => Prop::Locked(std::mem::replace(&mut self.locked, value)),
+			Prop::Transform(value) => {
+				Prop::Transform(std::mem::replace(&mut self.transform, value))
+			}
+			Prop::Size(value) => Prop::Size(std::mem::replace(&mut self.size, value)),
+			Prop::Opacity(value) => Prop::Opacity(std::mem::replace(&mut self.opacity, value)),
+			Prop::Blend(value) => Prop::Blend(std::mem::replace(&mut self.blend, value)),
+			Prop::Fills(value) => Prop::Fills(std::mem::replace(&mut self.fills, value)),
+			Prop::Strokes(value) => Prop::Strokes(std::mem::replace(&mut self.strokes, value)),
+			Prop::Stroke(value) => Prop::Stroke(std::mem::replace(&mut self.stroke, value)),
+			Prop::Effects(value) => Prop::Effects(std::mem::replace(&mut self.effects, value)),
+			Prop::Radius(value) => Prop::Radius(std::mem::replace(&mut self.radius, value)),
+			Prop::Clip(value) => Prop::Clip(std::mem::replace(&mut self.clip, value)),
+			Prop::Constraints(value) => {
+				Prop::Constraints(std::mem::replace(&mut self.constraints, value))
+			}
+			Prop::Layout(value) => Prop::Layout(std::mem::replace(&mut self.layout, value)),
+			Prop::LayoutChild(value) => {
+				Prop::LayoutChild(std::mem::replace(&mut self.layout_child, value))
+			}
+			Prop::Shape(value) => Prop::Shape(std::mem::replace(&mut self.shape, value)),
 			Prop::Custom(name, Some(value)) => {
-				self.custom.insert(name, value);
+				let previous = self.custom.insert(name.clone(), value);
+				Prop::Custom(name, previous)
 			}
 			Prop::Custom(name, None) => {
-				self.custom.remove(&name);
+				let previous = self.custom.remove(&name);
+				Prop::Custom(name, previous)
 			}
 			Prop::Override(target, prop) => {
-				self.overrides.insert((target, prop.key()), *prop);
+				let key = prop.key();
+
+				match self.overrides.insert((target, key.clone()), *prop) {
+					Some(previous) => Prop::Override(target, Box::new(previous)),
+					None => Prop::ClearOverride(target, Box::new(key)),
+				}
 			}
 			Prop::ClearOverride(target, key) => {
-				self.overrides.remove(&(target, *key));
+				match self.overrides.remove(&(target, (*key).clone())) {
+					Some(previous) => Prop::Override(target, Box::new(previous)),
+					None => Prop::ClearOverride(target, key),
+				}
 			}
 		}
 	}

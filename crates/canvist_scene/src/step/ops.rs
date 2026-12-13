@@ -8,8 +8,9 @@ use canvist_model::Schema;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet;
 
-use super::Applied;
+use super::InternalApplied;
 use super::Step;
+use super::Touched;
 use crate::FracKey;
 use crate::MAX_SCENE_DEPTH;
 use crate::Node;
@@ -23,10 +24,45 @@ use crate::Scene;
 use crate::SceneError;
 use crate::scene::TextSlot;
 
+pub(super) fn insert_nodes_direct(
+	scene: &mut Scene,
+	records: Vec<NodeRecord>,
+) -> Result<(), SceneError> {
+	let (texts, inserted) = validate_inserts(scene, &records)?;
+	scene.bump_version();
+	let rev = scene.version();
+	scene.nodes.reserve(records.len());
+
+	for (record, text) in records.into_iter().zip(texts) {
+		let id = record.id;
+		let level = inserted[&id].1;
+		scene.observe_id(id);
+		scene.nodes.insert(
+			id,
+			Node {
+				id,
+				kind: record.kind,
+				level,
+				parent: record.parent,
+				key: record.key,
+				props: record.props,
+				rev,
+			},
+		);
+		scene.link(id);
+
+		if let Some(text) = text {
+			scene.texts.insert(id, TextSlot::Owned(text));
+		}
+	}
+
+	Ok(())
+}
+
 pub(super) fn insert_nodes(
 	scene: &mut Scene,
 	mut records: Vec<NodeRecord>,
-) -> Result<Applied, SceneError> {
+) -> Result<InternalApplied, SceneError> {
 	if records.len() == 1 {
 		let Some(record) = records.pop() else {
 			unreachable!("checked len == 1");
@@ -42,6 +78,7 @@ pub(super) fn insert_nodes(
 	let batch: FxHashSet<NodeId> = records.iter().map(|record| record.id).collect();
 	let mut roots = Vec::new();
 	let mut touched = Vec::with_capacity(records.len() + 1);
+	scene.nodes.reserve(records.len());
 
 	for (record, text) in records.into_iter().zip(texts) {
 		if !batch.contains(&record.parent) {
@@ -54,16 +91,16 @@ pub(super) fn insert_nodes(
 		insert_one(scene, record, level, text);
 	}
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::RemoveNodes { ids: roots },
-		touched,
+		touched: Touched::Many(touched),
 		structural: !batch.is_empty(),
 	})
 }
 
 /// Fast path for a one-node insert: avoids allocating batch maps when
 /// `Transaction::insert` inserts a single node.
-fn insert_single(scene: &mut Scene, record: NodeRecord) -> Result<Applied, SceneError> {
+fn insert_single(scene: &mut Scene, record: NodeRecord) -> Result<InternalApplied, SceneError> {
 	if scene.contains(record.id) || record.id.is_root() {
 		return Err(SceneError::DuplicateNode(record.id));
 	}
@@ -81,12 +118,15 @@ fn insert_single(scene: &mut Scene, record: NodeRecord) -> Result<Applied, Scene
 	let text = build_text(scene, &record, kind)?;
 
 	let id = record.id;
-	let mut touched = Vec::with_capacity(2);
-	push_parent(&mut touched, record.parent);
-	touched.push(id);
+	let parent = record.parent;
+	let touched = if parent.is_root() {
+		Touched::One(id)
+	} else {
+		Touched::Two([parent, id])
+	};
 	insert_one(scene, record, level, text);
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::RemoveNodes { ids: vec![id] },
 		touched,
 		structural: true,
@@ -356,7 +396,39 @@ fn text_document(
 	Ok(doc)
 }
 
-pub(super) fn remove_nodes(scene: &mut Scene, ids: &[NodeId]) -> Result<Applied, SceneError> {
+pub(super) fn remove_nodes(
+	scene: &mut Scene,
+	ids: &[NodeId],
+) -> Result<InternalApplied, SceneError> {
+	if let [id] = *ids {
+		if id.is_root() {
+			return Err(SceneError::Root);
+		}
+
+		if scene.children(id).is_empty() {
+			let record = record_of(scene, id)?;
+			let parent = record.parent;
+			scene.unlink(id);
+			scene.nodes.remove(&id);
+			scene.children.remove(&id);
+			scene.texts.remove(&id);
+
+			let touched = if parent.is_root() {
+				Touched::Empty
+			} else {
+				Touched::One(parent)
+			};
+
+			return Ok(InternalApplied {
+				inverse: Step::InsertNodes {
+					nodes: vec![record],
+				},
+				touched,
+				structural: true,
+			});
+		}
+	}
+
 	for &id in ids {
 		check_editable(scene, id)?;
 	}
@@ -380,9 +452,9 @@ pub(super) fn remove_nodes(scene: &mut Scene, ids: &[NodeId]) -> Result<Applied,
 		scene.texts.remove(&record.id);
 	}
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::InsertNodes { nodes: records },
-		touched,
+		touched: Touched::Many(touched),
 		structural: !roots.is_empty(),
 	})
 }
@@ -418,7 +490,7 @@ pub(super) fn move_node(
 	id: NodeId,
 	parent: NodeId,
 	key: FracKey,
-) -> Result<Applied, SceneError> {
+) -> Result<InternalApplied, SceneError> {
 	if id.is_root() {
 		return Err(SceneError::Root);
 	}
@@ -462,13 +534,13 @@ pub(super) fn move_node(
 	push_parent(&mut touched, old_parent);
 	push_parent(&mut touched, parent);
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::Move {
 			node: id,
 			parent: old_parent,
 			key: old_key,
 		},
-		touched,
+		touched: Touched::Many(touched),
 		structural: true,
 	})
 }
@@ -478,7 +550,7 @@ fn reorder_in_parent(
 	id: NodeId,
 	parent: NodeId,
 	key: FracKey,
-) -> Result<Applied, SceneError> {
+) -> Result<InternalApplied, SceneError> {
 	scene.unlink(id);
 	let node = scene
 		.nodes
@@ -487,10 +559,13 @@ fn reorder_in_parent(
 	let old_key = std::mem::replace(&mut node.key, key);
 	scene.link(id);
 
-	let mut touched = vec![id];
-	push_parent(&mut touched, parent);
+	let touched = if parent.is_root() {
+		Touched::One(id)
+	} else {
+		Touched::Two([id, parent])
+	};
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::Move {
 			node: id,
 			parent,
@@ -501,22 +576,29 @@ fn reorder_in_parent(
 	})
 }
 
-pub(super) fn set_prop(scene: &mut Scene, id: NodeId, prop: Prop) -> Result<Applied, SceneError> {
-	check_editable(scene, id)?;
-	let kind = scene.kind(id).ok_or(SceneError::UnknownNode(id))?;
-	check_prop(id, &prop, kind)?;
+pub(super) fn set_prop(
+	scene: &mut Scene,
+	id: NodeId,
+	prop: Prop,
+) -> Result<InternalApplied, SceneError> {
+	if id.is_root() {
+		return Err(SceneError::Root);
+	}
+
 	let node = scene
 		.nodes
 		.get_mut(&id)
 		.ok_or(SceneError::UnknownNode(id))?;
+	let kind = scene.schema.spec(node.kind).kind();
+	check_prop(id, &prop, kind)?;
 	let previous = node.props.set(prop);
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::SetProp {
 			node: id,
 			prop: previous,
 		},
-		touched: vec![id],
+		touched: Touched::One(id),
 		structural: false,
 	})
 }
@@ -525,7 +607,7 @@ pub(super) fn text(
 	scene: &mut Scene,
 	id: NodeId,
 	step: canvist_model::Step,
-) -> Result<Applied, SceneError> {
+) -> Result<InternalApplied, SceneError> {
 	check_editable(scene, id)?;
 	let doc = match scene.texts.get_mut(&id) {
 		Some(TextSlot::Owned(doc)) => doc,
@@ -536,12 +618,12 @@ pub(super) fn text(
 		.apply(doc)
 		.map_err(|source| SceneError::Text { node: id, source })?;
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::Text {
 			node: id,
 			step: applied.inverse,
 		},
-		touched: vec![id],
+		touched: Touched::One(id),
 		structural: false,
 	})
 }
@@ -550,7 +632,7 @@ pub(super) fn text_ref(
 	scene: &mut Scene,
 	id: NodeId,
 	step: &canvist_model::Step,
-) -> Result<Applied, SceneError> {
+) -> Result<InternalApplied, SceneError> {
 	check_editable(scene, id)?;
 	let doc = match scene.texts.get_mut(&id) {
 		Some(TextSlot::Owned(doc)) => doc,
@@ -561,12 +643,12 @@ pub(super) fn text_ref(
 		.apply_ref(doc)
 		.map_err(|source| SceneError::Text { node: id, source })?;
 
-	Ok(Applied {
+	Ok(InternalApplied {
 		inverse: Step::Text {
 			node: id,
 			step: applied.inverse,
 		},
-		touched: vec![id],
+		touched: Touched::One(id),
 		structural: false,
 	})
 }

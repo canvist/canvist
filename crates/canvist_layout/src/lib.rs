@@ -192,6 +192,22 @@ impl Caret {
 	}
 }
 
+pub use canvist_model::write_finite_f64;
+
+/// Per-grapheme metrics for one visual line, populated by
+/// [`DocumentLayout::line_grapheme_metrics`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LineGraphemes {
+	/// The byte offset in the block where each grapheme starts.
+	pub offsets: Vec<u32>,
+	/// The UTF-8 byte length of each grapheme (clamped to `u8::MAX`).
+	pub lengths: Vec<u8>,
+	/// Each grapheme's visual x position relative to the line's starting edge.
+	pub positions: Vec<f32>,
+	/// Each grapheme's visual width.
+	pub widths: Vec<f32>,
+}
+
 /// Errors raised by layout.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum LayoutError {

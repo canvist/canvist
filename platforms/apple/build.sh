@@ -15,14 +15,14 @@ cd "$root"
 rustup target add "${targets[@]}" >/dev/null
 
 for target in "${targets[@]}"; do
-	cargo build --locked --release --package canvist_ffi --lib --target "$target"
+	cargo build --locked --profile ffi-release --package canvist_ffi --lib --target "$target"
 done
 
 rm -rf "$build_dir"
 mkdir -p "$build_dir/bindings"
 cargo run --locked --quiet --package canvist_ffi --features bindgen --bin uniffi-bindgen -- \
 	generate \
-	--library "$target_dir/aarch64-apple-ios-sim/release/libcanvist_ffi.a" \
+	--library "$target_dir/aarch64-apple-ios-sim/ffi-release/libcanvist_ffi.a" \
 	--language swift \
 	--no-format \
 	--out-dir "$build_dir/bindings"
@@ -37,7 +37,7 @@ cp "$build_dir/bindings/CanvistFFI.modulemap" "$headers/module.modulemap"
 rm -rf "$xcframework"
 library_args=()
 for target in "${targets[@]}"; do
-	library_args+=(-library "$target_dir/$target/release/libcanvist_ffi.a" -headers "$build_dir/headers")
+	library_args+=(-library "$target_dir/$target/ffi-release/libcanvist_ffi.a" -headers "$build_dir/headers")
 done
 xcodebuild -create-xcframework "${library_args[@]}" -output "$xcframework" >/dev/null
 

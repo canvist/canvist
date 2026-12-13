@@ -36,7 +36,7 @@ const CHECK_TICK_POINTS: [(f32, f32); 3] = [(0.2, 0.5), (0.42, 0.72), (0.8, 0.28
 #[must_use]
 pub fn to_svg(list: &DisplayList) -> String {
 	let bounds = list.bounds;
-	let mut out = String::new();
+	let mut out = String::with_capacity(list.items.len().saturating_mul(96) + 128);
 	let _ = write!(
 		out,
 		"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} \
@@ -86,7 +86,7 @@ pub fn to_svg(list: &DisplayList) -> String {
 			} => stroke_element(&mut out, list.stroke_points(points), *width, *color),
 			DisplayItem::Slot {
 				kind, block, rect, ..
-			} => slot(&mut out, kind, &block.to_string(), rect),
+			} => slot(&mut out, kind, *block, rect),
 		}
 	}
 
@@ -105,11 +105,12 @@ fn fill(out: &mut String, color: Color) {
 
 fn stroke_element(out: &mut String, points: &[f32], width: f32, color: Color) {
 	let opaque = Color { a: 255, ..color };
+	out.push_str("<path d=\"");
+	super::write_stroke_path(out, points);
 	let _ = write!(
 		out,
-		"<path d=\"{}\" fill=\"none\" stroke=\"{opaque}\" stroke-width=\"{}\" \
-		 stroke-linecap=\"round\" stroke-linejoin=\"round\"",
-		super::stroke_path(points),
+		"\" fill=\"none\" stroke=\"{opaque}\" stroke-width=\"{}\" stroke-linecap=\"round\" \
+		 stroke-linejoin=\"round\"",
 		num(width)
 	);
 
@@ -211,7 +212,7 @@ fn squiggle(out: &mut String, start: (f32, f32), width: f32, thickness: f32, col
 /// Checkboxes are the one slot kind with a real appearance, so they get a
 /// solid rounded box and, when checked, a tick; every other kind is a dashed
 /// square box that only marks where host content will go.
-fn slot(out: &mut String, kind: &SlotKind, block: &str, rect: &Rect) {
+fn slot(out: &mut String, kind: &SlotKind, block: canvist_model::BlockId, rect: &Rect) {
 	let name = match kind {
 		SlotKind::Block => "block",
 		SlotKind::Embed(_) => "embed",
@@ -235,8 +236,7 @@ fn slot(out: &mut String, kind: &SlotKind, block: &str, rect: &Rect) {
 	}
 
 	attribute(out, "data-slot", name);
-	attribute(out, "data-block", block);
-	out.push_str("/>");
+	let _ = write!(out, " data-block=\"{block}\"/>");
 
 	if matches!(kind, SlotKind::Checkbox { checked: true }) {
 		check_tick(out, rect);

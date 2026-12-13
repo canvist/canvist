@@ -202,8 +202,12 @@ pub(crate) struct MeasureCache {
 	/// Line boxes by font and line height bits.
 	line_boxes: FxHashMap<(FontId, u32), LineBox>,
 	pending_line_boxes: Vec<(FontId, f32)>,
-	pending: Vec<(FontId, Box<str>)>,
-	pending_set: FxHashSet<(FontId, Box<str>)>,
+	/// Queued segments in insertion order, referencing slices of `pending_text`.
+	pending: Vec<(FontId, std::ops::Range<usize>)>,
+	/// Contiguous scratch buffer holding queued segment text until `flush`.
+	pending_text: String,
+	/// Per-font set of queued segments, enabling zero-allocation borrowed lookup.
+	pending_set: Vec<FxHashSet<Box<str>>>,
 	round_trips: u64,
 	hits: u64,
 	misses: u64,
@@ -269,6 +273,8 @@ impl MeasureCache {
 			self.metrics.resize(id.index() + 1, None);
 			self.segments
 				.resize_with(id.index() + 1, FxHashMap::default);
+			self.pending_set
+				.resize_with(id.index() + 1, FxHashSet::default);
 			self.pending_metrics.push(id);
 		}
 
@@ -316,14 +322,23 @@ impl MeasureCache {
 			return;
 		}
 
-		let key = (font, Box::<str>::from(text));
+		let index = font.index();
 
-		if self.pending_set.insert(key.clone()) {
-			self.misses += 1;
-			self.pending.push(key);
-		} else {
-			self.hits += 1;
+		if index >= self.pending_set.len() {
+			self.pending_set.resize_with(index + 1, FxHashSet::default);
 		}
+
+		if self.pending_set[index].contains(text) {
+			self.hits += 1;
+			return;
+		}
+
+		self.pending_set[index].insert(Box::<str>::from(text));
+		let start = self.pending_text.len();
+		self.pending_text.push_str(text);
+		let end = self.pending_text.len();
+		self.pending.push((font, start..end));
+		self.misses += 1;
 	}
 
 	/// Whether anything is queued.
@@ -346,7 +361,11 @@ impl MeasureCache {
 		self.line_boxes.clear();
 		self.pending_line_boxes.clear();
 		self.pending.clear();
-		self.pending_set.clear();
+		self.pending_text.clear();
+
+		for set in &mut self.pending_set {
+			set.clear();
+		}
 	}
 
 	/// Forget the measurements and metrics of `fonts` only, queueing their
@@ -362,6 +381,10 @@ impl MeasureCache {
 			self.segments[index] = FxHashMap::default();
 			self.metrics[index] = None;
 
+			if let Some(set) = self.pending_set.get_mut(index) {
+				set.clear();
+			}
+
 			if !self.pending_metrics.contains(&font) {
 				self.pending_metrics.push(font);
 			}
@@ -371,7 +394,10 @@ impl MeasureCache {
 		self.pending_line_boxes
 			.retain(|(font, _)| !fonts.contains(font));
 		self.pending.retain(|(font, _)| !fonts.contains(font));
-		self.pending_set.retain(|(font, _)| !fonts.contains(font));
+
+		if self.pending.is_empty() {
+			self.pending_text.clear();
+		}
 	}
 
 	/// How many times the measurer has been called.
@@ -395,14 +421,19 @@ impl MeasureCache {
 			return Ok(());
 		}
 
-		let pending = std::mem::take(&mut self.pending);
+		let mut pending = std::mem::take(&mut self.pending);
+		let mut pending_text = std::mem::take(&mut self.pending_text);
 		let pending_metrics = std::mem::take(&mut self.pending_metrics);
 		let pending_line_boxes = std::mem::take(&mut self.pending_line_boxes);
-		self.pending_set.clear();
 
 		let requests: Vec<SegmentRequest<'_>> = pending
 			.iter()
-			.map(|(font, text)| SegmentRequest { font: *font, text })
+			.map(|(font, range)| {
+				SegmentRequest {
+					font: *font,
+					text: &pending_text[range.start..range.end],
+				}
+			})
 			.collect();
 		let mut out = MeasureOutput::default();
 		measurer.measure(
@@ -416,18 +447,24 @@ impl MeasureCache {
 		);
 		self.round_trips += 1;
 
-		let expected: usize = pending
+		let expected: usize = requests
 			.iter()
-			.map(|(_, text)| {
-				if text.is_ascii() {
-					text.len()
+			.map(|request| {
+				if request.text.is_ascii() {
+					request.text.len()
 				} else {
-					text.chars().count()
+					request.text.chars().count()
 				}
 			})
 			.sum();
 
 		if !out.line_boxes.is_empty() && out.line_boxes.len() != pending_line_boxes.len() {
+			pending.clear();
+			self.pending = pending;
+			pending_text.clear();
+			self.pending_text = pending_text;
+			self.clear_pending_sets();
+
 			return Err(LayoutError::LineBoxContract {
 				requested: pending_line_boxes.len() as u32,
 				returned: out.line_boxes.len() as u32,
@@ -435,6 +472,12 @@ impl MeasureCache {
 		}
 
 		if out.metrics.len() != pending_metrics.len() || out.advances.len() != expected {
+			pending.clear();
+			self.pending = pending;
+			pending_text.clear();
+			self.pending_text = pending_text;
+			self.clear_pending_sets();
+
 			return Err(LayoutError::MeasurerContract {
 				requested: [pending_metrics.len() as u32, expected as u32],
 				returned: [out.metrics.len() as u32, out.advances.len() as u32],
@@ -459,18 +502,34 @@ impl MeasureCache {
 
 		let mut advances = out.advances.into_iter();
 
-		for (font, text) in pending {
+		for (font, range) in pending.drain(..) {
+			let text = &pending_text[range.start..range.end];
 			let count = if text.is_ascii() {
 				text.len()
 			} else {
 				text.chars().count()
 			};
 			let raw: Vec<f32> = advances.by_ref().take(count).collect();
-			let entry = Measured::new(&text, raw);
-			self.segments[font.index()].insert(text, Arc::new(entry));
+			let entry = Measured::new(text, raw);
+			let key = self
+				.pending_set
+				.get_mut(font.index())
+				.and_then(|set| set.take(text))
+				.unwrap_or_else(|| Box::from(text));
+			self.segments[font.index()].insert(key, Arc::new(entry));
 		}
 
+		self.pending = pending;
+		pending_text.clear();
+		self.pending_text = pending_text;
+		self.clear_pending_sets();
 		Ok(())
+	}
+
+	fn clear_pending_sets(&mut self) {
+		for set in &mut self.pending_set {
+			set.clear();
+		}
 	}
 }
 

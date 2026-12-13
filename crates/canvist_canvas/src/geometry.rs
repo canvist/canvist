@@ -4,6 +4,7 @@
 //! size, and its transform places it in its parent.
 
 use std::f64::consts::PI;
+use std::sync::Arc as StdArc;
 
 use canvist_scene::BoolOp;
 use canvist_scene::FillRule;
@@ -34,6 +35,19 @@ const FULL_TURN_DEGREES: f64 = 360.0;
 /// How precisely, in world units, to find the nearest point on an outline.
 const NEAREST_ACCURACY: f64 = 1e-3;
 
+/// A node's outline in its own coordinates.
+///
+/// Plain axis-aligned rectangles (`(0, 0)..size`) are represented inline as
+/// [`Outline::Rect`] so large scenes of rectangles allocate zero `BezPath`s.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outline {
+	/// The axis-aligned rectangle `(0, 0)..size` (from `NodeGeometry::size`).
+	Rect,
+	/// A general vector outline (rounded rectangle, ellipse, polygon, path,
+	/// boolean result, or custom geometry).
+	Path(StdArc<BezPath>),
+}
+
 /// The outline of a node with an own shape, in its own coordinates, or
 /// `None` for nodes whose extent comes from their children (pages, groups)
 /// and for booleans, whose outline [`boolean`] computes from the children.
@@ -56,6 +70,77 @@ pub fn outline(node: &Node, spec: &NodeSpec, size: Vec2) -> Option<BezPath> {
 		(Shape::Polygon { points, ratio }, _) => Some(polygon(rect, *points, *ratio)),
 		(Shape::Path { path, .. }, _) => Some((**path).clone()),
 		_ => Some(rounded(rect, props.radius)),
+	}
+}
+
+/// Like [`outline`], but keeps unrounded axis-aligned rectangles inline as
+/// [`Outline::Rect`] and shares existing vector paths without cloning them.
+pub(crate) fn node_outline(node: &Node, spec: &NodeSpec, size: Vec2) -> Option<Outline> {
+	let props = node.props();
+
+	match (&props.shape, spec.kind()) {
+		(_, NodeKind::Custom) => {
+			spec.geometry()
+				.map(|geometry| Outline::Path(StdArc::new(geometry(node))))
+		}
+		(_, NodeKind::Page | NodeKind::Group | NodeKind::Boolean) => None,
+		(
+			Shape::Ellipse {
+				start,
+				sweep,
+				inner,
+			},
+			_,
+		) => {
+			let rect = Rect::from_origin_size(Point::ORIGIN, size.to_size());
+			Some(Outline::Path(StdArc::new(ellipse(
+				rect, *start, *sweep, *inner,
+			))))
+		}
+		(Shape::Polygon { points, ratio }, _) => {
+			let rect = Rect::from_origin_size(Point::ORIGIN, size.to_size());
+			Some(Outline::Path(StdArc::new(polygon(rect, *points, *ratio))))
+		}
+		(Shape::Path { path, .. }, _) => Some(Outline::Path(StdArc::clone(path))),
+		_ => {
+			let limit = size.x.min(size.y) / 2.0;
+
+			if limit <= 0.0 || props.radius.iter().all(|&radius| radius <= 0.0) {
+				Some(Outline::Rect)
+			} else {
+				let rect = Rect::from_origin_size(Point::ORIGIN, size.to_size());
+				Some(Outline::Path(StdArc::new(rounded(rect, props.radius))))
+			}
+		}
+	}
+}
+
+/// Whether `point` lies inside the rectangle `(0, 0)..size`.
+#[must_use]
+pub(crate) fn rect_contains(size: Vec2, point: Point) -> bool {
+	size.x > 0.0
+		&& size.y > 0.0
+		&& point.x >= 0.0
+		&& point.x <= size.x
+		&& point.y >= 0.0
+		&& point.y <= size.y
+}
+
+/// Exact Euclidean distance from `point` to the boundary of `(0, 0)..size`.
+#[must_use]
+pub(crate) fn distance_to_rect(size: Vec2, point: Point) -> f64 {
+	let dx = (-point.x).max(point.x - size.x).max(0.0);
+	let dy = (-point.y).max(point.y - size.y).max(0.0);
+
+	if dx > 0.0 || dy > 0.0 {
+		dx.hypot(dy)
+	} else {
+		point
+			.x
+			.min(size.x - point.x)
+			.min(point.y)
+			.min(size.y - point.y)
+			.max(0.0)
 	}
 }
 

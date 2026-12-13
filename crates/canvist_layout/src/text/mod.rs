@@ -245,8 +245,9 @@ pub(crate) fn finish(
 		items: drafts,
 		rtl,
 		bidi,
+		bidi_data,
 	} = itemized;
-	let mut items = items::measure_items(&text, drafts, &mut styles, cache)?;
+	let mut items = items::measure_items(&text, drafts, &mut styles, 0, cache)?;
 	let count = items.len();
 	kerning::apply(&text, &mut items, 0..count, cache)?;
 	let has_tabs = items.iter().any(|item| item.kind == ItemKind::Tab);
@@ -274,7 +275,7 @@ pub(crate) fn finish(
 		inserted: Vec::new(),
 	};
 
-	layout.stack_lines(raw, bidi);
+	layout.stack_lines(raw, bidi_data);
 
 	Ok(layout)
 }
@@ -316,9 +317,9 @@ fn tab_space_for_style(base: &RunStyle, cache: &MeasureCache) -> Result<f32, Lay
 
 impl TextLayout {
 	/// Turn `raw` lines into positioned lines stacked from the top, reordering
-	/// them for bidi when the block needs it, and set the block height.
-	fn stack_lines(&mut self, raw: Vec<RawLine>, bidi: bool) {
-		let info = bidi.then(|| BidiInfo::new(&self.text, Some(paragraph_level(self.rtl))));
+	/// them for bidi when `bidi_data` is present, and set the block height.
+	fn stack_lines(&mut self, raw: Vec<RawLine>, bidi_data: Option<items::BidiData>) {
+		let info = bidi_data.map(|data| data.into_bidi_info(&self.text));
 
 		self.lines = self.position_lines(raw, 0.0, info.as_ref());
 		self.height = self.lines.last().map_or(0.0, |line| line.top + line.height);

@@ -108,7 +108,7 @@ impl Originals {
 	/// The steps that move every root by world offset `offset`.
 	#[must_use]
 	pub fn translate(&self, scene: &Scene, offset: Vec2) -> Vec<Step> {
-		let mut steps = Vec::new();
+		let mut steps = Vec::with_capacity(self.roots.len());
 
 		for &root in &self.roots {
 			let (Some(original), Some(node)) = (self.nodes.get(&root), scene.node(root)) else {

@@ -32,6 +32,11 @@ pub struct TextFrameLayout {
 	pub size: Vec2,
 	/// The display list for the whole frame, in frame coordinates.
 	pub display: DisplayList,
+	doc_version: u64,
+	first_block: Option<canvist_model::BlockId>,
+	width: f32,
+	sizing: TextSizing,
+	fixed_size: Vec2,
 }
 
 /// Layouts of every text frame in a scene.
@@ -87,7 +92,10 @@ impl TextLayouts {
 		let size = node.props().size;
 
 		match scene.text(id) {
-			Some(doc) => self.lay_out(id, doc, sizing, size).map(Some),
+			Some(doc) => {
+				self.lay_out(id, doc, sizing, size, None)
+					.map(|(_, new_size)| Some(new_size))
+			}
 			None => Ok(self.frames.get(&id).map(|frame| frame.size)),
 		}
 	}
@@ -100,6 +108,19 @@ impl TextLayouts {
 		id: NodeId,
 		doc: &Document,
 	) -> Result<Option<Vec2>, LayoutError> {
+		self.update_with_commit(scene, id, doc, None)
+			.map(|sizes| sizes.map(|(_, new_size)| new_size))
+	}
+
+	/// Incrementally update frame `id` after `commit` was applied to `doc`,
+	/// returning `(previous_size, new_size)` when `id` is a text frame.
+	pub(crate) fn update_with_commit(
+		&mut self,
+		scene: &Scene,
+		id: NodeId,
+		doc: &Document,
+		commit: Option<&canvist_model::Commit>,
+	) -> Result<Option<(Option<Vec2>, Vec2)>, LayoutError> {
 		let Some(node) = scene.node(id) else {
 			return Ok(None);
 		};
@@ -107,7 +128,8 @@ impl TextLayouts {
 			return Ok(None);
 		};
 
-		self.lay_out(id, doc, sizing, node.props().size).map(Some)
+		self.lay_out(id, doc, sizing, node.props().size, commit)
+			.map(Some)
 	}
 
 	fn lay_out(
@@ -116,32 +138,89 @@ impl TextLayouts {
 		doc: &Document,
 		sizing: TextSizing,
 		size: Vec2,
-	) -> Result<Vec2, LayoutError> {
+		commit: Option<&canvist_model::Commit>,
+	) -> Result<(Option<Vec2>, Vec2), LayoutError> {
 		let width = match sizing {
 			TextSizing::AutoWidth => AUTO_WIDTH_LIMIT,
 			TextSizing::AutoHeight | TextSizing::Fixed => size.x.max(1.0) as f32,
 		};
+		let doc_version = doc.version();
+		let first_block = doc.first_text_block();
+
+		if let Some(frame) = self.frames.get_mut(&id) {
+			let old_size = Some(frame.size);
+			let same_doc = frame.doc_version == doc_version && frame.first_block == first_block;
+			let same_width = frame.width.to_bits() == width.to_bits();
+
+			if same_doc && same_width {
+				if frame.sizing == sizing
+					&& (sizing != TextSizing::Fixed || frame.fixed_size == size)
+				{
+					return Ok((old_size, frame.size));
+				}
+
+				let height = frame.layout.height();
+				let new_size = frame_size(sizing, size, height, &frame.display);
+				frame.size = new_size;
+				frame.sizing = sizing;
+				frame.fixed_size = size;
+				return Ok((old_size, new_size));
+			}
+
+			if !same_width {
+				frame.layout.set_width(doc, width);
+			} else if let Some(commit) = commit
+				&& doc_version == frame.doc_version.wrapping_add(1)
+			{
+				frame.layout.apply(doc, commit);
+			} else {
+				frame.layout.resync(doc);
+			}
+
+			frame.layout.layout_all(doc, &mut *self.measurer)?;
+			let height = frame.layout.height();
+			let display = frame
+				.layout
+				.display_list(&DisplayOptions::viewport(0.0, height));
+			let new_size = frame_size(sizing, size, height, &display);
+			frame.size = new_size;
+			frame.display = display;
+			frame.doc_version = doc_version;
+			frame.first_block = first_block;
+			frame.width = width;
+			frame.sizing = sizing;
+			frame.fixed_size = size;
+			return Ok((old_size, new_size));
+		}
 
 		let mut layout = DocumentLayout::new(doc, self.theme.clone(), LayoutOptions::new(width));
 		layout.layout_all(doc, &mut *self.measurer)?;
 		let height = layout.height();
 		let display = layout.display_list(&DisplayOptions::viewport(0.0, height));
-
-		let size = match sizing {
-			TextSizing::Fixed => size,
-			TextSizing::AutoHeight => Vec2::new(size.x, f64::from(height)),
-			TextSizing::AutoWidth => Vec2::new(f64::from(extent(&display)), f64::from(height)),
-		};
+		let new_size = frame_size(sizing, size, height, &display);
 
 		self.frames.insert(
 			id,
 			TextFrameLayout {
 				layout,
-				size,
+				size: new_size,
 				display,
+				doc_version,
+				first_block,
+				width,
+				sizing,
+				fixed_size: size,
 			},
 		);
-		Ok(size)
+		Ok((None, new_size))
+	}
+}
+
+fn frame_size(sizing: TextSizing, size: Vec2, height: f32, display: &DisplayList) -> Vec2 {
+	match sizing {
+		TextSizing::Fixed => size,
+		TextSizing::AutoHeight => Vec2::new(size.x, f64::from(height)),
+		TextSizing::AutoWidth => Vec2::new(f64::from(extent(display)), f64::from(height)),
 	}
 }
 

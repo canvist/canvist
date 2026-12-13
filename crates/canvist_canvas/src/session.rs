@@ -110,7 +110,13 @@ impl TextSession {
 			.editor
 			.insert_text(text, &mut Env::headless(now))
 			.map_err(|error| editor_error(&error))?;
-		self.refresh(state)?;
+
+		if let Some(update) = &update
+			&& !update.commit.is_empty()
+		{
+			state.refresh_text_commit(self.node, self.editor.state().doc(), &update.commit)?;
+		}
+
 		Ok(update)
 	}
 
@@ -128,7 +134,13 @@ impl TextSession {
 			.editor
 			.handle_key(KeyPress::new(key, modifiers), &mut Env::headless(now))
 			.map_err(|error| editor_error(&error))?;
-		self.refresh(state)?;
+
+		if let Some(update) = &update
+			&& !update.commit.is_empty()
+		{
+			state.refresh_text_commit(self.node, self.editor.state().doc(), &update.commit)?;
+		}
+
 		Ok(update)
 	}
 

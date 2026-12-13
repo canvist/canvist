@@ -5,6 +5,7 @@
 use kurbo::Affine;
 use kurbo::Diagonal2;
 use kurbo::Rect;
+use kurbo::Shape as _;
 use peniko::Brush;
 use peniko::Fill;
 use peniko::ImageAlphaType;
@@ -21,6 +22,8 @@ use crate::painter::Draw;
 use crate::painter::Image;
 use crate::painter::Layer;
 use crate::painter::Painter;
+use crate::painter::RectDraw;
+use crate::painter::RectLayer;
 use crate::painter::Text;
 use crate::text::Shaper;
 
@@ -89,6 +92,12 @@ impl std::fmt::Debug for CpuPainter {
 impl CpuPainter {
 	/// A painter for an image `width` by `height` pixels.
 	pub fn new(width: u32, height: u32) -> Result<Self, CpuError> {
+		Self::with_shaper(width, height, Shaper::new())
+	}
+
+	/// A painter for an image `width` by `height` pixels using `shaper`
+	/// directly, avoiding constructing and discarding a default shaper.
+	pub fn with_shaper(width: u32, height: u32, shaper: Shaper) -> Result<Self, CpuError> {
 		let Some((w, h)) = renderable(width, height) else {
 			return Err(CpuError::TooLarge(width, height));
 		};
@@ -96,7 +105,7 @@ impl CpuPainter {
 		Ok(Self {
 			context: RenderContext::new(w, h),
 			resources: Resources::default(),
-			shaper: Shaper::new(),
+			shaper,
 			images: FxHashMap::default(),
 		})
 	}
@@ -107,13 +116,32 @@ impl CpuPainter {
 		let Some((w, h)) = renderable(width, height) else {
 			return Err(CpuError::TooLarge(width, height));
 		};
-		self.context.reset_and_resize(w, h);
+
+		if w == self.context.width() && h == self.context.height() {
+			self.context.reset();
+		} else {
+			self.context.reset_and_resize(w, h);
+		}
+
 		Ok(())
 	}
 
 	/// The shaper, to register fonts.
 	pub fn shaper_mut(&mut self) -> &mut Shaper {
 		&mut self.shaper
+	}
+
+	/// Rasterise what was painted into a reusable `pixmap`, resizing it if the
+	/// canvas dimensions changed.
+	pub fn render_into(&mut self, pixmap: &mut Pixmap) {
+		self.context.flush();
+		let (w, h) = (self.context.width(), self.context.height());
+
+		if pixmap.width() != w || pixmap.height() != h {
+			pixmap.resize(w, h);
+		}
+
+		self.context.render(pixmap, &mut self.resources);
 	}
 
 	/// Rasterise what was painted.
@@ -164,6 +192,18 @@ impl Painter for CpuPainter {
 		self.context.stroke_path(draw.path);
 	}
 
+	fn fill_rect(&mut self, draw: &RectDraw<'_>) {
+		self.set_brush(draw.brush, draw.transform, draw.brush_transform);
+		self.context.set_fill_rule(Fill::NonZero);
+		self.context.fill_rect(&draw.rect);
+	}
+
+	fn stroke_rect(&mut self, draw: &RectDraw<'_>, style: &kurbo::Stroke) {
+		self.set_brush(draw.brush, draw.transform, draw.brush_transform);
+		self.context.set_stroke(style.clone());
+		self.context.stroke_rect(&draw.rect);
+	}
+
 	fn push_layer(&mut self, layer: &Layer<'_>) {
 		self.context.set_transform(layer.transform);
 		self.context.set_fill_rule(Fill::NonZero);
@@ -171,16 +211,31 @@ impl Painter for CpuPainter {
 			.push_layer(layer.clip, Some(layer.blend), Some(layer.alpha), None, None);
 	}
 
+	fn push_layer_rect(&mut self, layer: &RectLayer) {
+		self.context.set_transform(layer.transform);
+		self.context.set_fill_rule(Fill::NonZero);
+		let clip = layer.clip.map(|rect| rect.to_path(0.1));
+		self.context.push_layer(
+			clip.as_ref(),
+			Some(layer.blend),
+			Some(layer.alpha),
+			None,
+			None,
+		);
+	}
+
 	fn pop_layer(&mut self) {
 		self.context.pop_layer();
 	}
 
 	fn image(&mut self, image: &Image<'_>) {
-		let source = self
-			.images
-			.entry(image.asset.to_owned())
-			.or_insert_with(|| ImageSource::from_peniko_image_data(image.data))
-			.clone();
+		let source = if let Some(cached) = self.images.get(image.asset) {
+			cached.clone()
+		} else {
+			let source = ImageSource::from_peniko_image_data(image.data);
+			self.images.insert(image.asset.to_owned(), source.clone());
+			source
+		};
 		let brush = CpuImage {
 			image: source,
 			sampler: peniko::ImageSampler::default().with_alpha(image.alpha),

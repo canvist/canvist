@@ -16,6 +16,7 @@ use serde_json::json;
 use crate::BlendMode;
 use crate::Prop;
 use crate::PropKey;
+use crate::Props;
 
 /// A decoding failure: what was wrong, without the path (callers add it).
 pub(crate) type Decoded<T> = Result<T, String>;
@@ -52,6 +53,108 @@ impl Prop {
 	}
 }
 
+/// Serialize every property in `props` that differs from `defaults` into a JSON
+/// object without allocating an intermediate `Vec<Prop>` or cloning `Arc`s.
+pub(crate) fn props_diff_to_json(props: &Props, defaults: &Props) -> Json {
+	let mut map = Map::new();
+
+	macro_rules! push_if_changed {
+		($cond:expr, $key:literal, $value:expr) => {
+			if $cond {
+				map.insert($key.to_owned(), $value);
+			}
+		};
+	}
+
+	push_if_changed!(props.name != defaults.name, "name", json!(&*props.name));
+	push_if_changed!(
+		props.visible != defaults.visible,
+		"visible",
+		json!(props.visible)
+	);
+	push_if_changed!(
+		props.locked != defaults.locked,
+		"locked",
+		json!(props.locked)
+	);
+	push_if_changed!(
+		props.transform != defaults.transform,
+		"transform",
+		json!(props.transform.as_coeffs())
+	);
+	push_if_changed!(
+		props.size != defaults.size,
+		"size",
+		json!([props.size.x, props.size.y])
+	);
+	push_if_changed!(
+		props.opacity.to_bits() != defaults.opacity.to_bits(),
+		"opacity",
+		json!(props.opacity)
+	);
+	push_if_changed!(
+		props.blend != defaults.blend,
+		"blend",
+		json!(props.blend.name())
+	);
+	push_if_changed!(
+		props.fills != defaults.fills,
+		"fills",
+		paint::paints_to_json(&props.fills)
+	);
+	push_if_changed!(
+		props.strokes != defaults.strokes,
+		"strokes",
+		paint::paints_to_json(&props.strokes)
+	);
+	push_if_changed!(
+		props.stroke != defaults.stroke,
+		"stroke",
+		paint::stroke_to_json(&props.stroke)
+	);
+	push_if_changed!(
+		props.effects != defaults.effects,
+		"effects",
+		paint::effects_to_json(&props.effects)
+	);
+	push_if_changed!(
+		props.radius.map(f64::to_bits) != defaults.radius.map(f64::to_bits),
+		"radius",
+		json!(props.radius)
+	);
+	push_if_changed!(props.clip != defaults.clip, "clip", json!(props.clip));
+	push_if_changed!(
+		props.constraints != defaults.constraints,
+		"constraints",
+		layout::constraints_to_json(props.constraints)
+	);
+	push_if_changed!(
+		props.layout != defaults.layout,
+		"layout",
+		props.layout.map_or(Json::Null, layout::auto_layout_to_json)
+	);
+	push_if_changed!(
+		props.layout_child != defaults.layout_child,
+		"layoutChild",
+		layout::layout_child_to_json(props.layout_child)
+	);
+	push_if_changed!(
+		props.shape != defaults.shape,
+		"shape",
+		shape::shape_to_json(&props.shape)
+	);
+
+	for (name, value) in &props.custom {
+		map.insert(format!("c:{name}"), value.clone());
+	}
+
+	for ((target, key), prop) in &props.overrides {
+		map.insert(format!("o:{target}:{key}"), prop.to_json());
+	}
+
+	Json::Object(map)
+}
+
 fn decode(key: &PropKey, value: &Json) -> Decoded<Prop> {
 	Ok(match key {
 		PropKey::Name => Prop::Name(string(value)?.into()),
@@ -83,30 +186,41 @@ fn decode(key: &PropKey, value: &Json) -> Decoded<Prop> {
 	})
 }
 
+pub(crate) fn json_kind(value: &Json) -> &'static str {
+	match value {
+		Json::Null => "null",
+		Json::Bool(_) => "bool",
+		Json::Number(_) => "number",
+		Json::String(_) => "string",
+		Json::Array(_) => "array",
+		Json::Object(_) => "object",
+	}
+}
+
 pub(crate) fn number(value: &Json) -> Decoded<f64> {
 	value
 		.as_f64()
 		.filter(|number| number.is_finite())
-		.ok_or_else(|| format!("expected a finite number, found {value}"))
+		.ok_or_else(|| format!("expected a finite number, found {}", json_kind(value)))
 }
 
 pub(crate) fn string(value: &Json) -> Decoded<&str> {
 	value
 		.as_str()
-		.ok_or_else(|| format!("expected a string, found {value}"))
+		.ok_or_else(|| format!("expected a string, found {}", json_kind(value)))
 }
 
 pub(crate) fn boolean(value: &Json) -> Decoded<bool> {
 	value
 		.as_bool()
-		.ok_or_else(|| format!("expected a boolean, found {value}"))
+		.ok_or_else(|| format!("expected a boolean, found {}", json_kind(value)))
 }
 
 pub(crate) fn numbers<const N: usize>(value: &Json) -> Decoded<[f64; N]> {
 	let items = value
 		.as_array()
 		.filter(|items| items.len() == N)
-		.ok_or_else(|| format!("expected {N} numbers, found {value}"))?;
+		.ok_or_else(|| format!("expected {N} numbers, found {}", json_kind(value)))?;
 	let mut out = [0.0; N];
 
 	for (slot, item) in out.iter_mut().zip(items) {
@@ -137,7 +251,8 @@ fn radius(value: &Json) -> Decoded<[f64; 4]> {
 }
 
 fn blend(value: &Json) -> Decoded<BlendMode> {
-	BlendMode::from_name(string(value)?).ok_or_else(|| format!("unknown blend mode {value}"))
+	let text = string(value)?;
+	BlendMode::from_name(text).ok_or_else(|| format!("unknown blend mode `{text}`"))
 }
 
 /// The variant of a `Copy` enum whose JSON name is `value`.
@@ -149,7 +264,7 @@ pub(crate) fn named<T: Copy, const N: usize>(
 	let text = string(value)?;
 	all.into_iter()
 		.find(|&item| name(item) == text)
-		.ok_or_else(|| format!("unknown value {value}"))
+		.ok_or_else(|| format!("unknown value `{text}`"))
 }
 
 /// Field `key` of an object, or `default` when absent.
@@ -178,11 +293,11 @@ pub(crate) fn required<'json, T>(
 pub(crate) fn object(value: &Json) -> Decoded<&Map<String, Json>> {
 	value
 		.as_object()
-		.ok_or_else(|| format!("expected an object, found {value}"))
+		.ok_or_else(|| format!("expected an object, found {}", json_kind(value)))
 }
 
 pub(crate) fn array(value: &Json) -> Decoded<&Vec<Json>> {
 	value
 		.as_array()
-		.ok_or_else(|| format!("expected an array, found {value}"))
+		.ok_or_else(|| format!("expected an array, found {}", json_kind(value)))
 }

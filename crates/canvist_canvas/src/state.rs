@@ -47,11 +47,12 @@ pub struct LocalCommit {
 	pub merge: bool,
 }
 
-/// Local undo history: each step is the commits of one gesture.
+/// Local undo history: each entry holds the inverse steps of one gesture,
+/// in forward order (reversed when undone).
 #[derive(Debug, Default)]
 struct History {
-	undo: Vec<Vec<SceneCommit>>,
-	redo: Vec<Vec<SceneCommit>>,
+	undo: Vec<Vec<Step>>,
+	redo: Vec<Vec<Step>>,
 }
 
 /// Everything a tool reads and changes.
@@ -157,8 +158,14 @@ impl CanvasState {
 	/// Apply `steps` as one commit. `merge` joins the previous undo step.
 	pub fn apply(&mut self, steps: Vec<Step>, merge: bool) -> Result<SceneCommit, CanvasError> {
 		let commit = self.scene.apply_steps(steps)?;
-		self.record(&commit, merge)?;
+		self.record_owned(commit.clone(), merge)?;
 		Ok(commit)
+	}
+
+	/// Like [`Self::apply`], without cloning the commit to return it.
+	pub(crate) fn apply_quiet(&mut self, steps: Vec<Step>, merge: bool) -> Result<(), CanvasError> {
+		let commit = self.scene.apply_steps(steps)?;
+		self.record_owned(commit, merge)
 	}
 
 	/// Run `edit` in a scene transaction and record its commit.
@@ -170,8 +177,21 @@ impl CanvasState {
 		let mut transaction = self.scene.transaction();
 		let value = edit(&mut transaction)?;
 		let commit = transaction.commit();
-		self.record(&commit, merge)?;
+		self.record_owned(commit.clone(), merge)?;
 		Ok((value, commit))
+	}
+
+	/// Like [`Self::edit`], without cloning the commit to return it.
+	pub(crate) fn edit_quiet<T>(
+		&mut self,
+		merge: bool,
+		edit: impl FnOnce(&mut Transaction<'_>) -> Result<T, SceneError>,
+	) -> Result<T, CanvasError> {
+		let mut transaction = self.scene.transaction();
+		let value = edit(&mut transaction)?;
+		let commit = transaction.commit();
+		self.record_owned(commit, merge)?;
+		Ok(value)
 	}
 
 	/// Update derived state for a commit a collaborator made, which is
@@ -204,33 +224,27 @@ impl CanvasState {
 	/// Undo the latest local step. Hosts that collaborate use the binding's
 	/// undo instead, which knows about other peers' changes.
 	pub fn undo(&mut self) -> Result<bool, CanvasError> {
-		let Some(group) = self.history.undo.pop() else {
+		let Some(mut group) = self.history.undo.pop() else {
 			return Ok(false);
 		};
-		let steps: Vec<Step> = group
-			.iter()
-			.rev()
-			.flat_map(SceneCommit::undo_steps)
-			.collect();
-		let commit = self.scene.apply_steps(steps)?;
-		self.after_history(&commit)?;
-		self.history.redo.push(vec![commit]);
+		group.reverse();
+		let commit = self.scene.apply_steps(group)?;
+		let inverses = commit.inverses.clone();
+		self.after_history(commit)?;
+		self.history.redo.push(inverses);
 		Ok(true)
 	}
 
 	/// Redo the latest undone step.
 	pub fn redo(&mut self) -> Result<bool, CanvasError> {
-		let Some(group) = self.history.redo.pop() else {
+		let Some(mut group) = self.history.redo.pop() else {
 			return Ok(false);
 		};
-		let steps: Vec<Step> = group
-			.iter()
-			.rev()
-			.flat_map(SceneCommit::undo_steps)
-			.collect();
-		let commit = self.scene.apply_steps(steps)?;
-		self.after_history(&commit)?;
-		self.history.undo.push(vec![commit]);
+		group.reverse();
+		let commit = self.scene.apply_steps(group)?;
+		let inverses = commit.inverses.clone();
+		self.after_history(commit)?;
+		self.history.undo.push(inverses);
 		Ok(true)
 	}
 
@@ -249,7 +263,40 @@ impl CanvasState {
 		node: canvist_scene::NodeId,
 		doc: &canvist_model::Document,
 	) -> Result<(), CanvasError> {
-		self.texts.update(&self.scene, node, doc)?;
+		self.refresh_text_inner(node, doc, None)
+	}
+
+	/// Incrementally update text layout and geometry for a lent text frame
+	/// after `commit` was applied to `doc`.
+	pub fn refresh_text_commit(
+		&mut self,
+		node: canvist_scene::NodeId,
+		doc: &canvist_model::Document,
+		commit: &canvist_model::Commit,
+	) -> Result<(), CanvasError> {
+		self.refresh_text_inner(node, doc, Some(commit))
+	}
+
+	fn refresh_text_inner(
+		&mut self,
+		node: canvist_scene::NodeId,
+		doc: &canvist_model::Document,
+		commit: Option<&canvist_model::Commit>,
+	) -> Result<(), CanvasError> {
+		let sizes = self
+			.texts
+			.update_with_commit(&self.scene, node, doc, commit)?;
+
+		if let Some((Some(old), new)) = sizes
+			&& old == new
+			&& self
+				.index
+				.get(node)
+				.is_some_and(|geometry| geometry.size == new)
+		{
+			return Ok(());
+		}
+
 		self.index.refresh(&self.scene, &[node], &mut self.texts)?;
 		Ok(())
 	}
@@ -257,37 +304,45 @@ impl CanvasState {
 	/// Record a commit made outside the canvas's own paths (a text session's
 	/// summary) as one undo step.
 	pub fn record_external(&mut self, commit: &SceneCommit) -> Result<(), CanvasError> {
-		self.record(commit, false)
-	}
-
-	fn record(&mut self, commit: &SceneCommit, merge: bool) -> Result<(), CanvasError> {
 		if commit.is_empty() {
 			return Ok(());
 		}
 
-		self.index.apply(&self.scene, commit, &mut self.texts)?;
-		let scene = &self.scene;
-		self.selection.retain(|id| scene.contains(id));
+		self.record_owned(commit.clone(), false)
+	}
+
+	fn record_owned(&mut self, commit: SceneCommit, merge: bool) -> Result<(), CanvasError> {
+		if commit.is_empty() {
+			return Ok(());
+		}
+
+		self.index.apply(&self.scene, &commit, &mut self.texts)?;
+
+		if commit.structural {
+			let scene = &self.scene;
+			self.selection.retain(|id| scene.contains(id));
+		}
 
 		match self.history.undo.last_mut() {
-			Some(group) if merge => group.push(commit.clone()),
-			_ => self.history.undo.push(vec![commit.clone()]),
+			Some(group) if merge => group.extend(commit.inverses.iter().cloned()),
+			_ => self.history.undo.push(commit.inverses.clone()),
 		}
 
 		self.history.redo.clear();
-		self.outbox.push(LocalCommit {
-			commit: commit.clone(),
-			merge,
-		});
+		self.outbox.push(LocalCommit { commit, merge });
 		Ok(())
 	}
 
-	fn after_history(&mut self, commit: &SceneCommit) -> Result<(), CanvasError> {
-		self.index.apply(&self.scene, commit, &mut self.texts)?;
-		let scene = &self.scene;
-		self.selection.retain(|id| scene.contains(id));
+	fn after_history(&mut self, commit: SceneCommit) -> Result<(), CanvasError> {
+		self.index.apply(&self.scene, &commit, &mut self.texts)?;
+
+		if commit.structural {
+			let scene = &self.scene;
+			self.selection.retain(|id| scene.contains(id));
+		}
+
 		self.outbox.push(LocalCommit {
-			commit: commit.clone(),
+			commit,
 			merge: false,
 		});
 		Ok(())

@@ -96,6 +96,9 @@ pub use painter::Draw;
 pub use painter::Image;
 pub use painter::Layer;
 pub use painter::Painter;
+pub use painter::RectDraw;
+pub use painter::RectLayer;
+pub use painter::RoundedRectDraw;
 pub use painter::Text;
 pub use peniko;
 pub use record::PaintOp;
@@ -108,6 +111,8 @@ pub use text::Shaper;
 pub use transformed::Transformed;
 #[cfg(feature = "gpu")]
 pub use vello;
+#[cfg(feature = "cpu")]
+pub use vello_cpu::Pixmap;
 pub use walk::LOD_PIXELS;
 pub use walk::MIN_PIXELS;
 pub use walk::Quality;

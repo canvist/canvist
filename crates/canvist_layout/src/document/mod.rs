@@ -460,11 +460,14 @@ impl DocumentLayout {
 		let mut update = ViewportUpdate::default();
 		let overscan = self.options.overscan;
 
+		let mut todo = Vec::new();
+
 		for _ in 0..4 {
-			let todo: Vec<usize> = self
-				.rows_between(top - overscan, bottom + overscan)
-				.filter(|&index| self.flat.rows[index].needs_layout())
-				.collect();
+			todo.clear();
+			todo.extend(
+				self.rows_between(top - overscan, bottom + overscan)
+					.filter(|&index| self.flat.rows[index].needs_layout()),
+			);
 
 			if todo.is_empty() {
 				break;
@@ -595,8 +598,14 @@ impl DocumentLayout {
 
 	fn rebuild_heights(&mut self) {
 		let flat = &self.flat;
-		self.heights
-			.rebuild_from((0..flat.rows.len()).map(|index| flat.extent(index)));
+
+		if flat.spans.is_empty() {
+			self.heights
+				.rebuild_from(flat.rows.iter().map(|row| row.lead + row.height));
+		} else {
+			self.heights
+				.rebuild_from((0..flat.rows.len()).map(|index| flat.extent(index)));
+		}
 	}
 
 	fn forget_layouts(&mut self) {
@@ -910,14 +919,31 @@ impl DocumentLayout {
 		Some(self.flat.grid(table).map_or(index, |(first, _)| first))
 	}
 
-	/// Rows whose extent (leading space plus box) intersects `top..bottom`.
-	pub(crate) fn rows_between(&self, top: f32, bottom: f32) -> impl Iterator<Item = usize> + '_ {
-		let first = self.row_at(top.max(0.0)).unwrap_or(0);
-		let bottom = to_units(bottom);
+	/// Contiguous range of rows whose extent (leading space plus box)
+	/// intersects `top..bottom`.
+	pub(crate) fn row_range_between(&self, top: f32, bottom: f32) -> std::ops::Range<usize> {
 		let count = self.flat.rows.len();
 
-		(first..count)
-			.take_while(move |&index| self.heights.prefix(index) < bottom || index == first)
+		if count == 0 {
+			return 0..0;
+		}
+
+		let first = self.row_at(top.max(0.0)).unwrap_or(0);
+		let bottom = to_units(bottom);
+		let mut end = first + 1;
+		let mut y = self.heights.prefix(end);
+
+		while end < count && y < bottom {
+			y += self.heights.get(end);
+			end += 1;
+		}
+
+		first..end
+	}
+
+	/// Rows whose extent (leading space plus box) intersects `top..bottom`.
+	pub(crate) fn rows_between(&self, top: f32, bottom: f32) -> std::ops::Range<usize> {
+		self.row_range_between(top, bottom)
 	}
 }
 

@@ -104,7 +104,7 @@ fn points(value: &Json) -> Decoded<u32> {
 	value
 		.as_u64()
 		.and_then(|points| u32::try_from(points).ok())
-		.ok_or_else(|| format!("expected a whole number, found {value}"))
+		.ok_or_else(|| format!("expected a whole number, found {}", super::json_kind(value)))
 }
 
 fn path(value: &Json) -> Decoded<BezPath> {

@@ -19,8 +19,8 @@ use canvist_collab::protocol::SyncMessage;
 use canvist_collab::protocol::decode_message;
 use canvist_collab::protocol::encode_message;
 use canvist_core::KeyPress;
+use canvist_core::Platform;
 use canvist_core::Update;
-use canvist_core::parse_binding;
 use canvist_model::BlockTree;
 use canvist_model::Commit;
 use canvist_model::Document;
@@ -29,11 +29,6 @@ use canvist_model::InlineText;
 use crate::Doc;
 use crate::Engine;
 use crate::HeadlessError;
-
-/// The History extension's keys and whether each redoes. A shared document
-/// answers them, and its `undo` and `redo` commands, with the shared
-/// history, which never reverts a collaborator's work.
-const HISTORY_KEYS: [(&str, bool); 3] = [("Mod-z", false), ("Mod-Shift-z", true), ("Mod-y", true)];
 
 /// The `canvist-sync` v1 message a client sends to join a shared document it
 /// has no state for: sync step 1 with an empty version vector, which a server
@@ -245,13 +240,27 @@ impl Doc {
 	/// that handle keys themselves answer it with [`Doc::history_step`].
 	#[must_use]
 	pub fn shared_history_key(&self, press: KeyPress<'_>) -> Option<bool> {
-		self.shared_history_command("undo")?;
-		let platform = self.editor.platform();
+		self.shared.as_ref()?;
 
-		HISTORY_KEYS.iter().find_map(|&(binding, redo)| {
-			let (bound, modifiers) = parse_binding(binding, platform).ok()?;
-			(bound.eq_ignore_ascii_case(press.key) && modifiers == press.modifiers).then_some(redo)
-		})
+		let mods = press.modifiers;
+		let mod_down = match self.editor.platform() {
+			Platform::Apple => mods.meta && !mods.ctrl,
+			Platform::Other => mods.ctrl && !mods.meta,
+		};
+
+		if !mod_down || mods.alt {
+			return None;
+		}
+
+		let redo = if press.key.eq_ignore_ascii_case("z") {
+			mods.shift
+		} else if press.key.eq_ignore_ascii_case("y") && !mods.shift {
+			true
+		} else {
+			return None;
+		};
+
+		self.editor.has_command("undo").then_some(redo)
 	}
 
 	/// Whether command `name` is History's `undo` or `redo` (`Some(redo)`)
@@ -264,12 +273,8 @@ impl Doc {
 			"redo" => true,
 			_ => return None,
 		};
-		let registered = self
-			.editor
-			.command_named(name, &canvist_model::Attrs::default())
-			.is_ok();
 
-		(self.shared.is_some() && registered).then_some(redo)
+		(self.shared.is_some() && self.editor.has_command(name)).then_some(redo)
 	}
 
 	/// The local changes since the last call as `canvist-sync` update messages
@@ -387,13 +392,7 @@ impl Doc {
 }
 
 fn is_empty_update(bytes: &[u8]) -> bool {
-	if bytes.is_empty() {
-		return true;
-	}
-
-	bytes.len() >= 4
-		&& bytes[..4] == canvist_collab::canvist_crdt::codec::DELTA_MAGIC
-		&& delta::decode_delta(bytes, DecodeLimits::default()).is_ok_and(|ops| ops.is_empty())
+	bytes.is_empty() || delta::is_empty_delta(bytes)
 }
 
 /// `commit`, followed by the empty paragraph [`ensure_block`] adds when the
