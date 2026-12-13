@@ -1,8 +1,6 @@
 //! Lossless conversions between `canvist_model` values, marks, embeds, and
 //! block identifiers and `canvist_crdt` primitives.
 
-use std::collections::BTreeMap;
-
 use canvist_crdt::Expand;
 use canvist_crdt::NodeId as CrdtNodeId;
 use canvist_crdt::PeerId;
@@ -119,17 +117,17 @@ pub(crate) fn crdt_to_model_value(value: &CrdtValue) -> Option<ModelValue> {
 
 /// Encode `Attrs` into a `canvist_crdt::Value::Map`.
 pub(crate) fn attrs_to_crdt_value(attrs: &Attrs) -> CrdtValue {
-	let mut map = BTreeMap::new();
+	let entries = attrs
+		.iter()
+		.map(|(key, val)| (key.to_owned(), model_to_crdt_value(val)))
+		.collect();
 
-	for (key, val) in attrs.iter() {
-		map.insert(key.to_owned(), model_to_crdt_value(val));
-	}
-
-	CrdtValue::Map(map)
+	CrdtValue::from_map_entries(entries)
 }
 
-/// Decode `BTreeMap<String, CrdtValue>` into `Attrs`, skipping unrepresentable values.
-pub(crate) fn crdt_map_to_attrs(entries: &BTreeMap<String, CrdtValue>) -> Attrs {
+/// Decode sorted `(String, CrdtValue)` map entries into `Attrs`, skipping
+/// unrepresentable values.
+pub(crate) fn crdt_map_to_attrs(entries: &[(String, CrdtValue)]) -> Attrs {
 	entries
 		.iter()
 		.filter_map(|(key, val)| Some((key.as_str(), crdt_to_model_value(val)?)))

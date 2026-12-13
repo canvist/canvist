@@ -117,6 +117,9 @@ pub struct EditorState {
 	goal: Option<f32>,
 	affinity: Affinity,
 	settings: Attrs,
+	/// Set by the default [`Extension::after_update`](crate::Extension::after_update)
+	/// implementation when `Registry::new` probes which extensions override it.
+	pub(crate) default_after_update: bool,
 }
 
 impl EditorState {
@@ -133,6 +136,7 @@ impl EditorState {
 			goal: None,
 			affinity: Affinity::Downstream,
 			settings: Attrs::new(),
+			default_after_update: false,
 		};
 
 		if state.doc.children(None).is_empty() {

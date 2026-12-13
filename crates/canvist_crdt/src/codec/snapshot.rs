@@ -407,11 +407,27 @@ fn write_mark_entry(
 	chunk.write_u8(flags);
 }
 
-/// Decode a columnar snapshot eagerly into a full [`CrdtDoc`] for `local_peer`.
+/// Decode a columnar snapshot eagerly into a full [`CrdtDoc`] for `local_peer`
+/// directly from `bytes` without copying the input buffer.
 pub fn decode_snapshot(local_peer: PeerId, bytes: &[u8], limits: DecodeLimits) -> Result<CrdtDoc> {
-	let lazy = LazySnapshot::open(local_peer, bytes, limits)?;
+	let mut reader = Reader::new(bytes, limits)?;
+	let (epoch, lamport) = read_snapshot_header(&mut reader)?;
+	let (peers, frontier) = read_peer_table(&mut reader, limits)?;
+	let tree = read_tree_nodes(&mut reader, &peers, limits)?;
+	let stream_ranges = read_stream_directory(&mut reader, &peers, limits)?;
 
-	lazy.into_eager_doc()
+	let mut streams = FxHashMap::default();
+	streams.reserve(stream_ranges.len());
+
+	for (stream_id, (start, end)) in stream_ranges {
+		let slice = &bytes[start..end];
+		let stream = decode_stream_chunk(stream_id, slice, &peers, limits)?;
+		streams.insert(stream_id, stream);
+	}
+
+	Ok(CrdtDoc::from_decoded(
+		local_peer, epoch, lamport, peers, frontier, tree, streams,
+	))
 }
 
 /// Loro-inspired zero-copy lazy snapshot handle that parses the tree skeleton

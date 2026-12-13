@@ -7,8 +7,6 @@
 //! [`TextStream`](canvist_crdt::TextStream), so they stay attached to their
 //! characters while collaborators type or even split blocks.
 
-use std::collections::BTreeMap;
-
 use canvist_crdt::Awareness;
 use canvist_crdt::AwarenessDelta;
 use canvist_crdt::Bias;
@@ -86,13 +84,16 @@ impl Presence {
 		user: &User,
 		selection: Option<Selection>,
 	) {
-		let mut root = BTreeMap::new();
-		root.insert("name".to_owned(), CrdtValue::Str(user.name.clone()));
-		root.insert("color".to_owned(), CrdtValue::Str(user.color.clone()));
+		let cursor = selection.and_then(|sel| encode_selection(binding, doc, sel));
+		// Keys are emitted in strict alphabetical order: "color", ["cursor"], "name".
+		let mut root = Vec::with_capacity(if cursor.is_some() { 3 } else { 2 });
+		root.push(("color".to_owned(), CrdtValue::Str(user.color.clone())));
 
-		if let Some(cursor) = selection.and_then(|sel| encode_selection(binding, doc, sel)) {
-			root.insert("cursor".to_owned(), cursor);
+		if let Some(cursor) = cursor {
+			root.push(("cursor".to_owned(), cursor));
 		}
+
+		root.push(("name".to_owned(), CrdtValue::Str(user.name.clone())));
 
 		self.awareness.set_local(Some(CrdtValue::Map(root)));
 	}
@@ -188,13 +189,10 @@ fn encode_point(binding: &Binding, doc: &Document, point: Point) -> Option<CrdtV
 }
 
 fn decode_user(value: &CrdtValue) -> Option<User> {
-	let CrdtValue::Map(map) = value else {
+	let CrdtValue::Str(name) = value.map_get("name")? else {
 		return None;
 	};
-	let CrdtValue::Str(name) = map.get("name")? else {
-		return None;
-	};
-	let color = match map.get("color") {
+	let color = match value.map_get("color") {
 		Some(CrdtValue::Str(text)) => text.clone(),
 		_ => String::new(),
 	};
@@ -206,10 +204,7 @@ fn decode_user(value: &CrdtValue) -> Option<User> {
 }
 
 fn decode_selection(binding: &Binding, doc: &Document, value: &CrdtValue) -> Option<Selection> {
-	let CrdtValue::Map(map) = value else {
-		return None;
-	};
-	let CrdtValue::List(pair) = map.get("cursor")? else {
+	let CrdtValue::List(pair) = value.map_get("cursor")? else {
 		return None;
 	};
 	let [anchor_val, head_val] = pair.as_slice() else {

@@ -80,8 +80,8 @@ impl Document {
 	/// Produces byte-for-byte identical output to `self.to_json().to_string()`.
 	#[must_use]
 	pub fn to_json_string(&self) -> String {
-		// Estimate ~64 bytes per block to minimize reallocations.
-		let mut out = String::with_capacity(self.block_count().saturating_mul(64).max(64));
+		// Estimate ~128 bytes per block to minimize reallocations.
+		let mut out = String::with_capacity(self.block_count().saturating_mul(128).max(64));
 		out.push_str("{\"content\":[");
 		let mut first = true;
 
@@ -160,8 +160,6 @@ fn block_to_json(doc: &Document, id: BlockId) -> Option<Json> {
 }
 
 fn write_block_json(doc: &Document, block: &crate::Block, out: &mut String) {
-	use std::fmt::Write as _;
-
 	let schema = doc.schema();
 	// Keys sorted alphabetically to match serde_json::Value (BTreeMap):
 	// "attrs", optional "content", "type".
@@ -176,7 +174,7 @@ fn write_block_json(doc: &Document, block: &crate::Block, out: &mut String) {
 
 	out.push_str(",\"type\":");
 	write_json_str(schema.block(block.kind()).name.as_ref(), out);
-	let _ = write!(out, "}}");
+	out.push('}');
 }
 
 fn write_inline_content_json(schema: &Schema, text: &InlineText, out: &mut String) {
@@ -276,11 +274,45 @@ fn write_marks_json(schema: &Schema, marks: &MarkSet, out: &mut String) {
 	out.push(']');
 }
 
+/// Format an unsigned 64-bit integer directly into `out` via a stack buffer,
+/// bypassing `core::fmt` dispatch in the JSON hot path.
+fn write_u64_ascii(mut value: u64, out: &mut String) {
+	let mut buf = [0u8; 20];
+	let mut pos = buf.len();
+
+	loop {
+		pos -= 1;
+		buf[pos] = b'0' + (value % 10) as u8;
+		value /= 10;
+
+		if value == 0 {
+			break;
+		}
+	}
+
+	let digits = std::str::from_utf8(&buf[pos..]).unwrap_or_default();
+	out.push_str(digits);
+}
+
+fn write_i64_ascii(value: i64, out: &mut String) {
+	if value < 0 {
+		out.push('-');
+	}
+
+	write_u64_ascii(value.unsigned_abs(), out);
+}
+
+fn write_block_id_field(id: BlockId, out: &mut String) {
+	out.push_str("\"id\":\"");
+	write_u64_ascii(u64::from(id.client()), out);
+	out.push('.');
+	write_u64_ascii(u64::from(id.seq()), out);
+	out.push('"');
+}
+
 /// Stream `attrs` with `"id"` merged into sorted key order without building
 /// an intermediate map.
 fn write_attrs_with_id_json(attrs: &Attrs, id: BlockId, out: &mut String) {
-	use std::fmt::Write as _;
-
 	out.push('{');
 	let mut wrote_id = false;
 	let mut first = true;
@@ -288,7 +320,7 @@ fn write_attrs_with_id_json(attrs: &Attrs, id: BlockId, out: &mut String) {
 	for (key, value) in attrs.iter() {
 		if !wrote_id && key >= ID_KEY {
 			push_comma(&mut first, out);
-			let _ = write!(out, "\"id\":\"{id}\"");
+			write_block_id_field(id, out);
 			wrote_id = true;
 
 			if key == ID_KEY {
@@ -304,7 +336,7 @@ fn write_attrs_with_id_json(attrs: &Attrs, id: BlockId, out: &mut String) {
 
 	if !wrote_id {
 		push_comma(&mut first, out);
-		let _ = write!(out, "\"id\":\"{id}\"");
+		write_block_id_field(id, out);
 	}
 
 	out.push('}');
@@ -337,14 +369,10 @@ fn write_attrs_json(attrs: &Attrs, out: &mut String) {
 /// Serialize a model [`Value`] directly to JSON text without constructing a
 /// [`serde_json::Value`].
 fn write_value_json(value: &Value, out: &mut String) {
-	use std::fmt::Write as _;
-
 	match value {
 		Value::Null => out.push_str("null"),
 		Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
-		Value::Int(v) => {
-			let _ = write!(out, "{v}");
-		}
+		Value::Int(v) => write_i64_ascii(*v, out),
 		Value::Float(v) => write_finite_f64(*v, true, out),
 		Value::String(v) => write_json_str(v, out),
 		Value::Array(values) => write_value_array_json(values, out),

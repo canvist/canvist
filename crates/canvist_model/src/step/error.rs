@@ -21,7 +21,7 @@ pub enum StepError {
 	#[error(transparent)]
 	Inline(#[from] InlineError),
 	/// The schema does not allow this block type here.
-	#[error("block type {kind:?} is not allowed in {parent:?}")]
+	#[error("block type {} is not allowed in {}", kind.index(), DisplayParent(*parent))]
 	NotAllowed {
 		/// The container (`None` is the root).
 		parent: Option<BlockId>,
@@ -58,4 +58,15 @@ pub enum StepError {
 	/// The client's block id space is exhausted.
 	#[error("block ids exhausted for this client")]
 	IdsExhausted,
+}
+
+struct DisplayParent(Option<BlockId>);
+
+impl std::fmt::Display for DisplayParent {
+	fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self.0 {
+			Some(id) => write!(formatter, "{id}"),
+			None => formatter.write_str("root"),
+		}
+	}
 }

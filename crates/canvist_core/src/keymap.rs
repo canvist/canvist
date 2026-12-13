@@ -120,18 +120,24 @@ pub fn parse_binding(
 		}
 	}
 
-	Ok((normalize(key).into_owned(), modifiers))
+	Ok((normalize(key).to_owned(), modifiers))
 }
 
-/// Single characters match case-insensitively, since Shift already says
-/// whether the key was shifted.
-fn normalize(key: &str) -> std::borrow::Cow<'_, str> {
-	let mut chars = key.chars();
+const ASCII_LOWER: &str = "abcdefghijklmnopqrstuvwxyz";
 
-	match (chars.next(), chars.next()) {
-		(Some(only), None) if only.is_uppercase() => only.to_lowercase().collect::<String>().into(),
-		_ => key.into(),
+/// Single ASCII characters match case-insensitively, since Shift already says
+/// whether the key was shifted.
+fn normalize(key: &str) -> &str {
+	if key.len() == 1 {
+		let byte = key.as_bytes()[0];
+
+		if byte.is_ascii_uppercase() {
+			let idx = (byte - b'A') as usize;
+			return &ASCII_LOWER[idx..=idx];
+		}
 	}
+
+	key
 }
 
 /// Commands bound to key presses. Several commands may share a key; they run
@@ -173,7 +179,7 @@ impl Keymap {
 	#[must_use]
 	pub fn lookup(&self, press: KeyPress<'_>) -> &[Command] {
 		let key = normalize(press.key);
-		let found = self.find(press.modifiers, &key);
+		let found = self.find(press.modifiers, key);
 
 		if !found.is_empty() || !press.modifiers.shift || key.chars().nth(1).is_some() {
 			return found;
@@ -183,7 +189,7 @@ impl Keymap {
 			shift: false,
 			..press.modifiers
 		};
-		self.find(unshifted, &key)
+		self.find(unshifted, key)
 	}
 
 	fn find(&self, modifiers: Modifiers, key: &str) -> &[Command] {

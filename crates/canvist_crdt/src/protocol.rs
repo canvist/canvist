@@ -74,23 +74,57 @@ pub struct Envelope {
 	pub message: SyncMessage,
 }
 
-/// Encode a single [`SyncMessage`] into a `canvist-sync` v1 binary frame.
+/// Borrowed view of a multiplexed room envelope for zero-clone encoding.
+#[derive(Clone, Copy, Debug)]
+pub struct EnvelopeRef<'a> {
+	/// Target document name (`""` for single-document sockets).
+	pub document: &'a str,
+	/// Inner protocol message.
+	pub message: &'a SyncMessage,
+}
+
+/// Encode a single [`SyncMessage`] into a `canvist-sync` v1 binary frame without
+/// cloning its payload.
 pub fn encode_message(message: &SyncMessage) -> Vec<u8> {
-	encode_envelope(&Envelope {
-		document: String::new(),
-		message: message.clone(),
+	encode_envelope_ref(EnvelopeRef {
+		document: "",
+		message,
 	})
 }
 
 /// Encode a multiplexed [`Envelope`] into a `canvist-sync` v1 binary frame.
 pub fn encode_envelope(envelope: &Envelope) -> Vec<u8> {
-	let mut writer = Writer::new(32 + envelope.document.len());
+	encode_envelope_ref(EnvelopeRef {
+		document: &envelope.document,
+		message: &envelope.message,
+	})
+}
+
+/// Encode a borrowed [`EnvelopeRef`] into a `canvist-sync` v1 binary frame
+/// with accurate initial capacity.
+pub fn encode_envelope_ref(envelope: EnvelopeRef<'_>) -> Vec<u8> {
+	let payload_len = sync_message_capacity(envelope.message);
+	let mut writer = Writer::new(40 + envelope.document.len() + payload_len);
 	writer.write_raw(&SYNC_MAGIC);
 	writer.write_u8(FORMAT_VERSION);
-	writer.write_str(&envelope.document);
-	write_sync_message(&mut writer, &envelope.message);
+	writer.write_str(envelope.document);
+	write_sync_message(&mut writer, envelope.message);
 
 	writer.into_vec()
+}
+
+fn sync_message_capacity(message: &SyncMessage) -> usize {
+	match message {
+		SyncMessage::SyncStep1(payload)
+		| SyncMessage::SyncStep2(payload)
+		| SyncMessage::Update(payload) => payload.len(),
+		SyncMessage::Awareness(delta) => delta.entries.len() * 24,
+		SyncMessage::AuthToken(text)
+		| SyncMessage::AuthOk(text)
+		| SyncMessage::AuthDenied(text)
+		| SyncMessage::Close(text) => text.len(),
+		SyncMessage::QueryAwareness | SyncMessage::SyncStatus { .. } | SyncMessage::Keepalive => 0,
+	}
 }
 
 /// Decode a `canvist-sync` v1 binary frame into an [`Envelope`] with hard limits.

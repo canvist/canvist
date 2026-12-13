@@ -55,20 +55,30 @@ pub(crate) fn read_block_type(
 	read_node_block_type(crdt.tree().get(crdt_id)?, schema)
 }
 
-/// Check that every live descendant under `root_parent` stays within `MAX_BLOCK_DEPTH`.
-pub(crate) fn check_crdt_depth(crdt: &CrdtDoc, root_parent: CrdtNodeId) -> Result<(), CollabError> {
+/// Verify that every live descendant below `node_id` (which is at `start_depth`)
+/// stays within [`MAX_BLOCK_DEPTH`]. Only called for schema-rejected or
+/// non-container nodes that unexpectedly carry CRDT children.
+fn check_subtree_depth(
+	crdt: &CrdtDoc,
+	node_id: CrdtNodeId,
+	start_depth: usize,
+) -> Result<(), CollabError> {
+	if crdt.tree().child_count(node_id) == 0 {
+		return Ok(());
+	}
+
 	let mut stack: Vec<(CrdtNodeId, usize)> = crdt
 		.tree()
-		.children(root_parent)
-		.map(|child| (child, 1))
+		.children(node_id)
+		.map(|child| (child, start_depth + 1))
 		.collect();
 
-	while let Some((node_id, depth)) = stack.pop() {
+	while let Some((current, depth)) = stack.pop() {
 		if depth > MAX_BLOCK_DEPTH {
 			return Err(CollabError::BlockDepthLimit);
 		}
 
-		for child in crdt.tree().children(node_id) {
+		for child in crdt.tree().children(current) {
 			stack.push((child, depth + 1));
 		}
 	}
@@ -84,8 +94,6 @@ pub(crate) fn build_document(
 	schema: &Arc<Schema>,
 	client: u32,
 ) -> Result<(Document, BlockMap, u32), CollabError> {
-	check_crdt_depth(crdt, root_parent)?;
-
 	let cap = crdt.tree().node_count();
 	let mut block_map = BlockMap::with_capacity(cap);
 	let mut seen_ids = FxHashSet::with_capacity_and_hasher(cap, FxBuildHasher);
@@ -94,75 +102,96 @@ pub(crate) fn build_document(
 		crdt,
 		root_parent,
 		None,
+		1,
 		schema,
 		&mut block_map,
 		&mut seen_ids,
 		&mut rejected,
-	);
+	)?;
 
 	let doc = Document::from_trees(schema.clone(), client, trees)?;
 
 	Ok((doc, block_map, rejected))
 }
 
-/// Read all schema-valid child [`BlockTree`]s under `parent_crdt`.
-pub(crate) fn read_children_trees(
+/// Read all schema-valid child [`BlockTree`]s under `parent_crdt`, enforcing
+/// [`MAX_BLOCK_DEPTH`] across both visible and hidden subtrees in a single pass.
+#[allow(clippy::too_many_arguments)]
+fn read_children_trees(
 	crdt: &CrdtDoc,
 	parent_crdt: CrdtNodeId,
 	parent_kind: Option<BlockTypeId>,
+	depth: usize,
 	schema: &Schema,
 	block_map: &mut BlockMap,
 	seen_ids: &mut FxHashSet<BlockId>,
 	rejected: &mut u32,
-) -> Vec<BlockTree> {
+) -> Result<Vec<BlockTree>, CollabError> {
 	let mut out = Vec::with_capacity(crdt.tree().child_count(parent_crdt));
 
 	for child_crdt in crdt.tree().children(parent_crdt) {
+		if depth > MAX_BLOCK_DEPTH {
+			return Err(CollabError::BlockDepthLimit);
+		}
+
 		if let Some(tree) = read_single_tree(
 			crdt,
 			child_crdt,
 			parent_kind,
+			depth,
 			schema,
 			block_map,
 			seen_ids,
 			rejected,
-		) {
+		)? {
 			out.push(tree);
 		} else {
 			*rejected += 1;
+			check_subtree_depth(crdt, child_crdt, depth)?;
 		}
 	}
 
-	out
+	Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read_single_tree(
 	crdt: &CrdtDoc,
 	crdt_id: CrdtNodeId,
 	parent_kind: Option<BlockTypeId>,
+	depth: usize,
 	schema: &Schema,
 	block_map: &mut BlockMap,
 	seen_ids: &mut FxHashSet<BlockId>,
 	rejected: &mut u32,
-) -> Option<BlockTree> {
-	let node = crdt.tree().get(crdt_id)?;
-	let kind = read_node_block_type(node, schema)?;
+) -> Result<Option<BlockTree>, CollabError> {
+	let Some(node) = crdt.tree().get(crdt_id) else {
+		return Ok(None);
+	};
+	let Some(kind) = read_node_block_type(node, schema) else {
+		return Ok(None);
+	};
 
 	if !schema.allows_child(parent_kind, kind) {
-		return None;
+		return Ok(None);
 	}
 
-	let block_id = crdt_node_block_id(node)?;
+	let Some(block_id) = crdt_node_block_id(node) else {
+		return Ok(None);
+	};
 
 	if !seen_ids.insert(block_id) {
-		return None;
+		return Ok(None);
 	}
 
 	let attrs = read_block_attrs(node);
 
 	let tree = match &schema.block(kind).content {
 		ContentKind::Inline => {
-			let stream_id = node.stream?;
+			let Some(stream_id) = node.stream else {
+				return Ok(None);
+			};
+			check_subtree_depth(crdt, crdt_id, depth)?;
 			let inline = read_block_inline_node(crdt, node, schema);
 			block_map.register(block_id, crdt_id, Some(stream_id));
 
@@ -174,22 +203,24 @@ fn read_single_tree(
 				crdt,
 				crdt_id,
 				Some(kind),
+				depth + 1,
 				schema,
 				block_map,
 				seen_ids,
 				rejected,
-			);
+			)?;
 
 			BlockTree::container(block_id, kind, children).with_attrs(attrs)
 		}
 		ContentKind::Leaf => {
+			check_subtree_depth(crdt, crdt_id, depth)?;
 			block_map.register(block_id, crdt_id, None);
 
 			BlockTree::leaf(block_id, kind).with_attrs(attrs)
 		}
 	};
 
-	Some(tree)
+	Ok(Some(tree))
 }
 
 /// Apply incremental CRDT [`ChangeSet`] mutations to `doc`, returning the model
@@ -223,7 +254,8 @@ pub(crate) fn reconcile_changes(
 		return Ok((commit, None));
 	}
 
-	let (commit, rejected) = reconcile_structural(crdt, root_parent, block_map, schema, doc)?;
+	let (commit, rejected) =
+		reconcile_structural(crdt, root_parent, block_map, schema, doc, changes)?;
 
 	Ok((commit, Some(rejected)))
 }
@@ -361,15 +393,75 @@ struct DesiredBlock {
 	crdt_id: CrdtNodeId,
 	block_id: BlockId,
 	kind: BlockTypeId,
+	stream_id: Option<CrdtNodeId>,
 	children: Vec<BlockId>,
 }
 
 /// Mutable state threaded through `collect_desired_level`.
-#[derive(Default)]
 struct DesiredCollector {
 	block_map: BlockMap,
 	desired: FxHashMap<BlockId, DesiredBlock>,
 	rejected: u32,
+}
+
+impl DesiredCollector {
+	fn with_capacity(cap: usize) -> Self {
+		Self {
+			block_map: BlockMap::with_capacity(cap),
+			desired: FxHashMap::with_capacity_and_hasher(cap, FxBuildHasher),
+			rejected: 0,
+		}
+	}
+}
+
+/// Sorted sets of CRDT streams and nodes touched by a non-`full_sync` change,
+/// letting `reconcile_level` skip `sync_block_inline` and `sync_block_meta` for
+/// untouched blocks during structural edits (e.g. remote split or insert).
+struct StructuralFilter {
+	streams: Vec<CrdtNodeId>,
+	meta_nodes: Vec<CrdtNodeId>,
+}
+
+impl StructuralFilter {
+	fn from_changes(crdt: &CrdtDoc, changes: &ChangeSet) -> Option<Self> {
+		if changes.full_sync {
+			return None;
+		}
+
+		let mut streams = Vec::with_capacity(
+			changes.streams.len() + changes.text_inserts.len() + changes.nodes.len(),
+		);
+		streams.extend_from_slice(&changes.streams);
+		streams.extend(changes.text_inserts.iter().map(|event| event.stream));
+
+		for &node_id in &changes.nodes {
+			if let Some(stream_id) = crdt.tree().get(node_id).and_then(|node| node.stream) {
+				streams.push(stream_id);
+			}
+		}
+
+		canvist_crdt::sort::sort_unstable(&mut streams);
+		streams.dedup();
+
+		let mut meta_nodes = Vec::with_capacity(changes.props.len() + changes.nodes.len());
+		meta_nodes.extend(changes.props.iter().map(|&(node_id, _)| node_id));
+		meta_nodes.extend_from_slice(&changes.nodes);
+		canvist_crdt::sort::sort_unstable(&mut meta_nodes);
+		meta_nodes.dedup();
+
+		Some(Self {
+			streams,
+			meta_nodes,
+		})
+	}
+
+	fn stream_touched(&self, stream_id: Option<CrdtNodeId>) -> bool {
+		stream_id.is_some_and(|id| self.streams.binary_search(&id).is_ok())
+	}
+
+	fn meta_touched(&self, crdt_id: CrdtNodeId) -> bool {
+		self.meta_nodes.binary_search(&crdt_id).is_ok()
+	}
 }
 
 fn reconcile_structural(
@@ -378,13 +470,16 @@ fn reconcile_structural(
 	block_map: &mut BlockMap,
 	schema: &Schema,
 	doc: &mut Document,
+	changes: &ChangeSet,
 ) -> Result<(Commit, u32), CollabError> {
 	if doc.children(None).is_empty() {
 		return reconcile_empty_doc(crdt, root_parent, block_map, schema, doc);
 	}
 
-	let mut collector = DesiredCollector::default();
+	let cap = crdt.tree().node_count();
+	let mut collector = DesiredCollector::with_capacity(cap);
 	let desired_roots = collect_desired_level(crdt, root_parent, None, 1, schema, &mut collector)?;
+	let filter = StructuralFilter::from_changes(crdt, changes);
 
 	let mut txn = doc.transaction();
 	remove_vanished_under(&mut txn, None, &collector.desired, schema)?;
@@ -395,6 +490,7 @@ fn reconcile_structural(
 		&desired_roots,
 		&collector.desired,
 		schema,
+		filter.as_ref(),
 	)?;
 
 	*block_map = collector.block_map;
@@ -569,7 +665,7 @@ fn collect_desired_level(
 	schema: &Schema,
 	collector: &mut DesiredCollector,
 ) -> Result<Vec<BlockId>, CollabError> {
-	let mut siblings = Vec::new();
+	let mut siblings = Vec::with_capacity(crdt.tree().child_count(parent_crdt));
 
 	for child_crdt in crdt.tree().children(parent_crdt) {
 		if let Some(block_id) =
@@ -624,6 +720,7 @@ fn collect_one_block(
 			crdt_id: child_crdt,
 			block_id,
 			kind,
+			stream_id,
 			children,
 		},
 	);
@@ -717,23 +814,39 @@ fn reconcile_level(
 	desired_order: &[BlockId],
 	desired: &FxHashMap<BlockId, DesiredBlock>,
 	schema: &Schema,
+	filter: Option<&StructuralFilter>,
 ) -> Result<(), CollabError> {
 	for (target_idx, &block_id) in desired_order.iter().enumerate() {
 		let spec = &desired[&block_id];
 
 		if txn.doc().block(block_id).is_none() {
-			insert_new_block(crdt, txn, parent, target_idx, spec, desired, schema)?;
+			insert_new_block(crdt, txn, parent, target_idx, spec, desired, schema, filter)?;
 
 			continue;
 		}
 
 		move_block_if_needed(txn, block_id, parent, target_idx)?;
-		sync_block_meta(crdt, spec.crdt_id, block_id, schema, txn)?;
+
+		if filter.is_none_or(|active| active.meta_touched(spec.crdt_id)) {
+			sync_block_meta(crdt, spec.crdt_id, block_id, schema, txn)?;
+		}
 
 		match schema.block(spec.kind).content {
-			ContentKind::Inline => sync_block_inline(crdt, spec.crdt_id, block_id, schema, txn)?,
+			ContentKind::Inline => {
+				if filter.is_none_or(|active| active.stream_touched(spec.stream_id)) {
+					sync_block_inline(crdt, spec.crdt_id, block_id, schema, txn)?;
+				}
+			}
 			ContentKind::Blocks(_) => {
-				reconcile_level(crdt, txn, Some(block_id), &spec.children, desired, schema)?;
+				reconcile_level(
+					crdt,
+					txn,
+					Some(block_id),
+					&spec.children,
+					desired,
+					schema,
+					filter,
+				)?;
 			}
 			ContentKind::Leaf => {}
 		}
@@ -744,6 +857,7 @@ fn reconcile_level(
 
 /// Insert a newly appearing block; new containers are inserted empty first and
 /// reconciled recursively so existing blocks moved into them don't collide.
+#[allow(clippy::too_many_arguments)]
 fn insert_new_block(
 	crdt: &CrdtDoc,
 	txn: &mut Transaction<'_>,
@@ -752,6 +866,7 @@ fn insert_new_block(
 	spec: &DesiredBlock,
 	desired: &FxHashMap<BlockId, DesiredBlock>,
 	schema: &Schema,
+	filter: Option<&StructuralFilter>,
 ) -> Result<(), CollabError> {
 	if matches!(schema.block(spec.kind).content, ContentKind::Blocks(_)) {
 		let attrs = crdt
@@ -768,6 +883,7 @@ fn insert_new_block(
 			&spec.children,
 			desired,
 			schema,
+			filter,
 		);
 	}
 
@@ -783,6 +899,10 @@ fn move_block_if_needed(
 	target_parent: Option<BlockId>,
 	target_idx: usize,
 ) -> Result<(), CollabError> {
+	if txn.doc().children(target_parent).get(target_idx) == Some(&block_id) {
+		return Ok(());
+	}
+
 	let cur_parent = txn
 		.doc()
 		.block(block_id)

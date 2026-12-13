@@ -1,8 +1,6 @@
 //! Zero-allocation bijections between `canvist_scene` ids, fractional keys,
 //! node types, and unboxed properties and `canvist_crdt` primitives.
 
-use std::collections::BTreeMap;
-
 use canvist_crdt::FracKey as CrdtFracKey;
 use canvist_crdt::NodeId as CrdtNodeId;
 use canvist_crdt::PeerId;
@@ -196,7 +194,7 @@ pub(crate) fn prop_to_crdt_value(prop: &Prop) -> CrdtValue {
 	match prop {
 		Prop::Name(name) => CrdtValue::Str(name.to_string()),
 		Prop::Visible(flag) | Prop::Locked(flag) | Prop::Clip(flag) => CrdtValue::Bool(*flag),
-		Prop::Transform(affine) => CrdtValue::Transform(affine.as_coeffs()),
+		Prop::Transform(affine) => CrdtValue::transform(affine.as_coeffs()),
 		Prop::Size(size) => CrdtValue::Size(size.x, size.y),
 		Prop::Opacity(opacity) => CrdtValue::Float(*opacity),
 		Prop::Radius(radii) => {
@@ -229,7 +227,7 @@ pub(crate) fn crdt_value_to_prop(key: &ScenePropKey, value: &CrdtValue) -> Optio
 		(ScenePropKey::Locked, CrdtValue::Bool(flag)) => Some(Prop::Locked(*flag)),
 		(ScenePropKey::Clip, CrdtValue::Bool(flag)) => Some(Prop::Clip(*flag)),
 		(ScenePropKey::Transform, CrdtValue::Transform(coeffs)) => {
-			Some(Prop::Transform(Affine::new(*coeffs)))
+			Some(Prop::Transform(Affine::new(**coeffs)))
 		}
 		(ScenePropKey::Size, CrdtValue::Size(width, height)) => {
 			Some(Prop::Size(Vec2::new(*width, *height)))
@@ -302,13 +300,13 @@ pub(crate) fn json_to_crdt_value(value: &Json) -> CrdtValue {
 		Json::String(text) => CrdtValue::Str(text.clone()),
 		Json::Array(items) => CrdtValue::List(items.iter().map(json_to_crdt_value).collect()),
 		Json::Object(entries) => {
-			let mut map = BTreeMap::new();
+			let mut pairs = Vec::with_capacity(entries.len());
 
 			for (key, val) in entries {
-				map.insert(key.clone(), json_to_crdt_value(val));
+				pairs.push((key.clone(), json_to_crdt_value(val)));
 			}
 
-			CrdtValue::Map(map)
+			CrdtValue::from_map_entries(pairs)
 		}
 	}
 }

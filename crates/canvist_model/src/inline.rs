@@ -519,8 +519,9 @@ impl InlineText {
 			);
 		}
 
+		let replacement_len = replacement.len();
 		self.runs.splice(first..last, replacement);
-		self.normalize();
+		self.normalize_range(first, first + replacement_len);
 		Ok(())
 	}
 
@@ -541,7 +542,7 @@ impl InlineText {
 			run.marks = map(&run.marks);
 		}
 
-		self.normalize();
+		self.normalize_range(first, last);
 		Ok(())
 	}
 
@@ -556,9 +557,11 @@ impl InlineText {
 	/// Ensure a run boundary exists at `offset` and return the index of the
 	/// run that starts there. `offset` must be a checked character boundary.
 	fn split_at(&mut self, offset: u32) -> usize {
-		let mut start = 0;
+		self.split_at_from(0, 0, offset)
+	}
 
-		for index in 0..self.runs.len() {
+	fn split_at_from(&mut self, start_index: usize, mut start: u32, offset: u32) -> usize {
+		for index in start_index..self.runs.len() {
 			let len = self.runs[index].len;
 
 			if offset == start {
@@ -584,8 +587,41 @@ impl InlineText {
 
 	fn split_range(&mut self, range: &Range<u32>) -> (usize, usize) {
 		let first = self.split_at(range.start);
-		let last = self.split_at(range.end);
+		let last = self.split_at_from(first, range.start, range.end);
 		(first, last)
+	}
+
+	/// Normalize only the runs inside `[first, last)` and their immediate
+	/// neighbors, leaving already-normalized prefix/suffix runs untouched.
+	fn normalize_range(&mut self, first: usize, last: usize) {
+		if self.runs.is_empty() {
+			return;
+		}
+
+		let start = first.saturating_sub(1);
+		let end = (last + 1).min(self.runs.len());
+		let mut write = start;
+
+		for read in start..end {
+			if self.runs[read].len == 0 {
+				continue;
+			}
+
+			if write > start && self.runs[write - 1].merges_with(&self.runs[read]) {
+				self.runs[write - 1].len += self.runs[read].len;
+				continue;
+			}
+
+			if write != read {
+				self.runs.swap(write, read);
+			}
+
+			write += 1;
+		}
+
+		if write < end {
+			self.runs.drain(write..end);
+		}
 	}
 
 	/// Merge the runs on either side of `boundary` if their marks match.
@@ -598,29 +634,6 @@ impl InlineText {
 			let next = self.runs.remove(boundary);
 			self.runs[boundary - 1].len += next.len;
 		}
-	}
-
-	fn normalize(&mut self) {
-		let mut write = 0;
-
-		for read in 0..self.runs.len() {
-			if self.runs[read].len == 0 {
-				continue;
-			}
-
-			if write > 0 && self.runs[write - 1].merges_with(&self.runs[read]) {
-				self.runs[write - 1].len += self.runs[read].len;
-				continue;
-			}
-
-			if write != read {
-				self.runs.swap(write, read);
-			}
-
-			write += 1;
-		}
-
-		self.runs.truncate(write);
 	}
 }
 

@@ -319,7 +319,7 @@ fn out_of_order_delivery_gc_safe_undo_and_drag_coalescing() {
 	alice.set_prop(
 		para,
 		PropKey::Slot(PROP_TRANSFORM),
-		Value::Transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+		Value::transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
 		Track::Untracked,
 	);
 	let _ = alice.take_delta();
@@ -333,7 +333,7 @@ fn out_of_order_delivery_gc_safe_undo_and_drag_coalescing() {
 		alice.set_prop(
 			para,
 			PropKey::Slot(PROP_TRANSFORM),
-			Value::Transform([1.0, 0.0, 0.0, 1.0, f64::from(frame), 0.0]),
+			Value::transform([1.0, 0.0, 0.0, 1.0, f64::from(frame), 0.0]),
 			track,
 		);
 	}
@@ -341,7 +341,7 @@ fn out_of_order_delivery_gc_safe_undo_and_drag_coalescing() {
 	assert!(alice.undo());
 	assert_eq!(
 		alice.prop(para, &PropKey::Slot(PROP_TRANSFORM)),
-		Some(&Value::Transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]))
+		Some(&Value::transform([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]))
 	);
 }
 

@@ -42,6 +42,7 @@ pub(crate) struct DocWriter<'a, 'b> {
 	pub(crate) blocks: &'a mut BlockMap,
 	pub(crate) schema: &'a Schema,
 	pub(crate) root_parent: CrdtNodeId,
+	pub(crate) rejected_blocks: u32,
 	pub(crate) track: CrdtTrack,
 	pub(crate) first_op: &'a mut bool,
 }
@@ -169,14 +170,58 @@ impl DocWriter<'_, '_> {
 		Ok(())
 	}
 
-	/// Recursively append `tree` under `parent_crdt` at `index` (used by `seed`).
-	pub(crate) fn write_block_tree(
+	/// Recursively append `block_id` (and its descendants) directly from `doc`
+	/// by reference under `parent_crdt`, without deep-cloning [`BlockTree`]s.
+	pub(crate) fn write_doc_block(
 		&mut self,
 		parent_crdt: CrdtNodeId,
-		_index: usize,
-		tree: &BlockTree,
+		doc: &Document,
+		block_id: BlockId,
 	) {
-		self.write_block_tree_before(parent_crdt, None, tree);
+		let Some(block) = doc.block(block_id) else {
+			return;
+		};
+		let crdt_id = self.alloc.allocate(block_id);
+		let spec = self.schema.block(block.kind());
+		let is_text = matches!(spec.content, ContentKind::Inline);
+		let jitter = self.crdt.local_peer().get();
+		let key = self
+			.crdt
+			.tree()
+			.key_at_index(parent_crdt, usize::MAX, jitter);
+		let (initial_text, rich_inline) = match block.content() {
+			canvist_model::Content::Inline(inline) if is_plain_unmarked(inline) => {
+				(Some(inline.as_str()), None)
+			}
+			canvist_model::Content::Inline(inline) => (Some(""), Some(inline)),
+			canvist_model::Content::Blocks(_) | canvist_model::Content::Leaf if is_text => {
+				(Some(""), None)
+			}
+			canvist_model::Content::Blocks(_) | canvist_model::Content::Leaf => (None, None),
+		};
+
+		let op_track = self.next_track();
+		self.crdt.insert_node_with_id(
+			crdt_id,
+			parent_crdt,
+			key,
+			KIND_DOC_BLOCK,
+			initial_text,
+			op_track,
+		);
+		self.write_block_metadata(crdt_id, block_id, &spec.name, block.attrs());
+		self.blocks
+			.register(block_id, crdt_id, is_text.then_some(crdt_id));
+
+		if let Some(inline) = rich_inline {
+			self.write_inline_runs(crdt_id, 0, inline);
+		}
+
+		if let canvist_model::Content::Blocks(children) = block.content() {
+			for &child_id in children {
+				self.write_doc_block(crdt_id, doc, child_id);
+			}
+		}
 	}
 
 	/// Recursively insert `tree` under `parent_crdt` immediately before
@@ -617,6 +662,10 @@ impl DocWriter<'_, '_> {
 	}
 
 	fn nth_visible_child(&self, parent_crdt: CrdtNodeId, index: usize) -> Option<CrdtNodeId> {
+		if self.rejected_blocks == 0 {
+			return self.crdt.tree().child_at(parent_crdt, index);
+		}
+
 		self.crdt
 			.tree()
 			.children(parent_crdt)

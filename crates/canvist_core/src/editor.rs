@@ -100,6 +100,8 @@ impl std::fmt::Debug for Env<'_> {
 pub(crate) struct Registry {
 	extensions: Vec<Arc<dyn Extension>>,
 	adorners: Vec<Arc<dyn Extension>>,
+	/// Indices into `extensions` that override [`Extension::after_update`].
+	after_updaters: Vec<usize>,
 	keymap: Keymap,
 	input_rules: Vec<InputRule>,
 	/// Indices into `input_rules` that always run on any non-alphanumeric char.
@@ -131,7 +133,7 @@ struct RegisteredNames {
 impl Registry {
 	fn new(
 		extensions: Vec<Arc<dyn Extension>>,
-		schema: &Schema,
+		schema: &Arc<Schema>,
 		platform: Platform,
 	) -> Result<Self, EditorError> {
 		let mut registry = Self::default();
@@ -171,6 +173,36 @@ impl Registry {
 					registry.input_rules_any.push(index);
 				}
 			}
+		}
+
+		// Probe once at build time which extensions override `after_update` so
+		// per-keystroke `fix_up` skips default no-op implementations cleanly.
+		if let Ok(mut probe_state) = EditorState::new(Document::new(schema.clone(), 0)) {
+			let selection = probe_state.selection();
+			let probe_update = Update {
+				commit: Document::empty(schema.clone(), 0).transaction().commit(),
+				selection_before: selection,
+				selection,
+				kind: EditKind::Selection,
+				origin: Origin::Local,
+			};
+
+			for (index, extension) in extensions.iter().enumerate() {
+				probe_state.default_after_update = false;
+				let result = extension.after_update(&mut probe_state, &probe_update);
+
+				if !probe_state.default_after_update {
+					registry.after_updaters.push(index);
+
+					if result.is_ok_and(|extra| extra.is_some())
+						&& let Ok(fresh) = EditorState::new(Document::new(schema.clone(), 0))
+					{
+						probe_state = fresh;
+					}
+				}
+			}
+		} else {
+			registry.after_updaters = (0..extensions.len()).collect();
 		}
 
 		registry.extensions = extensions;
@@ -579,12 +611,18 @@ impl Editor {
 		Some(window as u32)
 	}
 
+	/// Whether an extension registered a named command called `name`.
+	#[must_use]
+	pub fn has_command(&self, name: &str) -> bool {
+		self.registry.commands.contains_key(name)
+	}
+
 	fn apply_input_rules(&mut self, text: &str) -> CommandResult {
 		let Some(last) = text.chars().next_back() else {
 			return Ok(None);
 		};
 
-		if self.registry.input_rules.is_empty() || last.is_alphanumeric() {
+		if self.registry.input_rules.is_empty() || last.is_ascii_alphanumeric() {
 			return Ok(None);
 		}
 
@@ -596,16 +634,16 @@ impl Editor {
 			return Ok(None);
 		}
 
-		let registry = self.registry.clone();
-		let mut merge = RuleBucketMerge::new(&registry, last);
-
-		if merge.is_empty() {
+		if RuleBucketMerge::new(&self.registry, last).is_empty() {
 			return Ok(None);
 		}
 
 		let Some(window_u32) = self.fill_rule_scratch(caret, text) else {
 			return Ok(None);
 		};
+
+		let registry = self.registry.clone();
+		let mut merge = RuleBucketMerge::new(&registry, last);
 
 		while let Some(next) = merge.next_index() {
 			let rule = &registry.input_rules[next];
@@ -857,10 +895,16 @@ impl Editor {
 	/// Let every extension adjust the state after a local update, folding
 	/// each adjustment into the update so it undoes together.
 	fn fix_up(&mut self, update: Update) -> Result<Update, EditorError> {
+		if self.registry.after_updaters.is_empty() {
+			return Ok(update);
+		}
+
 		let mut update = update;
 
-		for extension in &self.registry.extensions {
-			if let Some(extra) = extension.after_update(&mut self.state, &update)? {
+		for &index in &self.registry.after_updaters {
+			if let Some(extra) =
+				self.registry.extensions[index].after_update(&mut self.state, &update)?
+			{
 				update = update.then(extra);
 			}
 		}

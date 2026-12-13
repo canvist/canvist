@@ -90,7 +90,8 @@ pub trait Extension: Send + Sync {
 
 	/// Fix up the state after a local update, e.g. keep a trailing
 	/// paragraph. The result is folded into the same update and undo step.
-	fn after_update(&self, _state: &mut EditorState, _update: &Update) -> CommandResult {
+	fn after_update(&self, state: &mut EditorState, _update: &Update) -> CommandResult {
+		state.default_after_update = true;
 		Ok(None)
 	}
 

@@ -8,8 +8,6 @@
 //! all of it, which makes dry runs and all-or-nothing command chains free
 //! of side effects.
 
-use rustc_hash::FxHashMap;
-
 use crate::BlockId;
 use crate::Document;
 use crate::IdGenerator;
@@ -30,8 +28,10 @@ pub struct Savepoint {
 pub(crate) struct SavepointLog {
 	version: u64,
 	ids: IdGenerator,
-	/// Each affected block's revision when first touched after the savepoint.
-	revs: FxHashMap<BlockId, u32>,
+	/// Recorded `(block_id, rev)` snapshots before each step, replayed in
+	/// reverse on rollback so the earliest recorded revision wins without
+	/// hashing or map monomorphization.
+	revs: Vec<(BlockId, u32)>,
 	/// Inverses of the steps applied since, in application order.
 	inverses: Vec<Step>,
 }
@@ -40,10 +40,7 @@ impl SavepointLog {
 	/// Fold a nested savepoint that is being kept into this one.
 	fn absorb(&mut self, inner: Self) {
 		self.inverses.extend(inner.inverses);
-
-		for (id, rev) in inner.revs {
-			self.revs.entry(id).or_insert(rev);
-		}
+		self.revs.extend(inner.revs);
 	}
 }
 
@@ -54,7 +51,7 @@ impl Document {
 		self.savepoints.push(SavepointLog {
 			version: self.version(),
 			ids: self.ids().clone(),
-			revs: FxHashMap::default(),
+			revs: Vec::new(),
 			inverses: Vec::new(),
 		});
 
@@ -87,7 +84,9 @@ impl Document {
 		self.savepoints = enclosing;
 		reverted?;
 
-		for (id, rev) in log.revs {
+		// Replay in reverse so the earliest revision recorded after the
+		// savepoint is the final value restored for each block.
+		for (id, rev) in log.revs.into_iter().rev() {
 			self.set_rev(id, rev);
 		}
 
@@ -132,16 +131,45 @@ impl Document {
 			return;
 		}
 
-		let affected = self.affected_by(step);
-		let revs: Vec<(BlockId, u32)> = affected
-			.into_iter()
-			.filter_map(|id| self.block(id).map(|block| (id, block.rev())))
-			.collect();
-
-		if let Some(log) = self.savepoints.last_mut() {
-			for (id, rev) in revs {
-				log.revs.entry(id).or_insert(rev);
+		match step {
+			Step::InsertInline { block, .. }
+			| Step::RemoveInline { block, .. }
+			| Step::AddMark { block, .. }
+			| Step::RemoveMark { block, .. }
+			| Step::RestoreMarks { block, .. }
+			| Step::SetBlock { block, .. }
+			| Step::Split { block, .. } => {
+				if let Some(rev) = self.block(*block).map(crate::Block::rev)
+					&& let Some(log) = self.savepoints.last_mut()
+				{
+					log.revs.push((*block, rev));
+				}
 			}
+			Step::Join { block, next } => {
+				let first = self.block(*block).map(|b| (*block, b.rev()));
+				let second = self.block(*next).map(|b| (*next, b.rev()));
+
+				if let Some(log) = self.savepoints.last_mut() {
+					if let Some(entry) = first {
+						log.revs.push(entry);
+					}
+					if let Some(entry) = second {
+						log.revs.push(entry);
+					}
+				}
+			}
+			Step::RemoveBlocks {
+				parent,
+				index,
+				count,
+			} => {
+				let revs = self.removed_subtree_revs(*parent, *index, *count);
+
+				if let Some(log) = self.savepoints.last_mut() {
+					log.revs.extend(revs);
+				}
+			}
+			Step::InsertBlocks { .. } | Step::MoveBlocks { .. } => {}
 		}
 	}
 
@@ -152,41 +180,29 @@ impl Document {
 		}
 	}
 
-	/// Blocks whose revision `step` changes, or which it removes (a removed
-	/// block comes back with a fresh revision when the removal is undone).
-	fn affected_by(&self, step: &Step) -> Vec<BlockId> {
-		match step {
-			Step::InsertInline { block, .. }
-			| Step::RemoveInline { block, .. }
-			| Step::AddMark { block, .. }
-			| Step::RemoveMark { block, .. }
-			| Step::RestoreMarks { block, .. }
-			| Step::SetBlock { block, .. }
-			| Step::Split { block, .. } => vec![*block],
-			Step::Join { block, next } => vec![*block, *next],
-			Step::RemoveBlocks {
-				parent,
-				index,
-				count,
-			} => self.removed_subtrees(*parent, *index, *count),
-			Step::InsertBlocks { .. } | Step::MoveBlocks { .. } => Vec::new(),
-		}
-	}
-
-	fn removed_subtrees(
+	/// Collect `(id, rev)` for every block in the removed subtrees by walking
+	/// child ids directly, without deep-cloning `BlockTree`s.
+	fn removed_subtree_revs(
 		&self,
 		parent: Option<BlockId>,
 		index: usize,
 		count: usize,
-	) -> Vec<BlockId> {
+	) -> Vec<(BlockId, u32)> {
 		let children = self.children(parent);
-		let roots = children.get(index..index + count).unwrap_or_default();
-		let mut ids = Vec::new();
+		let Some(roots) = children.get(index..index.saturating_add(count)) else {
+			return Vec::new();
+		};
+		let mut stack: Vec<BlockId> = roots.to_vec();
+		let mut revs = Vec::with_capacity(roots.len());
 
-		for tree in roots.iter().filter_map(|&root| self.tree(root)) {
-			tree.walk(&mut |node| ids.push(node.id));
+		while let Some(id) = stack.pop() {
+			let Some(block) = self.block(id) else {
+				continue;
+			};
+			revs.push((id, block.rev()));
+			stack.extend_from_slice(block.children());
 		}
 
-		ids
+		revs
 	}
 }

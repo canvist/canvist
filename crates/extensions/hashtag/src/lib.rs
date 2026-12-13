@@ -39,8 +39,6 @@
 //! # Ok::<(), canvist_core::EditorError>(())
 //! ```
 
-use std::collections::BTreeSet;
-
 use canvist_core::Binding;
 use canvist_core::Command;
 use canvist_core::CommandResult;
@@ -174,7 +172,7 @@ fn tags(state: &EditorState) -> Vec<String> {
 		return Vec::new();
 	};
 	let doc = state.doc();
-	let tags: BTreeSet<String> = doc
+	let mut tags: Vec<String> = doc
 		.text_blocks()
 		.filter_map(Block::inline)
 		.flat_map(InlineText::runs)
@@ -188,7 +186,9 @@ fn tags(state: &EditorState) -> Vec<String> {
 		})
 		.collect();
 
-	tags.into_iter().collect()
+	tags.sort_unstable();
+	tags.dedup();
+	tags
 }
 
 /// Mark the tag before the caret, then type what ended it unmarked.

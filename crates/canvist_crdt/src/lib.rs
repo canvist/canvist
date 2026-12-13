@@ -1448,6 +1448,18 @@ impl CrdtDoc {
 		self.local_peer.get()
 	}
 
+	/// Control whether newly applied/emitted operations are mirrored into the
+	/// bounded recent-op log used for fast incremental diffs.
+	///
+	/// Disabling this during bulk seeding avoids cloning every seeded [`Op`]
+	/// while keeping `encode_diff` sound (it falls back to a columnar snapshot).
+	pub fn set_record_recent_log(&mut self, record: bool) {
+		if !record {
+			self.recent_log.clear();
+			self.recent_log_truncated = true;
+		}
+	}
+
 	fn emit_op(&mut self, operation: Op) {
 		if !self.recent_log_truncated {
 			if self.recent_log.len() >= RECENT_OP_LOG_CAP {
@@ -1495,24 +1507,17 @@ const fn mark_endpoint_biases(expand: Expand) -> (Bias, Bias) {
 /// Merge multiple binary updates (compact deltas `CVDL` and/or columnar
 /// snapshots `CVSN`) into a single binary update.
 ///
-/// When every input is a delta frame, all operations are concatenated directly
-/// into one delta frame without constructing a temporary document. If any input
-/// is a columnar snapshot, the updates are merged into a canonical snapshot.
+/// When every input is a delta frame, all operations are validated and spliced
+/// directly into one delta frame without constructing a temporary document or
+/// decoding `Vec<Op>`. If any input is a columnar snapshot, the updates are
+/// merged into a canonical snapshot.
 pub fn merge_updates(updates: &[&[u8]], limits: DecodeLimits) -> Result<Vec<u8>> {
 	let has_snapshot = updates
 		.iter()
 		.any(|bytes| bytes.len() >= 4 && bytes[..4] == codec::SNAPSHOT_MAGIC);
 
 	if !has_snapshot {
-		let mut ops = Vec::new();
-
-		for bytes in updates {
-			if !bytes.is_empty() {
-				ops.extend(codec::delta::decode_delta(bytes, limits)?);
-			}
-		}
-
-		return Ok(codec::delta::encode_delta(&ops));
+		return codec::delta::merge_deltas(updates, limits);
 	}
 
 	let peer = PeerId::new(1)?;
