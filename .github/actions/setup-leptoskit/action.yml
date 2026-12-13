@@ -1,64 +1,97 @@
 name: setup-leptoskit
-description: Install the leptoskit CLI (`lk`) from leptoskit/leptoskit (cached by commit SHA).
+description: Install the published leptoskit CLI (`lk`) release binary and verify its SHA-256 checksum.
 
 inputs:
-  ref:
+  version:
     description: >-
-      Git branch or tag of leptoskit/leptoskit to install `lk` from. Switch to
-      `v0.5.0` (or the published release binary) once leptoskit 0.5.0 ships.
+      Published leptoskit release version to install, without the `v` prefix
+      (for example `0.5.0`).
     required: false
-    default: "main"
+    default: "0.5.0"
 
 runs:
   using: composite
   steps:
-    - name: resolve leptoskit revision
-      id: rev
+    - name: install lk from the published leptoskit release
       shell: bash
       env:
-        LK_REF: ${{ inputs.ref }}
+        LK_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
-        sha="$(git ls-remote https://github.com/leptoskit/leptoskit "refs/tags/${LK_REF}^{}" "refs/tags/${LK_REF}" "refs/heads/${LK_REF}" | head -n 1 | awk '{print $1}')"
-        if [ -z "$sha" ]; then
-          echo "::error::Could not resolve leptoskit ref '${LK_REF}'." >&2
+
+        case "$(uname -s):$(uname -m)" in
+          Linux:x86_64) target="x86_64-unknown-linux-musl" ;;
+          Linux:aarch64 | Linux:arm64) target="aarch64-unknown-linux-musl" ;;
+          Darwin:arm64 | Darwin:aarch64) target="aarch64-apple-darwin" ;;
+          Darwin:x86_64) target="x86_64-apple-darwin" ;;
+          *)
+            echo "::error::setup-leptoskit has no release binary for $(uname -s) $(uname -m)." >&2
+            exit 1
+            ;;
+        esac
+
+        archive="leptoskit-${target}-v${LK_VERSION}.tar.gz"
+        base="https://github.com/leptoskit/leptoskit/releases/download/v${LK_VERSION}"
+        tmp="$(mktemp -d)"
+        trap 'rm -rf "${tmp}"' EXIT
+
+        # Checksums for 0.5.0 are pinned below. Any other version verifies
+        # against the `.sha256` file published with that release.
+        pinned_checksum() {
+          case "${LK_VERSION}:${target}" in
+            0.5.0:x86_64-unknown-linux-musl)
+              echo "df94466aae1d152ccefee97aff285e577f48298e5145a531d5d8d3b426beb3ab"
+              ;;
+            0.5.0:aarch64-unknown-linux-musl)
+              echo "976e184040154128a653ba13a6a419826c3aaf3ea8cfa8b85fc7571046a9587d"
+              ;;
+            0.5.0:aarch64-apple-darwin)
+              echo "c6295946eed2160fcb7fdd0da3a4074b138cb009225f4c6c44bd6c17f3eff15c"
+              ;;
+            0.5.0:x86_64-apple-darwin)
+              echo "9c1d6650c36987c04334a03285eb46417f56efbf3569caa0fb7e30b4be943c34"
+              ;;
+            *)
+              return 1
+              ;;
+          esac
+        }
+
+        curl -fsSL --retry 3 --retry-delay 2 -o "${tmp}/${archive}" "${base}/${archive}"
+
+        if ! expected="$(pinned_checksum)"; then
+          checksum_file="${archive%.tar.gz}.sha256"
+          curl -fsSL --retry 3 --retry-delay 2 -o "${tmp}/${checksum_file}" "${base}/${checksum_file}"
+          expected="$(awk '{ print $1 }' "${tmp}/${checksum_file}")"
+        fi
+
+        python3 - "${tmp}/${archive}" "${expected}" <<'PY'
+        import hashlib, pathlib, re, sys
+
+        path, expected = pathlib.Path(sys.argv[1]), sys.argv[2].strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise SystemExit(f"invalid sha256 checksum '{expected}' for {path.name}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != expected:
+            raise SystemExit(f"checksum mismatch for {path.name}: {digest} != {expected}")
+        print(f"verified sha256 {digest} for {path.name}")
+        PY
+
+        bin="${HOME}/.local/bin"
+        mkdir -p "${bin}"
+
+        members="$(tar -tzf "${tmp}/${archive}")"
+        if ! printf '%s\n' "${members}" | grep -qx lk; then
+          echo "::error::${archive} does not contain lk." >&2
           exit 1
         fi
-        echo "sha=$sha" >> "$GITHUB_OUTPUT"
-        echo "Resolved leptoskit/leptoskit@${LK_REF} to ${sha}"
 
-    - name: restore cached lk binary
-      id: cache
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.local/bin/lk
-        key: lk-${{ runner.os }}-${{ runner.arch }}-${{ steps.rev.outputs.sha }}
+        tar -xzf "${tmp}/${archive}" -C "${bin}" lk
+        chmod +x "${bin}/lk"
+        if printf '%s\n' "${members}" | grep -qx leptoskit; then
+          tar -xzf "${tmp}/${archive}" -C "${bin}" leptoskit
+          chmod +x "${bin}/leptoskit"
+        fi
 
-    - name: setup rust for building lk
-      if: steps.cache.outputs.cache-hit != 'true'
-      uses: ./.github/actions/setup-rust
-      with:
-        cache-key: setup-leptoskit-lk
-        free-disk: "false"
-
-    - name: install lk from leptoskit/leptoskit
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      env:
-        LK_SHA: ${{ steps.rev.outputs.sha }}
-      run: |
-        set -euo pipefail
-        mkdir -p "${HOME}/.local/bin"
-        cargo install --locked \
-          --git https://github.com/leptoskit/leptoskit \
-          --rev "${LK_SHA}" \
-          --root "${HOME}/.local" \
-          leptoskit_cli \
-          --bin lk
-
-    - name: expose lk on PATH
-      shell: bash
-      run: |
-        set -euo pipefail
-        echo "${HOME}/.local/bin" >> "${GITHUB_PATH:?}"
-        "${HOME}/.local/bin/lk" --version
+        echo "${bin}" >>"${GITHUB_PATH:?}"
+        "${bin}/lk" --version

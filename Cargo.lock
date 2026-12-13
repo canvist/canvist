@@ -3620,8 +3620,9 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
 name = "leptoskit_axum"
-version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?branch=main#b1d33eb6270a643c0a7ee5c0c7f7da3c5d4fb46e"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b6972a382f6d33eb67fd02206b8ede216b9f66ead3a3cda3b3104563402e5ed"
 dependencies = [
  "axum",
  "hyper",
@@ -3639,8 +3640,9 @@ dependencies = [
 
 [[package]]
 name = "leptoskit_codepush"
-version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?branch=main#b1d33eb6270a643c0a7ee5c0c7f7da3c5d4fb46e"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec235bca09c3d3b0bdcd1de605bc9ca4d89afa70852d3ffd555c3137f25a0746"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3663,8 +3665,9 @@ dependencies = [
 
 [[package]]
 name = "leptoskit_config"
-version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?branch=main#b1d33eb6270a643c0a7ee5c0c7f7da3c5d4fb46e"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "904a762cbf53aca4fe4f5826c41cd59b18ff875aa60f877e658452fea018f4f3"
 dependencies = [
  "semver",
  "serde",
@@ -3676,8 +3679,9 @@ dependencies = [
 
 [[package]]
 name = "leptoskit_reactive"
-version = "0.4.0"
-source = "git+https://github.com/leptoskit/leptoskit?branch=main#b1d33eb6270a643c0a7ee5c0c7f7da3c5d4fb46e"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4958cb8587401c2d70077ab38a90b89e5093986cb371ada98e8aaec9a45d18c1"
 dependencies = [
  "parking_lot",
  "tokio",

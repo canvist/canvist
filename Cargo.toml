@@ -76,7 +76,7 @@ hmac = { default-features = false, version = "^0.12" }
 insta = { default-features = false, version = "^1" }
 js-sys = { default-features = false, version = "^0.3" }
 kurbo = { default-features = false, version = "^0.13" }
-leptoskit_axum = { default-features = false, version = "^0.4" }
+leptoskit_axum = { default-features = false, version = "^0.5" }
 log = { default-features = false, version = "^0.4" }
 playwright-rs = { default-features = false, version = "^0.20" }
 proptest = { default-features = false, version = "^1" }
@@ -175,9 +175,6 @@ canvist_web = { path = "./crates/canvist_web", version = "0.3.0" }
 [patch.crates-io]
 canvist_headless = { path = "./crates/canvist_headless" }
 canvist_layout = { path = "./crates/canvist_layout" }
-# Track leptoskit's main branch until 0.5.0 is published on crates.io, then
-# bump `leptoskit_axum` to `^0.5` above and drop this patch.
-leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", branch = "main" }
 
 [workspace.metadata.bin]
 cargo-insta = { version = "1.46.3" }
