@@ -76,7 +76,7 @@ hmac = { default-features = false, version = "^0.12" }
 insta = { default-features = false, version = "^1" }
 js-sys = { default-features = false, version = "^0.3" }
 kurbo = { default-features = false, version = "^0.13" }
-leptoskit_axum = { default-features = false, version = "^0.5" }
+leptoskit_axum = { default-features = false, version = "^0.5.1" }
 playwright-rs = { default-features = false, version = "^0.20" }
 proptest = { default-features = false, version = "^1" }
 reqwest = { default-features = false, version = "^0.12" }

@@ -103,7 +103,7 @@ Secrets live only in LeptosKit Cloud (sealed per environment) or in local Monose
 
 - **Staging** deploys automatically on pushes to `main` touching app, website, or crate paths via [`.github/workflows/deploy-staging.yml`](../../../.github/workflows/deploy-staging.yml) (`lk cloud deploy -e staging`), or manually via workflow dispatch.
 - **Production** deploys only from `app/v<version>` releases. When a release pull request merges, `release-pr.yml` tags it and dispatches [`.github/workflows/publish.yml`](../../../.github/workflows/publish.yml). Once dry-run image builds and checks pass, the `release` job deploys `canvist-cloud`, `canvist-dictation`, and `canvist-website` in dependency order with `lk cloud deploy -e production` before publishing the GitHub release draft. A failed deploy leaves the release a draft; roll back with `lk cloud rollback <deployment> -e production`.
-- **Targeting LeptosKit 0.5.0:** `Cargo.toml` depends on `leptoskit_axum` `^0.5` from crates.io, `deny.toml` keeps `allow-git = []` because every LeptosKit crate resolves from crates.io, and [`.github/actions/setup-leptoskit/action.yml`](../../../.github/actions/setup-leptoskit/action.yml) installs the published `v0.5.0` release binary after verifying its SHA-256 checksum.
+- **Targeting LeptosKit 0.5.1:** `Cargo.toml` depends on `leptoskit_axum` `^0.5.1` from crates.io, `deny.toml` keeps `allow-git = []` because every LeptosKit crate resolves from crates.io, and [`.github/actions/setup-leptoskit/action.yml`](../../../.github/actions/setup-leptoskit/action.yml) installs the published `v0.5.1` release binary after verifying its SHA-256 checksum.
 
 ## Smoke & load testing
 
