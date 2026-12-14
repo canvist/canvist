@@ -163,6 +163,20 @@
 				}
 			]
 		},
+		"dart": {
+			"crates": [
+				"canvist_dart"
+			],
+			"paths": [
+				"platforms/dart/hook/build.dart"
+			],
+			"build": [
+				{
+					"cwd": ".",
+					"run": "node -e 'const fs=require(\"node:fs\"),cp=require(\"node:child_process\");const src=fs.readFileSync(\"platforms/dart/hook/build.dart\",\"utf8\");const env={...process.env};for(const [,k,v] of src.matchAll(/\\x27(CARGO_PROFILE_RELEASE_[A-Z0-9_]+)\\x27\\s*:\\s*\\x27([^\\x27]+)\\x27/g))env[k]=v;cp.execFileSync(\"cargo\",[\"build\",\"--locked\",\"--release\",\"-p\",\"canvist_dart\",\"--lib\"],{stdio:\"inherit\",env});'"
+				}
+			]
+		},
 		"apple": {
 			"crates": [
 				"canvist_ffi"
@@ -433,6 +447,21 @@
 			"budget": {
 				"raw": 4230000,
 				"gzip": 1730000
+			}
+		},
+		{
+			"name": "libcanvist_dart.so, Linux x86_64",
+			"group": "dart",
+			"files": [
+				"target/release/libcanvist_dart.so"
+			],
+			"metrics": [
+				"raw",
+				"gzip"
+			],
+			"budget": {
+				"raw": 3400000,
+				"gzip": 1600000
 			}
 		},
 		{

@@ -129,6 +129,11 @@ void main() {
   );
 
   testWidgets(
+    'blinking the caret repaints without relayout or semantics rebuilds',
+    _blinksCaretWithoutRelayoutOrSemantics,
+  );
+
+  testWidgets(
     'typing fast never fails and keeps up with every keystroke',
     _keepsUpWithFastTyping,
   );
@@ -730,4 +735,56 @@ Future<void> _keepsUpWithFastTyping(WidgetTester tester) async {
     reason: 'median keystroke $median µs',
   );
   expect(controller.export(Format.text), isNotEmpty);
+}
+
+Future<void> _blinksCaretWithoutRelayoutOrSemantics(WidgetTester tester) async {
+  final semantics = tester.ensureSemantics();
+  final previousDeterministicCaret = CanvistEditor.debugDeterministicCaret;
+  CanvistEditor.debugDeterministicCaret = false;
+
+  try {
+    final controller = controllerFor('Hello world');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 600,
+            child: CanvistEditor(controller: controller, autofocus: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final viewport = tester.renderObject<RenderEditorViewport>(
+      find.byType(EditorViewport),
+    );
+    final layoutsBefore = viewport.debugLayoutCount;
+    final semanticsBefore = viewport.debugSemanticsCount;
+    final paintsBefore = viewport.debugPaintCount;
+
+    expect(viewport.caretOn, isTrue);
+
+    // Blink off, then back on.
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(viewport.caretOn, isFalse);
+    expect(viewport.debugPaintCount, greaterThan(paintsBefore));
+    expect(viewport.debugLayoutCount, layoutsBefore);
+    expect(viewport.debugSemanticsCount, semanticsBefore);
+
+    final paintsAfterOff = viewport.debugPaintCount;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(viewport.caretOn, isTrue);
+    expect(viewport.debugPaintCount, greaterThan(paintsAfterOff));
+    expect(viewport.debugLayoutCount, layoutsBefore);
+    expect(viewport.debugSemanticsCount, semanticsBefore);
+
+    // Unmount so the periodic blink timer is cancelled before teardown.
+    await tester.pumpWidget(const SizedBox.shrink());
+  } finally {
+    CanvistEditor.debugDeterministicCaret = previousDeterministicCaret;
+    semantics.dispose();
+  }
 }

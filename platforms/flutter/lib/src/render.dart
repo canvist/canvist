@@ -47,6 +47,7 @@ class EditorViewport extends LeafRenderObjectWidget {
     required this.offset,
     required this.padding,
     required this.revision,
+    required this.caretOn,
     required this.focused,
     required this.readOnly,
     required this.semanticsLabel,
@@ -58,9 +59,13 @@ class EditorViewport extends LeafRenderObjectWidget {
   final ViewportOffset offset;
   final EdgeInsets padding;
 
-  /// Changes whenever the document, selection, or caret did, so the
-  /// viewport lays out again.
+  /// Changes whenever the document, selection, or style did, so the
+  /// viewport lays out and updates semantics again.
   final int revision;
+
+  /// Whether the blinking caret is currently visible. Toggling this repaints
+  /// without relayout, semantics rebuilds, or Rust FFI round-trips.
+  final bool caretOn;
   final bool focused;
   final bool readOnly;
   final String? semanticsLabel;
@@ -73,6 +78,8 @@ class EditorViewport extends LeafRenderObjectWidget {
         painter: painter,
         offset: offset,
         padding: padding,
+        revision: revision,
+        caretOn: caretOn,
         focused: focused,
         readOnly: readOnly,
         semanticsLabel: semanticsLabel,
@@ -93,6 +100,7 @@ class EditorViewport extends LeafRenderObjectWidget {
       ..readOnly = readOnly
       ..semanticsLabel = semanticsLabel
       ..semanticsActions = semanticsActions
+      ..caretOn = caretOn
       ..revision = revision;
   }
 }
@@ -104,6 +112,8 @@ class RenderEditorViewport extends RenderBox {
     required this._painter,
     required this._offset,
     required this._padding,
+    required this._revision,
+    required this._caretOn,
     required this._focused,
     required this._readOnly,
     required this._semanticsLabel,
@@ -113,6 +123,8 @@ class RenderEditorViewport extends RenderBox {
   /// The scroll positions a frame may have to settle in before its
   /// layout and scroll extent agree.
   static const _settleRounds = 4;
+
+  final _backgroundPaint = Paint();
 
   EditorView _view;
   set view(EditorView value) {
@@ -183,14 +195,50 @@ class RenderEditorViewport extends RenderBox {
     _semanticsActions = value;
   }
 
-  /// Lay out and paint again: the document, selection, or caret changed.
+  int _revision;
+
+  /// Lay out and refresh semantics when the document, selection, or style
+  /// changed.
   set revision(int value) {
+    if (value == _revision) {
+      return;
+    }
+
+    _revision = value;
     markNeedsLayout();
     markNeedsSemanticsUpdate();
   }
 
+  bool _caretOn;
+
+  /// Show or hide the caret without triggering layout or semantics updates.
+  bool get caretOn => _caretOn;
+  set caretOn(bool value) {
+    if (value == _caretOn) {
+      return;
+    }
+
+    _caretOn = value;
+    markNeedsPaint();
+  }
+
   ViewDisplay? _display;
   double _documentHeight = 0;
+  int _debugLayoutCount = 0;
+  int _debugPaintCount = 0;
+  int _debugSemanticsCount = 0;
+
+  /// Number of [performLayout] runs on this viewport.
+  @visibleForTesting
+  int get debugLayoutCount => _debugLayoutCount;
+
+  /// Number of [paint] runs on this viewport.
+  @visibleForTesting
+  int get debugPaintCount => _debugPaintCount;
+
+  /// Number of [describeSemanticsConfiguration] runs on this viewport.
+  @visibleForTesting
+  int get debugSemanticsCount => _debugSemanticsCount;
 
   /// What the viewport paints now.
   @visibleForTesting
@@ -236,6 +284,7 @@ class RenderEditorViewport extends RenderBox {
 
   @override
   void performLayout() {
+    _debugLayoutCount++;
     final width = constraints.maxWidth.isFinite
         ? constraints.maxWidth
         : constraints.minWidth;
@@ -292,6 +341,7 @@ class RenderEditorViewport extends RenderBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
+    _debugPaintCount++;
     final display = _display;
 
     if (display == null) {
@@ -300,16 +350,18 @@ class RenderEditorViewport extends RenderBox {
 
     final canvas = context.canvas;
     final bounds = offset & size;
+    _backgroundPaint.color = Color(display.background);
     canvas
       ..save()
       ..clipRect(bounds)
-      ..drawRect(bounds, Paint()..color = Color(display.background));
+      ..drawRect(bounds, _backgroundPaint);
     _painter.paint(
       canvas,
       display,
       _view.fonts,
       origin: offset + Offset(_padding.left, _padding.top),
       top: _offset.pixels,
+      showCaret: _caretOn,
     );
     canvas.restore();
   }
@@ -323,6 +375,7 @@ class RenderEditorViewport extends RenderBox {
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
+    _debugSemanticsCount++;
     final semantics = _view.semantics;
     final actions = _semanticsActions;
 

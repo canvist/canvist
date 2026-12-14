@@ -349,8 +349,7 @@ class _CanvistEditorState extends State<CanvistEditor>
     }
 
     _caretOn = on;
-    _view.setCaretOn(on);
-    setState(() => _revision++);
+    _viewport?.caretOn = on;
   }
 
   // Text input.
@@ -1106,6 +1105,7 @@ class _CanvistEditorState extends State<CanvistEditor>
         offset: offset,
         padding: widget.padding,
         revision: _revision,
+        caretOn: _caretOn,
         focused: _focusNode.hasFocus,
         readOnly: widget.readOnly,
         semanticsLabel: widget.semanticsLabel,
