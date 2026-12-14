@@ -24,7 +24,7 @@ gpu = ["dep:vello", "vello/wgpu"]
 
 [dependencies]
 canvist_canvas = { workspace = true }
-canvist_layout = { workspace = true, features = ["ink", "kinetic", "tables", "theme-extensions"] }
+canvist_layout = { workspace = true }
 canvist_scene = { workspace = true }
 # vello_cpu's glyph runs take glifo's synthetic bold settings.
 glifo = { version = "^0.4", default-features = false, optional = true }

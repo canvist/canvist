@@ -112,7 +112,17 @@ impl ParleyMeasurer {
 	/// becomes the fallback for the generic families, unless the measurer
 	/// reads system fonts.
 	pub fn register_font(&mut self, data: Vec<u8>) -> Vec<String> {
-		let added = self.fonts.collection.register_fonts(Blob::from(data), None);
+		self.register_blob(Blob::from(data))
+	}
+
+	/// Register every face in a static TrueType or OpenType slice without
+	/// copying its bytes onto the heap.
+	pub fn register_static_font(&mut self, data: &'static [u8]) -> Vec<String> {
+		self.register_blob(Blob::new(std::sync::Arc::new(data)))
+	}
+
+	fn register_blob(&mut self, blob: Blob<u8>) -> Vec<String> {
+		let added = self.fonts.collection.register_fonts(blob, None);
 		let families: Vec<FamilyId> = added.iter().map(|(family, _)| *family).collect();
 
 		if !self.fallback_set && !families.is_empty() {

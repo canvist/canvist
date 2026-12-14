@@ -106,7 +106,7 @@ mod snapshot;
 mod collab;
 #[cfg(feature = "scene")]
 mod scene;
-#[cfg(feature = "ssr")]
+#[cfg(feature = "ssr-html")]
 mod ssr;
 
 #[cfg(feature = "collab-local")]
@@ -114,7 +114,7 @@ pub use canvist_collab;
 pub use canvist_core;
 #[cfg(feature = "starter-kit")]
 pub use canvist_extensions;
-#[cfg(feature = "ssr")]
+#[cfg(feature = "ssr-html")]
 pub use canvist_layout;
 pub use canvist_model;
 #[cfg(feature = "scene")]
@@ -138,5 +138,5 @@ pub use scene::SceneDoc;
 #[cfg(feature = "scene")]
 pub use scene::SceneEngine;
 pub use snapshot::Snapshot;
-#[cfg(feature = "ssr")]
+#[cfg(feature = "ssr-html")]
 pub use ssr::Renderer;

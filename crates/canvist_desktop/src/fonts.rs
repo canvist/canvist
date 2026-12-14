@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use canvist_layout::ParleyMeasurer;
-use canvist_paint::BUNDLED_FONT;
 use canvist_paint::Shaper;
+use canvist_paint::bundled_font;
 
 /// Which fonts the editor can use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,7 +78,7 @@ impl Fonts {
 			FontSource::Bundled => ParleyMeasurer::new(),
 		};
 
-		measurer.register_font(BUNDLED_FONT.to_vec());
+		measurer.register_static_font(bundled_font());
 
 		for data in &self.registered {
 			measurer.register_font(data.to_vec());

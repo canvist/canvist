@@ -37,7 +37,9 @@ cp "$build_dir/bindings/CanvistFFI.modulemap" "$headers/module.modulemap"
 rm -rf "$xcframework"
 library_args=()
 for target in "${targets[@]}"; do
-	library_args+=(-library "$target_dir/$target/ffi-release/libcanvist_ffi.a" -headers "$build_dir/headers")
+	lib="$target_dir/$target/ffi-release/libcanvist_ffi.a"
+	strip -x "$lib"
+	library_args+=(-library "$lib" -headers "$build_dir/headers")
 done
 xcodebuild -create-xcframework "${library_args[@]}" -output "$xcframework" >/dev/null
 

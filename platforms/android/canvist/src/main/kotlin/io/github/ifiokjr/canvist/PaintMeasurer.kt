@@ -26,12 +26,24 @@ class PaintMeasurer(
         val density = fonts.density
         val metrics = request.metrics.map { id -> metrics(fonts.paint(id), density) }
         val advances = ArrayList<Float>(request.segments.sumOf { it.text.length })
+        val scratch = Scratch()
 
         for (segment in request.segments) {
-            advances(segment.text, fonts.paint(segment.font), density, advances)
+            advances(segment.text, fonts.paint(segment.font), density, advances, scratch)
         }
 
         return MeasureResponse(metrics, advances)
+    }
+
+    /** Reusable per-batch buffers so shaping avoids allocating per segment. */
+    internal class Scratch {
+        var chars = CharArray(0)
+        var units = FloatArray(0)
+
+        fun ensure(length: Int) {
+            if (chars.size < length) chars = CharArray(length)
+            if (units.size < length) units = FloatArray(length)
+        }
     }
 
     internal companion object {
@@ -55,30 +67,51 @@ class PaintMeasurer(
             paint: TextPaint?,
             density: Float,
             out: MutableList<Float>,
+            scratch: Scratch = Scratch(),
         ) {
-            val units = FloatArray(text.length)
-            paint?.getTextRunAdvances(
-                // chars =
-                text.toCharArray(),
-                // index =
-                0,
-                // count =
-                text.length,
-                // contextIndex =
-                0,
-                // contextCount =
-                text.length,
-                // isRtl =
-                isRtl(text),
-                // advances =
-                units,
-                // advancesIndex =
-                0,
-            )
+            val length = text.length
+
+            if (length == 0) return
+
+            scratch.ensure(length)
+            val units = scratch.units
+
+            if (paint != null) {
+                val chars = scratch.chars
+                text.toCharArray(chars, 0, 0, length)
+                paint.getTextRunAdvances(
+                    // chars =
+                    chars,
+                    // index =
+                    0,
+                    // count =
+                    length,
+                    // contextIndex =
+                    0,
+                    // contextCount =
+                    length,
+                    // isRtl =
+                    isRtl(text),
+                    // advances =
+                    units,
+                    // advancesIndex =
+                    0,
+                )
+            } else {
+                units.fill(0f, 0, length)
+            }
 
             var index = 0
 
-            while (index < text.length) {
+            while (index < length) {
+                val ch = text[index]
+
+                if (!Character.isHighSurrogate(ch)) {
+                    out += units[index] / density
+                    index += 1
+                    continue
+                }
+
                 val next = index + Character.charCount(text.codePointAt(index))
                 out += units.sum(index, next) / density
                 index = next
@@ -99,22 +132,35 @@ class PaintMeasurer(
 
         /** Whether [text]'s first strong character is right to left. */
         private fun isRtl(text: String): Boolean {
-            val strong =
-                text
-                    .codePoints()
-                    .map { Character.getDirectionality(it).toInt() }
-                    .filter { it in STRONG }
-                    .findFirst()
+            var index = 0
+            val length = text.length
 
-            return strong.isPresent && strong.asInt != Character.DIRECTIONALITY_LEFT_TO_RIGHT.toInt()
+            while (index < length) {
+                val ch = text[index]
+
+                if (ch.code < ASCII_LIMIT) {
+                    if (ch in 'A'..'Z' || ch in 'a'..'z') return false
+                    index += 1
+                    continue
+                }
+
+                val codePoint = text.codePointAt(index)
+
+                when (Character.getDirectionality(codePoint)) {
+                    Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+
+                    Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+                    Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+                    -> return true
+                }
+
+                index += Character.charCount(codePoint)
+            }
+
+            return false
         }
 
-        private val STRONG =
-            setOf(
-                Character.DIRECTIONALITY_LEFT_TO_RIGHT.toInt(),
-                Character.DIRECTIONALITY_RIGHT_TO_LEFT.toInt(),
-                Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC.toInt(),
-            )
+        private const val ASCII_LIMIT = 0x80
     }
 }
 

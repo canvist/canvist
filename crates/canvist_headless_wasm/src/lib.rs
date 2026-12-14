@@ -15,7 +15,7 @@
 use canvist_headless::Doc;
 #[cfg(feature = "document")]
 use canvist_headless::Engine;
-#[cfg(any(feature = "document", feature = "ssr"))]
+#[cfg(any(feature = "document", feature = "ssr-html"))]
 use canvist_headless::Format;
 use canvist_headless::HeadlessError;
 #[cfg(feature = "document")]
@@ -33,7 +33,7 @@ use wasm_bindgen::prelude::*;
 
 #[cfg(feature = "scene")]
 mod scene;
-#[cfg(feature = "ssr")]
+#[cfg(feature = "ssr-html")]
 mod ssr;
 
 type Result<T> = std::result::Result<T, JsValue>;
@@ -75,7 +75,7 @@ pub(crate) fn parse_json(text: &str) -> Result<Json> {
 	serde_json::from_str(trimmed).map_err(|reason| invalid_json(&reason))
 }
 
-#[cfg(any(feature = "document", feature = "ssr"))]
+#[cfg(any(feature = "document", feature = "ssr-html"))]
 fn format(name: &str) -> Result<Format> {
 	name.parse().map_err(error)
 }

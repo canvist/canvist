@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { createEngine } from "@canvist/headless";
+import { createHtmlRenderer } from "../src/html.ts";
 import { createRenderer, isCanvistError } from "../src/mod.ts";
 
 /** The Inter file `examples/web` serves and renders with. */
@@ -113,5 +114,34 @@ test("bad themes and widths are CanvistErrors", async () => {
 	assert.throws(
 		() => renderer.html({ format: "json", input: "{" }, { width: 640 }),
 		isCanvistError,
+	);
+});
+
+test("HTML-only renderer matches the full renderer without SVG fonts", async () => {
+	using full = await createRenderer();
+	using htmlOnly = await createHtmlRenderer();
+	const engine = await createEngine();
+	using doc = engine.parse(NOTES.format, NOTES.input);
+
+	assert.deepEqual(
+		htmlOnly.html(NOTES, { width: 640 }),
+		full.html(NOTES, { width: 640 }),
+	);
+	assert.deepEqual(
+		htmlOnly.html(doc.toJson(), { width: 480 }),
+		full.html(NOTES, { width: 480 }),
+	);
+	assert.equal(
+		htmlOnly.page(NOTES, { width: 640 }),
+		full.page(NOTES, { width: 640 }),
+	);
+
+	using themed = await createHtmlRenderer({
+		theme: { scheme: "dark", bodyFamily: "Inter, sans-serif", size: 18 },
+	});
+	assert.match(themed.html(NOTES, { width: 640 }).css, /Inter, sans-serif/);
+	assert.throws(
+		() => htmlOnly.html(NOTES, { width: 0 }),
+		(error: unknown) => isCanvistError(error) && error.code === "invalidArgs",
 	);
 });

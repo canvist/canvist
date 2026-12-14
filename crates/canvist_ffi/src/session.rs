@@ -32,6 +32,7 @@ use canvist_layout::DisplayOptions;
 use canvist_layout::DocumentLayout;
 use canvist_layout::LayoutOptions;
 use canvist_layout::Provisional;
+use canvist_layout::RectKind;
 use canvist_layout::StarterKitOptions;
 use canvist_layout::Theme;
 
@@ -63,6 +64,33 @@ pub(crate) struct Observed {
 	selection: TextSelection,
 	composition: Option<OffsetRange>,
 	draft: Option<String>,
+}
+
+/// Snapshot of every view input that affects the painted [`DisplayList`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PaintedState {
+	version: u64,
+	selection: Selection,
+	affinity: Affinity,
+	top_bits: u32,
+	height_bits: u32,
+	caret_visible: bool,
+	marked: Option<OffsetRange>,
+	has_provisional: bool,
+	animations: bool,
+}
+
+impl PaintedState {
+	fn matches_except_caret(&self, other: &Self) -> bool {
+		self.version == other.version
+			&& self.selection == other.selection
+			&& self.affinity == other.affinity
+			&& self.top_bits == other.top_bits
+			&& self.height_bits == other.height_bits
+			&& self.marked == other.marked
+			&& self.has_provisional == other.has_provisional
+			&& self.animations == other.animations
+	}
 }
 
 #[allow(
@@ -101,6 +129,7 @@ pub(crate) struct Session {
 	started: Instant,
 	/// What the platform shows now, for the next frame's damage.
 	painted: Option<DisplayList>,
+	painted_state: Option<PaintedState>,
 	full_repaint: bool,
 	/// Whether the viewport or document layout may have unmeasured blocks.
 	layout_dirty: bool,
@@ -144,6 +173,7 @@ impl Session {
 			animations: false,
 			started: Instant::now(),
 			painted: None,
+			painted_state: None,
 			full_repaint: true,
 			layout_dirty: true,
 			laid_out_selection: None,
@@ -170,6 +200,7 @@ impl Session {
 		self.marked_selection = None;
 
 		self.painted = None;
+		self.painted_state = None;
 		self.full_repaint = true;
 		self.layout_dirty = true;
 		self.laid_out_selection = None;
@@ -295,11 +326,16 @@ impl Session {
 
 		let doc = self.doc.document();
 		let (anchor, head) = self.selection_points();
-		let offset = |point| self.text.offset(doc, point).unwrap_or(0);
+		let anchor_offset = self.text.offset(doc, anchor).unwrap_or(0);
+		let head_offset = if head == anchor {
+			anchor_offset
+		} else {
+			self.text.offset(doc, head).unwrap_or(0)
+		};
 
 		TextSelection {
-			anchor: offset(anchor),
-			head: offset(head),
+			anchor: anchor_offset,
+			head: head_offset,
 		}
 	}
 
@@ -712,6 +748,12 @@ impl Session {
 
 	/// Lay out the viewport and report what to paint.
 	pub(crate) fn frame(&mut self) -> Result<Frame> {
+		let state = self.paint_state();
+
+		if let Some(frame) = self.try_fast_frame(&state) {
+			return Ok(frame);
+		}
+
 		let bottom = self.top + self.height;
 		let update =
 			self.layout
@@ -753,8 +795,72 @@ impl Session {
 		};
 
 		self.painted = Some(list);
+		self.painted_state = Some(state);
 		self.full_repaint = false;
 		Ok(frame)
+	}
+
+	fn paint_state(&self) -> PaintedState {
+		PaintedState {
+			version: self.doc.document().version(),
+			selection: self.doc.selection(),
+			affinity: self.doc.state().affinity().into(),
+			top_bits: self.top.to_bits(),
+			height_bits: self.height.to_bits(),
+			caret_visible: self.focused && self.caret_on,
+			marked: self.marked_range(),
+			has_provisional: self.layout.provisional().is_some(),
+			animations: self.animations,
+		}
+	}
+
+	/// Reuse the previous [`DisplayList`] when nothing changed, or when only
+	/// the caret visibility toggled on a static frame.
+	fn try_fast_frame(&mut self, state: &PaintedState) -> Option<Frame> {
+		if self.full_repaint || self.animations || state.has_provisional {
+			return None;
+		}
+
+		let prev = self.painted_state.as_ref()?;
+		self.painted.as_ref()?;
+
+		if state == prev {
+			return Some(self.static_frame(None, Vec::new()));
+		}
+
+		if !self.draws_selection || !state.matches_except_caret(prev) {
+			return None;
+		}
+
+		let caret_point = state.selection.as_caret()?;
+		let new_caret = (self.focused && self.caret_on)
+			.then(|| {
+				self.layout
+					.caret_rect(Caret::with_affinity(caret_point, state.affinity))
+			})
+			.flatten()
+			.filter(|rect| rect.y + rect.height >= self.top && rect.y <= self.top + self.height);
+		let caret_color = self.theme.chrome().caret;
+		let list = self.painted.as_mut()?;
+		let damage = sync_caret_item(list, caret_point.block, new_caret, caret_color);
+		let items = (!damage.is_empty()).then(|| display::items(list, self.doc.document()));
+		self.painted_state = Some(state.clone());
+
+		Some(self.static_frame(items, damage))
+	}
+
+	fn static_frame(&self, items: Option<Vec<crate::DisplayItem>>, damage: Vec<Bounds>) -> Frame {
+		Frame {
+			height: self.layout.height(),
+			shift: 0.0,
+			background: self.theme.chrome().background.into(),
+			items,
+			damage,
+			full: false,
+			laid_out: 0,
+			measured: 0,
+			animated: false,
+		}
 	}
 
 	/// The caret while it is shown, or the selection highlight, when this
@@ -833,6 +939,43 @@ impl Session {
 		let mut lines = HostLines::new(&mut self.layout, &mut self.measurer);
 		ask(&mut lines, self.doc.document())
 	}
+}
+
+/// Replace any existing caret rectangle in `list` with `new_caret`, returning
+/// the removed and added rectangles as damage.
+fn sync_caret_item(
+	list: &mut DisplayList,
+	block: canvist_headless::canvist_model::BlockId,
+	new_caret: Option<canvist_layout::Rect>,
+	color: canvist_layout::Color,
+) -> Vec<Bounds> {
+	let mut damage = Vec::new();
+	list.items.retain(|item| {
+		if let LayoutItem::Rect {
+			rect,
+			kind: RectKind::Caret,
+			..
+		} = item
+		{
+			damage.push(Bounds::from(*rect));
+			false
+		} else {
+			true
+		}
+	});
+
+	if let Some(rect) = new_caret {
+		list.items.push(LayoutItem::Rect {
+			rect,
+			color,
+			radius: 0.0,
+			kind: RectKind::Caret,
+			block: Some(block),
+		});
+		damage.push(Bounds::from(rect));
+	}
+
+	damage
 }
 
 /// The StarterKit theme for `options`.

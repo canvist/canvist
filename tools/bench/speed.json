@@ -77,6 +77,10 @@
 		{
 			"package": "canvist_desktop",
 			"bench": "desktop"
+		},
+		{
+			"package": "canvist_ffi",
+			"bench": "keystroke"
 		}
 	]
 }

@@ -122,7 +122,7 @@ pub fn text_editor() -> EditorBuilder {
 #[must_use]
 pub fn text_layouts() -> TextLayouts {
 	let mut measurer = ParleyMeasurer::new();
-	measurer.register_font(canvist_paint::BUNDLED_FONT.to_vec());
+	measurer.register_static_font(canvist_paint::bundled_font());
 	TextLayouts::new(Arc::new(Theme::starter_kit()), measurer)
 }
 

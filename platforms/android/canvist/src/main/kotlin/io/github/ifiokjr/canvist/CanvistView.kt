@@ -189,6 +189,9 @@ open class CanvistView(
         invalidate()
     }
 
+    private val paintArea = RectF()
+    private val clipBounds = Rect()
+
     // Painting
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -201,11 +204,21 @@ open class CanvistView(
         contentHeight = (frame.height * density).roundToInt() + paddingTop + paddingBottom
         frame.items?.let { items = it }
         page = frame.background
-        val visible = RectF(0f, scrollY.toFloat(), width.toFloat(), (scrollY + height).toFloat())
-        canvas.clipRect(visible)
+        paintArea.set(0f, scrollY.toFloat(), width.toFloat(), (scrollY + height).toFloat())
+        canvas.clipRect(paintArea)
+
+        if (canvas.getClipBounds(clipBounds) && !clipBounds.isEmpty) {
+            paintArea.intersect(
+                clipBounds.left.toFloat(),
+                clipBounds.top.toFloat(),
+                clipBounds.right.toFloat(),
+                clipBounds.bottom.toFloat(),
+            )
+        }
+
         painter.paint(
             canvas,
-            area = visible,
+            area = paintArea,
             items = items,
             page = page,
             originX = paddingLeft.toFloat(),
