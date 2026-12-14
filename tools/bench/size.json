@@ -202,7 +202,7 @@
 				"packages/canvist-web/report/bundle/**/*.{js,wasm,css}"
 			],
 			"budget": {
-				"gzip": 334000
+				"gzip": 332000
 			}
 		},
 		{
@@ -212,14 +212,14 @@
 				"packages/canvist-web/wasm/canvist_web_bg.wasm"
 			],
 			"budget": {
-				"gzip": 316000
+				"gzip": 315000
 			}
 		},
 		{
 			"name": "@canvist/web JS",
 			"group": "web",
 			"files": [
-				"packages/canvist-web/dist/{mod,editor,input,measure,mirror,placeholder,font-watcher,edit-context,load,platform,plugin,fonts}.js",
+				"packages/canvist-web/dist/{mod,editor,input,measure,mirror,paint,placeholder,font-watcher,edit-context,load,platform,plugin,fonts}.js",
 				"packages/canvist-web/wasm/*.js"
 			],
 			"budget": {
@@ -244,7 +244,7 @@
 				"packages/canvist-web/wasm-collab/*.js"
 			],
 			"budget": {
-				"gzip": 12800
+				"gzip": 9000
 			}
 		},
 		{
@@ -254,7 +254,7 @@
 				"packages/canvist-web/wasm-collab/canvist_web_bg.wasm"
 			],
 			"budget": {
-				"gzip": 477000
+				"gzip": 395000
 			}
 		},
 		{
@@ -277,7 +277,7 @@
 				"packages/canvist-headless/wasm/*.js"
 			],
 			"budget": {
-				"gzip": 25000
+				"gzip": 11000
 			}
 		},
 		{
@@ -300,7 +300,7 @@
 				"packages/canvist-headless/wasm-full/*.js"
 			],
 			"budget": {
-				"gzip": 40000
+				"gzip": 25000
 			}
 		},
 		{

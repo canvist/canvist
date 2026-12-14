@@ -27,10 +27,11 @@ import type {
 import { core, starterKit } from "@canvist/core/extensions";
 import type { WebEditor } from "../wasm/canvist_web.js";
 import { FontWatcher } from "./font-watcher.ts";
-import { Input, type InputMode } from "./input.ts";
+import { Input, type InputMode, type SyncContext } from "./input.ts";
 import type { WasmSource } from "./load.ts";
 import { CanvasMeasurer } from "./measure.ts";
 import { AccessibilityMirror } from "./mirror.ts";
+import { CanvasPainter } from "./paint.ts";
 import { Placeholder } from "./placeholder.ts";
 import { detectPlatform, type KeyPlatform } from "./platform.ts";
 import type { PluginApis, PluginContext, Plugins } from "./plugin.ts";
@@ -184,6 +185,7 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	readonly #spacer: HTMLDivElement;
 	readonly #wasm: WebEditor;
 	readonly #measurer: CanvasMeasurer;
+	readonly #painter: CanvasPainter;
 	readonly #fonts: FontWatcher;
 	readonly #extensions: Registered<E>;
 	readonly #abort = new AbortController();
@@ -223,12 +225,16 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 		this.#canvas = document.createElement("canvas");
 		this.#spacer = document.createElement("div");
 		this.#measurer = new CanvasMeasurer(element.ownerDocument);
+		this.#painter = new CanvasPainter(
+			this.#canvas,
+			(id) => this.#measurer.paintFont(id),
+		);
 		this.#server = element.querySelector<HTMLElement>(":scope > .cv-doc");
 		this.#prepareDom();
 		this.#width = contentWidth(element);
 
 		this.#wasm = create(
-			this.#canvas,
+			this.#painter,
 			this.#measurer,
 			extensions.map((extension) => extension.name),
 			wasmOptions(options),
@@ -373,7 +379,7 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	 * empty one.
 	 */
 	blockText(): string | null {
-		return this.#wasm.editContextState()[0] ?? null;
+		return this.#wasm.editContextState(0, 0, -1)[0] ?? null;
 	}
 
 	/**
@@ -717,7 +723,7 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			return;
 		}
 
-		this.#measurer.forget();
+		this.#measurer.forget(families);
 
 		if (families.length > 0 && this.#wasm.fontsLoaded([...families]) > 0) {
 			this.#invalidate();
@@ -753,7 +759,6 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	#edited(): void {
 		this.#invalidate();
 		this.#input.sync();
-		this.#mirror.schedule();
 		this.#notify();
 	}
 
@@ -786,21 +791,21 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	 * task, so the change reaches the screen in the next frame, and record
 	 * how long that took.
 	 */
-	#inputChanged(since: number): void {
+	#inputChanged(since: number): SyncContext {
 		this.#wasm.setCaretOn(true);
 		this.#restartBlink();
-		this.#render();
-		this.#revealCaret();
+		const sync = this.#render();
+		this.#revealCaret(sync.caret ?? null, sync.elementBox);
 		this.#latency[this.#latencySamples % LATENCY_SAMPLES] = performance.now() -
 			since;
 		this.#latencySamples += 1;
 		this.#notify();
+
+		return sync;
 	}
 
 	/** Scroll the caret into view. */
-	#revealCaret(): void {
-		const caret = this.caretRect();
-
+	#revealCaret(caret: DOMRect | null, elementBox?: DOMRect): void {
 		if (caret === null) {
 			return;
 		}
@@ -813,13 +818,15 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			const delta = caret.top < top
 				? caret.top - top
 				: Math.max(0, caret.bottom - bottom);
+
 			if (delta !== 0) {
 				scroller.scrollTop += delta;
 			}
+
 			return;
 		}
 
-		const element = this.#element.getBoundingClientRect();
+		const element = elementBox ?? this.#element.getBoundingClientRect();
 		const top = element.top + this.#element.clientTop + caret.top;
 		const bottom = top + caret.height;
 		const delta = top < 0 ? top : Math.max(0, bottom - window.innerHeight);
@@ -847,19 +854,26 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 		this.#frame = requestAnimationFrame(() => this.#render());
 	}
 
-	#render(): void {
+	#render(): SyncContext {
 		cancelAnimationFrame(this.#frame);
 		this.#frame = 0;
 
 		let isEmpty = false;
 		let docVersion = this.#mirrorVersion;
+		let caret: DOMRect | null = null;
+		let canvasBox: DOMRect | undefined;
+		let elementBox: DOMRect | undefined;
+		let top = 0;
 
 		// The canvas is as tall as the visible part of the document, which
 		// depends on the document's height, which the frame measures. A
 		// second pass settles a height change in the same frame.
 		for (let pass = 0; pass < 2; pass += 1) {
 			const { changed, visible, box } = this.#syncSize();
-			this.#wasm.setTop(this.#viewportTop(box));
+			canvasBox = box;
+			elementBox = this.#element.getBoundingClientRect();
+			top = this.#viewportTop(box, elementBox);
+			this.#wasm.setTop(top);
 			const result = this.#wasm.frame();
 			const height = result[0] ?? 0;
 			const shift = result[1] ?? 0;
@@ -870,6 +884,14 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			const painted = result[6] ?? 0;
 			isEmpty = result[7] === 1;
 			docVersion = result[8] ?? docVersion;
+			caret = result[9] === 1
+				? new DOMRect(
+					result[10] ?? 0,
+					result[11] ?? 0,
+					result[12] ?? 0,
+					result[13] ?? 0,
+				)
+				: null;
 			this.#lastFrame = {
 				height,
 				laidOut,
@@ -888,11 +910,13 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			if (heightChanged) {
 				const nextCanvas = Math.max(0, Math.min(height, visible));
 				const nextSpacer = Math.max(0, height - nextCanvas);
+
 				if (nextCanvas === this.#canvasHeight && shift === 0) {
 					if (nextSpacer !== this.#spacerHeight) {
 						this.#spacerHeight = nextSpacer;
 						this.#spacer.style.height = `${nextSpacer}px`;
 					}
+
 					if (!changed) {
 						break;
 					}
@@ -907,16 +931,26 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 			this.#mirror.schedule();
 		}
 
+		const sync: SyncContext = {
+			caret,
+			canvasBox,
+			elementBox,
+			viewportTop: top,
+		};
+
 		if (this.#boundsDirty) {
 			this.#boundsDirty = false;
+
 			if (this.#focused) {
-				this.#input.syncBounds();
+				this.#input.syncBounds(sync);
 			}
 		}
 
 		this.#placeholder.show(
-			this.#server === null && isEmpty ? this.selectionRect() : null,
+			this.#server === null && isEmpty ? caret ?? this.selectionRect() : null,
 		);
+
+		return sync;
 	}
 
 	/** Size the canvas to the visible part of the document. Returns whether it changed. */
@@ -1018,9 +1052,9 @@ export class Editor<E extends Extensions, P extends Plugins = []> {
 	}
 
 	/** The document coordinate at the canvas's top edge. */
-	#viewportTop(canvasBox?: DOMRect): number {
+	#viewportTop(canvasBox?: DOMRect, elementBox?: DOMRect): number {
 		const canvas = canvasBox ?? this.#canvas.getBoundingClientRect();
-		const element = this.#element.getBoundingClientRect();
+		const element = elementBox ?? this.#element.getBoundingClientRect();
 		const scrolled = this.#scroller() === window ? 0 : this.#element.scrollTop;
 
 		return Math.max(

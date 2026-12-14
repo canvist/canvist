@@ -43,14 +43,25 @@ const LIGATURE_TOLERANCE = 0.02;
 /** Called after each batch with the fonts it used and the text in each. */
 export type MeasureListener = (used: ReadonlyMap<string, string>) => void;
 
+/** Maximum error (CSS px) between pair-kerning sum and whole-word measureText before falling back to prefix probes. */
+const PAIR_VERIFY_TOLERANCE = 1e-3;
+
+/** Number of ASCII code points stored in a direct typed-array lookup per font. */
+const ASCII_LIMIT = 128;
+
+/** Bit shift packing two `< SIMPLE_TEXT_LIMIT` code units into one integer map key. */
+const PAIR_KEY_SHIFT = 10;
+
 /**
  * The browser half of layout's `TextMeasurer`.
  *
  * Per-character advances come from measuring prefixes that end on grapheme
  * boundaries, so they sum to exactly the width `fillText` paints for the
  * whole segment (kerning and ligatures included), and caret stops fall
- * where the browser puts them. Each grapheme's advance goes to its first
- * scalar value; the rest of the cluster advances nothing.
+ * where the browser puts them. For simple non-ligated Latin runs, cached
+ * single-character widths and pair kerning deltas predict advances with a
+ * single whole-segment `measureText` verification, falling back to prefix
+ * probing whenever contextual shaping disagrees.
  */
 export class CanvasMeasurer implements HostMeasurer {
 	readonly #document: Document;
@@ -62,7 +73,13 @@ export class CanvasMeasurer implements HostMeasurer {
 	readonly #listeners = new Set<MeasureListener>();
 	/** Widths of single graphemes, grouped by canvas font string. */
 	readonly #singles = new Map<string, Map<string, number>>();
+	/** Fast lookup for ASCII (`< 128`) single-character widths per canvas font string. */
+	readonly #asciiSingles = new Map<string, Float64Array>();
+	/** Pair kerning deltas `measureText(ab) - w(a) - w(b)` for `< SIMPLE_TEXT_LIMIT` pairs. */
+	readonly #pairs = new Map<string, Map<number, number>>();
 	#currentSingles: Map<string, number> | undefined;
+	#currentAscii: Float64Array | undefined;
+	#currentPairs: Map<number, number> | undefined;
 	/** How each font id is drawn and measured, once resolved. */
 	readonly #resolved = new Map<number, Resolution>();
 	/** Detected ligatures per face (style + weight + families, independent of size). */
@@ -104,13 +121,50 @@ export class CanvasMeasurer implements HostMeasurer {
 		return () => this.#listeners.delete(listener);
 	}
 
-	/** Forget cached widths and resolved faces, which change when a web font finishes loading. */
-	forget(): void {
-		this.#singles.clear();
-		this.#currentSingles = undefined;
-		this.#resolved.clear();
-		this.#ligaturesByFace.clear();
-		this.#font = "";
+	/** Forget cached widths and resolved faces, or only fonts naming `families`. */
+	forget(families?: readonly string[]): void {
+		if (!families?.length) {
+			this.#singles.clear();
+			this.#asciiSingles.clear();
+			this.#pairs.clear();
+			this.#resolved.clear();
+			this.#ligaturesByFace.clear();
+			this.#clearCurrentFont();
+
+			return;
+		}
+
+		const wanted = new Set(families.map(normalizeFamily));
+		const stale = new Set<string>();
+
+		for (const [id, res] of this.#resolved) {
+			const css = this.#fonts[id];
+
+			if (
+				(css !== undefined && cssUsesFamily(css, wanted)) ||
+				cssUsesFamily(res.font, wanted)
+			) {
+				this.#resolved.delete(id);
+				stale.add(res.font);
+			}
+		}
+
+		for (const key of this.#singles.keys()) {
+			if (stale.has(key) || cssUsesFamily(key, wanted)) {
+				this.#singles.delete(key);
+				this.#asciiSingles.delete(key);
+				this.#pairs.delete(key);
+				stale.add(key);
+			}
+		}
+
+		for (const key of this.#ligaturesByFace.keys()) {
+			if (cssUsesFamily(key, wanted)) this.#ligaturesByFace.delete(key);
+		}
+
+		if (stale.has(this.#font) || cssUsesFamily(this.#font, wanted)) {
+			this.#clearCurrentFont();
+		}
 	}
 
 	paintFont(id: number): string {
@@ -148,13 +202,13 @@ export class CanvasMeasurer implements HostMeasurer {
 				Math.abs(this.#context.measureText(RESOLUTION_SAMPLE).width - dom) <=
 					SAME_FACE_TOLERANCE
 			) {
-				this.#font = "";
+				this.#clearCurrentFont();
 
 				return { font: candidate, domWidths: false };
 			}
 		}
 
-		this.#font = "";
+		this.#clearCurrentFont();
 
 		return { font: css, domWidths: true };
 	}
@@ -217,9 +271,10 @@ export class CanvasMeasurer implements HostMeasurer {
 			const resolution = this.#resolution(id);
 			const font = this.#selectResolved(id, resolution.font);
 			const outIndex = out.length;
-			const joined = JOINING.test(segment);
+			const simple = isSimple(segment);
+			const joined = !simple && JOINING.test(segment);
 
-			this.#pushAdvances(segment, joined, out, resolution.ligatures);
+			this.#pushAdvances(segment, simple, joined, out, resolution.ligatures);
 
 			if (joined || resolution.domWidths) {
 				const canvas = this.#context.measureText(segment).width;
@@ -258,18 +313,19 @@ export class CanvasMeasurer implements HostMeasurer {
 			}
 		}
 
-		return Float32Array.from(out);
+		return new Float32Array(out);
 	}
 
 	/** Push `segment`'s advances, or zero placeholders for the DOM to replace when its letters join. */
 	#pushAdvances(
 		segment: string,
+		simple: boolean,
 		joined: boolean,
 		out: number[],
 		ligatures: readonly Ligature[],
 	): void {
 		if (!joined) {
-			this.#advances(segment, out, ligatures);
+			this.#advances(segment, simple, out, ligatures);
 
 			return;
 		}
@@ -490,39 +546,105 @@ export class CanvasMeasurer implements HostMeasurer {
 		return result;
 	}
 
-	/** Make font `id` current using its already-resolved canvas font string. */
+	#clearCurrentFont(): void {
+		this.#font = "";
+		this.#currentSingles = undefined;
+		this.#currentAscii = undefined;
+		this.#currentPairs = undefined;
+	}
+
 	#selectResolved(id: number, font: string): string {
 		if (font !== this.#font) {
 			this.#context.font = font;
 			this.#font = font;
-			let singles = this.#singles.get(font);
-			if (singles === undefined) {
-				singles = new Map();
-				this.#singles.set(font, singles);
-			}
-			this.#currentSingles = singles;
+			this.#currentSingles = getOrCreate(
+				this.#singles,
+				font,
+				() => new Map(),
+			);
+			this.#currentAscii = getOrCreate(
+				this.#asciiSingles,
+				font,
+				() => new Float64Array(ASCII_LIMIT).fill(-1),
+			);
+			this.#currentPairs = getOrCreate(this.#pairs, font, () => new Map());
 		}
 
 		return this.#css(id);
 	}
 
-	/**
-	 * Push one advance per scalar value of `segment`.
-	 *
-	 * A shaper adds a kerning pair's adjustment to the first glyph's advance,
-	 * and the browser places carets and selection edges by those advances.
-	 * So the edge after grapheme `k` is the width of the first `k + 1`
-	 * graphemes less the next grapheme's own width, and the last edge is the
-	 * whole segment's width: the advances sum to what `fillText` paints, and
-	 * each edge sits where the DOM puts it. Inside a ligature the browser
-	 * splits the glyph's width instead, so edges there follow `ligatures`.
-	 */
+	/** Push one advance per scalar value of `segment`. */
 	#advances(
 		segment: string,
+		simple: boolean,
 		out: number[],
 		ligatures: readonly Ligature[],
 	): void {
-		const clusters = this.#clusters(segment);
+		if (
+			simple &&
+			!hasLigature(segment, ligatures) &&
+			this.#advancesSimple(segment, out)
+		) {
+			return;
+		}
+
+		this.#advancesPrefix(segment, simple, out, ligatures);
+	}
+
+	/** Pair-kerning fast path verified by one whole-segment `measureText`. */
+	#advancesSimple(segment: string, out: number[]): boolean {
+		const len = segment.length;
+
+		if (len === 0) return true;
+
+		if (len === 1) {
+			out.push(this.#alone(segment));
+
+			return true;
+		}
+
+		if (len === 2) {
+			const w0 = this.#alone(segment[0]!);
+			const w1 = this.#alone(segment[1]!);
+			out.push(w0 + this.#pairKern(segment, 0, w0, w1), w1);
+
+			return true;
+		}
+
+		const base = out.length;
+		let predicted = 0;
+		let wCurr = this.#alone(segment[0]!);
+
+		for (let i = 0; i < len - 1; i += 1) {
+			const wNext = this.#alone(segment[i + 1]!);
+			const adv = wCurr + this.#pairKern(segment, i, wCurr, wNext);
+			out.push(adv);
+			predicted += adv;
+			wCurr = wNext;
+		}
+
+		out.push(wCurr);
+		predicted += wCurr;
+		const total = this.#context.measureText(segment).width;
+
+		if (Math.abs(predicted - total) <= PAIR_VERIFY_TOLERANCE) {
+			out[base + len - 1] = wCurr + (total - predicted);
+
+			return true;
+		}
+
+		out.length = base;
+
+		return false;
+	}
+
+	#advancesPrefix(
+		segment: string,
+		simple: boolean,
+		out: number[],
+		ligatures: readonly Ligature[],
+	): void {
+		const clusters = this.#clusters(segment, simple);
 		const edges: number[] = [];
 		let end = 0;
 
@@ -531,9 +653,7 @@ export class CanvasMeasurer implements HostMeasurer {
 			edges.push(this.#edge(segment, end, clusters[index + 1]));
 		}
 
-		if (ligatures.length > 0) {
-			splitLigatures(clusters, edges, ligatures);
-		}
+		if (ligatures.length > 0) splitLigatures(clusters, edges, ligatures);
 		let previous = 0;
 
 		for (let index = 0; index < clusters.length; index += 1) {
@@ -556,8 +676,7 @@ export class CanvasMeasurer implements HostMeasurer {
 		range: Range,
 	): Ligature[] {
 		this.#context.font = atSize(canvasFont, LIGATURE_PROBE_PX);
-		this.#font = "";
-		this.#currentSingles = undefined;
+		this.#clearCurrentFont();
 		const found: Ligature[] = [];
 
 		LIGATURE_CANDIDATES.forEach((text, index) => {
@@ -591,12 +710,6 @@ export class CanvasMeasurer implements HostMeasurer {
 		return found;
 	}
 
-	/**
-	 * Where the caret edge after the cluster ending at `end` sits: the
-	 * segment's whole width after the last cluster, otherwise the width up to
-	 * and including `next` less `next` measured alone, so a kerning pair's
-	 * adjustment stays with the first glyph.
-	 */
 	#edge(segment: string, end: number, next: string | undefined): number {
 		if (next === undefined) {
 			return this.#context.measureText(segment).width;
@@ -606,31 +719,57 @@ export class CanvasMeasurer implements HostMeasurer {
 			.width - this.#alone(next);
 	}
 
-	/** The grapheme clusters of `segment`. */
-	#clusters(segment: string): string[] {
-		if (isSimple(segment)) {
+	#clusters(segment: string, simple: boolean): string[] {
+		if (simple) {
 			const out = new Array<string>(segment.length);
-			for (let i = 0; i < segment.length; i += 1) {
-				out[i] = segment[i]!;
-			}
+
+			for (let i = 0; i < segment.length; i += 1) out[i] = segment[i]!;
+
 			return out;
 		}
 
 		return Array.from(this.#graphemes.segment(segment), (part) => part.segment);
 	}
 
-	/** The width of `cluster` on its own in the current font, cached per font. */
-	#alone(cluster: string): number {
-		let singles = this.#currentSingles;
-		if (singles === undefined) {
-			singles = this.#singles.get(this.#font);
-			if (singles === undefined) {
-				singles = new Map();
-				this.#singles.set(this.#font, singles);
-			}
-			this.#currentSingles = singles;
+	#pairKern(segment: string, i: number, w0: number, w1: number): number {
+		const key = (segment.charCodeAt(i) << PAIR_KEY_SHIFT) |
+			segment.charCodeAt(i + 1);
+		const pairs = (this.#currentPairs ??= getOrCreate(
+			this.#pairs,
+			this.#font,
+			() => new Map(),
+		));
+		let kern = pairs.get(key);
+
+		if (kern === undefined) {
+			kern = this.#context.measureText(segment.slice(i, i + 2)).width - w0 - w1;
+			pairs.set(key, kern);
 		}
 
+		return kern;
+	}
+
+	#alone(cluster: string): number {
+		if (cluster.length === 1) {
+			const code = cluster.charCodeAt(0);
+
+			if (code < ASCII_LIMIT && this.#currentAscii !== undefined) {
+				let width = this.#currentAscii[code]!;
+
+				if (width < 0) {
+					width = this.#context.measureText(cluster).width;
+					this.#currentAscii[code] = width;
+				}
+
+				return width;
+			}
+		}
+
+		const singles = (this.#currentSingles ??= getOrCreate(
+			this.#singles,
+			this.#font,
+			() => new Map(),
+		));
 		let width = singles.get(cluster);
 
 		if (width === undefined) {
@@ -829,4 +968,37 @@ function countScalars(text: string): number {
 	}
 
 	return count;
+}
+
+function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+	let value = map.get(key);
+
+	if (value === undefined) {
+		value = create();
+		map.set(key, value);
+	}
+
+	return value;
+}
+
+function hasLigature(segment: string, ligatures: readonly Ligature[]): boolean {
+	for (let i = 0; i < ligatures.length; i += 1) {
+		if (segment.includes(ligatures[i]!.text)) return true;
+	}
+
+	return false;
+}
+
+function normalizeFamily(family: string): string {
+	return family.trim().replace(/^["']|["']$/g, "").toLowerCase();
+}
+
+function cssUsesFamily(css: string, wanted: ReadonlySet<string>): boolean {
+	const list = /^\S+ \S+ \S+px (.+)$/.exec(css)?.[1] ?? css;
+
+	for (const family of splitFamilies(list)) {
+		if (wanted.has(normalizeFamily(family))) return true;
+	}
+
+	return false;
 }
