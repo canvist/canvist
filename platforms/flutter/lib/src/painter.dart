@@ -23,20 +23,46 @@ final class DisplayPainter {
   /// Shaped runs, least recently drawn first.
   final _paragraphs = <_RunKey, ui.Paragraph>{};
 
+  final _fillPaint = Paint();
+  final _strokePaint = Paint()..style = PaintingStyle.stroke;
+  final _roundStrokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  final _slotPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..color = const Color(0x33888888);
+  final _checkboxUncheckedPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..color = const Color(0xFF8A8A9A);
+  final _checkboxCheckedPaint = Paint()..color = const Color(0xFF3B2CF5);
+  final _checkboxTickPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..color = const Color(0xFFFFFFFF);
+
   /// Paint [display] with document coordinate (0, [top]) at [origin].
   /// [fontSpecs] are the view's fonts, indexed by [ViewItem.font].
+  /// When [showCaret] is `false`, caret items are skipped so caret blinking
+  /// can repaint without relayout or FFI round-trips.
   void paint(
     Canvas canvas,
     ViewDisplay display,
     List<FontSpec> fontSpecs, {
     Offset origin = Offset.zero,
     double top = 0,
+    bool showCaret = true,
   }) {
     canvas
       ..save()
       ..translate(origin.dx, origin.dy - top);
 
     for (final item in display.items) {
+      if (!showCaret && item.kind == ViewItemKind.caret) {
+        continue;
+      }
+
       _item(canvas, item, fontSpecs);
     }
 
@@ -53,8 +79,6 @@ final class DisplayPainter {
   }
 
   void _item(Canvas canvas, ViewItem item, List<FontSpec> fontSpecs) {
-    final rect = Rect.fromLTWH(item.x, item.y, item.width, item.height);
-
     switch (item.kind) {
       case ViewItemKind.text:
         _text(canvas, item, fontSpecs);
@@ -63,28 +87,36 @@ final class DisplayPainter {
       case ViewItemKind.stroke:
         _stroke(canvas, item);
       case ViewItemKind.checkbox:
-        _checkbox(canvas, rect, checked: item.checked);
+        _checkbox(
+          canvas,
+          Rect.fromLTWH(item.x, item.y, item.width, item.height),
+          checked: item.checked,
+        );
       case ViewItemKind.slot:
-        _slot(canvas, rect);
+        _slot(canvas, Rect.fromLTWH(item.x, item.y, item.width, item.height));
       case _:
-        _rect(canvas, rect, item);
+        _rect(
+          canvas,
+          Rect.fromLTWH(item.x, item.y, item.width, item.height),
+          item,
+        );
     }
   }
 
   /// A filled rectangle: backgrounds, borders, rules, highlights, the
   /// selection, the caret, and decoration lines.
   void _rect(Canvas canvas, Rect rect, ViewItem item) {
-    final paint = Paint()..color = Color(item.color);
+    _fillPaint.color = Color(item.color);
 
     if (item.radius > 0) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(rect, Radius.circular(item.radius)),
-        paint,
+        _fillPaint,
       );
       return;
     }
 
-    canvas.drawRect(rect, paint);
+    canvas.drawRect(rect, _fillPaint);
   }
 
   /// Space for a view the host draws, such as an image, outlined until one
@@ -92,9 +124,7 @@ final class DisplayPainter {
   void _slot(Canvas canvas, Rect rect) {
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect.deflate(0.5), const Radius.circular(4)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..color = const Color(0x33888888),
+      _slotPaint,
     );
   }
 
@@ -170,15 +200,10 @@ final class DisplayPainter {
       path.lineTo(x, y);
     }
 
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = item.lineWidth
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = Color(item.color),
-    );
+    _roundStrokePaint
+      ..strokeWidth = item.lineWidth
+      ..color = Color(item.color);
+    canvas.drawPath(path, _roundStrokePaint);
   }
 
   void _squiggle(Canvas canvas, ViewItem item) {
@@ -201,43 +226,27 @@ final class DisplayPainter {
       up = !up;
     }
 
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = thickness
-        ..color = Color(item.color),
-    );
+    _strokePaint
+      ..strokeWidth = thickness
+      ..color = Color(item.color);
+    canvas.drawPath(path, _strokePaint);
   }
 
   void _checkbox(Canvas canvas, Rect rect, {required bool checked}) {
     final box = RRect.fromRectAndRadius(rect, const Radius.circular(3));
-    const accent = Color(0xFF3B2CF5);
 
     if (checked) {
-      canvas.drawRRect(box, Paint()..color = accent);
+      canvas.drawRRect(box, _checkboxCheckedPaint);
       Offset at(Offset share) =>
           rect.topLeft + Offset(rect.width * share.dx, rect.height * share.dy);
       final tick = Path()
         ..moveTo(at(_tickStart).dx, at(_tickStart).dy)
         ..lineTo(at(_tickCorner).dx, at(_tickCorner).dy)
         ..lineTo(at(_tickEnd).dx, at(_tickEnd).dy);
-      canvas.drawPath(
-        tick,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = rect.width * _tickWeight
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..color = const Color(0xFFFFFFFF),
-      );
+      _checkboxTickPaint.strokeWidth = rect.width * _tickWeight;
+      canvas.drawPath(tick, _checkboxTickPaint);
     } else {
-      canvas.drawRRect(
-        box.deflate(0.5),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..color = const Color(0xFF8A8A9A),
-      );
+      canvas.drawRRect(box.deflate(0.5), _checkboxUncheckedPaint);
     }
   }
 }

@@ -21,7 +21,7 @@ crate-type = ["cdylib", "staticlib"]
 [dependencies]
 canvist_headless = { version = "=0.3.0", default-features = false, features = ["collab", "full", "journal", "ssr"] }
 canvist_layout = { version = "=0.3.0", default-features = false, features = ["editor", "ink", "kinetic", "tables", "theme-extensions"] }
-flutter_rust_bridge = { version = "=2.13.0" }
+flutter_rust_bridge = { version = "=2.13.0", default-features = false, features = ["dart-opaque", "portable-atomic", "rust-async", "thread-pool"] }
 serde_json = { version = "^1", default-features = false, features = ["std"] }
 unicode-segmentation = { version = "^1", default-features = false }
 

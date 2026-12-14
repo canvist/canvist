@@ -351,12 +351,37 @@ impl Drag {
 	}
 }
 
+struct PaintedFrame {
+	list: DisplayList,
+	composition: Vec<Rect>,
+	background: u32,
+	caret_color: u32,
+}
+
+impl PaintedFrame {
+	fn matches(
+		&self,
+		list: &DisplayList,
+		composition: &[Rect],
+		background: u32,
+		caret_color: u32,
+	) -> bool {
+		self.background == background
+			&& self.composition == composition
+			&& (composition.is_empty() || self.caret_color == caret_color)
+			&& self.list.fonts == list.fonts
+			&& self.list.items == list.items
+			&& self.list.points == list.points
+	}
+}
+
 struct ViewState {
 	layout: DocumentLayout,
 	measurer: HostMeasurer,
 	theme: Arc<Theme>,
-	/// What the last frame returned, to skip unchanged ones.
-	painted: Option<ViewDisplay>,
+	/// What the last frame produced, to skip unchanged ones without allocating
+	/// or cloning a [`ViewDisplay`].
+	painted: Option<PaintedFrame>,
 	focused: bool,
 	caret_on: bool,
 	drag: Option<Drag>,
@@ -469,19 +494,33 @@ impl CanvistView {
 			.map_err(|error| render(&error))?;
 		let options = state.display_options(&doc, top, bottom);
 		let list = state.layout.display_list(&options);
-		let display = state.display(&doc, &list);
-		let changed = state.painted.as_ref() != Some(&display);
+		let composition = state.composition_lines(&doc);
+		let background = argb(state.theme.chrome().background);
+		let caret_color = argb(state.theme.chrome().caret);
+		let changed = state
+			.painted
+			.as_ref()
+			.is_none_or(|prev| !prev.matches(&list, &composition, background, caret_color));
 
-		if changed {
-			state.painted = Some(display.clone());
-		}
+		let display = if changed {
+			let built = state.display(&list, &composition, background);
+			state.painted = Some(PaintedFrame {
+				list,
+				composition,
+				background,
+				caret_color,
+			});
+			Some(built)
+		} else {
+			None
+		};
 
 		Ok(ViewFrame {
 			height: state.layout.height(),
 			shift: update.shift,
 			laid_out: update.laid_out as u32,
 			measured: update.measurer_calls as u32,
-			display: changed.then_some(display),
+			display,
 		})
 	}
 
@@ -974,20 +1013,27 @@ impl ViewState {
 		}
 	}
 
-	/// `list` for the host, with the composition underlined.
-	fn display(&self, doc: &Doc, list: &DisplayList) -> ViewDisplay {
-		let mut items: Vec<ViewItem> = list.items.iter().map(|entry| item(list, entry)).collect();
-		let chrome = self.theme.chrome();
+	/// Underlines for the active IME composition, if any.
+	fn composition_lines(&self, doc: &Doc) -> Vec<Rect> {
+		let Some(selection) = composition_selection(doc) else {
+			return Vec::new();
+		};
 
-		if let Some(selection) = composition_selection(doc) {
-			for rect in self.layout.selection_rects(&selection) {
-				let line = Rect::new(rect.x, rect.y + rect.height - 1.5, rect.width, 1.0);
-				items.push(ViewItem::rect(
-					ViewItemKind::Composition,
-					line,
-					chrome.caret,
-				));
-			}
+		self.layout
+			.selection_rects(&selection)
+			.into_iter()
+			.map(|rect| Rect::new(rect.x, rect.y + rect.height - 1.5, rect.width, 1.0))
+			.collect()
+	}
+
+	/// `list` for the host, with the composition underlined.
+	fn display(&self, list: &DisplayList, composition: &[Rect], background: u32) -> ViewDisplay {
+		let mut items = Vec::with_capacity(list.items.len() + composition.len());
+		items.extend(list.items.iter().map(|entry| item(list, entry)));
+		let caret_color = self.theme.chrome().caret;
+
+		for &line in composition {
+			items.push(ViewItem::rect(ViewItemKind::Composition, line, caret_color));
 		}
 
 		ViewDisplay {
@@ -1004,7 +1050,7 @@ impl ViewState {
 				})
 				.collect(),
 			items,
-			background: argb(chrome.background),
+			background,
 		}
 	}
 }
@@ -1028,11 +1074,19 @@ fn history_key(doc: &Doc, key: &str, modifiers: Modifiers) -> Option<History> {
 		return None;
 	}
 
-	match (key.to_ascii_lowercase().as_str(), modifiers.shift) {
-		("z", false) => Some(History::Undo),
-		("z", true) | ("y", false) => Some(History::Redo),
-		_ => None,
+	if key.eq_ignore_ascii_case("z") {
+		return Some(if modifiers.shift {
+			History::Redo
+		} else {
+			History::Undo
+		});
 	}
+
+	if !modifiers.shift && key.eq_ignore_ascii_case("y") {
+		return Some(History::Redo);
+	}
+
+	None
 }
 
 /// A display item for the host.

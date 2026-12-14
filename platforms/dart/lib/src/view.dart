@@ -22,12 +22,36 @@ final class FontSpec {
   final bool italic;
 
   /// The names in [family], unquoted, in fallback order.
-  List<String> get families => [
-    for (final name in family.split(','))
-      if (name.trim().replaceAll(RegExp('^["\']|["\']\$'), '') case final name
-          when name.isNotEmpty)
-        name,
-  ];
+  List<String> get families {
+    final result = <String>[];
+
+    for (final raw in family.split(',')) {
+      final trimmed = raw.trim();
+
+      if (trimmed.isEmpty) {
+        continue;
+      }
+
+      final start = _isQuote(trimmed.codeUnitAt(0)) ? 1 : 0;
+      final end =
+          trimmed.length > start &&
+              _isQuote(trimmed.codeUnitAt(trimmed.length - 1))
+          ? trimmed.length - 1
+          : trimmed.length;
+
+      if (end > start) {
+        result.add(
+          start == 0 && end == trimmed.length
+              ? trimmed
+              : trimmed.substring(start, end),
+        );
+      }
+    }
+
+    return result;
+  }
+
+  static bool _isQuote(int unit) => unit == 0x22 || unit == 0x27;
 
   @override
   bool operator ==(Object other) =>
@@ -150,11 +174,12 @@ final class EditorView {
   late final NativeCallable<_MeasureNative> _callable;
   late final CanvistView _bridge;
   final _fonts = <FontSpec>[];
+  late final List<FontSpec> _unmodifiableFonts = UnmodifiableListView(_fonts);
   Object? _measureError;
   StackTrace? _measureTrace;
 
   /// The fonts layout has used, indexed by [ViewItem.font].
-  List<FontSpec> get fonts => List.unmodifiable(_fonts);
+  List<FontSpec> get fonts => _unmodifiableFonts;
 
   /// Lay the document out [width] logical pixels wide.
   void setWidth(double width) => _call(() => _bridge.setWidth(width: width));
@@ -372,7 +397,7 @@ final class EditorView {
 
     for (final (index, length) in lengths.indexed) {
       final segment = text.substring(start, start + length);
-      final scalars = segment.runes.length;
+      final scalars = _countScalars(segment);
       _measurer.measure(
         _fonts[fonts[index]],
         segment,
@@ -381,5 +406,24 @@ final class EditorView {
       start += length;
       slot += scalars;
     }
+  }
+
+  static int _countScalars(String text) {
+    final length = text.length;
+    var count = 0;
+
+    for (var i = 0; i < length; i++) {
+      final unit = text.codeUnitAt(i);
+      count++;
+
+      if (unit >= 0xD800 &&
+          unit <= 0xDBFF &&
+          i + 1 < length &&
+          (text.codeUnitAt(i + 1) & 0xFC00) == 0xDC00) {
+        i++;
+      }
+    }
+
+    return count;
   }
 }

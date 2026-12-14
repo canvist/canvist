@@ -11,6 +11,10 @@ import 'fonts.dart';
 final class ParagraphMeasurer implements TextMeasurer {
   const ParagraphMeasurer({this.fonts = const CanvistFonts()});
 
+  static const _maxCachedStyles = 128;
+  static final _styleCache = <(CanvistFonts, FontSpec), ui.TextStyle>{};
+  static final _paragraphStyle = ui.ParagraphStyle(maxLines: 1);
+
   /// How CSS font families become Flutter fonts.
   final CanvistFonts fonts;
 
@@ -48,7 +52,7 @@ final class ParagraphMeasurer implements TextMeasurer {
         right = bounds.right > right ? bounds.right : right;
       }
 
-      scalar += text.substring(offset, end).runes.length;
+      scalar += _countScalarsInRange(text, offset, end);
       offset = end;
     }
 
@@ -60,11 +64,52 @@ final class ParagraphMeasurer implements TextMeasurer {
   }
 
   ui.Paragraph _layout(FontSpec font, String text) {
-    final builder = ui.ParagraphBuilder(ui.ParagraphStyle(maxLines: 1))
-      ..pushStyle(fonts.style(font).getTextStyle())
+    final builder = ui.ParagraphBuilder(_paragraphStyle)
+      ..pushStyle(_textStyle(font))
       ..addText(text);
 
     return builder.build()
       ..layout(const ui.ParagraphConstraints(width: double.infinity));
+  }
+
+  ui.TextStyle _textStyle(FontSpec font) {
+    final key = (fonts, font);
+    final cached = _styleCache[key];
+
+    if (cached != null) {
+      return cached;
+    }
+
+    final resolved = fonts.style(font).getTextStyle();
+
+    if (_styleCache.length >= _maxCachedStyles) {
+      _styleCache.clear();
+    }
+
+    _styleCache[key] = resolved;
+
+    return resolved;
+  }
+
+  static int _countScalarsInRange(String text, int start, int end) {
+    if (end - start <= 1) {
+      return end - start;
+    }
+
+    var count = 0;
+
+    for (var i = start; i < end; i++) {
+      final unit = text.codeUnitAt(i);
+      count++;
+
+      if (unit >= 0xD800 &&
+          unit <= 0xDBFF &&
+          i + 1 < end &&
+          (text.codeUnitAt(i + 1) & 0xFC00) == 0xDC00) {
+        i++;
+      }
+    }
+
+    return count;
   }
 }

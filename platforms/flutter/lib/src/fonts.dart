@@ -41,22 +41,62 @@ final class CanvistFonts {
   /// Draw everything in this family instead.
   final String? only;
 
+  static const _maxCachedFamilies = 64;
+  static final _resolvedCache =
+      <(CanvistFonts, String), (String?, List<String>?)>{};
+
   /// The text style that draws [font] in [color].
   TextStyle style(FontSpec font, {Color? color, double letterSpacing = 0}) {
-    final names = only == null ? _resolve(font.families) : [only!];
+    final (primary, fallback) = _resolvedFamily(font);
 
     return TextStyle(
       color: color,
-      fontFamily: names.firstOrNull,
-      fontFamilyFallback: names.length > 1 ? names.sublist(1) : null,
+      fontFamily: primary,
+      fontFamilyFallback: fallback,
       fontSize: font.size,
-      fontWeight: FontWeight.values.firstWhere(
-        (weight) => weight.value >= font.weight,
-        orElse: () => FontWeight.w900,
-      ),
+      fontWeight: _weightFor(font.weight),
       fontStyle: font.italic ? FontStyle.italic : FontStyle.normal,
       letterSpacing: letterSpacing == 0 ? null : letterSpacing,
     );
+  }
+
+  (String?, List<String>?) _resolvedFamily(FontSpec font) {
+    if (only != null) {
+      return (only, null);
+    }
+
+    final key = (this, font.family);
+    final cached = _resolvedCache[key];
+
+    if (cached != null) {
+      return cached;
+    }
+
+    final names = _resolve(font.families);
+    final entry = (
+      names.firstOrNull,
+      names.length > 1 ? List<String>.unmodifiable(names.sublist(1)) : null,
+    );
+
+    if (_resolvedCache.length >= _maxCachedFamilies) {
+      _resolvedCache.clear();
+    }
+
+    _resolvedCache[key] = entry;
+
+    return entry;
+  }
+
+  static FontWeight _weightFor(int weight) {
+    if (weight <= 100) {
+      return FontWeight.w100;
+    }
+
+    if (weight >= 900) {
+      return FontWeight.w900;
+    }
+
+    return FontWeight.values[(weight - 1) ~/ 100];
   }
 
   List<String> _resolve(List<String> names) {
