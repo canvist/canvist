@@ -48,7 +48,13 @@ impl BlockId {
 /// Formats as `client.seq` in base 36, e.g. `k3f9a.1c`.
 impl fmt::Display for BlockId {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		write!(f, "{}.{}", base36(self.client()), base36(self.seq()))
+		let mut client_buf = [0u8; 7];
+		let mut seq_buf = [0u8; 7];
+		let client = encode_u32_base36(self.client(), &mut client_buf);
+		let seq = encode_u32_base36(self.seq(), &mut seq_buf);
+		f.write_str(client)?;
+		f.write_str(".")?;
+		f.write_str(seq)
 	}
 }
 
@@ -70,23 +76,29 @@ impl FromStr for BlockId {
 	}
 }
 
-fn base36(mut value: u32) -> String {
+/// Encode `value` in base 36 into `buf` and return the formatted slice.
+fn encode_u32_base36(mut value: u32, buf: &mut [u8; 7]) -> &str {
 	const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
-	if value == 0 {
-		return "0".to_owned();
-	}
+	let mut pos = buf.len();
 
-	let mut out = Vec::with_capacity(7);
-
-	while value > 0 {
-		out.push(DIGITS[(value % 36) as usize]);
+	loop {
+		pos -= 1;
+		buf[pos] = DIGITS[(value % 36) as usize];
 		value /= 36;
+
+		if value == 0 {
+			break;
+		}
 	}
 
-	out.reverse();
+	std::str::from_utf8(&buf[pos..]).unwrap_or_default()
+}
 
-	String::from_utf8(out).unwrap_or_default()
+/// Append `value` formatted in base 36 directly to `out` without allocating.
+pub(crate) fn write_u32_base36(value: u32, out: &mut String) {
+	let mut buf = [0u8; 7];
+	out.push_str(encode_u32_base36(value, &mut buf));
 }
 
 /// Allocates fresh [`BlockId`]s for one client.

@@ -39,6 +39,8 @@
 //! assert!(!bold.is_active(editor.state()));
 //! # Ok::<(), canvist_core::EditorError>(())
 //! ```
+use std::ops::Range;
+
 use canvist_core::Binding;
 use canvist_core::Command;
 use canvist_core::CommandResult;
@@ -55,7 +57,9 @@ use canvist_core::command;
 use canvist_core::commands;
 use canvist_core::position;
 use canvist_model::Attrs;
+use canvist_model::BlockId;
 use canvist_model::MarkSet;
+use canvist_model::MarkTypeId;
 use canvist_model::Point;
 use canvist_model::Schema;
 use canvist_model::Selection;
@@ -117,21 +121,43 @@ fn unset_all_marks(state: &mut EditorState) -> CommandResult {
 		});
 	}
 
-	let kinds: Vec<_> = state.schema().marks().iter().map(|mark| mark.id).collect();
 	let doc = state.doc();
-	let marked = ranges.iter().any(|(block, range)| {
-		doc.inline(*block)
-			.and_then(|text| text.mark_runs(range.clone()).ok())
-			.is_some_and(|runs| runs.iter().any(|(_, marks)| !marks.is_empty()))
-	});
+	let mut block_marks: Vec<(BlockId, Range<u32>, Vec<MarkTypeId>)> = Vec::new();
 
-	if !marked {
+	for (block, range) in &ranges {
+		let Some(text) = doc.inline(*block) else {
+			continue;
+		};
+		let mut present = Vec::new();
+
+		for run in text.runs() {
+			if run.range.end <= range.start {
+				continue;
+			}
+
+			if run.range.start >= range.end {
+				break;
+			}
+
+			for mark in run.marks.as_slice() {
+				if !present.contains(&mark.kind) {
+					present.push(mark.kind);
+				}
+			}
+		}
+
+		if !present.is_empty() {
+			block_marks.push((*block, range.clone(), present));
+		}
+	}
+
+	if block_marks.is_empty() {
 		return Ok(None);
 	}
 
 	state.change(EditKind::Formatting, |tr| {
-		for (block, range) in &ranges {
-			for &kind in &kinds {
+		for (block, range, present) in &block_marks {
+			for &kind in present {
 				tr.remove_mark(*block, range.clone(), kind)?;
 			}
 		}
@@ -163,6 +189,15 @@ fn clear_nodes(state: &mut EditorState) -> CommandResult {
 		};
 
 		for &block in &blocks {
+			if state
+				.doc()
+				.block(block)
+				.and_then(canvist_model::Block::parent)
+				.is_none()
+			{
+				continue;
+			}
+
 			let caret = Selection::caret(Point::new(block, 0));
 			fold(&mut update, commands::set_selection(state, caret)?);
 			fold(&mut update, lift_out(state)?);

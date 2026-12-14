@@ -66,7 +66,13 @@ fn invalid_json(reason: &serde_json::Error) -> JsValue {
 }
 
 pub(crate) fn parse_json(text: &str) -> Result<Json> {
-	serde_json::from_str(text).map_err(|reason| invalid_json(&reason))
+	let trimmed = text.trim();
+
+	if trimmed.is_empty() || trimmed == "null" {
+		return Ok(Json::Null);
+	}
+
+	serde_json::from_str(trimmed).map_err(|reason| invalid_json(&reason))
 }
 
 #[cfg(any(feature = "document", feature = "ssr"))]
@@ -306,8 +312,10 @@ impl WasmDoc {
 	/// Answer the named query, as JSON.
 	pub fn query(&self, name: &str, args: &str) -> Result<String> {
 		let args = parse_json(args)?;
-		let answer = self.doc.query(name, &args).map_err(error)?;
-		Ok(json_to_string(&answer))
+		let answer = self.doc.query_value(name, &args).map_err(error)?;
+		let mut out = String::new();
+		canvist_headless::canvist_model::write_value_json(&answer, &mut out);
+		Ok(out)
 	}
 
 	/// Undo the last call that changed the document.
@@ -322,7 +330,24 @@ impl WasmDoc {
 
 	/// The content and selection as snapshot JSON.
 	pub fn snapshot(&self) -> String {
-		json_to_string(&self.doc.snapshot().to_json())
+		let content = self.doc.document().to_json_string();
+		let mut out = String::with_capacity(content.len() + 96);
+		out.push_str("{\"content\":");
+		out.push_str(&content);
+		out.push_str(",\"selection\":");
+
+		if let Some((anchor, head)) = self.doc.selected_range() {
+			out.push_str("{\"anchor\":");
+			write_position_json(&anchor, &mut out);
+			out.push_str(",\"head\":");
+			write_position_json(&head, &mut out);
+			out.push('}');
+		} else {
+			out.push_str("null");
+		}
+
+		out.push_str(",\"version\":1}");
+		out
 	}
 
 	/// Start sharing the document as non-zero peer `client_id`.

@@ -189,28 +189,104 @@ fn fold(character: char, exact: bool) -> char {
 	character.to_lowercase().next().unwrap_or(character)
 }
 
-/// The non-overlapping byte ranges of `term` in `text`, left to right.
-fn find_in(text: &str, term: &str, exact: bool) -> Vec<Range<u32>> {
-	let wanted: Vec<char> = term
-		.chars()
-		.map(|character| fold(character, exact))
-		.collect();
-	let mut found = Vec::new();
-	let mut from = 0;
+/// Pre-folded search pattern compiled once per document search.
+enum CompiledTerm<'a> {
+	Exact(&'a str),
+	AsciiFold(Vec<u8>),
+	UnicodeFold(Vec<char>),
+}
 
-	if wanted.is_empty() {
-		return found;
+impl<'a> CompiledTerm<'a> {
+	fn new(term: &'a str, exact: bool) -> Self {
+		if exact {
+			return Self::Exact(term);
+		}
+
+		if term.is_ascii() {
+			let bytes = term.bytes().map(|b| b.to_ascii_lowercase()).collect();
+			return Self::AsciiFold(bytes);
+		}
+
+		Self::UnicodeFold(term.chars().map(|ch| fold(ch, false)).collect())
 	}
 
+	fn find_in(&self, text: &str, out: &mut Vec<Range<u32>>) {
+		match self {
+			Self::Exact(needle) => {
+				if needle.is_empty() {
+					return;
+				}
+
+				for (start, matched) in text.match_indices(needle) {
+					out.push(start as u32..(start + matched.len()) as u32);
+				}
+			}
+			Self::AsciiFold(needle) => {
+				if needle.is_empty() {
+					return;
+				}
+
+				if text.is_ascii() {
+					find_ascii_folded(text.as_bytes(), needle, out);
+					return;
+				}
+
+				let chars: Vec<char> = needle.iter().map(|&b| char::from(b)).collect();
+				find_unicode_folded(text, &chars, out);
+			}
+			Self::UnicodeFold(wanted) => {
+				if !wanted.is_empty() {
+					find_unicode_folded(text, wanted, out);
+				}
+			}
+		}
+	}
+}
+
+/// Non-overlapping ASCII case-insensitive byte search (`needle` is lowercase ASCII).
+fn find_ascii_folded(haystack: &[u8], needle: &[u8], out: &mut Vec<Range<u32>>) {
+	let nlen = needle.len();
+
+	if haystack.len() < nlen {
+		return;
+	}
+
+	let first = needle[0];
+	let mut pos = 0;
+
+	while pos + nlen <= haystack.len() {
+		if haystack[pos].to_ascii_lowercase() == first
+			&& haystack[pos + 1..pos + nlen]
+				.iter()
+				.zip(&needle[1..])
+				.all(|(&h, &n)| h.to_ascii_lowercase() == n)
+		{
+			out.push(pos as u32..(pos + nlen) as u32);
+			pos += nlen;
+		} else {
+			pos += 1;
+		}
+	}
+}
+
+fn find_unicode_folded(text: &str, wanted: &[char], out: &mut Vec<Range<u32>>) {
+	let mut from = 0;
+
 	while from < text.len() {
-		if let Some(end) = match_end(text, from, &wanted, exact) {
-			found.push(from as u32..end as u32);
+		if let Some(end) = match_end(text, from, wanted, false) {
+			out.push(from as u32..end as u32);
 			from = end;
 		} else {
 			from += text[from..].chars().next().map_or(1, char::len_utf8);
 		}
 	}
+}
 
+/// The non-overlapping byte ranges of `term` in `text`, left to right.
+#[cfg(test)]
+fn find_in(text: &str, term: &str, exact: bool) -> Vec<Range<u32>> {
+	let mut found = Vec::new();
+	CompiledTerm::new(term, exact).find_in(text, &mut found);
 	found
 }
 
@@ -234,21 +310,24 @@ fn matches(state: &EditorState) -> Vec<SearchMatch> {
 	let Some(term) = term(state) else {
 		return Vec::new();
 	};
-	let exact = case_sensitive(state);
+	let compiled = CompiledTerm::new(term, case_sensitive(state));
+	let mut found = Vec::new();
+	let mut ranges = Vec::new();
 
-	state
-		.doc()
-		.text_blocks()
-		.flat_map(|block| {
-			let text = block.inline().map(InlineText::as_str).unwrap_or_default();
-			find_in(text, term, exact).into_iter().map(move |range| {
-				SearchMatch {
-					block: block.id(),
-					range,
-				}
-			})
-		})
-		.collect()
+	for block in state.doc().text_blocks() {
+		let text = block.inline().map(InlineText::as_str).unwrap_or_default();
+		ranges.clear();
+		compiled.find_in(text, &mut ranges);
+
+		for range in ranges.drain(..) {
+			found.push(SearchMatch {
+				block: block.id(),
+				range,
+			});
+		}
+	}
+
+	found
 }
 
 /// The index of the match the selection covers exactly, whichever way it
@@ -288,18 +367,20 @@ fn step(state: &mut EditorState, forward: bool) -> CommandResult {
 		return Ok(None);
 	};
 
-	// Matches are never empty, so the selected match is neither after nor
-	// before itself.
+	// Matches are in document order and never empty, so binary search finds
+	// the next/previous match in O(log M) point comparisons.
 	let target = if forward {
-		found
-			.iter()
-			.find(|candidate| position::compare_points(doc, candidate.start(), range.to).is_ge())
-			.or_else(|| found.first())
+		let index = found.partition_point(|candidate| {
+			position::compare_points(doc, candidate.start(), range.to).is_lt()
+		});
+		found.get(index).or_else(|| found.first())
 	} else {
-		found
-			.iter()
-			.rev()
-			.find(|candidate| position::compare_points(doc, candidate.end(), range.from).is_le())
+		let index = found.partition_point(|candidate| {
+			position::compare_points(doc, candidate.end(), range.from).is_le()
+		});
+		index
+			.checked_sub(1)
+			.and_then(|i| found.get(i))
 			.or_else(|| found.last())
 	};
 

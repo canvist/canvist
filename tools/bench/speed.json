@@ -28,6 +28,13 @@
 			"bench": "keystroke"
 		},
 		{
+			"package": "canvist_extensions",
+			"bench": "extensions",
+			"features": [
+				"full"
+			]
+		},
+		{
 			"package": "canvist_layout",
 			"bench": "layout"
 		},

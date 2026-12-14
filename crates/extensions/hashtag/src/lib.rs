@@ -186,7 +186,7 @@ fn tags(state: &EditorState) -> Vec<String> {
 		})
 		.collect();
 
-	tags.sort_unstable();
+	canvist_model::sort_compact_by(&mut tags, Ord::cmp);
 	tags.dedup();
 	tags
 }

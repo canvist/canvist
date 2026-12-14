@@ -332,7 +332,18 @@ pub(super) fn write_ink(attrs: &Attrs, html: &mut String) {
 		.get("strokes")
 		.and_then(Value::as_array)
 		.unwrap_or_default();
-	let json = canvist_core::value_to_json(&Value::from(strokes.to_vec())).to_string();
+	let mut json = String::new();
+	json.push('[');
+
+	for (index, stroke) in strokes.iter().enumerate() {
+		if index > 0 {
+			json.push(',');
+		}
+
+		canvist_model::write_value_json(stroke, &mut json);
+	}
+
+	json.push(']');
 	let _ = write!(
 		html,
 		"<figure data-type=\"ink\" data-height=\"{height}\" data-strokes=\""

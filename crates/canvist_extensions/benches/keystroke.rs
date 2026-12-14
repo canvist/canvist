@@ -301,3 +301,23 @@ fn can_toggle_bold(bencher: Bencher<'_, '_>, blocks: usize) {
 	let toggle = kit.bold.toggle();
 	bencher.bench_local(|| black_box(editor.can(&toggle, &mut env(0)).expect("can")));
 }
+
+/// Select every paragraph, delete the whole selection, then undo it.
+/// Guards against O(N^2) per-block deletion in `structure::delete_range`.
+#[divan::bench(args = [100, 10_000])]
+fn select_all_delete_and_undo(bencher: Bencher<'_, '_>, blocks: usize) {
+	let mut editor = fixture(blocks);
+	let select_all = canvist_core::command(commands::select_all);
+	let mut now = 0;
+	bencher.bench_local(|| {
+		now += 1;
+		let mut e = env(now);
+		editor.run(&select_all, &mut e).expect("select all");
+		black_box(
+			editor
+				.handle_key(KeyPress::plain("Backspace"), &mut e)
+				.expect("delete all"),
+		);
+		black_box(editor.undo(&mut e).expect("undo"));
+	});
+}

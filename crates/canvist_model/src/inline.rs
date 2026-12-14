@@ -196,6 +196,84 @@ impl InlineText {
 		self.run_containing(offset).map(|run| &run.marks)
 	}
 
+	/// The marks immediately before and immediately after `offset` in a single
+	/// pass over the run list.
+	#[must_use]
+	pub fn marks_around(&self, offset: u32) -> (Option<&MarkSet>, Option<&MarkSet>) {
+		if self.runs.is_empty() {
+			return (None, None);
+		}
+
+		if offset == 0 {
+			return (None, Some(&self.runs[0].marks));
+		}
+
+		let mut start = 0;
+
+		for (index, run) in self.runs.iter().enumerate() {
+			let end = start + run.len;
+
+			if offset < end {
+				return (Some(&run.marks), Some(&run.marks));
+			}
+
+			if offset == end {
+				return (
+					Some(&run.marks),
+					self.runs.get(index + 1).map(|next| &next.marks),
+				);
+			}
+
+			start = end;
+		}
+
+		(None, None)
+	}
+
+	/// The full contiguous byte range of `mark` covering a run touching
+	/// `offset`, without allocating an intermediate run table.
+	#[must_use]
+	pub fn mark_extent_around(&self, offset: u32, mark: &Mark) -> Option<Range<u32>> {
+		let covers = |run: &Run| run.marks.get(mark.kind) == Some(mark);
+		let mut start = 0;
+		let mut hit = None;
+
+		for (index, run) in self.runs.iter().enumerate() {
+			let end = start + run.len;
+
+			if start <= offset && offset <= end && covers(run) {
+				hit = Some((index, start, end));
+				break;
+			}
+
+			if start > offset {
+				break;
+			}
+
+			start = end;
+		}
+
+		let (index, mut span_start, mut span_end) = hit?;
+
+		for run in self.runs[..index].iter().rev() {
+			if !covers(run) {
+				break;
+			}
+
+			span_start -= run.len;
+		}
+
+		for run in &self.runs[index + 1..] {
+			if !covers(run) {
+				break;
+			}
+
+			span_end += run.len;
+		}
+
+		Some(span_start..span_end)
+	}
+
 	/// Check that `offset` is a valid insertion point.
 	pub fn check_offset(&self, offset: u32) -> Result<(), InlineError> {
 		if offset > self.len() {
@@ -378,10 +456,9 @@ impl InlineText {
 
 		let (first, last) = self.split_range(&range);
 		let runs = self.runs.drain(first..last).collect();
-		let text = self
-			.text
-			.drain(range.start as usize..range.end as usize)
-			.collect();
+		let byte_range = range.start as usize..range.end as usize;
+		let text = self.text[byte_range.clone()].to_owned();
+		self.text.drain(byte_range);
 		self.merge_at(first);
 		Ok(Self { text, runs })
 	}

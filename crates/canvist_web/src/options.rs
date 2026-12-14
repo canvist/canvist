@@ -67,13 +67,20 @@ pub(crate) fn parse(json: &Json) -> Result<Options, String> {
 	})
 }
 
+fn quote_str(value: &str) -> String {
+	let mut quoted = String::with_capacity(value.len() + 2);
+	canvist_headless::canvist_model::write_json_str(value, &mut quoted);
+	quoted
+}
+
 fn breaks(json: &Json) -> Result<Breaks, String> {
 	match string(json, "breaks")? {
 		None | Some("chromium") => Ok(Breaks::Chromium),
 		Some("icu") => Ok(Breaks::Icu),
 		Some(other) => {
 			Err(format!(
-				"breaks must be \"chromium\" or \"icu\", not {other:?}"
+				"breaks must be \"chromium\" or \"icu\", not {}",
+				quote_str(other)
 			))
 		}
 	}
@@ -85,7 +92,8 @@ fn platform(json: &Json) -> Result<Platform, String> {
 		Some("apple") => Ok(Platform::Apple),
 		Some(other) => {
 			Err(format!(
-				"platform must be \"apple\" or \"other\", not {other:?}"
+				"platform must be \"apple\" or \"other\", not {}",
+				quote_str(other)
 			))
 		}
 	}

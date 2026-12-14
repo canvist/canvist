@@ -108,7 +108,7 @@ impl Extension for MarkdownReveal {
 			return Ok(None);
 		};
 
-		if !reveal(state.doc(), point).has_syntax_at(point.offset) {
+		if !has_syntax_at_point(state.doc(), point) {
 			return Ok(None);
 		}
 
@@ -226,15 +226,6 @@ impl Reveal {
 			.map(|(offset, _, text)| Adornment::new(Point::new(self.block, offset), &text))
 			.collect()
 	}
-
-	/// Whether syntax shows at `offset`.
-	fn has_syntax_at(&self, offset: u32) -> bool {
-		(offset == 0 && self.heading.is_some())
-			|| self
-				.spans
-				.iter()
-				.any(|span| span.start == offset || span.end == offset)
-	}
 }
 
 /// The collapsed caret, if the selection is one, and its affinity.
@@ -269,50 +260,63 @@ fn reveal(doc: &Document, point: Point) -> Reveal {
 	}
 }
 
+/// Whether syntax shows at `point` without allocating a full [`Reveal`].
+///
+/// A revealed mark has syntax at `offset` iff it covers exactly one side of
+/// `offset` (opening when only after, closing when only before).
+fn has_syntax_at_point(doc: &Document, point: Point) -> bool {
+	let schema = doc.schema();
+
+	if point.offset == 0
+		&& doc
+			.block(point.block)
+			.is_some_and(|block| schema.block(block.kind()).name.as_ref() == "heading")
+	{
+		return true;
+	}
+
+	let Some(inline) = doc.inline(point.block) else {
+		return false;
+	};
+	let (before, after) = inline.marks_around(point.offset);
+	let has_boundary = |side: Option<&MarkSet>, other: Option<&MarkSet>| {
+		side.is_some_and(|set| {
+			set.as_slice().iter().any(|mark| {
+				delimiter(schema.mark(mark.kind).name.as_ref()).is_some()
+					&& other.and_then(|o| o.get(mark.kind)) != Some(mark)
+			})
+		})
+	};
+
+	has_boundary(before, after) || has_boundary(after, before)
+}
+
 /// The revealed formatting touching `offset`: every mark on the text just
 /// before or just after it, each with the whole run of text it covers.
 fn spans(schema: &Schema, inline: &canvist_model::InlineText, offset: u32) -> Vec<Span> {
-	let runs: Vec<(u32, u32, &MarkSet)> = inline
-		.runs()
-		.map(|run| (run.range.start, run.range.end, run.marks))
-		.collect();
-
-	let touching = runs
-		.iter()
-		.filter(|(start, end, _)| {
-			*start < offset && offset <= *end || *start <= offset && offset < *end
-		})
-		.flat_map(|(_, _, marks)| marks.as_slice().iter());
+	let (before, after) = inline.marks_around(offset);
+	let touching = before
+		.into_iter()
+		.chain(after)
+		.flat_map(|marks| marks.as_slice().iter());
 	let mut spans: Vec<Span> = Vec::new();
 
 	for mark in touching {
-		let name = schema.mark(mark.kind).name.clone();
+		let name_ref = schema.mark(mark.kind).name.as_ref();
 
-		if delimiter(&name).is_none() || spans.iter().any(|span| &span.mark == mark) {
+		if delimiter(name_ref).is_none() || spans.iter().any(|span| &span.mark == mark) {
 			continue;
 		}
 
-		let covers = |marks: &MarkSet| marks.get(mark.kind) == Some(mark);
-		let Some(first) = runs
-			.iter()
-			.position(|(start, end, marks)| covers(marks) && *start <= offset && offset <= *end)
-		else {
+		let Some(extent) = inline.mark_extent_around(offset, mark) else {
 			continue;
 		};
-		let start_index = runs[..=first]
-			.iter()
-			.rposition(|(_, _, marks)| !covers(marks))
-			.map_or(0, |index| index + 1);
-		let end_index = runs[first..]
-			.iter()
-			.position(|(_, _, marks)| !covers(marks))
-			.map_or(runs.len(), |index| first + index);
 
 		spans.push(Span {
 			mark: mark.clone(),
-			name,
-			start: runs[start_index].0,
-			end: runs[end_index - 1].1,
+			name: schema.mark(mark.kind).name.clone(),
+			start: extent.start,
+			end: extent.end,
 		});
 	}
 
@@ -348,7 +352,7 @@ fn step(side: Side) -> Command {
 			Side::Before => affinity == Affinity::Downstream,
 		};
 
-		if across && reveal(doc, point).has_syntax_at(point.offset) {
+		if across && has_syntax_at_point(doc, point) {
 			let affinity = match side {
 				Side::After => Affinity::Downstream,
 				Side::Before => Affinity::Upstream,
@@ -373,7 +377,7 @@ fn step(side: Side) -> Command {
 		};
 		let target = Point::new(point.block, next);
 
-		if !reveal(doc, target).has_syntax_at(next) {
+		if !has_syntax_at_point(doc, target) {
 			return Ok(None);
 		}
 
@@ -408,6 +412,11 @@ fn erase(side: Side) -> Command {
 		let Some((point, affinity)) = caret(state) else {
 			return Ok(None);
 		};
+
+		if !has_syntax_at_point(state.doc(), point) {
+			return Ok(None);
+		}
+
 		let shown = reveal(state.doc(), point);
 		let offset = point.offset;
 

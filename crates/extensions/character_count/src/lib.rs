@@ -116,8 +116,15 @@ impl CharacterCountHandle {
 /// counted whole, so a cluster split across differently marked runs counts
 /// once.
 fn text_characters(text: &InlineText) -> usize {
-	text.as_str()
-		.graphemes(true)
+	let raw = text.as_str();
+
+	// Every pure-ASCII string without CR has 1 byte per grapheme cluster and
+	// contains no non-ASCII `EMBED_CHAR`.
+	if raw.is_ascii() && !raw.as_bytes().contains(&b'\r') {
+		return raw.len();
+	}
+
+	raw.graphemes(true)
 		.filter(|grapheme| !grapheme.trim_start_matches(EMBED_CHAR).is_empty())
 		.count()
 }
@@ -125,8 +132,13 @@ fn text_characters(text: &InlineText) -> usize {
 /// The words in a block's text. Embeds separate words, but marks do not, so
 /// `he**llo**` is one word.
 fn text_words(text: &InlineText) -> usize {
-	text.as_str()
-		.split(|character: char| character.is_whitespace() || character == EMBED_CHAR)
+	let raw = text.as_str();
+
+	if raw.is_ascii() {
+		return raw.split_ascii_whitespace().count();
+	}
+
+	raw.split(|character: char| character.is_whitespace() || character == EMBED_CHAR)
 		.filter(|word| !word.is_empty())
 		.count()
 }
@@ -136,6 +148,22 @@ fn characters(doc: &Document) -> usize {
 		.filter_map(Block::inline)
 		.map(text_characters)
 		.sum()
+}
+
+/// Whether the document has at most `limit` characters, stopping as soon as
+/// the running total crosses `limit`.
+fn characters_within_limit(doc: &Document, limit: usize) -> bool {
+	let mut total = 0usize;
+
+	for text in doc.text_blocks().filter_map(Block::inline) {
+		total = total.saturating_add(text_characters(text));
+
+		if total > limit {
+			return false;
+		}
+	}
+
+	true
 }
 
 fn words(doc: &Document) -> usize {
@@ -261,7 +289,7 @@ impl Extension for CharacterCount {
 				let added = inserted(&update.commit.steps);
 				let removed = inserted(&update.commit.inverses);
 
-				added <= removed || characters(state.doc()) <= limit as usize
+				added <= removed || characters_within_limit(state.doc(), limit as usize)
 			},
 		)])
 	}

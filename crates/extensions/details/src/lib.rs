@@ -73,11 +73,13 @@ use canvist_model::BlockId;
 use canvist_model::BlockSpec;
 use canvist_model::BlockTree;
 use canvist_model::BlockTypeId;
+use canvist_model::Document;
 use canvist_model::InlineText;
 use canvist_model::Point;
 use canvist_model::Schema;
 use canvist_model::SchemaBuilder;
 use canvist_model::Selection;
+use canvist_model::Step;
 use canvist_model::Value;
 
 const DETAILS: &str = "details";
@@ -412,12 +414,53 @@ fn delete(state: &mut EditorState) -> CommandResult {
 	)
 }
 
-/// Put every details back in TipTap's shape, a summary and then one
+/// Every `details` block touched by `update` (as an ancestor of a touched
+/// block or parent of a structural step, or inside an inserted subtree).
+fn touched_details(doc: &Document, update: &Update, details: BlockTypeId) -> Vec<BlockId> {
+	let mut found = Vec::new();
+	let mut push_unique = |id: BlockId| {
+		if !found.contains(&id) {
+			found.push(id);
+		}
+	};
+
+	let parents = update.commit.steps.iter().filter_map(|step| {
+		match step {
+			Step::InsertBlocks { parent, .. } | Step::RemoveBlocks { parent, .. } => *parent,
+			Step::MoveBlocks { to_parent, .. } => *to_parent,
+			_ => None,
+		}
+	});
+
+	for block in update.commit.touched.iter().copied().chain(parents) {
+		for ancestor in position::ancestors_or_self(doc, block) {
+			if doc.block(ancestor).is_some_and(|b| b.kind() == details) {
+				push_unique(ancestor);
+			}
+		}
+	}
+
+	for step in &update.commit.steps {
+		if let Step::InsertBlocks { blocks, .. } = step {
+			for tree in blocks {
+				tree.walk(&mut |node: &BlockTree| {
+					if node.kind == details && doc.contains(node.id) {
+						push_unique(node.id);
+					}
+				});
+			}
+		}
+	}
+
+	found
+}
+
+/// Put touched details blocks back in TipTap's shape, a summary and then one
 /// content block, after an edit the schema alone cannot keep from breaking
 /// it, such as deleting a selection that starts above a details and ends
 /// in its summary. A missing summary or content is added empty; a second
 /// content block or summary moves into the first content.
-fn repair(state: &mut EditorState) -> CommandResult {
+fn repair(state: &mut EditorState, update: &Update) -> CommandResult {
 	let doc = state.doc();
 	let schema = doc.schema();
 	let kinds = (
@@ -428,11 +471,15 @@ fn repair(state: &mut EditorState) -> CommandResult {
 	let (Some(details), Some(summary), Some(content)) = kinds else {
 		return Ok(None);
 	};
+	let candidates = touched_details(doc, update, details);
+
+	if candidates.is_empty() {
+		return Ok(None);
+	}
+
 	let shape = [summary, content];
-	let broken: Vec<BlockId> = doc
-		.iter()
-		.filter(|block| block.kind() == details)
-		.map(Block::id)
+	let broken: Vec<BlockId> = candidates
+		.into_iter()
 		.filter(|&id| {
 			let children = doc.children(Some(id)).iter();
 			!children
@@ -521,18 +568,18 @@ fn reshape(
 }
 
 /// Whether `id` is a block of the type `name`.
-fn is_named(doc: &canvist_model::Document, id: BlockId, name: &str) -> bool {
+fn is_named(doc: &Document, id: BlockId, name: &str) -> bool {
 	doc.block(id)
 		.is_some_and(|block| &*doc.schema().block(block.kind()).name == name)
 }
 
 /// The details whose summary is `id`, if `id` is a summary.
-fn summary_of(doc: &canvist_model::Document, id: BlockId) -> Option<BlockId> {
+fn summary_of(doc: &Document, id: BlockId) -> Option<BlockId> {
 	position::parent_of(doc, id).filter(|_| is_named(doc, id, SUMMARY))
 }
 
 /// The deepest first descendant of `id`, or `id` itself.
-fn first_descendant(doc: &canvist_model::Document, id: BlockId) -> BlockId {
+fn first_descendant(doc: &Document, id: BlockId) -> BlockId {
 	let mut block = id;
 
 	while let Some(&first) = doc.children(Some(block)).first() {
@@ -608,7 +655,7 @@ impl Extension for Details {
 			return Ok(None);
 		}
 
-		repair(state)
+		repair(state, update)
 	}
 
 	fn keymap(&self, _schema: &Schema, _platform: Platform) -> Result<Vec<Binding>, EditorError> {
