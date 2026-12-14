@@ -202,6 +202,32 @@ impl UndoHistory {
 		}
 	}
 
+	/// Whether the top undo action can coalesce a `Track::Merge` property write
+	/// for `(node_id, key)` without capturing a fresh `old_value`.
+	pub(crate) fn can_coalesce_prop(&self, node_id: NodeId, key: &PropKey) -> bool {
+		matches!(
+			self.undo_stack.last().and_then(|group| group.last()),
+			Some(UndoAction::ChangedProp {
+				node_id: prev_node,
+				key: prev_key,
+				..
+			}) if *prev_node == node_id && prev_key == key
+		)
+	}
+
+	/// Overwrite the top coalesced `ChangedProp` entry's `new_value` in place.
+	pub(crate) fn update_coalesced_prop(&mut self, value: &Value) {
+		self.redo_stack.clear();
+
+		if let Some(UndoAction::ChangedProp { new_value, .. }) = self
+			.undo_stack
+			.last_mut()
+			.and_then(|group| group.last_mut())
+		{
+			new_value.assign_from(value);
+		}
+	}
+
 	/// Record `action` according to `track`.
 	pub fn record(&mut self, action: UndoAction, track: Track) {
 		if track == Track::Untracked {
@@ -213,11 +239,9 @@ impl UndoHistory {
 		if track == Track::Merge
 			&& let Some(group) = self.undo_stack.last_mut()
 		{
-			if try_coalesce_action(group, &action) {
-				return;
+			if let Err(unmerged) = try_coalesce_action(group, action) {
+				group.push(unmerged);
 			}
-
-			group.push(action);
 
 			return;
 		}
@@ -280,10 +304,10 @@ impl UndoHistory {
 }
 
 /// Coalesce consecutive merged drag/prop updates or contiguous typing into one
-/// entry so 100,000 drag frames allocate `O(1)` undo memory.
-fn try_coalesce_action(group: &mut [UndoAction], next: &UndoAction) -> bool {
+/// entry by value so 100,000 drag frames allocate `O(1)` undo memory.
+fn try_coalesce_action(group: &mut [UndoAction], next: UndoAction) -> Result<(), UndoAction> {
 	let Some(last) = group.last_mut() else {
-		return false;
+		return Err(next);
 	};
 
 	match (last, next) {
@@ -300,9 +324,9 @@ fn try_coalesce_action(group: &mut [UndoAction], next: &UndoAction) -> bool {
 				new_value: next_new,
 				..
 			},
-		) if prev_node == next_node && prev_key == next_key => {
-			*prev_new = next_new.clone();
-			true
+		) if *prev_node == next_node && *prev_key == next_key => {
+			*prev_new = next_new;
+			Ok(())
 		}
 		(
 			UndoAction::MovedNode {
@@ -317,10 +341,10 @@ fn try_coalesce_action(group: &mut [UndoAction], next: &UndoAction) -> bool {
 				new_key: next_key,
 				..
 			},
-		) if prev_node == next_node => {
-			*prev_parent = *next_parent;
-			*prev_key = next_key.clone();
-			true
+		) if *prev_node == next_node => {
+			*prev_parent = next_parent;
+			*prev_key = next_key;
+			Ok(())
 		}
 		(
 			UndoAction::InsertedText {
@@ -337,14 +361,14 @@ fn try_coalesce_action(group: &mut [UndoAction], next: &UndoAction) -> bool {
 				text: next_text,
 				..
 			},
-		) if prev_stream == next_stream
+		) if *prev_stream == next_stream
 			&& prev_start.peer == next_start.peer
 			&& prev_start.clock.saturating_add(*prev_len) == next_start.clock =>
 		{
-			*prev_len += *next_len;
-			prev_text.push_str(next_text);
-			true
+			*prev_len += next_len;
+			prev_text.push_str(&next_text);
+			Ok(())
 		}
-		_ => false,
+		(_, unmerged) => Err(unmerged),
 	}
 }

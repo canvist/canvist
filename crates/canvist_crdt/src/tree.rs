@@ -55,6 +55,21 @@ impl<T> LwwRegister<T> {
 	}
 }
 
+impl LwwRegister<Value> {
+	/// Overwrite from `value` in place when `stamp > self.stamp`, reusing heap
+	/// buffers (such as `Value::Transform` boxes) across repeated drag updates.
+	pub(crate) fn set_ref(&mut self, value: &Value, stamp: LamportStamp) -> bool {
+		if stamp <= self.stamp {
+			return false;
+		}
+
+		self.value.assign_from(value);
+		self.stamp = stamp;
+
+		true
+	}
+}
+
 /// Property identifier: either a compact integer slot (fast path for hot canvas
 /// properties like `Transform`, `Size`, `Color`) or an arbitrary UTF-8 key
 /// (document block attributes and custom scene properties).
@@ -137,6 +152,20 @@ impl TreeNode {
 		match key {
 			PropKey::Slot(slot) => self.set_fast_prop(slot, value, stamp),
 			PropKey::Name(name) => self.set_named_prop(name, value, stamp),
+		}
+	}
+
+	/// Set either a fast slot or named property from borrowed references, reusing
+	/// existing storage on overwrite.
+	pub(crate) fn set_prop_ref(
+		&mut self,
+		key: &PropKey,
+		value: &Value,
+		stamp: LamportStamp,
+	) -> bool {
+		match key {
+			PropKey::Slot(slot) => self.fast_props.set_ref(*slot, value, stamp),
+			PropKey::Name(name) => self.set_named_prop(name.clone(), value.clone(), stamp),
 		}
 	}
 }
@@ -229,6 +258,36 @@ impl MovableTree {
 			.get(&parent)?
 			.nth(index)
 			.map(|(_, child_id)| *child_id)
+	}
+
+	/// Return the live sibling immediately preceding `node_id` under its parent
+	/// in `O(log siblings)` time, if any.
+	pub fn prev_sibling(&self, node_id: NodeId) -> Option<NodeId> {
+		let node = self.nodes.get(&node_id)?;
+
+		if node.deleted.value {
+			return None;
+		}
+
+		let siblings = self.children.get(&node.parent)?;
+		let anchor = (node.key.clone(), node_id);
+
+		siblings.prev_before(&anchor).map(|(_, prev_id)| *prev_id)
+	}
+
+	/// Return the live sibling immediately following `node_id` under its parent
+	/// in `O(log siblings)` time, if any.
+	pub fn next_sibling(&self, node_id: NodeId) -> Option<NodeId> {
+		let node = self.nodes.get(&node_id)?;
+
+		if node.deleted.value {
+			return None;
+		}
+
+		let siblings = self.children.get(&node.parent)?;
+		let anchor = (node.key.clone(), node_id);
+
+		siblings.next_after(&anchor).map(|(_, next_id)| *next_id)
 	}
 
 	/// Generate a [`FracKey`] that places a new child at `index` under `parent`.
@@ -331,13 +390,30 @@ impl MovableTree {
 		stream: Option<NodeId>,
 		slice_start: Option<WireOpId>,
 	) -> bool {
+		self.insert_node_recording(node_id, kind, parent, key, stamp, stream, slice_start, None)
+	}
+
+	/// Like [`Self::insert_node`], appending any node ids affected by a
+	/// replayed move-log entry into `affected`.
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn insert_node_recording(
+		&mut self,
+		node_id: NodeId,
+		kind: u16,
+		parent: NodeId,
+		key: FracKey,
+		stamp: LamportStamp,
+		stream: Option<NodeId>,
+		slice_start: Option<WireOpId>,
+		affected: Option<&mut Vec<NodeId>>,
+	) -> bool {
 		if node_id.is_root() {
 			return false;
 		}
 
 		if self.nodes.contains_key(&node_id) {
 			let updated = self.merge_existing_insert(node_id, kind, stamp, stream, slice_start);
-			let moved = self.apply_move(node_id, parent, key, stamp);
+			let moved = self.apply_move_recording(node_id, parent, key, stamp, affected);
 			return updated || moved;
 		}
 
@@ -669,6 +745,22 @@ impl MovableTree {
 		};
 
 		node.set_prop(key, value, stamp)
+	}
+
+	/// Set a property or attribute on `node_id` from borrowed references,
+	/// reusing existing storage on overwrite.
+	pub(crate) fn set_prop_ref(
+		&mut self,
+		node_id: NodeId,
+		key: &PropKey,
+		value: &Value,
+		stamp: LamportStamp,
+	) -> bool {
+		let Some(node) = self.nodes.get_mut(&node_id) else {
+			return false;
+		};
+
+		node.set_prop_ref(key, value, stamp)
 	}
 
 	/// Whether placing `node_id` under `candidate_parent` would create a cycle.

@@ -15,10 +15,10 @@ use rustc_hash::FxHashMap;
 use crate::CrdtDoc;
 use crate::codec::DecodeLimits;
 use crate::codec::FORMAT_VERSION;
+use crate::codec::ReadResult;
 use crate::codec::Reader;
 use crate::codec::SNAPSHOT_MAGIC;
 use crate::codec::Writer;
-use crate::error::CrdtError;
 use crate::error::Result;
 use crate::peer::DenseVersionVector;
 use crate::peer::LamportStamp;
@@ -232,17 +232,37 @@ fn write_tree_nodes(writer: &mut Writer, tree: &MovableTree, canon: &CanonicalPe
 	}
 }
 
+struct StreamEncodeScratch {
+	text_buf: String,
+	runs: Vec<Run>,
+	marks: Vec<MarkSpan>,
+	chunk: Writer,
+}
+
+impl StreamEncodeScratch {
+	fn new() -> Self {
+		Self {
+			text_buf: String::new(),
+			runs: Vec::new(),
+			marks: Vec::new(),
+			chunk: Writer::new(256),
+		}
+	}
+}
+
 fn write_stream_directory(writer: &mut Writer, doc: &CrdtDoc, canon: &CanonicalPeers) {
 	let mut stream_ids: Vec<NodeId> = doc.streams.keys().copied().collect();
 	crate::sort::sort_unstable(&mut stream_ids);
 	writer.write_var_usize(stream_ids.len());
 
+	let mut scratch = StreamEncodeScratch::new();
+
 	for stream_id in stream_ids {
 		let stream = &doc.streams[&stream_id];
-		let payload = encode_stream_chunk(stream, &doc.peers, canon);
+		encode_stream_chunk_into(stream, &doc.peers, canon, &mut scratch);
 		writer.write_var_u32(canon.slot(stream_id.peer));
 		writer.write_var_u32(stream_id.seq);
-		writer.write_bytes(&payload);
+		writer.write_bytes(scratch.chunk.as_slice());
 	}
 }
 
@@ -304,30 +324,48 @@ fn write_node_props(writer: &mut Writer, node: &TreeNode, canon: &CanonicalPeers
 	}
 }
 
-fn encode_stream_chunk(stream: &TextStream, peers: &PeerTable, canon: &CanonicalPeers) -> Vec<u8> {
-	let (text_buf, runs) = stream.canonical_runs();
-	let mut chunk = Writer::new(text_buf.len() + runs.len() * 12 + 16);
+fn encode_stream_chunk_into(
+	stream: &TextStream,
+	peers: &PeerTable,
+	canon: &CanonicalPeers,
+	scratch: &mut StreamEncodeScratch,
+) {
+	scratch.chunk.clear();
 
-	chunk.write_str(&text_buf);
-	chunk.write_var_usize(runs.len());
+	if let Some((text, run)) = stream.single_live_text_run() {
+		scratch.chunk.write_str(text);
+		scratch.chunk.write_var_usize(1);
+		write_run_entry(&mut scratch.chunk, run, peers, canon);
+	} else {
+		stream.canonical_runs_into(&mut scratch.text_buf, &mut scratch.runs);
+		scratch.chunk.write_str(&scratch.text_buf);
+		scratch.chunk.write_var_usize(scratch.runs.len());
 
-	for run in &runs {
-		write_run_entry(&mut chunk, run, peers, canon);
+		for run in &scratch.runs {
+			write_run_entry(&mut scratch.chunk, run, peers, canon);
+		}
 	}
 
-	let mut marks = stream.marks().to_vec();
-	crate::sort::sort_unstable_by(&mut marks, |left, right| {
+	let raw_marks = stream.marks();
+
+	if raw_marks.is_empty() {
+		scratch.chunk.write_var_usize(0);
+
+		return;
+	}
+
+	scratch.marks.clear();
+	scratch.marks.extend_from_slice(raw_marks);
+	crate::sort::sort_unstable_by(&mut scratch.marks, |left, right| {
 		left.lamport
 			.cmp(&right.lamport)
 			.then_with(|| peers.cmp_op_id(left.id, right.id))
 	});
-	chunk.write_var_usize(marks.len());
+	scratch.chunk.write_var_usize(scratch.marks.len());
 
-	for mark in &marks {
-		write_mark_entry(&mut chunk, mark, peers, canon);
+	for mark in &scratch.marks {
+		write_mark_entry(&mut scratch.chunk, mark, peers, canon);
 	}
-
-	chunk.into_vec()
 }
 
 fn write_run_entry(chunk: &mut Writer, run: &Run, peers: &PeerTable, canon: &CanonicalPeers) {
@@ -407,26 +445,63 @@ fn write_mark_entry(
 	chunk.write_u8(flags);
 }
 
+struct SnapshotSkeleton {
+	epoch: u64,
+	lamport: u64,
+	peers: PeerTable,
+	frontier: DenseVersionVector,
+	tree: MovableTree,
+	stream_ranges: Vec<(NodeId, (usize, usize))>,
+}
+
+fn read_snapshot_skeleton(bytes: &[u8], limits: DecodeLimits) -> Result<SnapshotSkeleton> {
+	let mut reader = Reader::new(bytes, limits)?;
+	let decoded = read_snapshot_skeleton_inner(&mut reader, limits);
+
+	reader.finish(decoded)
+}
+
+fn read_snapshot_skeleton_inner(
+	reader: &mut Reader<'_>,
+	limits: DecodeLimits,
+) -> ReadResult<SnapshotSkeleton> {
+	let (epoch, lamport) = read_snapshot_header(reader)?;
+	let (peers, frontier) = read_peer_table(reader, limits)?;
+	let tree = read_tree_nodes(reader, &peers, limits)?;
+	let stream_ranges = read_stream_directory(reader, &peers, limits)?;
+
+	Ok(SnapshotSkeleton {
+		epoch,
+		lamport,
+		peers,
+		frontier,
+		tree,
+		stream_ranges,
+	})
+}
+
 /// Decode a columnar snapshot eagerly into a full [`CrdtDoc`] for `local_peer`
 /// directly from `bytes` without copying the input buffer.
 pub fn decode_snapshot(local_peer: PeerId, bytes: &[u8], limits: DecodeLimits) -> Result<CrdtDoc> {
-	let mut reader = Reader::new(bytes, limits)?;
-	let (epoch, lamport) = read_snapshot_header(&mut reader)?;
-	let (peers, frontier) = read_peer_table(&mut reader, limits)?;
-	let tree = read_tree_nodes(&mut reader, &peers, limits)?;
-	let stream_ranges = read_stream_directory(&mut reader, &peers, limits)?;
+	let skeleton = read_snapshot_skeleton(bytes, limits)?;
 
 	let mut streams = FxHashMap::default();
-	streams.reserve(stream_ranges.len());
+	streams.reserve(skeleton.stream_ranges.len());
 
-	for (stream_id, (start, end)) in stream_ranges {
+	for (stream_id, (start, end)) in skeleton.stream_ranges {
 		let slice = &bytes[start..end];
-		let stream = decode_stream_chunk(stream_id, slice, &peers, limits)?;
+		let stream = decode_stream_chunk(stream_id, slice, &skeleton.peers, limits)?;
 		streams.insert(stream_id, stream);
 	}
 
 	Ok(CrdtDoc::from_decoded(
-		local_peer, epoch, lamport, peers, frontier, tree, streams,
+		local_peer,
+		skeleton.epoch,
+		skeleton.lamport,
+		skeleton.peers,
+		skeleton.frontier,
+		skeleton.tree,
+		streams,
 	))
 }
 
@@ -444,8 +519,11 @@ pub struct LazySnapshot {
 	/// Owned snapshot buffer referenced by byte ranges in `stream_ranges`.
 	raw_bytes: Vec<u8>,
 	/// Zero-copy `(stream_id, (start, end))` byte slices inside `raw_bytes` for
-	/// unhydrated streams, sorted by `stream_id`.
+	/// all streams, sorted by `stream_id`. Kept immutable after `open` so
+	/// on-demand hydration runs in `O(log N)` instead of `O(N)` per stream.
 	stream_ranges: Vec<(NodeId, (usize, usize))>,
+	/// Number of entries in `stream_ranges` not yet hydrated into `hydrated`.
+	unhydrated_count: usize,
 	/// Already-hydrated streams cached on demand.
 	hydrated: FxHashMap<NodeId, TextStream>,
 	limits: DecodeLimits,
@@ -455,21 +533,19 @@ impl LazySnapshot {
 	/// Parse the snapshot header, peer table, tree skeleton, and stream byte-offset
 	/// index without building any [`TextStream`] B+ trees yet.
 	pub fn open(local_peer: PeerId, bytes: &[u8], limits: DecodeLimits) -> Result<Self> {
-		let mut reader = Reader::new(bytes, limits)?;
-		let (epoch, lamport) = read_snapshot_header(&mut reader)?;
-		let (peers, frontier) = read_peer_table(&mut reader, limits)?;
-		let tree = read_tree_nodes(&mut reader, &peers, limits)?;
-		let stream_ranges = read_stream_directory(&mut reader, &peers, limits)?;
+		let skeleton = read_snapshot_skeleton(bytes, limits)?;
+		let unhydrated_count = skeleton.stream_ranges.len();
 
 		Ok(Self {
 			local_peer,
-			epoch,
-			lamport,
-			peers,
-			frontier,
-			tree,
+			epoch: skeleton.epoch,
+			lamport: skeleton.lamport,
+			peers: skeleton.peers,
+			frontier: skeleton.frontier,
+			tree: skeleton.tree,
 			raw_bytes: bytes.to_vec(),
-			stream_ranges,
+			stream_ranges: skeleton.stream_ranges,
+			unhydrated_count,
 			hydrated: FxHashMap::default(),
 			limits,
 		})
@@ -482,7 +558,7 @@ impl LazySnapshot {
 
 	/// Number of text streams still unhydrated.
 	pub const fn unhydrated_stream_count(&self) -> usize {
-		self.stream_ranges.len()
+		self.unhydrated_count
 	}
 
 	/// Hydrate a single text stream on demand (e.g. when a block scrolls into view).
@@ -495,8 +571,8 @@ impl LazySnapshot {
 			let (_, (start, end)) = self.stream_ranges[idx];
 			let slice = &self.raw_bytes[start..end];
 			let stream = decode_stream_chunk(stream_id, slice, &self.peers, self.limits)?;
-			self.stream_ranges.remove(idx);
 			self.hydrated.insert(stream_id, stream);
+			self.unhydrated_count -= 1;
 		}
 
 		Ok(self.hydrated.get(&stream_id))
@@ -518,9 +594,13 @@ impl LazySnapshot {
 	/// Hydrate all remaining streams and convert into a full mutable [`CrdtDoc`].
 	pub fn into_eager_doc(mut self) -> Result<CrdtDoc> {
 		let mut streams = std::mem::take(&mut self.hydrated);
-		streams.reserve(self.stream_ranges.len());
+		streams.reserve(self.unhydrated_count);
 
 		for (stream_id, (start, end)) in self.stream_ranges.drain(..) {
+			if streams.contains_key(&stream_id) {
+				continue;
+			}
+
 			let slice = &self.raw_bytes[start..end];
 			let stream = decode_stream_chunk(stream_id, slice, &self.peers, self.limits)?;
 			streams.insert(stream_id, stream);
@@ -550,19 +630,8 @@ impl LazySnapshot {
 	}
 }
 
-fn read_snapshot_header(reader: &mut Reader<'_>) -> Result<(u64, u64)> {
-	let magic = reader.read_exact(4)?;
-
-	if magic != SNAPSHOT_MAGIC {
-		return Err(CrdtError::Malformed("bad snapshot magic"));
-	}
-
-	let version = reader.read_u8()?;
-
-	if version != FORMAT_VERSION {
-		return Err(CrdtError::UnsupportedVersion(version));
-	}
-
+fn read_snapshot_header(reader: &mut Reader<'_>) -> ReadResult<(u64, u64)> {
+	reader.read_header(SNAPSHOT_MAGIC, "bad snapshot magic")?;
 	let epoch = reader.read_var_u64()?;
 	let lamport = reader.read_var_u64()?;
 
@@ -572,9 +641,9 @@ fn read_snapshot_header(reader: &mut Reader<'_>) -> Result<(u64, u64)> {
 fn read_peer_table(
 	reader: &mut Reader<'_>,
 	limits: DecodeLimits,
-) -> Result<(PeerTable, DenseVersionVector)> {
+) -> ReadResult<(PeerTable, DenseVersionVector)> {
 	let peer_count = reader.read_var_usize()?;
-	DecodeLimits::check("snapshot_peers", peer_count, limits.max_peers)?;
+	reader.check_limit("snapshot_peers", peer_count, limits.max_peers)?;
 
 	let mut peers = PeerTable::with_capacity(peer_count.min(reader.remaining()) + 1);
 	let mut frontier = DenseVersionVector::new();
@@ -584,11 +653,11 @@ fn read_peer_table(
 		let delta = reader.read_var_u64()?;
 		let raw = prev_peer
 			.checked_add(delta)
-			.ok_or(CrdtError::VarintOverflow)?;
-		let peer_id = PeerId::new(raw)?;
+			.ok_or_else(|| reader.fail_overflow())?;
+		let peer_id = reader.check_result(PeerId::new(raw))?;
 		let idx = peers.intern(peer_id);
 		let clock = reader.read_var_u32()?;
-		check_remote_clock(clock)?;
+		reader.check_result(check_remote_clock(clock))?;
 		frontier.observe(idx, clock);
 		prev_peer = raw;
 	}
@@ -600,9 +669,9 @@ fn read_tree_nodes(
 	reader: &mut Reader<'_>,
 	peers: &PeerTable,
 	limits: DecodeLimits,
-) -> Result<MovableTree> {
+) -> ReadResult<MovableTree> {
 	let node_count = reader.read_var_usize()?;
-	DecodeLimits::check("snapshot_nodes", node_count, limits.max_nodes)?;
+	reader.check_limit("snapshot_nodes", node_count, limits.max_nodes)?;
 	let mut tree = MovableTree::with_capacity(node_count.min(reader.remaining()));
 
 	for _ in 0..node_count {
@@ -617,7 +686,7 @@ fn read_tree_nodes(
 /// entry whenever a key repeats.
 ///
 /// Fast-paths input that is already strictly ascending with no extra allocation.
-fn sort_and_dedup_last<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
+pub(crate) fn sort_and_dedup_last<K: Ord, V>(entries: Vec<(K, V)>) -> Vec<(K, V)> {
 	let already_sorted = entries.windows(2).all(|pair| {
 		record_intake_work(1);
 		pair[0].0 < pair[1].0
@@ -693,16 +762,16 @@ fn read_stream_directory(
 	reader: &mut Reader<'_>,
 	peers: &PeerTable,
 	limits: DecodeLimits,
-) -> Result<Vec<(NodeId, (usize, usize))>> {
+) -> ReadResult<Vec<(NodeId, (usize, usize))>> {
 	let stream_count = reader.read_var_usize()?;
-	DecodeLimits::check("snapshot_streams", stream_count, limits.max_nodes)?;
+	reader.check_limit("snapshot_streams", stream_count, limits.max_nodes)?;
 	let mut ranges: Vec<(NodeId, (usize, usize))> =
 		Vec::with_capacity(stream_count.min(reader.remaining()));
 
 	for _ in 0..stream_count {
 		let peer_slot = reader.read_var_u32()?;
 		let seq = reader.read_var_u32()?;
-		let stream_id = NodeId::new(resolve_peer(peers, peer_slot)?, seq);
+		let stream_id = NodeId::new(resolve_peer(reader, peers, peer_slot)?, seq);
 		let range = reader.read_bytes_range()?;
 		record_intake_work(1);
 		ranges.push((stream_id, range));
@@ -711,7 +780,7 @@ fn read_stream_directory(
 	Ok(sort_and_dedup_last(ranges))
 }
 
-fn resolve_peer(peers: &PeerTable, slot: u32) -> Result<PeerId> {
+fn resolve_peer(reader: &mut Reader<'_>, peers: &PeerTable, slot: u32) -> ReadResult<PeerId> {
 	if slot == 0 {
 		return Ok(PeerId(0));
 	}
@@ -722,10 +791,15 @@ fn resolve_peer(peers: &PeerTable, slot: u32) -> Result<PeerId> {
 		.as_slice()
 		.get(idx)
 		.copied()
-		.ok_or(CrdtError::Malformed("peer slot out of range"))
+		.ok_or_else(|| reader.fail_malformed("peer slot out of range"))
 }
 
-fn resolve_op(peers: &PeerTable, slot: u32, clock: u32) -> Result<OpId> {
+fn resolve_op(
+	reader: &mut Reader<'_>,
+	peers: &PeerTable,
+	slot: u32,
+	clock: u32,
+) -> ReadResult<OpId> {
 	if slot == 0 {
 		return Ok(OpId::ROOT);
 	}
@@ -733,36 +807,41 @@ fn resolve_op(peers: &PeerTable, slot: u32, clock: u32) -> Result<OpId> {
 	let idx = slot - 1;
 
 	if (idx as usize) >= peers.len() {
-		return Err(CrdtError::Malformed("op peer slot out of range"));
+		return Err(reader.fail_malformed("op peer slot out of range"));
 	}
 
-	check_remote_clock(clock)?;
+	reader.check_result(check_remote_clock(clock))?;
 
 	Ok(OpId::new(PeerIdx(idx), clock))
 }
 
-fn read_tree_node(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<TreeNode> {
+fn read_tree_node(reader: &mut Reader<'_>, peers: &PeerTable) -> ReadResult<TreeNode> {
+	let id_peer_slot = reader.read_var_u32()?;
 	let id = NodeId::new(
-		resolve_peer(peers, reader.read_var_u32()?)?,
+		resolve_peer(reader, peers, id_peer_slot)?,
 		reader.read_var_u32()?,
 	);
 	let kind_val = reader.read_var_u16()?;
 	let kind_lamport = reader.read_var_u64()?;
-	let kind_peer = resolve_peer(peers, reader.read_var_u32()?)?;
+	let kind_peer_slot = reader.read_var_u32()?;
+	let kind_peer = resolve_peer(reader, peers, kind_peer_slot)?;
 
+	let parent_peer_slot = reader.read_var_u32()?;
 	let parent = NodeId::new(
-		resolve_peer(peers, reader.read_var_u32()?)?,
+		resolve_peer(reader, peers, parent_peer_slot)?,
 		reader.read_var_u32()?,
 	);
 	let key = reader.read_frac_key()?;
 	let pos_lamport = reader.read_var_u64()?;
-	let pos_peer = resolve_peer(peers, reader.read_var_u32()?)?;
+	let pos_peer_slot = reader.read_var_u32()?;
+	let pos_peer = resolve_peer(reader, peers, pos_peer_slot)?;
 
 	let flags = reader.read_u8()?;
 	let is_deleted = (flags & NODE_FLAG_DELETED) != 0;
 	let del_lamport = reader.read_var_u64()?;
 	let del_peer = if is_deleted || del_lamport > 0 {
-		resolve_peer(peers, reader.read_var_u32()?)?
+		let del_peer_slot = reader.read_var_u32()?;
+		resolve_peer(reader, peers, del_peer_slot)?
 	} else {
 		PeerId(0)
 	};
@@ -790,12 +869,13 @@ fn read_optional_stream(
 	reader: &mut Reader<'_>,
 	peers: &PeerTable,
 	present: bool,
-) -> Result<Option<NodeId>> {
+) -> ReadResult<Option<NodeId>> {
 	if !present {
 		return Ok(None);
 	}
 
-	let peer = resolve_peer(peers, reader.read_var_u32()?)?;
+	let peer_slot = reader.read_var_u32()?;
+	let peer = resolve_peer(reader, peers, peer_slot)?;
 	let seq = reader.read_var_u32()?;
 
 	Ok(Some(NodeId::new(peer, seq)))
@@ -805,16 +885,17 @@ fn read_optional_slice(
 	reader: &mut Reader<'_>,
 	peers: &PeerTable,
 	present: bool,
-) -> Result<Option<WireOpId>> {
+) -> ReadResult<Option<WireOpId>> {
 	if !present {
 		return Ok(None);
 	}
 
-	let marker_peer = resolve_peer(peers, reader.read_var_u32()?)?;
+	let marker_slot = reader.read_var_u32()?;
+	let marker_peer = resolve_peer(reader, peers, marker_slot)?;
 	let marker_clock = reader.read_var_u32()?;
 
 	if marker_peer.get() != 0 {
-		check_remote_clock(marker_clock)?;
+		reader.check_result(check_remote_clock(marker_clock))?;
 	}
 
 	Ok(Some(WireOpId::new(marker_peer, marker_clock)))
@@ -825,9 +906,14 @@ fn read_optional_slice(
 /// Honest encoders write strictly ascending unique slots; if an untrusted
 /// snapshot repeats a slot, the last wire entry wins (matching
 /// `read_node_named_props` and `read_stream_directory`).
-fn read_node_fast_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<FastProps> {
+fn read_node_fast_props(reader: &mut Reader<'_>, peers: &PeerTable) -> ReadResult<FastProps> {
 	let fast_count = reader.read_var_usize()?;
-	DecodeLimits::check(
+
+	if fast_count == 0 {
+		return Ok(FastProps::new());
+	}
+
+	reader.check_limit(
 		"node_fast_props",
 		fast_count,
 		reader.limits().max_collection_len,
@@ -839,7 +925,8 @@ fn read_node_fast_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<Fa
 		let slot = reader.read_var_u16()?;
 		let value = reader.read_value()?;
 		let lamport = reader.read_var_u64()?;
-		let peer = resolve_peer(peers, reader.read_var_u32()?)?;
+		let peer_slot = reader.read_var_u32()?;
+		let peer = resolve_peer(reader, peers, peer_slot)?;
 		record_intake_work(1);
 		entries.push((
 			slot,
@@ -850,9 +937,14 @@ fn read_node_fast_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<Fa
 	Ok(FastProps::from_sorted_unique(sort_and_dedup_last(entries)))
 }
 
-fn read_node_named_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<NamedProps> {
+fn read_node_named_props(reader: &mut Reader<'_>, peers: &PeerTable) -> ReadResult<NamedProps> {
 	let named_count = reader.read_var_usize()?;
-	DecodeLimits::check(
+
+	if named_count == 0 {
+		return Ok(NamedProps::new());
+	}
+
+	reader.check_limit(
 		"node_named_props",
 		named_count,
 		reader.limits().max_collection_len,
@@ -864,7 +956,8 @@ fn read_node_named_props(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<N
 		let name = reader.read_str()?.to_owned();
 		let value = reader.read_value()?;
 		let lamport = reader.read_var_u64()?;
-		let peer = resolve_peer(peers, reader.read_var_u32()?)?;
+		let peer_slot = reader.read_var_u32()?;
+		let peer = resolve_peer(reader, peers, peer_slot)?;
 		let reg = LwwRegister::new(value, LamportStamp::new(lamport, peer));
 		record_intake_work(1);
 		entries.push((name, reg));
@@ -880,30 +973,46 @@ fn decode_stream_chunk(
 	limits: DecodeLimits,
 ) -> Result<TextStream> {
 	let mut reader = Reader::new(bytes, limits)?;
+	let decoded = decode_stream_chunk_inner(stream_id, &mut reader, peers, limits);
+
+	reader.finish(decoded)
+}
+
+fn decode_stream_chunk_inner(
+	stream_id: NodeId,
+	reader: &mut Reader<'_>,
+	peers: &PeerTable,
+	limits: DecodeLimits,
+) -> ReadResult<TextStream> {
 	let text_buf = reader.read_str()?.to_owned();
 	let run_count = reader.read_var_usize()?;
-	DecodeLimits::check("stream_runs", run_count, limits.max_runs_per_stream)?;
+	reader.check_limit("stream_runs", run_count, limits.max_runs_per_stream)?;
 
-	let mut runs = Vec::with_capacity(run_count.min(reader.remaining()));
+	let mut runs = if run_count == 0 {
+		Vec::new()
+	} else {
+		Vec::with_capacity(run_count.min(reader.remaining()))
+	};
 	let mut text_cursor = 0u32;
 
 	for _ in 0..run_count {
-		let run = decode_run_entry(&mut reader, peers, &text_buf, &mut text_cursor)?;
+		let run = decode_run_entry(reader, peers, &text_buf, &mut text_cursor)?;
 		runs.push(run);
 	}
 
 	let mark_count = reader.read_var_usize()?;
-	DecodeLimits::check("stream_marks", mark_count, limits.max_collection_len)?;
-	let mut marks = Vec::with_capacity(mark_count.min(reader.remaining()));
+	reader.check_limit("stream_marks", mark_count, limits.max_collection_len)?;
+	let mut marks = if mark_count == 0 {
+		Vec::new()
+	} else {
+		Vec::with_capacity(mark_count.min(reader.remaining()))
+	};
 
 	for _ in 0..mark_count {
-		marks.push(decode_mark_entry(&mut reader, peers)?);
+		marks.push(decode_mark_entry(reader, peers)?);
 	}
 
-	let mut stream = TextStream::new(stream_id);
-	stream.rebuild_from_runs(text_buf, runs, marks);
-
-	Ok(stream)
+	Ok(TextStream::from_decoded(stream_id, text_buf, runs, marks))
 }
 
 fn decode_run_entry(
@@ -911,14 +1020,16 @@ fn decode_run_entry(
 	peers: &PeerTable,
 	text_buf: &str,
 	text_cursor: &mut u32,
-) -> Result<Run> {
+) -> ReadResult<Run> {
 	let header = reader.read_u8()?;
 	let kind_tag = header & RUN_KIND_MASK;
 	let deleted = (header & RUN_FLAG_DELETED) != 0;
 	let has_left = (header & RUN_FLAG_HAS_LEFT) != 0;
 	let has_right = (header & RUN_FLAG_HAS_RIGHT) != 0;
 
-	let op_id = resolve_op(peers, reader.read_var_u32()?, reader.read_var_u32()?)?;
+	let op_slot = reader.read_var_u32()?;
+	let op_clock = reader.read_var_u32()?;
+	let op_id = resolve_op(reader, peers, op_slot, op_clock)?;
 	let origin_left = read_optional_op(reader, peers, has_left)?;
 	let origin_right = read_optional_op(reader, peers, has_right)?;
 
@@ -931,14 +1042,15 @@ fn decode_run_entry(
 			}
 		}
 		RUN_TAG_SPLIT => {
+			let next_peer_slot = reader.read_var_u32()?;
 			RunKind::SplitMarker {
 				next_block: NodeId::new(
-					resolve_peer(peers, reader.read_var_u32()?)?,
+					resolve_peer(reader, peers, next_peer_slot)?,
 					reader.read_var_u32()?,
 				),
 			}
 		}
-		tag => return Err(CrdtError::InvalidTag(tag)),
+		tag => return Err(reader.fail_tag(tag)),
 	};
 
 	let run = Run {
@@ -950,13 +1062,13 @@ fn decode_run_entry(
 	};
 
 	if !run.op_id.is_root() {
-		check_remote_clock_span(run.op_id.clock, run.clock_len())?;
+		reader.check_result(check_remote_clock_span(run.op_id.clock, run.clock_len()))?;
 	}
 
 	Ok(run)
 }
 
-fn read_optional_op(reader: &mut Reader<'_>, peers: &PeerTable, present: bool) -> Result<OpId> {
+fn read_optional_op(reader: &mut Reader<'_>, peers: &PeerTable, present: bool) -> ReadResult<OpId> {
 	if !present {
 		return Ok(OpId::ROOT);
 	}
@@ -964,7 +1076,7 @@ fn read_optional_op(reader: &mut Reader<'_>, peers: &PeerTable, present: bool) -
 	let peer_slot = reader.read_var_u32()?;
 	let clock = reader.read_var_u32()?;
 
-	resolve_op(peers, peer_slot, clock)
+	resolve_op(reader, peers, peer_slot, clock)
 }
 
 fn decode_text_run_kind(
@@ -972,7 +1084,7 @@ fn decode_text_run_kind(
 	text_buf: &str,
 	text_cursor: &mut u32,
 	deleted: bool,
-) -> Result<RunKind> {
+) -> ReadResult<RunKind> {
 	let byte_len = reader.read_var_u32()?;
 
 	if deleted {
@@ -985,13 +1097,13 @@ fn decode_text_run_kind(
 	let start = *text_cursor;
 	let end = start
 		.checked_add(byte_len)
-		.ok_or(CrdtError::Malformed("text buffer overflow"))?;
+		.ok_or_else(|| reader.fail_malformed("text buffer overflow"))?;
 
 	if (end as usize) > text_buf.len()
 		|| !text_buf.is_char_boundary(start as usize)
 		|| !text_buf.is_char_boundary(end as usize)
 	{
-		return Err(CrdtError::Malformed("invalid UTF-8 run slice"));
+		return Err(reader.fail_malformed("invalid UTF-8 run slice"));
 	}
 
 	*text_cursor = end;
@@ -1002,8 +1114,10 @@ fn decode_text_run_kind(
 	})
 }
 
-fn decode_mark_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<MarkSpan> {
-	let mark_id = resolve_op(peers, reader.read_var_u32()?, reader.read_var_u32()?)?;
+fn decode_mark_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> ReadResult<MarkSpan> {
+	let mark_slot = reader.read_var_u32()?;
+	let mark_clock = reader.read_var_u32()?;
+	let mark_id = resolve_op(reader, peers, mark_slot, mark_clock)?;
 	let lamport = reader.read_var_u64()?;
 	let kind = reader.read_var_u16()?;
 	let attrs = reader.read_value()?;
@@ -1012,7 +1126,8 @@ fn decode_mark_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<MarkS
 	let end = read_anchor_entry(reader, peers)?;
 
 	let flags = reader.read_u8()?;
-	let expand = Expand::from_byte(flags & MARK_EXPAND_MASK).ok_or(CrdtError::InvalidTag(flags))?;
+	let expand =
+		Expand::from_byte(flags & MARK_EXPAND_MASK).ok_or_else(|| reader.fail_tag(flags))?;
 	let allow_overlap = (flags & MARK_FLAG_OVERLAP) != 0;
 	let active = (flags & MARK_FLAG_ACTIVE) != 0;
 
@@ -1029,7 +1144,7 @@ fn decode_mark_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<MarkS
 	})
 }
 
-fn read_anchor_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<Anchor> {
+fn read_anchor_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> ReadResult<Anchor> {
 	let peer_slot = reader.read_var_u32()?;
 	let clock = if peer_slot != 0 {
 		reader.read_var_u32()?
@@ -1038,7 +1153,10 @@ fn read_anchor_entry(reader: &mut Reader<'_>, peers: &PeerTable) -> Result<Ancho
 	};
 	let bias = reader.read_bias()?;
 
-	Ok(Anchor::new(resolve_op(peers, peer_slot, clock)?, bias))
+	Ok(Anchor::new(
+		resolve_op(reader, peers, peer_slot, clock)?,
+		bias,
+	))
 }
 
 #[cfg(test)]

@@ -386,18 +386,65 @@ impl TextStream {
 		output
 	}
 
+	/// Construct a decoded stream directly from canonical ordered runs without
+	/// allocating a throwaway leaf vector on the common single-leaf path.
+	pub(crate) fn from_decoded(
+		id: NodeId,
+		buf: String,
+		runs: Vec<Run>,
+		marks: Vec<MarkSpan>,
+	) -> Self {
+		let mut stream = Self {
+			id,
+			buf,
+			nodes: Vec::with_capacity(1),
+			root: 0,
+			first_leaf: 0,
+			last_leaf: 0,
+			cursor_leaf: 0,
+			op_index: crate::collections::OpIndex::new(),
+			marks,
+		};
+		stream.populate_from_runs(runs);
+
+		stream
+	}
+
 	/// Rebuild this stream cleanly from a canonical ordered run list (used by
 	/// deterministic snapshot decoding and GC compaction).
 	pub(crate) fn rebuild_from_runs(&mut self, buf: String, runs: Vec<Run>, marks: Vec<MarkSpan>) {
 		self.buf = buf;
 		self.nodes.clear();
-		self.nodes.push(btree::BTreeNode::new_leaf());
 		self.root = 0;
 		self.first_leaf = 0;
 		self.last_leaf = 0;
 		self.cursor_leaf = 0;
 		self.op_index.clear();
 		self.marks = marks;
+		self.populate_from_runs(runs);
+	}
+
+	fn populate_from_runs(&mut self, runs: Vec<Run>) {
+		if runs.len() <= btree::LEAF_MAX {
+			let mut metrics = btree::Metrics::default();
+
+			for run in &runs {
+				metrics = metrics.add(btree::Metrics::from_run(run));
+				self.op_index.insert(run.op_id, 0);
+			}
+
+			self.nodes.push(btree::BTreeNode::Leaf(btree::LeafNode {
+				runs,
+				metrics,
+				prev: crate::peer::NONE_INDEX,
+				next: crate::peer::NONE_INDEX,
+				parent: crate::peer::NONE_INDEX,
+			}));
+
+			return;
+		}
+
+		self.nodes.push(btree::BTreeNode::new_leaf());
 
 		for run in runs {
 			self.append_run_bulk(run);
@@ -619,6 +666,46 @@ impl TextStream {
 	/// for byte-identical snapshot encoding.
 	pub fn canonical_runs(&self) -> (String, Vec<Run>) {
 		slices::canonical_runs(self)
+	}
+
+	/// Populate caller-owned `out_buf` and `runs` buffers with canonical
+	/// coalesced runs (reused across streams during snapshot encoding).
+	pub(crate) fn canonical_runs_into(&self, out_buf: &mut String, runs: &mut Vec<Run>) {
+		slices::canonical_runs_into(self, out_buf, runs);
+	}
+
+	/// Fast path for snapshot encoding: if this stream holds exactly one live
+	/// text run covering its entire buffer, return `(&str, &Run)` without
+	/// copying text or cloning runs.
+	pub(crate) fn single_live_text_run(&self) -> Option<(&str, &Run)> {
+		if self.nodes.len() != 1 {
+			return None;
+		}
+
+		let leaf = self.nodes[0].as_leaf();
+
+		if leaf.runs.len() != 1 {
+			return None;
+		}
+
+		let run = &leaf.runs[0];
+
+		if run.deleted {
+			return None;
+		}
+
+		let RunKind::Text {
+			buf_offset,
+			byte_len,
+		} = run.kind
+		else {
+			return None;
+		};
+
+		let start = buf_offset as usize;
+		let end = start + byte_len as usize;
+
+		self.buf.get(start..end).map(|text| (text, run))
 	}
 
 	/// Mark every [`PeerIdx`] still referenced by runs or marks in this stream.

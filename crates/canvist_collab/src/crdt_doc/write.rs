@@ -232,6 +232,10 @@ impl DocWriter<'_, '_> {
 		next_visible: Option<CrdtNodeId>,
 		tree: &BlockTree,
 	) {
+		if let Some(next) = next_visible {
+			self.ensure_gap_before(parent_crdt, next);
+		}
+
 		let crdt_id = self.alloc.allocate(tree.id);
 		let spec = self.schema.block(tree.kind);
 		let is_text = matches!(spec.content, ContentKind::Inline);
@@ -303,7 +307,7 @@ impl DocWriter<'_, '_> {
 			let attr_track = self.next_track();
 			self.crdt.set_prop(
 				crdt_id,
-				CrdtPropKey::Name(format!("{ATTR_PREFIX}{attr_key}")),
+				CrdtPropKey::Name(attr_prop_name(attr_key)),
 				model_to_crdt_value(attr_val),
 				attr_track,
 			);
@@ -541,7 +545,7 @@ impl DocWriter<'_, '_> {
 
 	fn write_updated_attrs(&mut self, crdt_id: CrdtNodeId, attrs: &Attrs) {
 		for (key, value) in attrs.iter() {
-			let full_key = CrdtPropKey::Name(format!("{ATTR_PREFIX}{key}"));
+			let full_key = CrdtPropKey::Name(attr_prop_name(key));
 			let encoded = model_to_crdt_value(value);
 
 			if self.crdt.prop(crdt_id, &full_key) != Some(&encoded) {
@@ -560,6 +564,13 @@ impl DocWriter<'_, '_> {
 		attrs: &Attrs,
 	) -> Result<(), CollabError> {
 		let crdt_id = self.require_crdt(block)?;
+
+		if let Some(parent_crdt) = self.crdt.tree().get(crdt_id).map(|node| node.parent)
+			&& let Some(next) = self.crdt.tree().next_sibling(crdt_id)
+		{
+			self.ensure_gap_before(parent_crdt, next);
+		}
+
 		let new_crdt = self.alloc.allocate(new_block);
 		let op_track = self.next_track();
 
@@ -679,6 +690,10 @@ impl DocWriter<'_, '_> {
 		dest_parent: CrdtNodeId,
 		next_visible: Option<CrdtNodeId>,
 	) {
+		if let Some(next) = next_visible {
+			self.ensure_gap_before(dest_parent, next);
+		}
+
 		let jitter = self.crdt.local_peer().get();
 		let key = match next_visible {
 			Some(next) => self.crdt.tree().key_before(dest_parent, next, jitter),
@@ -691,6 +706,67 @@ impl DocWriter<'_, '_> {
 		let op_track = self.next_track();
 		self.crdt
 			.move_node_with_key(crdt_id, dest_parent, key, op_track);
+	}
+
+	/// When `next` shares the exact same `FracKey` as its immediate predecessor
+	/// (ordered only by `NodeId` tie-breaker), no fractional key can sort
+	/// strictly between them. Re-key the contiguous equal-key run starting at
+	/// `next` into strictly ascending keys so a subsequent `key_before(next)`
+	/// lands strictly before `next`.
+	fn ensure_gap_before(&mut self, parent_crdt: CrdtNodeId, next: CrdtNodeId) {
+		let Some(base_key) = self.crdt.tree().get(next).map(|node| node.key.clone()) else {
+			return;
+		};
+		let Some(prev_id) = self.crdt.tree().prev_sibling(next) else {
+			return;
+		};
+
+		if self
+			.crdt
+			.tree()
+			.get(prev_id)
+			.is_none_or(|prev| prev.key != base_key)
+		{
+			return;
+		}
+
+		let mut run = vec![next];
+		let mut cursor = next;
+
+		while let Some(following) = self.crdt.tree().next_sibling(cursor) {
+			if self
+				.crdt
+				.tree()
+				.get(following)
+				.is_some_and(|node| node.key == base_key)
+			{
+				run.push(following);
+				cursor = following;
+			} else {
+				break;
+			}
+		}
+
+		let right_key = self
+			.crdt
+			.tree()
+			.next_sibling(cursor)
+			.and_then(|after| self.crdt.tree().get(after))
+			.map(|node| node.key.clone());
+		let jitter = self.crdt.local_peer().get();
+		let mut left_key = base_key;
+
+		for node_id in run {
+			let fresh_key = canvist_crdt::FracKey::between_with_jitter(
+				Some(&left_key),
+				right_key.as_ref(),
+				jitter,
+			);
+			let op_track = self.next_track();
+			self.crdt
+				.move_node_with_key(node_id, parent_crdt, fresh_key.clone(), op_track);
+			left_key = fresh_key;
+		}
 	}
 
 	fn require_crdt(&self, block: BlockId) -> Result<CrdtNodeId, CollabError> {
@@ -774,4 +850,12 @@ fn current_block_type_name(crdt: &CrdtDoc, crdt_id: CrdtNodeId) -> Option<&str> 
 		CrdtValue::Str(name) => Some(name.as_str()),
 		_ => None,
 	}
+}
+
+fn attr_prop_name(key: &str) -> String {
+	let mut out = String::with_capacity(ATTR_PREFIX.len() + key.len());
+	out.push_str(ATTR_PREFIX);
+	out.push_str(key);
+
+	out
 }

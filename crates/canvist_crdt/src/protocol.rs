@@ -11,9 +11,9 @@ use rustc_hash::FxHashSet;
 
 use crate::codec::DecodeLimits;
 use crate::codec::FORMAT_VERSION;
+use crate::codec::ReadResult;
 use crate::codec::Reader;
 use crate::codec::Writer;
-use crate::error::CrdtError;
 use crate::error::Result;
 use crate::peer::PeerId;
 use crate::value::Value;
@@ -130,23 +130,18 @@ fn sync_message_capacity(message: &SyncMessage) -> usize {
 /// Decode a `canvist-sync` v1 binary frame into an [`Envelope`] with hard limits.
 pub fn decode_envelope(bytes: &[u8], limits: DecodeLimits) -> Result<Envelope> {
 	let mut reader = Reader::new(bytes, limits)?;
-	let magic = reader.read_exact(4)?;
+	let decoded = decode_envelope_inner(&mut reader);
 
-	if magic != SYNC_MAGIC {
-		return Err(CrdtError::Malformed("bad sync frame magic"));
-	}
+	reader.finish(decoded)
+}
 
-	let version = reader.read_u8()?;
-
-	if version != FORMAT_VERSION {
-		return Err(CrdtError::UnsupportedVersion(version));
-	}
-
+fn decode_envelope_inner(reader: &mut Reader<'_>) -> ReadResult<Envelope> {
+	reader.read_header(SYNC_MAGIC, "bad sync frame magic")?;
 	let document = reader.read_str()?.to_owned();
-	let message = read_sync_message(&mut reader)?;
+	let message = read_sync_message(reader)?;
 
 	if reader.remaining() != 0 {
-		return Err(CrdtError::Malformed("trailing bytes in sync frame"));
+		return Err(reader.fail_malformed("trailing bytes in sync frame"));
 	}
 
 	Ok(Envelope { document, message })
@@ -200,7 +195,7 @@ fn write_sync_message(writer: &mut Writer, message: &SyncMessage) {
 	}
 }
 
-fn read_sync_message(reader: &mut Reader<'_>) -> Result<SyncMessage> {
+fn read_sync_message(reader: &mut Reader<'_>) -> ReadResult<SyncMessage> {
 	match reader.read_u8()? {
 		MSG_SYNC_STEP1 => Ok(SyncMessage::SyncStep1(reader.read_bytes()?.to_vec())),
 		MSG_SYNC_STEP2 => Ok(SyncMessage::SyncStep2(reader.read_bytes()?.to_vec())),
@@ -217,7 +212,7 @@ fn read_sync_message(reader: &mut Reader<'_>) -> Result<SyncMessage> {
 		}
 		MSG_CLOSE => Ok(SyncMessage::Close(reader.read_str()?.to_owned())),
 		MSG_KEEPALIVE => Ok(SyncMessage::Keepalive),
-		tag => Err(CrdtError::InvalidTag(tag)),
+		tag => Err(reader.fail_tag(tag)),
 	}
 }
 
@@ -254,7 +249,9 @@ impl AwarenessDelta {
 	/// Decode an awareness delta with [`DecodeLimits`].
 	pub fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<Self> {
 		let mut reader = Reader::new(bytes, limits)?;
-		read_awareness_delta(&mut reader)
+		let decoded = read_awareness_delta(&mut reader);
+
+		reader.finish(decoded)
 	}
 }
 
@@ -290,14 +287,15 @@ fn write_awareness_delta(writer: &mut Writer, delta: &AwarenessDelta) {
 	}
 }
 
-fn read_awareness_delta(reader: &mut Reader<'_>) -> Result<AwarenessDelta> {
+fn read_awareness_delta(reader: &mut Reader<'_>) -> ReadResult<AwarenessDelta> {
 	let count = reader.read_var_usize()?;
-	DecodeLimits::check("awareness_entries", count, reader.limits().max_peers)?;
+	reader.check_limit("awareness_entries", count, reader.limits().max_peers)?;
 
 	let mut entries = Vec::with_capacity(count.min(reader.remaining()));
 
 	for _ in 0..count {
-		let peer_id = PeerId::new(reader.read_var_u64()?)?;
+		let raw_peer = reader.read_var_u64()?;
+		let peer_id = reader.check_result(PeerId::new(raw_peer))?;
 		let clock = reader.read_var_u32()?;
 		let present = reader.read_u8()? != 0;
 		let state = if present {

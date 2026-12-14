@@ -112,6 +112,14 @@ impl Writer {
 		self.buf
 	}
 
+	pub(crate) fn clear(&mut self) {
+		self.buf.clear();
+	}
+
+	pub(crate) fn as_slice(&self) -> &[u8] {
+		&self.buf
+	}
+
 	pub(crate) fn write_u8(&mut self, byte: u8) {
 		self.buf.push(byte);
 	}
@@ -295,7 +303,7 @@ impl Writer {
 
 		// Canonicalize caller-constructed unsorted or duplicate-key maps.
 		let mut order: Vec<usize> = (0..entries.len()).collect();
-		crate::sort::sort_unstable_by(&mut order, |&left, &right| {
+		crate::sort::sort_unstable_by_compact(&mut order, |&left, &right| {
 			entries[left]
 				.0
 				.cmp(&entries[right].0)
@@ -366,11 +374,24 @@ pub(crate) fn encoded_value_size(value: &Value) -> usize {
 	}
 }
 
+/// Zero-sized error token returned by [`Reader`] methods.
+///
+/// The full [`CrdtError`] (which carries `String` / `&str` metadata and a
+/// non-trivial `Drop`) is stashed inside [`Reader::error`] via a single cold
+/// path, keeping every internal decode helper free of stack-spilled `Result`
+/// returns and drop glue.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ReadError;
+
+/// Compact internal result used throughout the binary decoders.
+pub(crate) type ReadResult<T> = std::result::Result<T, ReadError>;
+
 /// Budget-enforced binary LEB128 reader.
 pub(crate) struct Reader<'a> {
 	data: &'a [u8],
 	pos: usize,
 	limits: DecodeLimits,
+	error: Option<CrdtError>,
 }
 
 impl<'a> Reader<'a> {
@@ -381,6 +402,7 @@ impl<'a> Reader<'a> {
 			data,
 			pos: 0,
 			limits,
+			error: None,
 		})
 	}
 
@@ -396,9 +418,95 @@ impl<'a> Reader<'a> {
 		self.data.len() - self.pos
 	}
 
-	pub(crate) fn read_u8(&mut self) -> Result<u8> {
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn fail(&mut self, err: CrdtError) -> ReadError {
+		self.error = Some(err);
+		ReadError
+	}
+
+	#[cold]
+	#[inline(never)]
+	fn fail_eof(&mut self) -> ReadError {
+		self.fail(CrdtError::UnexpectedEof)
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn fail_overflow(&mut self) -> ReadError {
+		self.fail(CrdtError::VarintOverflow)
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn fail_malformed(&mut self, msg: &'static str) -> ReadError {
+		self.fail(CrdtError::Malformed(msg))
+	}
+
+	#[cold]
+	#[inline(never)]
+	pub(crate) fn fail_tag(&mut self, tag: u8) -> ReadError {
+		self.fail(CrdtError::InvalidTag(tag))
+	}
+
+	#[cold]
+	#[inline(never)]
+	fn fail_limit(&mut self, kind: &'static str, actual: usize, limit: usize) -> ReadError {
+		self.fail(CrdtError::LimitExceeded {
+			kind,
+			actual,
+			limit,
+		})
+	}
+
+	pub(crate) fn check_limit(
+		&mut self,
+		kind: &'static str,
+		actual: usize,
+		limit: usize,
+	) -> ReadResult<()> {
+		if actual > limit {
+			return Err(self.fail_limit(kind, actual, limit));
+		}
+
+		Ok(())
+	}
+
+	pub(crate) fn check_result<T>(&mut self, result: Result<T>) -> ReadResult<T> {
+		match result {
+			Ok(value) => Ok(value),
+			Err(err) => Err(self.fail(err)),
+		}
+	}
+
+	pub(crate) fn finish<T>(self, result: ReadResult<T>) -> Result<T> {
+		match result {
+			Ok(value) => Ok(value),
+			Err(ReadError) => Err(self.error.unwrap_or(CrdtError::UnexpectedEof)),
+		}
+	}
+
+	pub(crate) fn read_header(
+		&mut self,
+		expected_magic: [u8; 4],
+		bad_magic: &'static str,
+	) -> ReadResult<()> {
+		if self.read_exact(4)? != expected_magic {
+			return Err(self.fail_malformed(bad_magic));
+		}
+
+		let version = self.read_u8()?;
+
+		if version != FORMAT_VERSION {
+			return Err(self.fail(CrdtError::UnsupportedVersion(version)));
+		}
+
+		Ok(())
+	}
+
+	pub(crate) fn read_u8(&mut self) -> ReadResult<u8> {
 		if self.pos >= self.data.len() {
-			return Err(CrdtError::UnexpectedEof);
+			return Err(self.fail_eof());
 		}
 
 		let byte = self.data[self.pos];
@@ -407,9 +515,9 @@ impl<'a> Reader<'a> {
 		Ok(byte)
 	}
 
-	pub(crate) fn read_exact(&mut self, len: usize) -> Result<&'a [u8]> {
+	pub(crate) fn read_exact(&mut self, len: usize) -> ReadResult<&'a [u8]> {
 		if len > self.remaining() {
-			return Err(CrdtError::UnexpectedEof);
+			return Err(self.fail_eof());
 		}
 
 		let slice = &self.data[self.pos..self.pos + len];
@@ -418,7 +526,7 @@ impl<'a> Reader<'a> {
 		Ok(slice)
 	}
 
-	pub(crate) fn read_var_u64(&mut self) -> Result<u64> {
+	pub(crate) fn read_var_u64(&mut self) -> ReadResult<u64> {
 		let mut result = 0u64;
 		let mut shift = 0u32;
 
@@ -426,11 +534,11 @@ impl<'a> Reader<'a> {
 			let byte = self.read_u8()?;
 
 			if shift > MAX_VARINT_SHIFT_U64 {
-				return Err(CrdtError::VarintOverflow);
+				return Err(self.fail_overflow());
 			}
 
 			if shift == MAX_VARINT_SHIFT_U64 && byte > 1 {
-				return Err(CrdtError::VarintOverflow);
+				return Err(self.fail_overflow());
 			}
 
 			result |= u64::from(byte & VARINT_DATA_MASK) << shift;
@@ -443,41 +551,41 @@ impl<'a> Reader<'a> {
 		}
 	}
 
-	pub(crate) fn read_var_u32(&mut self) -> Result<u32> {
+	pub(crate) fn read_var_u32(&mut self) -> ReadResult<u32> {
 		let wide = self.read_var_u64()?;
-		u32::try_from(wide).map_err(|_| CrdtError::VarintOverflow)
+		u32::try_from(wide).map_err(|_| self.fail_overflow())
 	}
 
-	pub(crate) fn read_var_u16(&mut self) -> Result<u16> {
+	pub(crate) fn read_var_u16(&mut self) -> ReadResult<u16> {
 		let wide = self.read_var_u64()?;
-		u16::try_from(wide).map_err(|_| CrdtError::VarintOverflow)
+		u16::try_from(wide).map_err(|_| self.fail_overflow())
 	}
 
-	pub(crate) fn read_var_usize(&mut self) -> Result<usize> {
+	pub(crate) fn read_var_usize(&mut self) -> ReadResult<usize> {
 		let wide = self.read_var_u64()?;
-		usize::try_from(wide).map_err(|_| CrdtError::VarintOverflow)
+		usize::try_from(wide).map_err(|_| self.fail_overflow())
 	}
 
-	pub(crate) fn read_var_i64(&mut self) -> Result<i64> {
+	pub(crate) fn read_var_i64(&mut self) -> ReadResult<i64> {
 		let zigzag = self.read_var_u64()?;
 		let signed = ((zigzag >> 1) as i64) ^ (-((zigzag & 1) as i64));
 
 		Ok(signed)
 	}
 
-	pub(crate) fn read_bytes(&mut self) -> Result<&'a [u8]> {
+	pub(crate) fn read_bytes(&mut self) -> ReadResult<&'a [u8]> {
 		let len = self.read_var_usize()?;
-		DecodeLimits::check("blob_bytes", len, self.limits.max_blob_bytes)?;
+		self.check_limit("blob_bytes", len, self.limits.max_blob_bytes)?;
 
 		self.read_exact(len)
 	}
 
-	pub(crate) fn read_bytes_range(&mut self) -> Result<(usize, usize)> {
+	pub(crate) fn read_bytes_range(&mut self) -> ReadResult<(usize, usize)> {
 		let len = self.read_var_usize()?;
-		DecodeLimits::check("blob_bytes", len, self.limits.max_blob_bytes)?;
+		self.check_limit("blob_bytes", len, self.limits.max_blob_bytes)?;
 
 		if len > self.remaining() {
-			return Err(CrdtError::UnexpectedEof);
+			return Err(self.fail_eof());
 		}
 
 		let start = self.pos;
@@ -486,33 +594,33 @@ impl<'a> Reader<'a> {
 		Ok((start, self.pos))
 	}
 
-	pub(crate) fn read_str(&mut self) -> Result<&'a str> {
+	pub(crate) fn read_str(&mut self) -> ReadResult<&'a str> {
 		let raw = self.read_bytes()?;
-		std::str::from_utf8(raw).map_err(|_| CrdtError::InvalidUtf8)
+		std::str::from_utf8(raw).map_err(|_| self.fail(CrdtError::InvalidUtf8))
 	}
 
-	pub(crate) fn read_f64(&mut self) -> Result<f64> {
+	pub(crate) fn read_f64(&mut self) -> ReadResult<f64> {
 		let raw = self.read_exact(8)?;
 		let bytes: [u8; 8] = raw.try_into().expect("8-byte slice");
 
 		Ok(f64::from_le_bytes(bytes))
 	}
 
-	pub(crate) fn read_u32_le(&mut self) -> Result<u32> {
+	pub(crate) fn read_u32_le(&mut self) -> ReadResult<u32> {
 		let raw = self.read_exact(4)?;
 		let bytes: [u8; 4] = raw.try_into().expect("4-byte slice");
 
 		Ok(u32::from_le_bytes(bytes))
 	}
 
-	pub(crate) fn read_node_id(&mut self) -> Result<NodeId> {
+	pub(crate) fn read_node_id(&mut self) -> ReadResult<NodeId> {
 		let peer = PeerId(self.read_var_u64()?);
 		let seq = self.read_var_u32()?;
 
 		Ok(NodeId::new(peer, seq))
 	}
 
-	pub(crate) fn read_wire_op_id(&mut self) -> Result<WireOpId> {
+	pub(crate) fn read_wire_op_id(&mut self) -> ReadResult<WireOpId> {
 		let raw_peer = self.read_var_u64()?;
 
 		if raw_peer == 0 {
@@ -520,43 +628,43 @@ impl<'a> Reader<'a> {
 		}
 
 		let clock = self.read_var_u32()?;
-		crate::peer::check_remote_clock(clock)?;
+		self.check_result(crate::peer::check_remote_clock(clock))?;
 
 		Ok(WireOpId::new(PeerId(raw_peer), clock))
 	}
 
-	pub(crate) fn read_stamp(&mut self) -> Result<LamportStamp> {
+	pub(crate) fn read_stamp(&mut self) -> ReadResult<LamportStamp> {
 		let lamport = self.read_var_u64()?;
 		let peer = PeerId(self.read_var_u64()?);
 
 		Ok(LamportStamp::new(lamport, peer))
 	}
 
-	pub(crate) fn read_frac_key(&mut self) -> Result<FracKey> {
+	pub(crate) fn read_frac_key(&mut self) -> ReadResult<FracKey> {
 		let integer = self.read_var_i64()?;
 		let bytes = self.read_bytes()?;
-		DecodeLimits::check("frac_key_len", bytes.len(), self.limits.max_collection_len)?;
+		self.check_limit("frac_key_len", bytes.len(), self.limits.max_collection_len)?;
 
 		Ok(FracKey::from_parts(integer, bytes.to_vec()))
 	}
 
-	pub(crate) fn skip_frac_key(&mut self) -> Result<()> {
+	pub(crate) fn skip_frac_key(&mut self) -> ReadResult<()> {
 		let _ = self.read_var_i64()?;
 		let bytes = self.read_bytes()?;
-		DecodeLimits::check("frac_key_len", bytes.len(), self.limits.max_collection_len)?;
+		self.check_limit("frac_key_len", bytes.len(), self.limits.max_collection_len)?;
 
 		Ok(())
 	}
 
-	pub(crate) fn read_prop_key(&mut self) -> Result<PropKey> {
+	pub(crate) fn read_prop_key(&mut self) -> ReadResult<PropKey> {
 		match self.read_u8()? {
 			0 => Ok(PropKey::Slot(self.read_var_u16()?)),
 			1 => Ok(PropKey::Name(self.read_str()?.to_owned())),
-			tag => Err(CrdtError::InvalidTag(tag)),
+			tag => Err(self.fail_tag(tag)),
 		}
 	}
 
-	pub(crate) fn skip_prop_key(&mut self) -> Result<()> {
+	pub(crate) fn skip_prop_key(&mut self) -> ReadResult<()> {
 		match self.read_u8()? {
 			0 => {
 				let _ = self.read_var_u16()?;
@@ -566,29 +674,29 @@ impl<'a> Reader<'a> {
 				let _ = self.read_str()?;
 				Ok(())
 			}
-			tag => Err(CrdtError::InvalidTag(tag)),
+			tag => Err(self.fail_tag(tag)),
 		}
 	}
 
-	pub(crate) fn read_bias(&mut self) -> Result<Bias> {
+	pub(crate) fn read_bias(&mut self) -> ReadResult<Bias> {
 		match self.read_u8()? {
 			0 => Ok(Bias::Left),
 			1 => Ok(Bias::Right),
-			tag => Err(CrdtError::InvalidTag(tag)),
+			tag => Err(self.fail_tag(tag)),
 		}
 	}
 
-	pub(crate) fn read_value(&mut self) -> Result<Value> {
+	pub(crate) fn read_value(&mut self) -> ReadResult<Value> {
 		self.read_value_nested(0)
 	}
 
-	pub(crate) fn skip_value(&mut self) -> Result<()> {
+	pub(crate) fn skip_value(&mut self) -> ReadResult<()> {
 		self.skip_value_nested(0)
 	}
 
 	/// Validate a typed value without allocating any containers or strings.
-	fn skip_value_nested(&mut self, depth: usize) -> Result<()> {
-		DecodeLimits::check("value_depth", depth, MAX_VALUE_DEPTH)?;
+	fn skip_value_nested(&mut self, depth: usize) -> ReadResult<()> {
+		self.check_limit("value_depth", depth, MAX_VALUE_DEPTH)?;
 
 		match self.read_u8()? {
 			VAL_TAG_NULL => Ok(()),
@@ -626,7 +734,7 @@ impl<'a> Reader<'a> {
 			}
 			VAL_TAG_LIST => {
 				let count = self.read_var_usize()?;
-				DecodeLimits::check("list_len", count, self.limits.max_collection_len)?;
+				self.check_limit("list_len", count, self.limits.max_collection_len)?;
 
 				for _ in 0..count {
 					self.skip_value_nested(depth + 1)?;
@@ -636,7 +744,7 @@ impl<'a> Reader<'a> {
 			}
 			VAL_TAG_MAP => {
 				let count = self.read_var_usize()?;
-				DecodeLimits::check("map_len", count, self.limits.max_collection_len)?;
+				self.check_limit("map_len", count, self.limits.max_collection_len)?;
 
 				for _ in 0..count {
 					let _ = self.read_str()?;
@@ -645,13 +753,13 @@ impl<'a> Reader<'a> {
 
 				Ok(())
 			}
-			tag => Err(CrdtError::InvalidTag(tag)),
+			tag => Err(self.fail_tag(tag)),
 		}
 	}
 
 	/// Decode a typed value while capping recursive container nesting to `MAX_VALUE_DEPTH`.
-	fn read_value_nested(&mut self, depth: usize) -> Result<Value> {
-		DecodeLimits::check("value_depth", depth, MAX_VALUE_DEPTH)?;
+	fn read_value_nested(&mut self, depth: usize) -> ReadResult<Value> {
+		self.check_limit("value_depth", depth, MAX_VALUE_DEPTH)?;
 
 		match self.read_u8()? {
 			VAL_TAG_NULL => Ok(Value::Null),
@@ -665,11 +773,11 @@ impl<'a> Reader<'a> {
 			VAL_TAG_COLOR => Ok(Value::Color(self.read_u32_le()?)),
 			VAL_TAG_LIST => self.read_list_value(depth + 1),
 			VAL_TAG_MAP => self.read_map_value(depth + 1),
-			tag => Err(CrdtError::InvalidTag(tag)),
+			tag => Err(self.fail_tag(tag)),
 		}
 	}
 
-	fn read_transform_value(&mut self) -> Result<Value> {
+	fn read_transform_value(&mut self) -> ReadResult<Value> {
 		let matrix = [
 			self.read_f64()?,
 			self.read_f64()?,
@@ -682,9 +790,9 @@ impl<'a> Reader<'a> {
 		Ok(Value::Transform(Box::new(matrix)))
 	}
 
-	fn read_list_value(&mut self, next_depth: usize) -> Result<Value> {
+	fn read_list_value(&mut self, next_depth: usize) -> ReadResult<Value> {
 		let count = self.read_var_usize()?;
-		DecodeLimits::check("list_len", count, self.limits.max_collection_len)?;
+		self.check_limit("list_len", count, self.limits.max_collection_len)?;
 		let mut items = Vec::with_capacity(count.min(self.remaining()));
 
 		for _ in 0..count {
@@ -694,9 +802,9 @@ impl<'a> Reader<'a> {
 		Ok(Value::List(items))
 	}
 
-	fn read_map_value(&mut self, next_depth: usize) -> Result<Value> {
+	fn read_map_value(&mut self, next_depth: usize) -> ReadResult<Value> {
 		let count = self.read_var_usize()?;
-		DecodeLimits::check("map_len", count, self.limits.max_collection_len)?;
+		self.check_limit("map_len", count, self.limits.max_collection_len)?;
 		let mut entries = Vec::with_capacity(count.min(self.remaining()));
 
 		for _ in 0..count {
@@ -733,21 +841,19 @@ pub fn encode_version_vector(vv: &VersionVector) -> Vec<u8> {
 /// Decode a [`VersionVector`] with hard [`DecodeLimits`].
 pub fn decode_version_vector(bytes: &[u8], limits: DecodeLimits) -> Result<VersionVector> {
 	let mut reader = Reader::new(bytes, limits)?;
-	let magic = reader.read_exact(4)?;
+	let decoded = decode_version_vector_inner(&mut reader, limits);
 
-	if magic != VERSION_VECTOR_MAGIC {
-		return Err(CrdtError::Malformed("bad version vector magic"));
-	}
+	reader.finish(decoded)
+}
 
-	let version = reader.read_u8()?;
-
-	if version != FORMAT_VERSION {
-		return Err(CrdtError::UnsupportedVersion(version));
-	}
-
+fn decode_version_vector_inner(
+	reader: &mut Reader<'_>,
+	limits: DecodeLimits,
+) -> ReadResult<VersionVector> {
+	reader.read_header(VERSION_VECTOR_MAGIC, "bad version vector magic")?;
 	let epoch = reader.read_var_u64()?;
 	let count = reader.read_var_usize()?;
-	DecodeLimits::check("version_vector_peers", count, limits.max_peers)?;
+	reader.check_limit("version_vector_peers", count, limits.max_peers)?;
 
 	let mut entries = rustc_hash::FxHashMap::default();
 	entries.reserve(count.min(reader.remaining()));
@@ -757,7 +863,7 @@ pub fn decode_version_vector(bytes: &[u8], limits: DecodeLimits) -> Result<Versi
 		let delta = reader.read_var_u64()?;
 		let peer_raw = prev_peer
 			.checked_add(delta)
-			.ok_or(CrdtError::VarintOverflow)?;
+			.ok_or_else(|| reader.fail_overflow())?;
 		let clock = reader.read_var_u32()?;
 		entries.insert(PeerId(peer_raw), clock);
 		prev_peer = peer_raw;

@@ -6,6 +6,7 @@
 use crate::codec::DELTA_MAGIC;
 use crate::codec::DecodeLimits;
 use crate::codec::FORMAT_VERSION;
+use crate::codec::ReadResult;
 use crate::codec::Reader;
 use crate::codec::Writer;
 use crate::error::CrdtError;
@@ -49,15 +50,8 @@ pub fn is_empty_delta(bytes: &[u8]) -> bool {
 		return false;
 	};
 
-	if reader.read_exact(4).ok() != Some(DELTA_MAGIC.as_slice()) {
-		return false;
-	}
-
-	if reader.read_u8().ok() != Some(FORMAT_VERSION) {
-		return false;
-	}
-
-	reader.read_var_usize().is_ok_and(|count| count == 0)
+	reader.read_header(DELTA_MAGIC, "bad delta magic").is_ok()
+		&& reader.read_var_usize().is_ok_and(|count| count == 0)
 }
 
 /// Validate multiple delta frames and splice their raw operation bytes directly
@@ -73,29 +67,8 @@ pub(crate) fn merge_deltas(updates: &[&[u8]], limits: DecodeLimits) -> Result<Ve
 		}
 
 		let mut reader = Reader::new(bytes, limits)?;
-		let magic = reader.read_exact(4)?;
-
-		if magic != DELTA_MAGIC {
-			return Err(CrdtError::Malformed("bad delta magic"));
-		}
-
-		let version = reader.read_u8()?;
-
-		if version != FORMAT_VERSION {
-			return Err(CrdtError::UnsupportedVersion(version));
-		}
-
-		let count = reader.read_var_usize()?;
-		DecodeLimits::check("delta_ops", count, limits.max_ops)?;
-
-		let ops_start = reader.pos();
-
-		for _ in 0..count {
-			validate_op(&mut reader)?;
-		}
-
-		let ops_end = reader.pos();
-		let payload = &bytes[ops_start..ops_end];
+		let validated = validate_delta_frame(&mut reader, bytes, limits);
+		let (count, payload) = reader.finish(validated)?;
 		total_ops = total_ops
 			.checked_add(count)
 			.ok_or(CrdtError::VarintOverflow)?;
@@ -118,28 +91,41 @@ pub(crate) fn merge_deltas(updates: &[&[u8]], limits: DecodeLimits) -> Result<Ve
 	Ok(writer.into_vec())
 }
 
+fn validate_delta_frame<'a>(
+	reader: &mut Reader<'a>,
+	bytes: &'a [u8],
+	limits: DecodeLimits,
+) -> ReadResult<(usize, &'a [u8])> {
+	reader.read_header(DELTA_MAGIC, "bad delta magic")?;
+	let count = reader.read_var_usize()?;
+	reader.check_limit("delta_ops", count, limits.max_ops)?;
+
+	let ops_start = reader.pos();
+
+	for _ in 0..count {
+		validate_op(reader)?;
+	}
+
+	Ok((count, &bytes[ops_start..reader.pos()]))
+}
+
 /// Decode a binary delta frame while enforcing [`DecodeLimits`].
 pub fn decode_delta(bytes: &[u8], limits: DecodeLimits) -> Result<Vec<Op>> {
 	let mut reader = Reader::new(bytes, limits)?;
-	let magic = reader.read_exact(4)?;
+	let decoded = decode_delta_inner(&mut reader, limits);
 
-	if magic != DELTA_MAGIC {
-		return Err(CrdtError::Malformed("bad delta magic"));
-	}
+	reader.finish(decoded)
+}
 
-	let version = reader.read_u8()?;
-
-	if version != FORMAT_VERSION {
-		return Err(CrdtError::UnsupportedVersion(version));
-	}
-
+fn decode_delta_inner(reader: &mut Reader<'_>, limits: DecodeLimits) -> ReadResult<Vec<Op>> {
+	reader.read_header(DELTA_MAGIC, "bad delta magic")?;
 	let count = reader.read_var_usize()?;
-	DecodeLimits::check("delta_ops", count, limits.max_ops)?;
+	reader.check_limit("delta_ops", count, limits.max_ops)?;
 
 	let mut ops = Vec::with_capacity(count.min(reader.remaining()));
 
 	for _ in 0..count {
-		ops.push(read_op(&mut reader)?);
+		ops.push(read_op(reader)?);
 	}
 
 	Ok(ops)
@@ -311,7 +297,7 @@ fn write_op(writer: &mut Writer, operation: &Op) {
 	}
 }
 
-fn read_op(reader: &mut Reader<'_>) -> Result<Op> {
+fn read_op(reader: &mut Reader<'_>) -> ReadResult<Op> {
 	match reader.read_u8()? {
 		TAG_INSERT_NODE => read_insert_node(reader),
 		TAG_MOVE_NODE => {
@@ -370,11 +356,11 @@ fn read_op(reader: &mut Reader<'_>) -> Result<Op> {
 		}
 		TAG_DELETE_TEXT => read_delete_text(reader),
 		TAG_APPLY_MARK => read_apply_mark(reader),
-		tag => Err(CrdtError::InvalidTag(tag)),
+		tag => Err(reader.fail_tag(tag)),
 	}
 }
 
-fn read_insert_node(reader: &mut Reader<'_>) -> Result<Op> {
+fn read_insert_node(reader: &mut Reader<'_>) -> ReadResult<Op> {
 	let node_id = reader.read_node_id()?;
 	let kind = reader.read_var_u16()?;
 	let parent = reader.read_node_id()?;
@@ -388,7 +374,7 @@ fn read_insert_node(reader: &mut Reader<'_>) -> Result<Op> {
 
 		if !op_id.is_root() {
 			let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
-			check_remote_clock_span(op_id.clock, span)?;
+			reader.check_result(check_remote_clock_span(op_id.clock, span))?;
 		}
 
 		Some((op_id, text))
@@ -415,7 +401,7 @@ fn read_insert_node(reader: &mut Reader<'_>) -> Result<Op> {
 	})
 }
 
-fn read_insert_text(reader: &mut Reader<'_>) -> Result<Op> {
+fn read_insert_text(reader: &mut Reader<'_>) -> ReadResult<Op> {
 	let stream = reader.read_node_id()?;
 	let op_id = reader.read_wire_op_id()?;
 	let origin_left = reader.read_wire_op_id()?;
@@ -424,7 +410,7 @@ fn read_insert_text(reader: &mut Reader<'_>) -> Result<Op> {
 
 	if !op_id.is_root() {
 		let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
-		check_remote_clock_span(op_id.clock, span)?;
+		reader.check_result(check_remote_clock_span(op_id.clock, span))?;
 	}
 
 	Ok(Op::InsertText {
@@ -436,13 +422,13 @@ fn read_insert_text(reader: &mut Reader<'_>) -> Result<Op> {
 	})
 }
 
-fn read_delete_text(reader: &mut Reader<'_>) -> Result<Op> {
+fn read_delete_text(reader: &mut Reader<'_>) -> ReadResult<Op> {
 	let stream = reader.read_node_id()?;
 	let start_id = reader.read_wire_op_id()?;
 	let clock_len = reader.read_var_u32()?;
 
 	if !start_id.is_root() {
-		check_remote_clock_span(start_id.clock, clock_len)?;
+		reader.check_result(check_remote_clock_span(start_id.clock, clock_len))?;
 	}
 
 	Ok(Op::DeleteText {
@@ -452,7 +438,7 @@ fn read_delete_text(reader: &mut Reader<'_>) -> Result<Op> {
 	})
 }
 
-fn read_apply_mark(reader: &mut Reader<'_>) -> Result<Op> {
+fn read_apply_mark(reader: &mut Reader<'_>) -> ReadResult<Op> {
 	let stream = reader.read_node_id()?;
 	let mark_id = reader.read_wire_op_id()?;
 	let lamport = reader.read_var_u64()?;
@@ -464,7 +450,7 @@ fn read_apply_mark(reader: &mut Reader<'_>) -> Result<Op> {
 	let end_bias = reader.read_bias()?;
 	let flags = reader.read_u8()?;
 
-	let expand = Expand::from_byte(flags & 0x03).ok_or(CrdtError::InvalidTag(flags))?;
+	let expand = Expand::from_byte(flags & 0x03).ok_or_else(|| reader.fail_tag(flags))?;
 	let allow_overlap = (flags & 0x04) != 0;
 	let active = (flags & 0x08) != 0;
 
@@ -482,7 +468,7 @@ fn read_apply_mark(reader: &mut Reader<'_>) -> Result<Op> {
 	})
 }
 
-fn validate_op(reader: &mut Reader<'_>) -> Result<()> {
+fn validate_op(reader: &mut Reader<'_>) -> ReadResult<()> {
 	match reader.read_u8()? {
 		TAG_INSERT_NODE => validate_insert_node(reader),
 		TAG_MOVE_NODE => {
@@ -539,17 +525,17 @@ fn validate_op(reader: &mut Reader<'_>) -> Result<()> {
 			let clock_len = reader.read_var_u32()?;
 
 			if !start_id.is_root() {
-				check_remote_clock_span(start_id.clock, clock_len)?;
+				reader.check_result(check_remote_clock_span(start_id.clock, clock_len))?;
 			}
 
 			Ok(())
 		}
 		TAG_APPLY_MARK => validate_apply_mark(reader),
-		tag => Err(CrdtError::InvalidTag(tag)),
+		tag => Err(reader.fail_tag(tag)),
 	}
 }
 
-fn validate_insert_node(reader: &mut Reader<'_>) -> Result<()> {
+fn validate_insert_node(reader: &mut Reader<'_>) -> ReadResult<()> {
 	let _ = reader.read_node_id()?;
 	let _ = reader.read_var_u16()?;
 	let _ = reader.read_node_id()?;
@@ -563,7 +549,7 @@ fn validate_insert_node(reader: &mut Reader<'_>) -> Result<()> {
 
 		if !op_id.is_root() {
 			let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
-			check_remote_clock_span(op_id.clock, span)?;
+			reader.check_result(check_remote_clock_span(op_id.clock, span))?;
 		}
 	}
 
@@ -575,7 +561,7 @@ fn validate_insert_node(reader: &mut Reader<'_>) -> Result<()> {
 	Ok(())
 }
 
-fn validate_insert_text(reader: &mut Reader<'_>) -> Result<()> {
+fn validate_insert_text(reader: &mut Reader<'_>) -> ReadResult<()> {
 	let _ = reader.read_node_id()?;
 	let op_id = reader.read_wire_op_id()?;
 	let _ = reader.read_wire_op_id()?;
@@ -584,13 +570,13 @@ fn validate_insert_text(reader: &mut Reader<'_>) -> Result<()> {
 
 	if !op_id.is_root() {
 		let span = u32::try_from(text.len().max(1)).unwrap_or(u32::MAX);
-		check_remote_clock_span(op_id.clock, span)?;
+		reader.check_result(check_remote_clock_span(op_id.clock, span))?;
 	}
 
 	Ok(())
 }
 
-fn validate_apply_mark(reader: &mut Reader<'_>) -> Result<()> {
+fn validate_apply_mark(reader: &mut Reader<'_>) -> ReadResult<()> {
 	let _ = reader.read_node_id()?;
 	let _ = reader.read_wire_op_id()?;
 	let _ = reader.read_var_u64()?;
@@ -601,6 +587,6 @@ fn validate_apply_mark(reader: &mut Reader<'_>) -> Result<()> {
 	let _ = reader.read_wire_op_id()?;
 	let _ = reader.read_bias()?;
 	let flags = reader.read_u8()?;
-	let _ = Expand::from_byte(flags & 0x03).ok_or(CrdtError::InvalidTag(flags))?;
+	let _ = Expand::from_byte(flags & 0x03).ok_or_else(|| reader.fail_tag(flags))?;
 	Ok(())
 }

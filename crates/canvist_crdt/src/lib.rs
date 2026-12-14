@@ -575,38 +575,49 @@ impl CrdtDoc {
 
 	/// Set or clear (`Value::Null`) a property or block attribute on `node_id`.
 	pub fn set_prop(&mut self, node_id: NodeId, key: PropKey, value: Value, track: Track) -> bool {
-		let Some(old_value) = self
-			.tree
-			.get(node_id)
-			.map(|node| node.prop(&key).cloned().unwrap_or(Value::Null))
-		else {
+		if self.tree.get(node_id).is_none() {
 			return false;
+		}
+
+		let coalesce_undo = track == Track::Merge && self.undo.can_coalesce_prop(node_id, &key);
+		let old_value = if track == Track::Untracked || coalesce_undo {
+			None
+		} else {
+			Some(
+				self.tree
+					.get(node_id)
+					.and_then(|node| node.prop(&key))
+					.cloned()
+					.unwrap_or(Value::Null),
+			)
 		};
 
 		let stamp = self.tick_lamport();
 
-		if !self
-			.tree
-			.set_prop(node_id, key.clone(), value.clone(), stamp)
-		{
+		if !self.tree.set_prop_ref(node_id, &key, &value, stamp) {
 			return false;
+		}
+
+		if coalesce_undo {
+			self.undo.update_coalesced_prop(&value);
+		} else if let Some(old_value) = old_value {
+			self.undo.record(
+				UndoAction::ChangedProp {
+					node_id,
+					key: key.clone(),
+					old_value,
+					new_value: value.clone(),
+				},
+				track,
+			);
 		}
 
 		self.emit_op(Op::SetProp {
 			node_id,
-			key: key.clone(),
-			value: value.clone(),
+			key,
+			value,
 			stamp,
 		});
-		self.undo.record(
-			UndoAction::ChangedProp {
-				node_id,
-				key,
-				old_value,
-				new_value: value,
-			},
-			track,
-		);
 
 		true
 	}
@@ -1269,11 +1280,16 @@ impl CrdtDoc {
 
 		let ops = codec::delta::decode_delta(bytes, self.limits)?;
 		let mut summary = ApplySummary::default();
+		let mut any_applied = false;
 
 		for operation in ops {
 			if self.try_apply_remote_op(operation, &mut summary) {
-				self.drain_pending(&mut summary);
+				any_applied = true;
 			}
+		}
+
+		if any_applied && !self.pending.is_empty() {
+			self.drain_pending(&mut summary);
 		}
 
 		summary.pending_ops = self.pending.len();
