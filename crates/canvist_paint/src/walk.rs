@@ -31,6 +31,7 @@ use kurbo::Point;
 use kurbo::Rect;
 use kurbo::Size;
 use peniko::Brush;
+use rustc_hash::FxHashSet;
 
 use crate::Assets;
 use crate::convert;
@@ -49,6 +50,13 @@ pub const MIN_PIXELS: f64 = 0.5;
 /// Nodes smaller than this many screen pixels draw as a box in their main
 /// colour.
 pub const LOD_PIXELS: f64 = 3.0;
+/// Minimum direct children on a page before zoomed-in viewport culling queries
+/// the spatial R-tree instead of scanning every child linearly.
+const RTREE_CULL_CHILDREN: usize = 256;
+/// Query the spatial R-tree only when the viewport covers less than this share
+/// of the page's extent area; when zoomed out to see most of the page, the
+/// direct linear scan avoids R-tree traversal and sorting overhead.
+const RTREE_CULL_AREA_RATIO: f64 = 0.5;
 /// How deeply instances may nest before the walker stops, so a component
 /// that contains an instance of itself cannot recurse forever.
 const MAX_INSTANCE_DEPTH: usize = 8;
@@ -108,8 +116,55 @@ pub fn paint_page<P: Painter + ?Sized>(
 
 	walker.background(page);
 
-	for &child in sources.scene.children(page) {
+	let children = sources.scene.children(page);
+
+	if children.is_empty() {
+		return;
+	}
+
+	if let Some(page_extent) = sources.index.get(page).map(|geometry| geometry.extent) {
+		if !page_extent.overlaps(visible) && !page_extent.contains(visible.origin()) {
+			return;
+		}
+
+		if should_use_rtree(children.len(), page_extent, visible) {
+			walker.walk_rtree(page);
+			return;
+		}
+	}
+
+	for &child in children {
 		walker.walk(child, &Placement::default());
+	}
+}
+
+fn should_use_rtree(child_count: usize, page_extent: Rect, visible: Rect) -> bool {
+	if child_count < RTREE_CULL_CHILDREN {
+		return false;
+	}
+
+	let extent_area = page_extent.area();
+
+	if extent_area <= 0.0 || !extent_area.is_finite() {
+		return false;
+	}
+
+	visible.intersect(page_extent).area() < extent_area * RTREE_CULL_AREA_RATIO
+}
+
+fn top_child_of(scene: &Scene, page: NodeId, mut id: NodeId) -> Option<NodeId> {
+	loop {
+		let parent = scene.node(id)?.parent();
+
+		if parent == page {
+			return Some(id);
+		}
+
+		if parent.is_root() {
+			return None;
+		}
+
+		id = parent;
 	}
 }
 
@@ -256,6 +311,41 @@ impl<P: Painter + ?Sized> Walker<'_, P> {
 					brush_transform,
 				});
 			}
+		}
+	}
+
+	/// Walk only the direct children of `page` whose subtrees intersect the
+	/// viewport, sorted back into paint order.
+	fn walk_rtree(&mut self, page: NodeId) {
+		let scene = self.sources.scene;
+		let mut seen = FxHashSet::default();
+		let mut visible_children = Vec::new();
+
+		for id in self.sources.index.query(self.visible) {
+			if let Some(top) = top_child_of(scene, page, id)
+				&& seen.insert(top)
+			{
+				visible_children.push(top);
+			}
+		}
+
+		if visible_children.len() > 1 {
+			let order = self.sources.index.paint_order(scene);
+
+			#[cfg(not(target_arch = "wasm32"))]
+			visible_children.sort_unstable_by_key(|&id| order.rank(id).unwrap_or(u32::MAX));
+
+			#[cfg(target_arch = "wasm32")]
+			canvist_scene::sort::sort_unstable_by(&mut visible_children, |&left, &right| {
+				order
+					.rank(left)
+					.unwrap_or(u32::MAX)
+					.cmp(&order.rank(right).unwrap_or(u32::MAX))
+			});
+		}
+
+		for child in visible_children {
+			self.walk(child, &Placement::default());
 		}
 	}
 

@@ -1,6 +1,8 @@
 //! Every property's JSON form decodes back to the same value, and malformed
 //! values are rejected.
 
+mod support;
+
 use std::sync::Arc;
 
 use canvist_scene::*;
@@ -203,4 +205,199 @@ fn rejects_bad_values() {
 	for (key, value) in cases {
 		assert!(Prop::from_json(&key, &value).is_err(), "{key}: {value}");
 	}
+}
+
+#[test]
+fn to_json_string_matches_to_json_byte_for_byte() {
+	let mut scene = Scene::new(support::schema(), 1).expect("scene");
+	let page = scene.pages()[0];
+
+	let mut path = BezPath::new();
+	path.move_to((0.0, 0.0));
+	path.line_to((20.0, 10.0));
+	path.close_path();
+
+	let shadow = Shadow {
+		color: Color::rgba(0, 0, 0, QUARTER_ALPHA),
+		offset: Vec2::new(0.0, 4.0),
+		blur: 12.0,
+		spread: -2.0,
+	};
+	let mut rich = Props::for_kind(NodeKind::Frame);
+	rich.name = "Hero \"quoted\"\nline".into();
+	rich.visible = false;
+	rich.locked = true;
+	rich.clip = true;
+	rich.transform = Affine::translate((12.5, -4.0));
+	rich.size = Vec2::new(320.0, 180.0);
+	rich.opacity = 0.75;
+	rich.blend = BlendMode::Multiply;
+	rich.radius = [2.0, 4.0, 6.0, 8.0];
+	rich.fills = Arc::new([
+		Paint::solid(Color::rgb(59, 44, 245)),
+		Paint {
+			opacity: 0.5,
+			visible: false,
+			blend: BlendMode::Screen,
+			..Paint::new(PaintKind::Linear {
+				from: Point::new(0.0, 0.0),
+				to: Point::new(1.0, 1.0),
+				stops: stops(),
+			})
+		},
+		Paint::new(PaintKind::Radial {
+			center: Point::new(0.5, 0.5),
+			radius: Vec2::new(0.5, 0.25),
+			stops: stops(),
+		}),
+		Paint::new(PaintKind::Sweep {
+			center: Point::new(0.5, 0.5),
+			angle: 90.0,
+			stops: stops(),
+		}),
+		Paint::new(PaintKind::Image {
+			asset: "sha256:abc".into(),
+			fit: ImageFit::Tile,
+		}),
+	]);
+	rich.strokes = Arc::new([Paint::solid(Color::BLACK)]);
+	rich.stroke = StrokeStyle {
+		width: 2.0,
+		align: StrokeAlign::Inside,
+		cap: StrokeCap::Round,
+		join: StrokeJoin::Bevel,
+		miter_limit: 8.0,
+		dashes: Arc::new([4.0, 2.0]),
+	};
+	rich.effects = Arc::new([
+		Effect {
+			kind: EffectKind::DropShadow(shadow),
+			visible: true,
+		},
+		Effect {
+			kind: EffectKind::InnerShadow(shadow),
+			visible: false,
+		},
+		Effect {
+			kind: EffectKind::LayerBlur { radius: 4.0 },
+			visible: true,
+		},
+		Effect {
+			kind: EffectKind::BackgroundBlur { radius: 20.0 },
+			visible: false,
+		},
+	]);
+	rich.constraints = Constraints {
+		horizontal: Constraint::Both,
+		vertical: Constraint::Scale,
+	};
+	rich.layout = Some(AutoLayout {
+		direction: Direction::Column,
+		gap: 8.0,
+		padding: Padding {
+			top: 1.0,
+			right: 2.0,
+			bottom: 3.0,
+			left: 4.0,
+		},
+		align: Align::SpaceBetween,
+		cross_align: Align::Stretch,
+		wrap: true,
+	});
+	rich.layout_child = LayoutChild {
+		width: Sizing::Fill,
+		height: Sizing::Hug,
+		absolute: true,
+	};
+	rich.custom
+		.insert("alpha".into(), json!({ "k": [1, true, null] }));
+	rich.custom.insert("z\"key".into(), json!("val"));
+
+	let mut transaction = scene.transaction();
+	let frame = transaction
+		.insert(page, None, "frame", rich)
+		.expect("frame");
+	transaction
+		.insert(
+			frame,
+			None,
+			"ellipse",
+			Props {
+				shape: Shape::Ellipse {
+					start: 10.0,
+					sweep: 270.0,
+					inner: 0.5,
+				},
+				..Props::for_kind(NodeKind::Ellipse)
+			},
+		)
+		.expect("ellipse");
+	transaction
+		.insert(
+			frame,
+			None,
+			"polygon",
+			Props {
+				shape: Shape::Polygon {
+					points: 5,
+					ratio: 0.4,
+				},
+				..Props::for_kind(NodeKind::Polygon)
+			},
+		)
+		.expect("polygon");
+	transaction
+		.insert(
+			frame,
+			None,
+			"path",
+			Props {
+				shape: Shape::Path {
+					path: Arc::new(path),
+					rule: FillRule::EvenOdd,
+				},
+				..Props::for_kind(NodeKind::Path)
+			},
+		)
+		.expect("path");
+	transaction
+		.insert(
+			frame,
+			None,
+			"boolean",
+			Props {
+				shape: Shape::Boolean(BoolOp::Exclude),
+				..Props::for_kind(NodeKind::Boolean)
+			},
+		)
+		.expect("boolean");
+	transaction
+		.insert(
+			frame,
+			None,
+			"text",
+			Props {
+				shape: Shape::Text(TextSizing::AutoWidth),
+				..Props::for_kind(NodeKind::Text)
+			},
+		)
+		.expect("text");
+	let mut instance_props = Props {
+		shape: Shape::Instance { component: frame },
+		..Props::for_kind(NodeKind::Instance)
+	};
+	instance_props
+		.overrides
+		.insert((NodeId::new(1, 10), PropKey::Opacity), Prop::Opacity(0.25));
+	instance_props
+		.overrides
+		.insert((NodeId::new(1, 2), PropKey::Name), Prop::Name("Alt".into()));
+	transaction
+		.insert(frame, None, "instance", instance_props)
+		.expect("instance");
+	let _ = transaction.commit();
+
+	let mut expected = String::new();
+	canvist_model::write_json_value(&scene.to_json(), &mut expected);
+	assert_eq!(scene.to_json_string(), expected);
 }

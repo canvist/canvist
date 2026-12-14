@@ -18,12 +18,14 @@ use canvist_headless::canvist_extensions::StarterKitHandles;
 use canvist_headless::canvist_model::Commit;
 use canvist_headless::canvist_model::Selection;
 use canvist_layout::Caret;
+use canvist_layout::DisplayItem;
 use canvist_layout::DisplayList;
 use canvist_layout::DisplayOptions;
 use canvist_layout::DocumentLayout;
 use canvist_layout::LayoutOptions;
 use canvist_layout::ParleyMeasurer;
 use canvist_layout::Rect;
+use canvist_layout::RectKind;
 
 use crate::DesktopError;
 use crate::DesktopResult;
@@ -123,6 +125,9 @@ pub struct DesktopEditor<Handles = StarterKitHandles> {
 	pub(crate) scroll: f32,
 	/// What the last frame painted.
 	pub(crate) list: DisplayList,
+	/// Snapshot of the non-caret inputs that produced `list`, so caret-blink
+	/// redraws toggle only the caret item without rebuilding the display list.
+	list_key: Option<(u64, Selection, u32, Viewport, u64)>,
 	/// Whether the next frame should scroll the caret into view.
 	reveal: bool,
 	/// Whether something changed since the last frame.
@@ -134,8 +139,7 @@ pub struct DesktopEditor<Handles = StarterKitHandles> {
 	pub(crate) now: Duration,
 	pub(crate) pointer: PointerState,
 	pub(crate) a11y: Accessibility,
-	pub(crate) cpu_painter:
-		std::sync::Mutex<Option<Box<(u64, canvist_paint::CpuPainter, canvist_paint::Pixmap)>>>,
+	pub(crate) cpu_painter: std::sync::Mutex<Option<Box<(u64, canvist_paint::CpuPainter)>>>,
 	#[cfg(feature = "collab")]
 	pub(crate) joining: crate::collab::Joining,
 }
@@ -181,6 +185,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 			viewport,
 			scroll: 0.0,
 			list: DisplayList::default(),
+			list_key: None,
 			reveal: false,
 			dirty: true,
 			focused: false,
@@ -261,6 +266,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		self.doc = doc;
 		self.scroll = 0.0;
 		self.pointer = PointerState::default();
+		self.list_key = None;
 		self.dirty = true;
 		Ok(())
 	}
@@ -311,6 +317,7 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		let families = self.measurer.register_font(data.to_vec());
 		self.fonts.add(data);
 		self.layout.forget_measurements();
+		self.list_key = None;
 		self.dirty = true;
 		families
 	}
@@ -362,19 +369,68 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 	pub fn frame(&mut self, now: Duration) -> DesktopResult<FrameInfo> {
 		let mut info = self.prepare_frame(now)?;
 		let (top, bottom) = self.visible_range();
-		self.list = self.layout.display_list(&self.display_options(top, bottom));
-		// Layout culls whole blocks and lines; drop any remaining off-screen
-		// items (such as tall drawing strokes) so painting costs what shows.
-		self.list.items.retain(|item| {
-			let bounds = item.bounds();
-			bounds.y < bottom && bounds.y + bounds.height > top
-		});
+		let key = (
+			self.doc.document().version(),
+			self.doc.selection(),
+			self.scroll.to_bits(),
+			self.viewport,
+			self.fonts.generation(),
+		);
+
+		if info.laid_out == 0 && !self.list.animated && self.list_key == Some(key) {
+			self.sync_caret_item(top, bottom);
+		} else {
+			self.list = self.layout.display_list(&self.display_options(top, bottom));
+			// Layout culls whole blocks and lines; drop any remaining off-screen
+			// items (such as tall drawing strokes) so painting costs what shows.
+			self.list.items.retain(|item| {
+				let bounds = item.bounds();
+				bounds.y < bottom && bounds.y + bounds.height > top
+			});
+			self.list_key = Some(key);
+		}
+
 		self.dirty = false;
 
 		info.height = self.layout.height();
 		info.items = self.list.items.len();
 		info.next_blink = self.next_blink();
 		Ok(info)
+	}
+
+	/// Toggle only the caret item in `self.list` when nothing except focus or
+	/// caret blink phase changed since the last frame.
+	fn sync_caret_item(&mut self, top: f32, bottom: f32) {
+		self.list.items.retain(|item| {
+			!matches!(
+				item,
+				DisplayItem::Rect {
+					kind: RectKind::Caret,
+					..
+				}
+			)
+		});
+
+		if !self.focused || !self.caret_on() {
+			return;
+		}
+
+		let Some(caret) = self.caret() else {
+			return;
+		};
+		let Some(rect) = self.layout.caret_rect(caret) else {
+			return;
+		};
+
+		if rect.y < bottom && rect.y + rect.height > top {
+			self.list.items.push(DisplayItem::Rect {
+				rect,
+				color: self.options.theme.chrome().caret,
+				radius: 0.0,
+				kind: RectKind::Caret,
+				block: None,
+			});
+		}
 	}
 
 	/// Lay out the viewport and reveal the caret without building a display

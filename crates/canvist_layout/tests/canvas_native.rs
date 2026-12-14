@@ -239,7 +239,8 @@ fn an_unknown_effect_is_still_and_not_animated() {
 	let list = layout.display_list(&DisplayOptions::viewport(0.0, layout.height()).time(0.5));
 
 	assert!(!list.animated);
-	assert_eq!(runs(&list).len(), 2, "the text is laid out as plain runs");
+	let texts: Vec<String> = runs(&list).into_iter().map(|(text, _)| text).collect();
+	assert_eq!(texts, ["Say hello"], "the text is laid out as a plain run");
 
 	let html = to_html(
 		&doc,

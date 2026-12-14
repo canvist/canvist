@@ -466,3 +466,77 @@ fn removing_a_node_removes_its_subtree_from_the_tree() {
 	assert!(index.query(AREA).next().is_none());
 	let _ = Arc::new(());
 }
+
+#[test]
+fn lazy_paint_order_matches_rebuild_after_large_scene_edit() {
+	/// Exceeds `EAGER_ORDER_LIMIT` (2,048) so structural edits switch to lazy ranks.
+	const FRAMES: usize = 25;
+	const MARQUEE_AREA: Rect = Rect::new(0.0, 0.0, 5_000.0, 5_000.0);
+
+	let mut scene = support::framed(FRAMES, support::RECTS_PER_FRAME);
+	let mut texts = support::texts();
+	let mut index = SceneIndex::build(&scene, &mut texts).expect("index");
+	let page = scene.pages()[0];
+	let first_frame = scene.children(page)[0];
+
+	let mut transaction = scene.transaction();
+	let front = insert(
+		&mut transaction,
+		first_frame,
+		"rectangle",
+		support::rect_props(0.0, 0.0, 80.0, 80.0),
+	);
+	let commit = transaction.commit();
+	index.apply(&scene, &commit, &mut texts).expect("apply");
+
+	let rebuilt = SceneIndex::build(&scene, &mut texts).expect("rebuilt");
+
+	assert_eq!(
+		canvist_canvas::hit_test(&scene, &index, support::ON_FIRST_RECT, 4.0),
+		Some(front)
+	);
+	assert_eq!(
+		canvist_canvas::marquee(
+			&scene,
+			&index,
+			MARQUEE_AREA,
+			canvist_canvas::MarqueeMode::Intersect
+		),
+		canvist_canvas::marquee(
+			&scene,
+			&rebuilt,
+			MARQUEE_AREA,
+			canvist_canvas::MarqueeMode::Intersect
+		),
+	);
+
+	// Reorder `front` to the back of `first_frame` and confirm cached ranks invalidate.
+	let mut transaction = scene.transaction();
+	transaction
+		.move_to(front, first_frame, Some(0))
+		.expect("move");
+	let commit = transaction.commit();
+	index
+		.apply(&scene, &commit, &mut texts)
+		.expect("apply move");
+	let rebuilt = SceneIndex::build(&scene, &mut texts).expect("rebuilt after move");
+
+	assert_eq!(
+		canvist_canvas::hit_test(&scene, &index, support::ON_FIRST_RECT, 4.0),
+		canvist_canvas::hit_test(&scene, &rebuilt, support::ON_FIRST_RECT, 4.0),
+	);
+	assert_eq!(
+		canvist_canvas::marquee(
+			&scene,
+			&index,
+			MARQUEE_AREA,
+			canvist_canvas::MarqueeMode::Intersect
+		),
+		canvist_canvas::marquee(
+			&scene,
+			&rebuilt,
+			MARQUEE_AREA,
+			canvist_canvas::MarqueeMode::Intersect
+		),
+	);
+}

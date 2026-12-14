@@ -141,7 +141,7 @@ impl WasmSceneDoc {
 	#[wasm_bindgen(js_name = toJson)]
 	#[must_use]
 	pub fn to_json(&self) -> String {
-		json_to_string(&self.doc.to_json())
+		self.doc.to_json_string()
 	}
 
 	/// Run canvas command `name` with JSON `args` against the selection.

@@ -460,3 +460,47 @@ fn drop_shadow_is_skipped_while_interacting() {
 			.all(|op| !matches!(op, PaintOp::Shadow(_)))
 	);
 }
+
+#[test]
+fn rtree_zoomed_in_matches_linear_walk() {
+	/// Above `RTREE_CULL_CHILDREN` (256) so zoomed-in painting uses the R-tree path.
+	const NODE_COUNT: usize = 400;
+	const SIDE: f64 = 20.0;
+	const ZOOM: f64 = 2.0;
+
+	let mut canvas = support::canvas(support::grid(NODE_COUNT, SIDE));
+	canvas.state_mut().camera_mut().zoom = ZOOM;
+	let assets = Assets::new();
+	let sources = support::sources(&canvas, &assets);
+	let view = support::view(&canvas, VIEW, VIEW);
+	let page = canvas.state().scene().pages()[0];
+
+	let mut rtree = Recorder::new();
+	canvist_paint::paint_page(&mut rtree, &sources, page, &view);
+
+	// Compare against painting every child whose extent overlaps the viewport
+	// in scene order (the exact semantics of the linear walk).
+	let visible = view.camera.visible(view.viewport);
+	let visible_nodes: Vec<_> = sources
+		.scene
+		.children(page)
+		.iter()
+		.copied()
+		.filter(|&id| {
+			sources.index.get(id).is_some_and(|geometry| {
+				geometry.extent.overlaps(visible) || geometry.extent.contains(visible.origin())
+			})
+		})
+		.collect();
+	let mut expected = Recorder::new();
+	canvist_paint::paint_nodes(
+		&mut expected,
+		&sources,
+		&visible_nodes,
+		view.camera.world_to_screen(),
+	);
+
+	assert!(!rtree.ops.is_empty());
+	assert!(rtree.ops.len() < NODE_COUNT);
+	assert_eq!(rtree.ops, expected.ops);
+}

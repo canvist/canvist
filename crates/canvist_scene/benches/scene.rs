@@ -106,6 +106,13 @@ fn to_json(bencher: Bencher<'_, '_>, nodes: usize) {
 	bencher.bench_local(|| black_box(scene.to_json()));
 }
 
+/// Serialize a scene directly to a canonical JSON string.
+#[divan::bench(args = [1_000, 10_000])]
+fn to_json_string(bencher: Bencher<'_, '_>, nodes: usize) {
+	let (scene, _) = fixture(nodes);
+	bencher.bench_local(|| black_box(scene.to_json_string()));
+}
+
 /// Load a scene from JSON.
 #[divan::bench(args = [1_000, 10_000])]
 fn from_json(bencher: Bencher<'_, '_>, nodes: usize) {

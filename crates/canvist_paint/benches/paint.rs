@@ -53,6 +53,19 @@ fn walk(bencher: Bencher<'_, '_>, nodes: usize) {
 	});
 }
 
+/// Zoomed-in scene walk where only a small slice of a large page is on screen.
+#[divan::bench(args = [10_000])]
+fn walk_zoomed_in(bencher: Bencher<'_, '_>, nodes: usize) {
+	let mut canvas = support::canvas(support::grid(nodes, SIDE));
+	canvas.state_mut().camera_mut().zoom = 4.0;
+	let assets = Assets::new();
+	bencher.bench_local(|| {
+		let mut recorder = Recorder::new();
+		paint(&canvas, &assets, &mut recorder);
+		black_box(recorder.ops.len())
+	});
+}
+
 /// Walking and encoding a `vello::Scene`, as every GPU frame does.
 #[cfg(feature = "gpu")]
 #[divan::bench(args = SIZES)]

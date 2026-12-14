@@ -131,3 +131,29 @@ fn render_png(bencher: Bencher<'_, '_>) {
 
 	bencher.bench_local(|| black_box(editor.render_rgba8().expect("pixels").2.len()));
 }
+
+/// Toggling the caret blink on a focused editor without editing the document.
+#[divan::bench(args = SIZES)]
+fn caret_blink_frame(bencher: Bencher<'_, '_>, paragraphs: usize) {
+	let options = EditorOptions::new()
+		.fonts(FontSource::Bundled)
+		.caret_blink(Duration::from_millis(500))
+		.platform(Platform::Other);
+	let mut editor = DesktopEditor::new(Engine::starter_kit(), options).expect("editor");
+	editor
+		.load(Format::Markdown, &markdown(paragraphs))
+		.expect("markdown");
+	editor.resize(Viewport {
+		width: 900.0,
+		height: 700.0,
+		scale: 2.0,
+	});
+	send(&mut editor, &InputEvent::Focus(true));
+	let mut now = Duration::ZERO;
+	editor.frame(now).expect("frame");
+
+	bencher.bench_local(|| {
+		now += Duration::from_millis(500);
+		black_box(editor.frame(now).expect("frame").items)
+	});
+}
