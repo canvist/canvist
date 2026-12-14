@@ -752,51 +752,84 @@ fn collect_required_counts(
 	order: &mut [u16; ASCII_LIMIT as usize],
 	cursor: &mut u16,
 ) -> [u8; ASCII_LIMIT as usize] {
+	match expr {
+		Expr::Char(ch) if ch.is_ascii() => record_single_char(*ch as usize, order, cursor),
+		Expr::Group { body, .. } => collect_required_counts(body, order, cursor),
+		Expr::Repeat { body, min, .. } if *min > 0 => {
+			collect_repeat_counts(body, *min, order, cursor)
+		}
+		Expr::Concat(items) => collect_concat_counts(items, order, cursor),
+		Expr::Alt(branches) => collect_alt_counts(branches, order, cursor),
+		_ => [0u8; ASCII_LIMIT as usize],
+	}
+}
+
+fn record_single_char(
+	idx: usize,
+	order: &mut [u16; ASCII_LIMIT as usize],
+	cursor: &mut u16,
+) -> [u8; ASCII_LIMIT as usize] {
+	let mut counts = [0u8; ASCII_LIMIT as usize];
+	counts[idx] = 1;
+
+	if order[idx] == u16::MAX {
+		order[idx] = *cursor;
+		*cursor = cursor.saturating_add(1);
+	}
+
+	counts
+}
+
+fn collect_repeat_counts(
+	body: &Expr,
+	min: usize,
+	order: &mut [u16; ASCII_LIMIT as usize],
+	cursor: &mut u16,
+) -> [u8; ASCII_LIMIT as usize] {
+	let mut counts = collect_required_counts(body, order, cursor);
+	let factor = u8::try_from(min).unwrap_or(u8::MAX);
+
+	for slot in &mut counts {
+		*slot = slot.saturating_mul(factor);
+	}
+
+	counts
+}
+
+fn collect_concat_counts(
+	items: &[Expr],
+	order: &mut [u16; ASCII_LIMIT as usize],
+	cursor: &mut u16,
+) -> [u8; ASCII_LIMIT as usize] {
 	let mut counts = [0u8; ASCII_LIMIT as usize];
 
-	match expr {
-		Expr::Char(ch) if ch.is_ascii() => {
-			let idx = *ch as usize;
-			counts[idx] = 1;
+	for item in items {
+		let part = collect_required_counts(item, order, cursor);
 
-			if order[idx] == u16::MAX {
-				order[idx] = *cursor;
-				*cursor = cursor.saturating_add(1);
-			}
+		for (slot, &count) in counts.iter_mut().zip(&part) {
+			*slot = slot.saturating_add(count);
 		}
-		Expr::Group { body, .. } => return collect_required_counts(body, order, cursor),
-		Expr::Repeat { body, min, .. } if *min > 0 => {
-			let inner = collect_required_counts(body, order, cursor);
-			let factor = u8::try_from(*min).unwrap_or(u8::MAX);
+	}
 
-			for (slot, &count) in counts.iter_mut().zip(&inner) {
-				*slot = count.saturating_mul(factor);
-			}
+	counts
+}
+
+fn collect_alt_counts(
+	branches: &[Expr],
+	order: &mut [u16; ASCII_LIMIT as usize],
+	cursor: &mut u16,
+) -> [u8; ASCII_LIMIT as usize] {
+	let Some((first, rest)) = branches.split_first() else {
+		return [0u8; ASCII_LIMIT as usize];
+	};
+	let mut counts = collect_required_counts(first, order, cursor);
+
+	for branch in rest {
+		let other = collect_required_counts(branch, order, cursor);
+
+		for (slot, &count) in counts.iter_mut().zip(&other) {
+			*slot = (*slot).min(count);
 		}
-		Expr::Concat(items) => {
-			for item in items {
-				let part = collect_required_counts(item, order, cursor);
-
-				for (slot, &count) in counts.iter_mut().zip(&part) {
-					*slot = slot.saturating_add(count);
-				}
-			}
-		}
-		Expr::Alt(branches) => {
-			let Some((first, rest)) = branches.split_first() else {
-				return counts;
-			};
-			counts = collect_required_counts(first, order, cursor);
-
-			for branch in rest {
-				let other = collect_required_counts(branch, order, cursor);
-
-				for (slot, &count) in counts.iter_mut().zip(&other) {
-					*slot = (*slot).min(count);
-				}
-			}
-		}
-		_ => {}
 	}
 
 	counts
@@ -845,6 +878,28 @@ fn is_anchored_start(expr: &Expr) -> bool {
 	}
 }
 
+fn haystack_has_bytes(haystack: &[u8], byte: u8, min_count: u8) -> bool {
+	if min_count == 1 {
+		return haystack.contains(&byte);
+	}
+
+	let mut seen = 0u8;
+
+	for &candidate in haystack {
+		if candidate != byte {
+			continue;
+		}
+
+		seen += 1;
+
+		if seen >= min_count {
+			return true;
+		}
+	}
+
+	false
+}
+
 impl Regex {
 	pub(crate) fn new(pattern: &str) -> Result<Self, String> {
 		let (expr, classes, captures) = Parser::new(pattern).parse()?;
@@ -854,6 +909,7 @@ impl Regex {
 		} else {
 			StartSet::EMPTY
 		};
+
 		let required = compute_required_bytes(&expr);
 		let mut program = Vec::new();
 		program.push(Inst::Save(0));
@@ -911,28 +967,10 @@ impl Regex {
 
 		let haystack = &text.as_bytes()[start_from..];
 
-		if let Some((byte, min_count)) = self.required.primary {
-			if min_count == 1 {
-				if !haystack.contains(&byte) {
-					return true;
-				}
-			} else {
-				let mut seen = 0u8;
-
-				for &candidate in haystack {
-					if candidate == byte {
-						seen += 1;
-
-						if seen >= min_count {
-							break;
-						}
-					}
-				}
-
-				if seen < min_count {
-					return true;
-				}
-			}
+		if let Some((byte, min_count)) = self.required.primary
+			&& !haystack_has_bytes(haystack, byte, min_count)
+		{
+			return true;
 		}
 
 		self.required
