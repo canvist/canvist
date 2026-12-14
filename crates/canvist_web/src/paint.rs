@@ -95,7 +95,7 @@ pub(crate) struct Surface {
 /// The grid a browser snaps DOM text baselines and background edges to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum PixelGrid {
-	/// Whole device pixels: Firefox, WebKit, and Chromium on real HiDPI screens.
+	/// Whole device pixels: Firefox, WebKit, and Chromium on real `HiDPI` screens.
 	#[default]
 	Device,
 	/// Whole CSS pixels, then scaled: Chromium under CSS-unit device emulation.

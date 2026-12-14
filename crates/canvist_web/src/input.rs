@@ -111,8 +111,9 @@ impl WebEditor {
 		};
 		let (start, end) = self.head_block_utf16_selection(block, text);
 		let version = self.doc.document().version() as f64;
-		let unchanged =
-			block.client() == last_client && block.seq() == last_seq && version == last_version;
+		let unchanged = block.client() == last_client
+			&& block.seq() == last_seq
+			&& version.to_bits() == last_version.to_bits();
 
 		let out = js_sys::Array::new_with_length(6);
 		out.set(
