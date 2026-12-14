@@ -6,19 +6,16 @@ use canvist_layout::Color;
 use canvist_layout::DisplayItem;
 use canvist_layout::Rect;
 use canvist_layout::SlotKind;
-use canvist_paint::CpuError;
 use canvist_paint::CpuPainter;
 use canvist_paint::DisplayStyle;
 use canvist_paint::Draw;
 use canvist_paint::Painter;
-use canvist_paint::Pixmap;
 use canvist_paint::RectDraw;
 use canvist_paint::RectLayer;
 use canvist_paint::RoundedRectDraw;
 use canvist_paint::convert::layout_color;
 use canvist_paint::peniko::BlendMode;
 use canvist_paint::peniko::Brush;
-use canvist_paint::peniko::ImageAlphaType;
 use kurbo::Affine;
 use kurbo::BezPath;
 use kurbo::Stroke;
@@ -73,21 +70,14 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 	/// rasterised on the CPU: screenshots, thumbnails, and pixel tests.
 	pub fn render_rgba8(&self) -> DesktopResult<(u32, u32, Vec<u8>)> {
 		let (width, height) = self.pixel_size();
-		let rgba = self.with_cpu_painter(width, height, |pixmap| {
-			Ok(pixmap.clone().take_rgba8(ImageAlphaType::Alpha))
-		})?;
+		let rgba = self.with_cpu_painter(width, height, |painter| Ok(painter.render_rgba8()))?;
 		Ok((width, height, rgba))
 	}
 
 	/// The last frame as a PNG file, at the viewport's scale.
 	pub fn render_png(&self) -> DesktopResult<Vec<u8>> {
 		let (width, height) = self.pixel_size();
-		self.with_cpu_painter(width, height, |pixmap| {
-			Ok(pixmap
-				.clone()
-				.into_png()
-				.map_err(|error| CpuError::Png(error.to_string()))?)
-		})
+		self.with_cpu_painter(width, height, |painter| Ok(painter.render_png()?))
 	}
 
 	/// The viewport in physical pixels.
@@ -103,29 +93,26 @@ impl<Handles: Copy> DesktopEditor<Handles> {
 		&self,
 		width: u32,
 		height: u32,
-		finish: impl FnOnce(&Pixmap) -> DesktopResult<T>,
+		finish: impl FnOnce(&mut CpuPainter) -> DesktopResult<T>,
 	) -> DesktopResult<T> {
 		let generation = self.fonts.generation();
 		let mut slot = self
 			.cpu_painter
 			.lock()
 			.unwrap_or_else(std::sync::PoisonError::into_inner);
-		let (painter, pixmap) = match slot.as_deref_mut() {
-			Some((saved_gen, painter, pixmap)) if *saved_gen == generation => {
+		let painter = match slot.as_deref_mut() {
+			Some((saved_gen, painter)) if *saved_gen == generation => {
 				painter.reset(width, height)?;
-				(painter, pixmap)
+				painter
 			}
 			_ => {
 				let painter = CpuPainter::with_shaper(width, height, self.fonts.shaper())?;
-				let pixmap = Pixmap::new(1, 1);
-				let (_, painter, pixmap) =
-					&mut **slot.insert(Box::new((generation, painter, pixmap)));
-				(painter, pixmap)
+				let (_, painter) = &mut **slot.insert(Box::new((generation, painter)));
+				painter
 			}
 		};
 		self.paint(painter, Affine::scale(f64::from(self.viewport.scale)));
-		painter.render_into(pixmap);
-		finish(pixmap)
+		finish(painter)
 	}
 
 	/// Draw the views the display list reserves slots for: task checkboxes.

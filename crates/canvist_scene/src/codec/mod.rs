@@ -5,6 +5,7 @@
 mod layout;
 mod paint;
 mod shape;
+pub(crate) mod write;
 
 use kurbo::Affine;
 use kurbo::Point;

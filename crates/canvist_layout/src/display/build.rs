@@ -28,6 +28,7 @@ use crate::document::Row;
 use crate::document::RowKind;
 use crate::document::Span;
 use crate::style::StyleId;
+use crate::text::Align;
 use crate::text::ItemKind;
 use crate::text::Line;
 use crate::text::Piece;
@@ -399,15 +400,26 @@ impl Builder<'_> {
 			}
 
 			let line_index = first + offset;
+			let mut last_text_style: Option<u16> = None;
 
 			for piece in &line.pieces {
-				self.piece(row.block, text, (line_index, line), piece, origin, &fades);
+				last_text_style = self.piece(
+					row.block,
+					text,
+					(line_index, line),
+					piece,
+					origin,
+					&fades,
+					last_text_style,
+				);
 			}
 		}
 	}
 
 	/// Draw one piece: its text run and decorations, or a slot for an
-	/// unlabelled embed.
+	/// unlabelled embed. Returns the style id of the pushed plain text run
+	/// when the next contiguous piece on this line may coalesce into it.
+	#[allow(clippy::too_many_arguments)]
 	fn piece(
 		&mut self,
 		block: BlockId,
@@ -416,7 +428,8 @@ impl Builder<'_> {
 		piece: &Piece,
 		origin: Origin,
 		fades: &[Fade],
-	) {
+		last_text_style: Option<u16>,
+	) -> Option<u16> {
 		let item = &text.items[piece.item as usize];
 		let baseline = origin.y + line.top + line.baseline;
 		let x = origin.x + piece.x;
@@ -436,12 +449,10 @@ impl Builder<'_> {
 				),
 			});
 
-			return;
+			return None;
 		}
 
-		let Some((source, range, style)) = run_source(text, piece) else {
-			return;
-		};
+		let (source, range, style) = run_source(text, piece)?;
 		let baseline = baseline - style.style.baseline_shift;
 		let motion = style.style.motion;
 
@@ -458,8 +469,29 @@ impl Builder<'_> {
 				};
 				self.kinetic(&glyphs, piece, style, time);
 				self.decorations(block, style, x, baseline, piece.width);
-				return;
+				return None;
 			}
+		}
+
+		let is_plain_text = matches!(item.kind, ItemKind::Text { .. });
+		let justified_line = text.align == Align::Justify && line.soft;
+
+		if is_plain_text && fades.is_empty() && !piece.rtl && !justified_line {
+			self.push_plain_text(
+				block,
+				source,
+				range,
+				style,
+				item.style,
+				last_text_style,
+				x,
+				baseline,
+				origin.y + line.top,
+				piece.width,
+				line.height,
+			);
+
+			return Some(item.style);
 		}
 
 		let run = TextRun {
@@ -476,7 +508,7 @@ impl Builder<'_> {
 			bounds: Rect::new(x, origin.y + line.top, piece.width, line.height),
 		};
 
-		if fades.is_empty() || !matches!(item.kind, ItemKind::Text { .. }) {
+		if fades.is_empty() || !is_plain_text {
 			self.list.items.push(DisplayItem::Text(run));
 		} else {
 			let parts = fade::split(run, item, &text.text, fades);
@@ -486,6 +518,55 @@ impl Builder<'_> {
 		}
 
 		self.decorations(block, style, x, baseline, piece.width);
+
+		None
+	}
+
+	/// Append a plain LTR text run, extending the previous run in place when
+	/// style, text bytes, and horizontal position are contiguous so no
+	/// `Arc::clone` or extra `DisplayItem` is created.
+	#[allow(clippy::too_many_arguments)]
+	fn push_plain_text(
+		&mut self,
+		block: BlockId,
+		source: &Arc<str>,
+		range: Range<u32>,
+		style: &RunStyle,
+		style_id: u16,
+		last_text_style: Option<u16>,
+		x: f32,
+		baseline: f32,
+		line_top: f32,
+		width: f32,
+		line_height: f32,
+	) {
+		if last_text_style == Some(style_id)
+			&& let Some(DisplayItem::Text(prev)) = self.list.items.last_mut()
+			&& prev.range.end == range.start
+			&& ((prev.x + prev.width) - x).abs() <= COALESCE_EPSILON
+		{
+			prev.range.end = range.end;
+			prev.width = (x + width) - prev.x;
+			prev.bounds.width = prev.width;
+			self.decorations(block, style, x, baseline, width);
+
+			return;
+		}
+
+		self.list.items.push(DisplayItem::Text(TextRun {
+			block,
+			source: Arc::clone(source),
+			range,
+			font: style.font,
+			x,
+			baseline,
+			width,
+			color: style.style.color,
+			letter_spacing: style.style.letter_spacing,
+			rtl: false,
+			bounds: Rect::new(x, line_top, width, line_height),
+		}));
+		self.decorations(block, style, x, baseline, width);
 	}
 
 	/// Draw a moving piece one grapheme at a time, each where `motion` puts
@@ -591,40 +672,82 @@ impl Builder<'_> {
 		let color = decorations.color.unwrap_or(style.style.color);
 
 		if decorations.underline {
-			self.foreground.push(DisplayItem::Decoration {
-				kind: DecorationKind::Underline,
+			self.push_decoration(
+				DecorationKind::Underline,
 				x,
-				y: baseline + size * UNDERLINE_OFFSET,
+				baseline + size * UNDERLINE_OFFSET,
 				width,
 				thickness,
 				color,
 				block,
-			});
+			);
 		}
 
 		if decorations.strike {
-			self.foreground.push(DisplayItem::Decoration {
-				kind: DecorationKind::Strike,
+			self.push_decoration(
+				DecorationKind::Strike,
 				x,
-				y: baseline - size * STRIKE_OFFSET,
+				baseline - size * STRIKE_OFFSET,
 				width,
 				thickness,
 				color,
 				block,
-			});
+			);
 		}
 
 		if decorations.squiggle {
-			self.foreground.push(DisplayItem::Decoration {
-				kind: DecorationKind::Squiggle,
+			self.push_decoration(
+				DecorationKind::Squiggle,
 				x,
-				y: baseline + size * SQUIGGLE_OFFSET,
+				baseline + size * SQUIGGLE_OFFSET,
 				width,
 				thickness,
 				color,
 				block,
-			});
+			);
 		}
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn push_decoration(
+		&mut self,
+		kind: DecorationKind,
+		x: f32,
+		y: f32,
+		width: f32,
+		thickness: f32,
+		color: Color,
+		block: BlockId,
+	) {
+		if let Some(DisplayItem::Decoration {
+			kind: prev_kind,
+			x: prev_x,
+			y: prev_y,
+			width: prev_width,
+			thickness: prev_thickness,
+			color: prev_color,
+			block: prev_block,
+		}) = self.foreground.last_mut()
+			&& *prev_kind == kind
+			&& *prev_block == block
+			&& *prev_color == color
+			&& prev_y.to_bits() == y.to_bits()
+			&& prev_thickness.to_bits() == thickness.to_bits()
+			&& ((*prev_x + *prev_width) - x).abs() <= COALESCE_EPSILON
+		{
+			*prev_width = (x + width) - *prev_x;
+			return;
+		}
+
+		self.foreground.push(DisplayItem::Decoration {
+			kind,
+			x,
+			y,
+			width,
+			thickness,
+			color,
+			block,
+		});
 	}
 
 	/// Markers of list items whose first row is `index`.
@@ -877,6 +1000,11 @@ struct Glyphs<'a> {
 	origin: Origin,
 	baseline: f32,
 }
+
+/// Maximum horizontal drift (in logical pixels) allowed when merging adjacent
+/// text runs or decorations; absorbs float rounding while keeping justified
+/// word gaps separate.
+const COALESCE_EPSILON: f32 = 1e-3;
 
 /// The width of a style's left border.
 fn border_width(style: &BlockStyle) -> f32 {

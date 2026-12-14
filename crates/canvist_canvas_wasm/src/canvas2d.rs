@@ -16,6 +16,9 @@ use canvist_paint::Draw;
 use canvist_paint::Image;
 use canvist_paint::Layer;
 use canvist_paint::Painter;
+use canvist_paint::RectDraw;
+use canvist_paint::RectLayer;
+use canvist_paint::RoundedRectDraw;
 use canvist_paint::Text;
 use canvist_paint::peniko::BlendMode;
 use canvist_paint::peniko::Brush;
@@ -31,6 +34,7 @@ use kurbo::Affine;
 use kurbo::BezPath;
 use kurbo::Cap;
 use kurbo::Join;
+use kurbo::Rect;
 use kurbo::RoundedRect;
 use kurbo::Shape as _;
 use rustc_hash::FxHashMap;
@@ -41,8 +45,8 @@ use web_sys::CanvasRenderingContext2d;
 use web_sys::HtmlCanvasElement;
 use web_sys::ImageData;
 
-/// Flattening tolerance when converting rounded shadow rectangles into paths.
-const SHADOW_PATH_TOLERANCE: f64 = 0.25;
+/// Flattening tolerance when converting rounded rectangles or shadows into paths.
+const PATH_TOLERANCE: f64 = 0.25;
 /// Hex digit lookup table for compact CSS color formatting without `core::fmt`.
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
@@ -55,6 +59,11 @@ struct Canvas2dMethods {
 	path2d_ctor: Option<Function>,
 	set_transform: Option<Function>,
 	clear_rect: Option<Function>,
+	begin_path: Option<Function>,
+	rect: Option<Function>,
+	round_rect: Option<Function>,
+	fill_rect: Option<Function>,
+	stroke_rect: Option<Function>,
 	fill: Option<Function>,
 	stroke: Option<Function>,
 	clip: Option<Function>,
@@ -75,6 +84,11 @@ impl Canvas2dMethods {
 			path2d_ctor: get_fn(&global, "Path2D"),
 			set_transform: get_fn(context, "setTransform"),
 			clear_rect: get_fn(context, "clearRect"),
+			begin_path: get_fn(context, "beginPath"),
+			rect: get_fn(context, "rect"),
+			round_rect: get_fn(context, "roundRect"),
+			fill_rect: get_fn(context, "fillRect"),
+			stroke_rect: get_fn(context, "strokeRect"),
 			fill: get_fn(context, "fill"),
 			stroke: get_fn(context, "stroke"),
 			clip: get_fn(context, "clip"),
@@ -89,15 +103,49 @@ impl Canvas2dMethods {
 	}
 }
 
+/// Shadowed Canvas2D state mirrored across `save`/`restore` so redundant
+/// JS property writes are skipped during painting.
+#[derive(Clone)]
+struct Canvas2dState {
+	alpha: f64,
+	transform: Option<[f64; 6]>,
+	fill_rgba: Option<u32>,
+	stroke_rgba: Option<u32>,
+	line_width: Option<f64>,
+	line_cap: Option<Cap>,
+	line_join: Option<Join>,
+	miter_limit: Option<f64>,
+	has_dash: bool,
+	font: String,
+}
+
+impl Default for Canvas2dState {
+	fn default() -> Self {
+		Self {
+			alpha: 1.0,
+			transform: None,
+			fill_rgba: None,
+			stroke_rgba: None,
+			line_width: None,
+			line_cap: None,
+			line_join: None,
+			miter_limit: None,
+			has_dash: false,
+			font: String::new(),
+		}
+	}
+}
+
 /// Paints [`canvist_paint::Painter`] calls directly onto a browser
 /// [`CanvasRenderingContext2d`].
 pub(crate) struct Canvas2dPainter {
 	context: CanvasRenderingContext2d,
 	methods: Canvas2dMethods,
 	args: Array,
+	radii_args: Array,
 	images: FxHashMap<String, HtmlCanvasElement>,
-	alpha_stack: Vec<f64>,
-	has_dash: bool,
+	state: Canvas2dState,
+	state_stack: Vec<Canvas2dState>,
 	font_buf: String,
 }
 
@@ -110,17 +158,21 @@ impl Canvas2dPainter {
 			context,
 			methods,
 			args: Array::new(),
+			radii_args: Array::new(),
 			images: FxHashMap::default(),
-			alpha_stack: vec![1.0],
-			has_dash: false,
+			state: Canvas2dState::default(),
+			state_stack: Vec::new(),
 			font_buf: String::with_capacity(64),
 		}
 	}
 
 	/// Reset transforms and clear the `width` by `height` device-pixel surface.
 	pub(crate) fn reset(&mut self, width: u32, height: u32) {
-		self.alpha_stack.clear();
-		self.alpha_stack.push(1.0);
+		self.state_stack.clear();
+		self.state = Canvas2dState {
+			transform: Some([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+			..Canvas2dState::default()
+		};
 		self.call(
 			self.methods.set_transform.as_ref(),
 			&[
@@ -145,8 +197,19 @@ impl Canvas2dPainter {
 		);
 	}
 
-	fn current_alpha(&self) -> f64 {
-		self.alpha_stack.last().copied().unwrap_or(1.0)
+	fn save_state(&mut self) {
+		self.state_stack.push(self.state.clone());
+		self.call(self.methods.save.as_ref(), &[]);
+	}
+
+	fn restore_state(&mut self) {
+		if let Some(prev) = self.state_stack.pop() {
+			self.state = prev;
+		} else {
+			self.state = Canvas2dState::default();
+		}
+
+		self.call(self.methods.restore.as_ref(), &[]);
 	}
 
 	fn set_prop(&self, key: &str, value: &JsValue) {
@@ -157,8 +220,14 @@ impl Canvas2dPainter {
 		call_with(self.context.as_ref(), func?, &self.args, args)
 	}
 
-	fn set_transform(&self, transform: Affine) {
+	fn set_transform(&mut self, transform: Affine) {
 		let coeffs = transform.as_coeffs();
+
+		if self.state.transform == Some(coeffs) {
+			return;
+		}
+
+		self.state.transform = Some(coeffs);
 		self.call(
 			self.methods.set_transform.as_ref(),
 			&[
@@ -169,6 +238,28 @@ impl Canvas2dPainter {
 				coeffs[4].into(),
 				coeffs[5].into(),
 			],
+		);
+	}
+
+	fn set_solid_color(&mut self, is_fill: bool, color: Color) {
+		let rgba = color.to_rgba8().to_u8_array();
+		let packed = u32::from_be_bytes(rgba);
+		let slot = if is_fill {
+			&mut self.state.fill_rgba
+		} else {
+			&mut self.state.stroke_rgba
+		};
+
+		if *slot == Some(packed) {
+			return;
+		}
+
+		*slot = Some(packed);
+		let buf = format_hex_rgba(rgba);
+		let css = std::str::from_utf8(&buf).unwrap_or_default();
+		self.set_prop(
+			if is_fill { "fillStyle" } else { "strokeStyle" },
+			&JsValue::from_str(css),
 		);
 	}
 
@@ -226,12 +317,14 @@ impl Canvas2dPainter {
 
 		if let Some(add_stop) = get_fn(&canvas_grad, "addColorStop") {
 			for stop in gradient.stops.iter() {
-				let css = format_hex_color(stop.color.to_alpha_color());
+				let color: Color = stop.color.to_alpha_color();
+				let buf = format_hex_rgba(color.to_rgba8().to_u8_array());
+				let css = std::str::from_utf8(&buf).unwrap_or_default();
 				call_with(
 					&canvas_grad,
 					&add_stop,
 					&self.args,
-					&[stop.offset.clamp(0.0, 1.0).into(), css.into()],
+					&[stop.offset.clamp(0.0, 1.0).into(), JsValue::from_str(css)],
 				);
 			}
 		}
@@ -239,27 +332,64 @@ impl Canvas2dPainter {
 		Some(canvas_grad)
 	}
 
-	fn apply_brush(&self, prop: &str, brush: &Brush, brush_transform: Option<Affine>) {
+	fn apply_brush(&mut self, is_fill: bool, brush: &Brush, brush_transform: Option<Affine>) {
+		let prop = if is_fill { "fillStyle" } else { "strokeStyle" };
+
 		match brush {
-			Brush::Solid(color) => {
-				let css = format_hex_color(*color);
-				self.set_prop(prop, &css.into());
-			}
+			Brush::Solid(color) => self.set_solid_color(is_fill, *color),
 			Brush::Gradient(gradient) => {
+				if is_fill {
+					self.state.fill_rgba = None;
+				} else {
+					self.state.stroke_rgba = None;
+				}
+
 				if let Some(grad) = self.build_gradient(gradient, brush_transform) {
 					self.set_prop(prop, &grad);
 				}
 			}
-			Brush::Image(_) => self.set_prop(prop, &"transparent".into()),
+			Brush::Image(_) => {
+				if is_fill {
+					self.state.fill_rgba = None;
+				} else {
+					self.state.stroke_rgba = None;
+				}
+
+				self.set_prop(prop, &"transparent".into());
+			}
 		}
+	}
+
+	fn apply_stroke_style(&mut self, style: &kurbo::Stroke) {
+		if self.state.line_width != Some(style.width) {
+			self.state.line_width = Some(style.width);
+			self.set_prop("lineWidth", &style.width.into());
+		}
+
+		if self.state.line_cap != Some(style.start_cap) {
+			self.state.line_cap = Some(style.start_cap);
+			self.set_prop("lineCap", &cap_name(style.start_cap).into());
+		}
+
+		if self.state.line_join != Some(style.join) {
+			self.state.line_join = Some(style.join);
+			self.set_prop("lineJoin", &join_name(style.join).into());
+		}
+
+		if self.state.miter_limit != Some(style.miter_limit) {
+			self.state.miter_limit = Some(style.miter_limit);
+			self.set_prop("miterLimit", &style.miter_limit.into());
+		}
+
+		self.apply_dash_pattern(&style.dash_pattern, style.dash_offset);
 	}
 
 	fn apply_dash_pattern(&mut self, pattern: &[f64], offset: f64) {
 		if pattern.is_empty() {
-			if self.has_dash {
+			if self.state.has_dash {
 				let empty = Array::new();
 				self.call(self.methods.set_line_dash.as_ref(), &[empty.into()]);
-				self.has_dash = false;
+				self.state.has_dash = false;
 			}
 
 			return;
@@ -273,7 +403,50 @@ impl Canvas2dPainter {
 
 		self.call(self.methods.set_line_dash.as_ref(), &[dashes.into()]);
 		self.set_prop("lineDashOffset", &offset.into());
-		self.has_dash = true;
+		self.state.has_dash = true;
+	}
+
+	/// Build a rounded-rectangle subpath using `beginPath` + `roundRect`.
+	/// Returns `false` if the host Canvas2D context lacks `roundRect`.
+	fn trace_rounded_rect(&self, rounded: RoundedRect) -> bool {
+		let (Some(begin_path), Some(round_rect)) = (
+			self.methods.begin_path.as_ref(),
+			self.methods.round_rect.as_ref(),
+		) else {
+			return false;
+		};
+
+		let rect = rounded.rect();
+		let radii = rounded.radii();
+		let radii_val = if let Some(uniform) = radii.as_single_radius() {
+			JsValue::from(uniform)
+		} else {
+			fill_args(
+				&self.radii_args,
+				&[
+					radii.top_left.into(),
+					radii.top_right.into(),
+					radii.bottom_right.into(),
+					radii.bottom_left.into(),
+				],
+			);
+			self.radii_args.clone().into()
+		};
+
+		call_with(self.context.as_ref(), begin_path, &self.args, &[]);
+		call_with(
+			self.context.as_ref(),
+			round_rect,
+			&self.args,
+			&[
+				rect.x0.into(),
+				rect.y0.into(),
+				rect.width().into(),
+				rect.height().into(),
+				radii_val,
+			],
+		);
+		true
 	}
 
 	fn cached_image(&mut self, image: &Image<'_>) -> Option<&HtmlCanvasElement> {
@@ -284,6 +457,32 @@ impl Canvas2dPainter {
 
 		self.images.get(image.asset)
 	}
+
+	fn open_layer_style(&mut self, alpha: f32, blend: BlendMode) {
+		self.save_state();
+		let next_alpha = self.state.alpha * f64::from(alpha);
+		self.state.alpha = next_alpha;
+
+		if alpha < 1.0 {
+			self.set_prop("globalAlpha", &next_alpha.into());
+		}
+
+		if let Some(mode) = blend_name(blend) {
+			self.set_prop("globalCompositeOperation", &mode.into());
+		}
+	}
+
+	fn call_rect_op(&self, func: Option<&Function>, rect: Rect) {
+		self.call(
+			func,
+			&[
+				rect.x0.into(),
+				rect.y0.into(),
+				rect.width().into(),
+				rect.height().into(),
+			],
+		);
+	}
 }
 
 impl Painter for Canvas2dPainter {
@@ -293,7 +492,7 @@ impl Painter for Canvas2dPainter {
 		};
 
 		self.set_transform(draw.transform);
-		self.apply_brush("fillStyle", draw.brush, draw.brush_transform);
+		self.apply_brush(true, draw.brush, draw.brush_transform);
 
 		let winding = match rule {
 			Fill::NonZero => "nonzero",
@@ -309,27 +508,67 @@ impl Painter for Canvas2dPainter {
 		};
 
 		self.set_transform(draw.transform);
-		self.set_prop("lineWidth", &style.width.into());
-		self.set_prop("lineCap", &cap_name(style.start_cap).into());
-		self.set_prop("lineJoin", &join_name(style.join).into());
-		self.set_prop("miterLimit", &style.miter_limit.into());
-		self.apply_dash_pattern(&style.dash_pattern, style.dash_offset);
-		self.apply_brush("strokeStyle", draw.brush, draw.brush_transform);
+		self.apply_stroke_style(style);
+		self.apply_brush(false, draw.brush, draw.brush_transform);
 		self.call(self.methods.stroke.as_ref(), &[path]);
 	}
 
+	fn fill_rect(&mut self, draw: &RectDraw<'_>) {
+		self.set_transform(draw.transform);
+		self.apply_brush(true, draw.brush, draw.brush_transform);
+		self.call_rect_op(self.methods.fill_rect.as_ref(), draw.rect);
+	}
+
+	fn stroke_rect(&mut self, draw: &RectDraw<'_>, style: &kurbo::Stroke) {
+		self.set_transform(draw.transform);
+		self.apply_stroke_style(style);
+		self.apply_brush(false, draw.brush, draw.brush_transform);
+		self.call_rect_op(self.methods.stroke_rect.as_ref(), draw.rect);
+	}
+
+	fn fill_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>) {
+		self.set_transform(draw.transform);
+		self.apply_brush(true, draw.brush, draw.brush_transform);
+
+		if self.trace_rounded_rect(draw.rect) {
+			self.call(self.methods.fill.as_ref(), &[]);
+		} else {
+			let path = draw.rect.to_path(PATH_TOLERANCE);
+			self.fill(
+				&Draw {
+					path: &path,
+					transform: draw.transform,
+					brush: draw.brush,
+					brush_transform: draw.brush_transform,
+				},
+				Fill::NonZero,
+			);
+		}
+	}
+
+	fn stroke_rounded_rect(&mut self, draw: &RoundedRectDraw<'_>, style: &kurbo::Stroke) {
+		self.set_transform(draw.transform);
+		self.apply_stroke_style(style);
+		self.apply_brush(false, draw.brush, draw.brush_transform);
+
+		if self.trace_rounded_rect(draw.rect) {
+			self.call(self.methods.stroke.as_ref(), &[]);
+		} else {
+			let path = draw.rect.to_path(PATH_TOLERANCE);
+			self.stroke(
+				&Draw {
+					path: &path,
+					transform: draw.transform,
+					brush: draw.brush,
+					brush_transform: draw.brush_transform,
+				},
+				style,
+			);
+		}
+	}
+
 	fn push_layer(&mut self, layer: &Layer<'_>) {
-		self.call(self.methods.save.as_ref(), &[]);
-		let next_alpha = self.current_alpha() * f64::from(layer.alpha);
-		self.alpha_stack.push(next_alpha);
-
-		if layer.alpha < 1.0 {
-			self.set_prop("globalAlpha", &next_alpha.into());
-		}
-
-		if let Some(mode) = blend_name(layer.blend) {
-			self.set_prop("globalCompositeOperation", &mode.into());
-		}
+		self.open_layer_style(layer.alpha, layer.blend);
 
 		if let Some(clip) = layer.clip
 			&& let Some(path) = self.make_path(clip)
@@ -339,12 +578,19 @@ impl Painter for Canvas2dPainter {
 		}
 	}
 
-	fn pop_layer(&mut self) {
-		if self.alpha_stack.len() > 1 {
-			self.alpha_stack.pop();
-		}
+	fn push_layer_rect(&mut self, layer: &RectLayer) {
+		self.open_layer_style(layer.alpha, layer.blend);
 
-		self.call(self.methods.restore.as_ref(), &[]);
+		if let Some(rect) = layer.clip {
+			self.set_transform(layer.transform);
+			self.call(self.methods.begin_path.as_ref(), &[]);
+			self.call_rect_op(self.methods.rect.as_ref(), rect);
+			self.call(self.methods.clip.as_ref(), &[]);
+		}
+	}
+
+	fn pop_layer(&mut self) {
+		self.restore_state();
 	}
 
 	fn image(&mut self, image: &Image<'_>) {
@@ -352,11 +598,12 @@ impl Painter for Canvas2dPainter {
 			return;
 		};
 
-		self.call(self.methods.save.as_ref(), &[]);
+		self.save_state();
 		self.set_transform(image.transform);
 
 		if image.alpha < 1.0 {
-			let next_alpha = self.current_alpha() * f64::from(image.alpha);
+			let next_alpha = self.state.alpha * f64::from(image.alpha);
+			self.state.alpha = next_alpha;
 			self.set_prop("globalAlpha", &next_alpha.into());
 		}
 
@@ -364,16 +611,20 @@ impl Painter for Canvas2dPainter {
 			self.methods.draw_image.as_ref(),
 			&[source.into(), 0.0.into(), 0.0.into()],
 		);
-		self.call(self.methods.restore.as_ref(), &[]);
+		self.restore_state();
 	}
 
 	fn text(&mut self, text: &Text<'_>) {
 		self.set_transform(text.transform);
 		write_css_font(&mut self.font_buf, text.font);
-		self.set_prop("font", &self.font_buf.as_str().into());
 
-		let css = format_hex_color(text.color);
-		self.set_prop("fillStyle", &css.into());
+		if self.state.font != self.font_buf {
+			self.state.font.clear();
+			self.state.font.push_str(&self.font_buf);
+			self.set_prop("font", &JsValue::from_str(&self.font_buf));
+		}
+
+		self.set_solid_color(true, text.color);
 		self.call(
 			self.methods.fill_text.as_ref(),
 			&[
@@ -385,21 +636,33 @@ impl Painter for Canvas2dPainter {
 	}
 
 	fn shadow(&mut self, shadow: &BoxShadow) {
-		let css = format_hex_color(shadow.color);
-		let bez = RoundedRect::from_rect(shadow.rect, shadow.radius).to_path(SHADOW_PATH_TOLERANCE);
-		let Some(path) = self.make_path(&bez) else {
-			return;
-		};
+		let rgba = shadow.color.to_rgba8().to_u8_array();
+		let buf = format_hex_rgba(rgba);
+		let css = std::str::from_utf8(&buf).unwrap_or_default();
+		let css_val = JsValue::from_str(css);
 
-		self.call(self.methods.save.as_ref(), &[]);
+		self.save_state();
 		self.set_transform(shadow.transform);
-		self.set_prop("shadowColor", &css.as_str().into());
+		self.set_prop("shadowColor", &css_val);
 		self.set_prop("shadowBlur", &shadow.blur.into());
 		self.set_prop("shadowOffsetX", &0.0.into());
 		self.set_prop("shadowOffsetY", &0.0.into());
-		self.set_prop("fillStyle", &css.into());
-		self.call(self.methods.fill.as_ref(), &[path]);
-		self.call(self.methods.restore.as_ref(), &[]);
+		self.state.fill_rgba = Some(u32::from_be_bytes(rgba));
+		self.set_prop("fillStyle", &css_val);
+
+		if shadow.radius <= 0.0 {
+			self.call_rect_op(self.methods.fill_rect.as_ref(), shadow.rect);
+		} else if self.trace_rounded_rect(RoundedRect::from_rect(shadow.rect, shadow.radius)) {
+			self.call(self.methods.fill.as_ref(), &[]);
+		} else {
+			let bez = RoundedRect::from_rect(shadow.rect, shadow.radius).to_path(PATH_TOLERANCE);
+
+			if let Some(path) = self.make_path(&bez) {
+				self.call(self.methods.fill.as_ref(), &[path]);
+			}
+		}
+
+		self.restore_state();
 	}
 }
 
@@ -457,9 +720,8 @@ fn make_offscreen_image(
 	Some(canvas)
 }
 
-fn format_hex_color(color: Color) -> String {
-	let [red, green, blue, alpha] = color.to_rgba8().to_u8_array();
-	let bytes = [
+const fn format_hex_rgba([red, green, blue, alpha]: [u8; 4]) -> [u8; 9] {
+	[
 		b'#',
 		HEX_DIGITS[(red >> 4) as usize],
 		HEX_DIGITS[(red & 0x0f) as usize],
@@ -469,9 +731,7 @@ fn format_hex_color(color: Color) -> String {
 		HEX_DIGITS[(blue & 0x0f) as usize],
 		HEX_DIGITS[(alpha >> 4) as usize],
 		HEX_DIGITS[(alpha & 0x0f) as usize],
-	];
-
-	String::from_utf8(bytes.to_vec()).unwrap_or_default()
+	]
 }
 
 fn write_css_font(out: &mut String, font: &FontSpec) {

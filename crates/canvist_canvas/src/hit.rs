@@ -37,11 +37,40 @@ pub fn hit_test(scene: &Scene, index: &SceneIndex, point: Point, tolerance: f64)
 		.filter(|&id| interactive(scene, id) && hits(scene, index, id, point, tolerance))
 		.filter(|&id| unclipped(scene, index, id, point));
 
-	if index.has_paint_order() {
-		candidates.max_by_key(|&id| index.paint_order_of(id).unwrap_or(0))
-	} else {
-		candidates.max_by(|&a, &b| paint_order(scene, a, b))
+	topmost(scene, index, candidates)
+}
+
+/// The topmost node among `candidates`, avoiding paint-order lookups unless at
+/// least two candidates compete.
+pub(crate) fn topmost(
+	scene: &Scene,
+	index: &SceneIndex,
+	mut candidates: impl Iterator<Item = NodeId>,
+) -> Option<NodeId> {
+	let mut best = candidates.next()?;
+	let Some(second) = candidates.next() else {
+		return Some(best);
+	};
+
+	let order = index.paint_order(scene);
+	let mut best_rank = order.rank(best).unwrap_or(0);
+	let second_rank = order.rank(second).unwrap_or(0);
+
+	if second_rank > best_rank {
+		best = second;
+		best_rank = second_rank;
 	}
+
+	for id in candidates {
+		let rank = order.rank(id).unwrap_or(0);
+
+		if rank > best_rank {
+			best = id;
+			best_rank = rank;
+		}
+	}
+
+	Some(best)
 }
 
 /// What clicking `hit` selects: the hit node itself when `deep`, otherwise
@@ -100,37 +129,24 @@ pub fn marquee(scene: &Scene, index: &SceneIndex, rect: Rect, mode: MarqueeMode)
 		})
 		.collect();
 
-	if index.has_paint_order() {
-		#[cfg(not(target_arch = "wasm32"))]
-		picked.sort_unstable_by_key(|&id| index.paint_order_of(id).unwrap_or(u32::MAX));
-
-		#[cfg(target_arch = "wasm32")]
-		canvist_scene::sort::sort_unstable_by(&mut picked, |&left, &right| {
-			index
-				.paint_order_of(left)
-				.unwrap_or(u32::MAX)
-				.cmp(&index.paint_order_of(right).unwrap_or(u32::MAX))
-		});
-
+	if picked.len() <= 1 {
 		return picked;
 	}
 
+	let order = index.paint_order(scene);
+
 	#[cfg(not(target_arch = "wasm32"))]
-	{
-		picked.sort_by_cached_key(|&id| order_key(scene, id));
-		picked
-	}
+	picked.sort_unstable_by_key(|&id| order.rank(id).unwrap_or(u32::MAX));
 
 	#[cfg(target_arch = "wasm32")]
-	{
-		let mut keyed: Vec<_> = picked
-			.into_iter()
-			.map(|id| (order_key(scene, id), id))
-			.collect();
-		canvist_scene::sort::sort_unstable_by(&mut keyed, |left, right| left.0.cmp(&right.0));
+	canvist_scene::sort::sort_unstable_by(&mut picked, |&left, &right| {
+		order
+			.rank(left)
+			.unwrap_or(u32::MAX)
+			.cmp(&order.rank(right).unwrap_or(u32::MAX))
+	});
 
-		keyed.into_iter().map(|(_, id)| id).collect()
-	}
+	picked
 }
 
 /// Whether the node and every ancestor are visible and unlocked.
@@ -199,17 +215,6 @@ fn unclipped(scene: &Scene, index: &SceneIndex, id: NodeId, point: Point) -> boo
 			found.outline_contains(canvist_scene::FillRule::NonZero, local)
 		})
 	})
-}
-
-/// A key that sorts nodes into paint order: the index path from the root.
-#[must_use]
-pub fn order_key(scene: &Scene, id: NodeId) -> Vec<usize> {
-	let mut path: Vec<usize> = std::iter::once(id)
-		.chain(scene.ancestors(id))
-		.map(|node| scene.index_in_parent(node).unwrap_or(0))
-		.collect();
-	path.reverse();
-	path
 }
 
 /// Paint order: ancestors paint before descendants, and earlier siblings

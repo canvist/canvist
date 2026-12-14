@@ -260,6 +260,12 @@ impl SceneDoc {
 		self.scene().to_json()
 	}
 
+	/// The scene as canonical JSON text without building a `serde_json::Value` tree.
+	#[must_use]
+	pub fn to_json_string(&self) -> String {
+		self.scene().to_json_string()
+	}
+
 	/// Run canvas command `name` (see [`SceneEngine::metadata`]) with JSON
 	/// `args`, against the selection.
 	pub fn run(&mut self, name: &str, args: &Json) -> Result<(), HeadlessError> {

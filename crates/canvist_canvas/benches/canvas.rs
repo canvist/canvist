@@ -88,3 +88,69 @@ fn drag_step(bencher: Bencher<'_, '_>, nodes: usize) {
 		);
 	});
 }
+
+/// Marquee after a structural insert invalidates eager paint order (>2,048 nodes).
+#[divan::bench(args = [10_000])]
+fn marquee_after_insert(bencher: Bencher<'_, '_>, nodes: usize) {
+	let mut scene = support::framed(frames(nodes), support::RECTS_PER_FRAME);
+	let mut texts = support::texts();
+	let mut index = SceneIndex::build(&scene, &mut texts).expect("index");
+	let page = scene.pages()[0];
+	let frame = scene.children(page)[0];
+	let mut transaction = scene.transaction();
+	transaction
+		.insert(
+			frame,
+			None,
+			"rectangle",
+			support::rect_props(0.0, 0.0, 40.0, 40.0),
+		)
+		.expect("insert");
+	let commit = transaction.commit();
+	index.apply(&scene, &commit, &mut texts).expect("apply");
+	let rect = MARQUEE;
+
+	bencher.bench_local(|| {
+		black_box(canvist_canvas::marquee(
+			&scene,
+			&index,
+			rect,
+			MarqueeMode::Intersect,
+		))
+	});
+}
+
+/// Apply a bulk insert commit (previously quadratic in `changed()`).
+#[divan::bench(args = [1_000, 10_000])]
+fn bulk_apply_insert(bencher: Bencher<'_, '_>, nodes: usize) {
+	let mut scene = canvist_scene::Scene::new(support::schema(), 1).expect("scene");
+	let page = scene.pages()[0];
+	let mut transaction = scene.transaction();
+
+	for index in 0..nodes {
+		let col = (index % 100) as f64 * 40.0;
+		let row = (index / 100) as f64 * 40.0;
+		transaction
+			.insert(
+				page,
+				None,
+				"rectangle",
+				support::rect_props(col, row, 20.0, 20.0),
+			)
+			.expect("insert");
+	}
+
+	let commit = transaction.commit();
+
+	bencher
+		.with_inputs(|| {
+			let mut texts = support::texts();
+			let empty = canvist_scene::Scene::new(support::schema(), 1).expect("empty");
+			let index = SceneIndex::build(&empty, &mut texts).expect("index");
+			(index, texts)
+		})
+		.bench_local_values(|(mut index, mut texts)| {
+			index.apply(&scene, &commit, &mut texts).expect("apply");
+			black_box(index.len())
+		});
+}

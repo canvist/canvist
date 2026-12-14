@@ -55,6 +55,74 @@ impl Scene {
 		json!({ "type": SCENE_TYPE, "version": SCENE_VERSION, "nodes": nodes })
 	}
 
+	/// Serialize directly to canonical scene JSON text without constructing
+	/// intermediate [`serde_json::Value`] trees or `BTreeMap`s.
+	///
+	/// Produces byte-for-byte identical output to
+	/// `canvist_model::write_json_value(&self.to_json(), &mut out)`.
+	#[must_use]
+	pub fn to_json_string(&self) -> String {
+		// Estimate ~160 bytes per node to minimize buffer reallocations.
+		let mut out = String::with_capacity(self.nodes.len().saturating_mul(160).max(64));
+		let mut defaults = [const { None }; 13];
+		let mut stack = Vec::with_capacity(256);
+		stack.push(NodeId::ROOT);
+		out.push_str("{\"nodes\":[");
+		let mut first = true;
+
+		while let Some(id) = stack.pop() {
+			if !id.is_root()
+				&& let Some(node) = self.node(id)
+			{
+				if first {
+					first = false;
+				} else {
+					out.push(',');
+				}
+
+				self.write_node_string(id, node, &mut defaults, &mut out);
+			}
+
+			stack.extend(self.children(id).iter().rev());
+		}
+
+		out.push_str("],\"type\":\"canvist-scene\",\"version\":1}");
+		out
+	}
+
+	fn write_node_string(
+		&self,
+		id: NodeId,
+		node: &crate::Node,
+		defaults: &mut [Option<Props>; 13],
+		out: &mut String,
+	) {
+		let spec = self.schema().spec(node.kind);
+		let kind = spec.kind();
+		let default_props = defaults[kind as usize].get_or_insert_with(|| Props::for_kind(kind));
+
+		// Keys in alphabetical order: id, key, parent, props, [text], type.
+		out.push_str("{\"id\":");
+		crate::codec::write::write_node_id_json(id, out);
+		out.push_str(",\"key\":");
+		canvist_model::write_json_str(node.key.as_str(), out);
+		out.push_str(",\"parent\":");
+		crate::codec::write::write_node_id_json(node.parent, out);
+		out.push_str(",\"props\":");
+		crate::codec::write::write_props_diff(&node.props, default_props, out);
+
+		if !self.texts.is_empty()
+			&& let Some(doc) = self.text(id)
+		{
+			out.push_str(",\"text\":");
+			out.push_str(&doc.to_json_string());
+		}
+
+		out.push_str(",\"type\":");
+		canvist_model::write_json_str(spec.name(), out);
+		out.push('}');
+	}
+
 	/// The JSON of one node, without its children.
 	#[must_use]
 	pub fn node_json(&self, id: NodeId) -> Option<Json> {

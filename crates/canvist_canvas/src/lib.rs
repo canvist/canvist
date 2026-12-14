@@ -99,6 +99,7 @@ pub use hit::marquee;
 pub use hit::paint_order;
 pub use hit::selection_target;
 pub use index::NodeGeometry;
+pub use index::PaintOrder;
 pub use index::SceneIndex;
 pub use input::Input;
 pub use input::KeyEvent;

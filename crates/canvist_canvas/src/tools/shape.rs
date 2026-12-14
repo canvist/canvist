@@ -215,11 +215,7 @@ pub(crate) fn target_parent(canvas: &CanvasState, point: Point) -> (NodeId, Affi
 				)
 			})
 		});
-	let frame = if index.has_paint_order() {
-		candidates.max_by_key(|&id| index.paint_order_of(id).unwrap_or(0))
-	} else {
-		candidates.max_by(|&a, &b| crate::hit::paint_order(scene, a, b))
-	};
+	let frame = crate::hit::topmost(scene, index, candidates);
 
 	match frame.and_then(|id| index.get(id).map(|geometry| (id, geometry.world.inverse()))) {
 		Some(found) => found,

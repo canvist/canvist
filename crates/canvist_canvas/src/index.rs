@@ -11,6 +11,7 @@
 //! recomputed with them.
 
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use canvist_layout::LayoutError;
 use canvist_scene::FillRule;
@@ -116,12 +117,34 @@ impl NodeGeometry {
 	}
 }
 
+/// Read-only lookup for every node's pre-order DFS paint rank.
+#[derive(Clone, Copy, Debug)]
+pub enum PaintOrder<'a> {
+	/// Ranks stored inline on [`SceneIndex`].
+	Inline(&'a FxHashMap<NodeId, NodeGeometry>),
+	/// Ranks computed lazily after a structural edit on a large scene.
+	Cached(&'a FxHashMap<NodeId, u32>),
+}
+
+impl PaintOrder<'_> {
+	/// The pre-order DFS paint rank of `id`, if present.
+	#[inline]
+	#[must_use]
+	pub fn rank(&self, id: NodeId) -> Option<u32> {
+		match self {
+			Self::Inline(nodes) => nodes.get(&id).map(|geometry| geometry.paint_order),
+			Self::Cached(ranks) => ranks.get(&id).copied(),
+		}
+	}
+}
+
 /// Derived geometry for a whole scene.
 #[derive(Debug, Default)]
 pub struct SceneIndex {
 	nodes: FxHashMap<NodeId, NodeGeometry>,
 	tree: RTree<TreeEntry>,
 	order_valid: bool,
+	lazy_order: OnceLock<FxHashMap<NodeId, u32>>,
 }
 
 impl SceneIndex {
@@ -131,6 +154,7 @@ impl SceneIndex {
 			nodes: FxHashMap::with_capacity_and_hasher(scene.len(), FxBuildHasher),
 			tree: RTree::default(),
 			order_valid: true,
+			lazy_order: OnceLock::new(),
 		};
 		let mut entries = Vec::with_capacity(scene.len());
 		let mut builder = Builder {
@@ -180,7 +204,7 @@ impl SceneIndex {
 			if self.nodes.len() <= EAGER_ORDER_LIMIT {
 				self.recompute_paint_order(scene);
 			} else {
-				self.order_valid = false;
+				self.invalidate_paint_order();
 			}
 		}
 
@@ -233,7 +257,7 @@ impl SceneIndex {
 			};
 
 			if inserted_new {
-				self.order_valid = false;
+				self.invalidate_paint_order();
 			}
 
 			for entry in entries {
@@ -265,7 +289,7 @@ impl SceneIndex {
 		}
 
 		if inserted_new {
-			self.order_valid = false;
+			self.invalidate_paint_order();
 		}
 
 		for entry in entries {
@@ -446,18 +470,25 @@ impl SceneIndex {
 		(bounds, extent)
 	}
 
-	/// Whether cached DFS paint order ranks are up to date for every node.
+	/// Read-only lookup for every node's pre-order DFS paint rank. When a
+	/// structural edit on a large scene invalidated the inline ranks, the
+	/// lookup table is computed once on demand and cached until the next
+	/// structural edit.
 	#[must_use]
-	pub(crate) fn has_paint_order(&self) -> bool {
-		self.order_valid
+	pub fn paint_order(&self, scene: &Scene) -> PaintOrder<'_> {
+		if self.order_valid {
+			return PaintOrder::Inline(&self.nodes);
+		}
+
+		PaintOrder::Cached(
+			self.lazy_order
+				.get_or_init(|| build_paint_order(scene, self.nodes.len())),
+		)
 	}
 
-	/// The cached pre-order DFS paint rank of `id`, when valid.
-	#[must_use]
-	pub(crate) fn paint_order_of(&self, id: NodeId) -> Option<u32> {
-		self.order_valid
-			.then(|| self.nodes.get(&id).map(|geometry| geometry.paint_order))
-			.flatten()
+	fn invalidate_paint_order(&mut self) {
+		self.order_valid = false;
+		self.lazy_order = OnceLock::new();
 	}
 
 	fn recompute_paint_order(&mut self, scene: &Scene) {
@@ -468,6 +499,7 @@ impl SceneIndex {
 		}
 
 		self.order_valid = true;
+		self.lazy_order = OnceLock::new();
 	}
 
 	/// The geometry of node `id`.
@@ -566,6 +598,27 @@ fn assign_paint_order(
 	}
 }
 
+fn build_paint_order(scene: &Scene, capacity: usize) -> FxHashMap<NodeId, u32> {
+	let mut ranks = FxHashMap::with_capacity_and_hasher(capacity, FxBuildHasher);
+	let mut stack = Vec::with_capacity(64);
+	let mut next = 0u32;
+
+	for &page in scene.pages().iter().rev() {
+		stack.push(page);
+	}
+
+	while let Some(id) = stack.pop() {
+		ranks.insert(id, next);
+		next = next.saturating_add(1);
+
+		for &child in scene.children(id).iter().rev() {
+			stack.push(child);
+		}
+	}
+
+	ranks
+}
+
 /// Every node a commit removed: its `RemoveNodes` inverses list them all.
 fn removed(commit: &SceneCommit) -> impl Iterator<Item = NodeId> + '_ {
 	commit
@@ -591,37 +644,49 @@ fn changed(scene: &Scene, commit: &SceneCommit) -> Vec<NodeId> {
 	for (step, inverse) in commit.steps.iter().zip(&commit.inverses) {
 		match (step, inverse) {
 			(Step::RemoveNodes { .. }, Step::InsertNodes { nodes }) => {
-				out.extend(nodes.iter().map(|record| record.parent));
+				let mut last_parent = None;
+
+				for record in nodes {
+					if last_parent == Some(record.parent) {
+						continue;
+					}
+
+					last_parent = Some(record.parent);
+
+					if scene.contains(record.parent) && depends_on_children(scene, record.parent) {
+						out.push(record.parent);
+					}
+				}
 			}
-			(Step::Move { node, .. }, Step::Move { parent, .. }) => out.extend([*node, *parent]),
+			(Step::Move { node, .. }, Step::Move { parent, .. }) => {
+				if scene.contains(*node) {
+					out.push(*node);
+				}
+
+				if scene.contains(*parent) && depends_on_children(scene, *parent) {
+					out.push(*parent);
+				}
+			}
 			(Step::Move { node, .. } | Step::SetProp { node, .. } | Step::Text { node, .. }, _) => {
-				out.push(*node);
+				if scene.contains(*node) {
+					out.push(*node);
+				}
 			}
-			(Step::InsertNodes { nodes }, _) => out.extend(nodes.iter().map(|record| record.id)),
-			(Step::RemoveNodes { ids }, _) => out.extend(ids.iter().copied()),
+			(Step::InsertNodes { nodes }, _) => {
+				out.extend(
+					nodes
+						.iter()
+						.map(|record| record.id)
+						.filter(|&id| scene.contains(id)),
+				);
+			}
+			(Step::RemoveNodes { ids }, _) => {
+				out.extend(ids.iter().copied().filter(|&id| scene.contains(id)));
+			}
 		}
 	}
 
-	out.retain(|&id| {
-		scene.contains(id) && (!is_parent_only(commit, id) || depends_on_children(scene, id))
-	});
 	out
-}
-
-/// Whether `id` appears in the commit only as a parent whose child list
-/// changed.
-fn is_parent_only(commit: &SceneCommit, id: NodeId) -> bool {
-	!commit.steps.iter().any(|step| step_touches_node(step, id))
-}
-
-fn step_touches_node(step: &Step, id: NodeId) -> bool {
-	match step {
-		Step::InsertNodes { nodes } => nodes.iter().any(|record| record.id == id),
-		Step::RemoveNodes { ids } => ids.contains(&id),
-		Step::Move { node, .. } | Step::SetProp { node, .. } | Step::Text { node, .. } => {
-			*node == id
-		}
-	}
 }
 
 /// The subtrees to recompute for changes to `ids`: each id climbs to the
