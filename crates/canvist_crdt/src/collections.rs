@@ -939,6 +939,19 @@ impl FastProps {
 		}
 	}
 
+	/// Insert or update from a borrowed `value`, reusing existing heap storage
+	/// (such as `Value::Transform` boxes) on overwrite.
+	pub(crate) fn set_ref(&mut self, slot: u16, value: &Value, stamp: LamportStamp) -> bool {
+		match self.0.binary_search_by_key(&slot, |&(key, _)| key) {
+			Ok(idx) => self.0[idx].1.set_ref(value, stamp),
+			Err(idx) => {
+				self.0
+					.insert(idx, (slot, LwwRegister::new(value.clone(), stamp)));
+				true
+			}
+		}
+	}
+
 	/// Iterate over `(slot, register)` pairs in ascending slot order.
 	pub fn iter(&self) -> FastPropsIter<'_> {
 		FastPropsIter {

@@ -625,3 +625,97 @@ fn merged_commits_undo_together() {
 	assert_eq!(texts(&alice)[0], "one");
 	assert!(!alice.binding.can_undo());
 }
+
+#[test]
+fn equal_frackey_collision_insert_move_and_split_converge() {
+	let (mut alice, mut bob) = pair();
+	let paragraph = alice.doc.schema().default_text_block();
+	let alice_first = alice.doc.allocate_id().expect("alice block id");
+	let bob_first = bob.doc.allocate_id().expect("bob block id");
+
+	// Both peers concurrently prepend at index 0, producing adjacent siblings
+	// that share an identical FracKey (integer = -1, empty frac) ordered only by NodeId.
+	alice
+		.step(Step::InsertBlocks {
+			parent: None,
+			index: 0,
+			blocks: vec![BlockTree::text(
+				alice_first,
+				paragraph,
+				InlineText::plain("alice-0", MarkSet::empty()),
+			)],
+		})
+		.expect("alice prepend");
+	bob.step(Step::InsertBlocks {
+		parent: None,
+		index: 0,
+		blocks: vec![BlockTree::text(
+			bob_first,
+			paragraph,
+			InlineText::plain("bob-0", MarkSet::empty()),
+		)],
+	})
+	.expect("bob prepend");
+	sync(&mut alice, &mut bob);
+	assert_eq!(alice.json(), bob.json());
+
+	// Now insert between the two equal-key siblings, split the first one, and
+	// move a block between equal-key neighbors: ensure_gap_before must re-key
+	// colliding siblings so local and remote ordering stay identical.
+	let between = alice.doc.allocate_id().expect("between id");
+	alice
+		.step(Step::InsertBlocks {
+			parent: None,
+			index: 1,
+			blocks: vec![BlockTree::text(
+				between,
+				paragraph,
+				InlineText::plain("between", MarkSet::empty()),
+			)],
+		})
+		.expect("insert between equal-key siblings");
+	sync(&mut alice, &mut bob);
+	assert_eq!(alice.json(), bob.json());
+	assert_eq!(alice.rebuilt(), alice.json());
+
+	let split_id = bob.doc.allocate_id().expect("split id");
+	let head = block(&bob, 0);
+	bob.step(Step::Split {
+		block: head,
+		offset: 2,
+		new_block: split_id,
+		kind: paragraph,
+		attrs: Attrs::new(),
+	})
+	.expect("split head block");
+	sync(&mut alice, &mut bob);
+	assert_eq!(alice.json(), bob.json());
+	assert_eq!(alice.rebuilt(), alice.json());
+	assert_eq!(bob.rebuilt(), bob.json());
+
+	// Move the last block into index 1 and delete it on the other peer to
+	// exercise single-node delete reconciliation too.
+	let last_idx = alice.doc.children(None).len() - 1;
+	alice
+		.step(Step::MoveBlocks {
+			parent: None,
+			index: last_idx,
+			count: 1,
+			to_parent: None,
+			to_index: 1,
+		})
+		.expect("move to index 1");
+	sync(&mut alice, &mut bob);
+	assert_eq!(alice.json(), bob.json());
+	assert_eq!(alice.rebuilt(), alice.json());
+
+	bob.step(Step::RemoveBlocks {
+		parent: None,
+		index: 1,
+		count: 1,
+	})
+	.expect("remove moved block");
+	sync(&mut alice, &mut bob);
+	assert_eq!(alice.json(), bob.json());
+	assert_eq!(alice.rebuilt(), alice.json());
+}

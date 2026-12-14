@@ -205,3 +205,62 @@ fn run_drag_frames(doc: &mut CrdtDoc, target: NodeId, frames: u32) {
 		black_box(doc.take_delta());
 	}
 }
+
+const HYDRATE_BATCH: usize = 1_000;
+const PENDING_BURST_OPS: usize = 200;
+
+#[divan::bench(sample_count = 10)]
+fn encode_snapshot_10k(bencher: Bencher<'_, '_>) {
+	let (doc, _) = seed_doc(TEN_K_NODES);
+
+	bencher.bench_local(|| black_box(doc.encode_snapshot()));
+}
+
+#[divan::bench(sample_count = 10)]
+fn lazy_hydrate_1000_of_10k(bencher: Bencher<'_, '_>) {
+	let (doc, ids) = seed_doc(TEN_K_NODES);
+	let snap = doc.encode_snapshot();
+
+	bencher.bench_local(|| {
+		let mut lazy = LazySnapshot::open(peer(2), &snap, DecodeLimits::default()).expect("lazy");
+
+		for &block_id in &ids[..HYDRATE_BATCH] {
+			black_box(lazy.block_text(block_id).expect("hydrate"));
+		}
+
+		black_box(lazy);
+	});
+}
+
+#[divan::bench(sample_count = 10)]
+fn out_of_order_pending_burst(bencher: Bencher<'_, '_>) {
+	let (mut alice, ids) = seed_doc(100);
+	let base_snap = alice.encode_snapshot();
+	let blocked_target = ids[0];
+	let unrelated_target = ids[1];
+
+	// Op 1 creates a causal origin on `blocked_target`; ops 2..=201 depend on it.
+	alice.insert_text(blocked_target, 0, "a", Track::Untracked);
+	let unblock_delta = alice.take_delta();
+
+	for _ in 0..PENDING_BURST_OPS {
+		alice.insert_text(blocked_target, 1, "b", Track::Untracked);
+	}
+
+	let blocked_delta = alice.take_delta();
+
+	for _ in 0..PENDING_BURST_OPS {
+		alice.insert_text(unrelated_target, 0, "x", Track::Untracked);
+	}
+
+	let unrelated_delta = alice.take_delta();
+
+	bencher
+		.with_inputs(|| CrdtDoc::decode_snapshot(peer(2), &base_snap).expect("bob"))
+		.bench_local_values(|mut bob| {
+			black_box(bob.apply_update(&blocked_delta).expect("queue blocked"));
+			black_box(bob.apply_update(&unrelated_delta).expect("apply unrelated"));
+			black_box(bob.apply_update(&unblock_delta).expect("drain pending"));
+			black_box(bob);
+		});
+}

@@ -128,3 +128,50 @@ fn initial_load(bencher: Bencher<'_, '_>) {
 		black_box(doc)
 	});
 }
+
+/// Split paragraph `index` into two blocks and return the structural delta.
+fn split_at(doc: &mut Document, binding: &mut Binding, index: usize) -> Vec<u8> {
+	let children = doc.children(None);
+	let block = children[index % children.len()];
+	let offset = doc
+		.block(block)
+		.and_then(|item| item.inline())
+		.map_or(0, |inline| (inline.len() / 2).min(20));
+	let kind = doc.schema().default_text_block();
+	let mut transaction = doc.transaction();
+	transaction
+		.split(Point::new(block, offset), kind, canvist_model::Attrs::new())
+		.expect("split");
+	let commit = transaction.commit();
+	binding
+		.apply_local(doc, &commit, Track::Step)
+		.expect("local split");
+	binding.take_updates().concat()
+}
+
+#[divan::bench(args = [100, 10_000], sample_count = 10)]
+fn apply_remote_structural_split(bencher: Bencher<'_, '_>, blocks: usize) {
+	let (doc, binding) = seeded(blocks);
+	let sender = RefCell::new((doc, binding, blocks / 2));
+	let state = sender.borrow().1.encode_state(Encoding::V1);
+	let mut receiver = Binding::with_client_id(schema(), 2).expect("binding");
+	let mut mirror = Document::empty(schema(), 2);
+	receiver
+		.apply_update(&mut mirror, &state, Encoding::V1)
+		.expect("join");
+
+	bencher
+		.with_inputs(|| {
+			let (doc, binding, cursor) = &mut *sender.borrow_mut();
+			let index = *cursor;
+			*cursor += 2;
+			split_at(doc, binding, index)
+		})
+		.bench_local_refs(|update| {
+			black_box(
+				receiver
+					.apply_update(&mut mirror, update, Encoding::V1)
+					.expect("remote split"),
+			)
+		});
+}

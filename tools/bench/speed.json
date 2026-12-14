@@ -39,6 +39,10 @@
 			"bench": "layout"
 		},
 		{
+			"package": "canvist_crdt",
+			"bench": "crdt"
+		},
+		{
 			"package": "canvist_collab",
 			"bench": "collab"
 		},

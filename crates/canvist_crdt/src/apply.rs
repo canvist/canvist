@@ -809,21 +809,33 @@ impl CrdtDoc {
 
 	/// Repeatedly drain newly unblocked operations from [`PendingQueue`] until fixpoint.
 	pub(crate) fn drain_pending(&mut self, summary: &mut ApplySummary) {
-		while !self.pending.is_empty() {
-			let queued = self.pending.drain_all();
+		if self.pending.is_empty() {
+			return;
+		}
+
+		let mut queued = self.pending.drain_all();
+		let mut remaining = Vec::with_capacity(queued.len());
+
+		while !queued.is_empty() {
 			let mut progressed = false;
 
-			for operation in queued {
+			for operation in queued.drain(..) {
 				if self.is_op_ready(&operation) {
 					progressed |= self.try_apply_remote_op(operation, summary);
 				} else {
-					let _ = self.pending.push(operation);
+					remaining.push(operation);
 				}
 			}
 
 			if !progressed {
+				for operation in remaining {
+					let _ = self.pending.push(operation);
+				}
+
 				return;
 			}
+
+			std::mem::swap(&mut queued, &mut remaining);
 		}
 	}
 
@@ -992,9 +1004,10 @@ impl CrdtDoc {
 			(None, None)
 		};
 
-		changed |= self
-			.tree
-			.insert_node(node_id, kind, parent, key, stamp, stream_ref, slice_ref);
+		let affected = self.track_changes.then_some(&mut self.changes.nodes);
+		changed |= self.tree.insert_node_recording(
+			node_id, kind, parent, key, stamp, stream_ref, slice_ref, affected,
+		);
 
 		if changed {
 			self.note_node_change(node_id);

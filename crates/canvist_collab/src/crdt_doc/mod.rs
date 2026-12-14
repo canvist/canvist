@@ -3,6 +3,7 @@
 //! standalone rich-text document bindings.
 
 pub(crate) mod codec;
+mod incremental;
 pub(crate) mod inline;
 pub(crate) mod reconcile;
 mod write;
@@ -320,6 +321,7 @@ impl CrdtDocMirror {
 			&self.schema,
 			doc,
 			changes,
+			self.rejected_blocks,
 		)?;
 
 		if let Some(count) = rejected {

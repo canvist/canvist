@@ -553,18 +553,26 @@ fn apply_exclusive_mark(marks: &mut Vec<ResolvedMark>, span: &MarkSpan, start: u
 pub(crate) fn canonical_runs(stream: &TextStream) -> (String, Vec<Run>) {
 	let mut out_buf = String::with_capacity(stream.live_len());
 	let mut runs: Vec<Run> = Vec::with_capacity(stream.run_count());
+	canonical_runs_into(stream, &mut out_buf, &mut runs);
+
+	(out_buf, runs)
+}
+
+/// Populate caller-owned `out_buf` and `runs` buffers with canonical coalesced
+/// runs, avoiding per-stream heap allocations when encoding snapshots.
+pub(crate) fn canonical_runs_into(stream: &TextStream, out_buf: &mut String, runs: &mut Vec<Run>) {
+	out_buf.clear();
+	runs.clear();
 
 	for run in stream.iter_runs() {
-		let cloned = clone_run_into_buffer(stream, run, &mut out_buf);
+		let cloned = clone_run_into_buffer(stream, run, out_buf);
 
-		if try_merge_into_last(&mut runs, &cloned) {
+		if try_merge_into_last(runs, &cloned) {
 			continue;
 		}
 
 		runs.push(cloned);
 	}
-
-	(out_buf, runs)
 }
 
 fn clone_run_into_buffer(stream: &TextStream, run: &Run, out_buf: &mut String) -> Run {

@@ -49,41 +49,24 @@ impl Value {
 	///
 	/// Already strictly ascending inputs take a zero-allocation fast path.
 	pub fn from_map_entries(entries: Vec<(String, Self)>) -> Self {
-		if entries.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-			return Self::Map(entries);
-		}
-
-		let mut order: Vec<usize> = (0..entries.len()).collect();
-		crate::sort::sort_unstable_by(&mut order, |&left, &right| {
-			entries[left]
-				.0
-				.cmp(&entries[right].0)
-				.then(left.cmp(&right))
-		});
-
-		let mut slots: Vec<Option<(String, Self)>> = entries.into_iter().map(Some).collect();
-		let mut sorted: Vec<(String, Self)> = Vec::with_capacity(order.len());
-
-		for idx in order {
-			let Some((key, value)) = slots[idx].take() else {
-				continue;
-			};
-
-			if let Some(last) = sorted.last_mut()
-				&& last.0 == key
-			{
-				last.1 = value;
-			} else {
-				sorted.push((key, value));
-			}
-		}
-
-		Self::Map(sorted)
+		Self::Map(crate::codec::snapshot::sort_and_dedup_last(entries))
 	}
 
 	/// Whether this value is [`Value::Null`].
 	pub const fn is_null(&self) -> bool {
 		matches!(self, Self::Null)
+	}
+
+	/// Overwrite `self` from `other`, reusing existing `Transform` box storage
+	/// during drag frames without reallocating.
+	pub(crate) fn assign_from(&mut self, other: &Self) {
+		if let (Self::Transform(dst), Self::Transform(src)) = (&mut *self, other) {
+			**dst = **src;
+
+			return;
+		}
+
+		*self = other.clone();
 	}
 
 	/// Return as a string slice if this is [`Value::Str`].

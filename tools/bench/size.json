@@ -296,8 +296,8 @@
 				"packages/canvist-collab/wasm/canvist_collab_bg.wasm"
 			],
 			"budget": {
-				"raw": 1228800,
-				"gzip": 480000
+				"raw": 715000,
+				"gzip": 282000
 			}
 		},
 		{
@@ -319,8 +319,8 @@
 				"packages/canvist-collab/wasm-full/canvist_collab_full_bg.wasm"
 			],
 			"budget": {
-				"raw": 1433600,
-				"gzip": 600000
+				"raw": 980000,
+				"gzip": 380000
 			}
 		},
 		{
