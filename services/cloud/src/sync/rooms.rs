@@ -168,6 +168,16 @@ impl Rooms {
 		self.read().values().cloned().collect()
 	}
 
+	/// Snapshot only rooms that may need eviction, flushing, or webhook delivery,
+	/// skipping clean active rooms without cloning their `Arc` or locking state.
+	fn tick_candidates(&self) -> Vec<Arc<Room>> {
+		self.read()
+			.values()
+			.filter(|room| room.needs_tick())
+			.cloned()
+			.collect()
+	}
+
 	/// One pass of the flush loop at `now`. A room that has never held
 	/// content and has no peers is unloaded right away rather than waiting
 	/// out the idle eviction, so opens of unwritten names cannot pile up
@@ -177,7 +187,7 @@ impl Rooms {
 		let mut dirty = Vec::new();
 		let mut due_webhooks = Vec::new();
 
-		for room in self.snapshot() {
+		for room in self.tick_candidates() {
 			match room.inspect_tick(
 				now,
 				self.config.idle_eviction,
@@ -232,7 +242,13 @@ impl Rooms {
 	}
 
 	async fn flush_claimed(&self, rooms: &[Arc<Room>]) {
-		let claims: Vec<Claim<'_>> = rooms.iter().filter_map(Self::claim_for_flush).collect();
+		let mut claims = Vec::with_capacity(rooms.len());
+
+		for room in rooms {
+			if let Some(claim) = Self::claim_for_flush(room).await {
+				claims.push(claim);
+			}
+		}
 
 		if claims.is_empty() {
 			return;
@@ -272,14 +288,14 @@ impl Rooms {
 			.await;
 	}
 
-	fn claim_for_flush(room: &Arc<Room>) -> Option<Claim<'_>> {
+	async fn claim_for_flush(room: &Arc<Room>) -> Option<Claim<'_>> {
 		let guard = room.try_claim()?;
 
 		if room.is_closed() {
 			return None;
 		}
 
-		let (pending, rows) = room.take_rows();
+		let (pending, rows) = room.take_rows_async().await;
 
 		if rows.is_empty() {
 			return None;

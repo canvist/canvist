@@ -115,6 +115,7 @@ pub struct Room {
 	loaded: OnceCell<()>,
 	persisting: tokio::sync::Mutex<()>,
 	closed: AtomicBool,
+	needs_tick: AtomicBool,
 	next_peer: AtomicU64,
 	peers: AtomicUsize,
 }
@@ -208,6 +209,7 @@ impl Room {
 			loaded: OnceCell::new(),
 			persisting: tokio::sync::Mutex::new(()),
 			closed: AtomicBool::new(false),
+			needs_tick: AtomicBool::new(true),
 			next_peer: AtomicU64::new(1),
 			peers: AtomicUsize::new(0),
 		}
@@ -296,6 +298,7 @@ impl Room {
 
 			if self.peers.fetch_sub(1, Ordering::SeqCst) == 1 {
 				state.idle_since = Some(Instant::now());
+				self.needs_tick.store(true, Ordering::Release);
 			}
 
 			removal
@@ -452,6 +455,7 @@ impl Room {
 		}
 
 		state.pending.push(Bytes::from(delta));
+		self.needs_tick.store(true, Ordering::Release);
 		Ok(true)
 	}
 
@@ -501,6 +505,13 @@ impl Room {
 		self.closed.load(Ordering::Acquire)
 	}
 
+	/// Fast lock-free check for whether the flush loop needs to inspect this
+	/// room on the current tick. Clean rooms with active peers return `false`
+	/// without acquiring `self.state`.
+	pub(super) fn needs_tick(&self) -> bool {
+		self.needs_tick.load(Ordering::Acquire) || self.peers.load(Ordering::Acquire) == 0
+	}
+
 	/// Whether the room has had no peers for at least `ttl`.
 	pub fn is_idle(&self, now: Instant, ttl: std::time::Duration) -> bool {
 		self.lock()
@@ -543,11 +554,19 @@ impl Room {
 		webhook_debounce: std::time::Duration,
 		webhook_max_wait: std::time::Duration,
 	) -> TickAction {
+		if !self.needs_tick() {
+			return TickAction::Active {
+				dirty: false,
+				due_changes: None,
+			};
+		}
+
 		let mut state = self.lock();
+		let peers = self.peers.load(Ordering::SeqCst);
 		let idle = state
 			.idle_since
 			.is_some_and(|since| now.duration_since(since) >= idle_ttl);
-		let evictable_unwritten = self.peers.load(Ordering::SeqCst) == 0
+		let evictable_unwritten = peers == 0
 			&& state.stored_rows == 0
 			&& state.pending.is_empty()
 			&& state.retained.is_empty()
@@ -574,6 +593,12 @@ impl Room {
 			})
 			.then(|| state.changes.take().map(Box::new))
 			.flatten();
+
+		// Clear while holding `state` so any concurrent `apply`/`leave`/`requeue`
+		// is serialized after this store and will re-arm `needs_tick`.
+		if peers > 0 && state.idle_since.is_none() && !dirty && state.changes.is_none() {
+			self.needs_tick.store(false, Ordering::Release);
+		}
 
 		TickAction::Active { dirty, due_changes }
 	}
@@ -621,7 +646,7 @@ impl Room {
 			return Ok(());
 		}
 
-		let (pending, rows) = self.take_rows();
+		let (pending, rows) = self.take_rows_async().await;
 
 		if !rows.is_empty() {
 			let batch: Vec<(&DocumentKey, &[u8])> =
@@ -664,33 +689,33 @@ impl Room {
 	/// most [`MERGE_CHUNK`] merged into one, or the updates one by one if a
 	/// chunk does not merge. Single-update chunks share the same [`Bytes`]
 	/// buffer without copying bytes.
+	#[cfg(test)]
 	pub(super) fn take_rows(&self) -> (Vec<Bytes>, Vec<Bytes>) {
+		let pending = std::mem::take(&mut self.lock().pending);
+		merge_pending_rows(&self.key, pending)
+	}
+
+	/// Async variant of [`Self::take_rows`] that offloads large multi-update
+	/// merges to the blocking pool so Tokio workers stay responsive.
+	pub(super) async fn take_rows_async(&self) -> (Vec<Bytes>, Vec<Bytes>) {
 		let pending = std::mem::take(&mut self.lock().pending);
 
 		if pending.len() <= 1 {
 			let rows = pending.clone();
+
 			return (pending, rows);
 		}
 
-		let rows = pending
-			.chunks(MERGE_CHUNK)
-			.flat_map(|chunk| {
-				if chunk.len() == 1 {
-					return vec![chunk[0].clone()];
-				}
+		let total_bytes: usize = pending.iter().map(Bytes::len).sum();
 
-				let slices: Vec<&[u8]> = chunk.iter().map(Bytes::as_ref).collect();
-				canvist_crdt::merge_updates(&slices, DecodeLimits::relay_default()).map_or_else(
-					|error| {
-						tracing::error!(document = %self.key, %error, "merging pending updates failed; storing them one by one");
-						chunk.to_vec()
-					},
-					|merged| vec![Bytes::from(merged)],
-				)
-			})
-			.collect();
+		if pending.len() < MERGE_CHUNK && total_bytes < BLOCKING_LOAD_THRESHOLD {
+			return merge_pending_rows(&self.key, pending);
+		}
 
-		(pending, rows)
+		let key = self.key.clone();
+		tokio::task::spawn_blocking(move || merge_pending_rows(&key, pending))
+			.await
+			.unwrap_or_default()
 	}
 
 	/// Note rows a batched flush stored.
@@ -710,12 +735,20 @@ impl Room {
 		let mut state = self.lock();
 		updates.append(&mut state.pending);
 		state.pending = updates;
+
+		if !state.pending.is_empty() {
+			self.needs_tick.store(true, Ordering::Release);
+		}
 	}
 
 	fn compact_and_encode(&self) -> (Vec<u8>, i64) {
 		let mut state = self.lock();
 		state.compact_in_memory(self.peers() == 0);
-		(state.doc.encode_snapshot(), state.last_seq)
+		let snapshot = state.doc.encode_snapshot();
+		// Populate the full SyncStep2 cache from the freshly encoded snapshot so
+		// the next joining peer reuses it zero-copy instead of re-encoding.
+		state.cached_full_step2 = Some(protocol::step2_bytes(&snapshot));
+		(snapshot, state.last_seq)
 	}
 
 	/// Fold the stored updates into a snapshot of the current state. The
@@ -875,6 +908,34 @@ impl RoomState {
 }
 
 const BLOCKING_LOAD_THRESHOLD: usize = 16 * 1024;
+
+fn merge_pending_rows(key: &DocumentKey, pending: Vec<Bytes>) -> (Vec<Bytes>, Vec<Bytes>) {
+	if pending.len() <= 1 {
+		let rows = pending.clone();
+
+		return (pending, rows);
+	}
+
+	let rows = pending
+		.chunks(MERGE_CHUNK)
+		.flat_map(|chunk| {
+			if chunk.len() == 1 {
+				return vec![chunk[0].clone()];
+			}
+
+			let slices: Vec<&[u8]> = chunk.iter().map(Bytes::as_ref).collect();
+			canvist_crdt::merge_updates(&slices, DecodeLimits::relay_default()).map_or_else(
+				|error| {
+					tracing::error!(document = %key, %error, "merging pending updates failed; storing them one by one");
+					chunk.to_vec()
+				},
+				|merged| vec![Bytes::from(merged)],
+			)
+		})
+		.collect();
+
+	(pending, rows)
+}
 
 fn stored_byte_len(stored: &crate::store::StoredDocument) -> usize {
 	stored.snapshot.as_ref().map_or(0, Vec::len)
@@ -1399,5 +1460,65 @@ mod tests {
 		room.lock().compact_in_memory(true);
 		assert_eq!(room.lock().doc.peer_count(), 1);
 		assert_eq!(room.lock().doc.epoch(), 1);
+	}
+
+	#[test]
+	fn clean_active_room_disarms_needs_tick_until_mutated_or_emptied() {
+		let mut seed = doc(1);
+		let (_, first) = create_block(&mut seed, "hello");
+		let room = room();
+		let peer = room.join();
+
+		// First tick observes no pending updates or changes with an active peer and disarms.
+		let now = Instant::now();
+		let ttl = std::time::Duration::from_mins(1);
+		assert!(room.needs_tick());
+		assert!(matches!(
+			room.inspect_tick(now, ttl, ttl, ttl),
+			TickAction::Active {
+				dirty: false,
+				due_changes: None
+			}
+		));
+		assert!(!room.needs_tick());
+
+		// Applying an update re-arms `needs_tick`.
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert!(room.needs_tick());
+
+		// Draining pending rows and webhook changes allows the next tick to disarm again.
+		let _ = room.take_rows();
+		let _ = room.take_changes();
+		assert!(matches!(
+			room.inspect_tick(now, ttl, ttl, ttl),
+			TickAction::Active {
+				dirty: false,
+				due_changes: None
+			}
+		));
+		assert!(!room.needs_tick());
+
+		// Leaving as the last peer re-arms `needs_tick` for idle eviction.
+		room.leave(peer.peer);
+		assert!(room.needs_tick());
+	}
+
+	#[test]
+	fn compact_and_encode_populates_full_step2_cache() {
+		let mut seed = doc(1);
+		let (_, first) = create_block(&mut seed, "cached");
+		let room = room();
+		assert_eq!(apply(&room, &first, LIMITS), Ok(true));
+		assert!(room.lock().cached_full_step2.is_none());
+
+		let (snapshot, _) = room.compact_and_encode();
+		let cached = room
+			.lock()
+			.cached_full_step2
+			.clone()
+			.expect("compact populates cached_full_step2");
+		let step2 = room.step2(&VersionVector::default());
+		assert!(std::ptr::eq(cached.as_ptr(), step2.as_ptr()));
+		assert_eq!(step2.as_ref(), protocol::step2(snapshot).as_slice());
 	}
 }

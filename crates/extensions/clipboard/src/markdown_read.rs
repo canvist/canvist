@@ -321,7 +321,7 @@ fn blocks(build: &mut Builder<'_>, lines: &[&str]) -> Vec<BlockTree> {
 		return Vec::new();
 	}
 
-	let mut trees = Vec::new();
+	let mut trees = Vec::with_capacity(lines.len() / 2);
 	let mut paragraph: Vec<&str> = Vec::new();
 	let mut index = 0;
 
@@ -334,9 +334,10 @@ fn blocks(build: &mut Builder<'_>, lines: &[&str]) -> Vec<BlockTree> {
 			continue;
 		}
 
-		if let Some((consumed, table)) = cfg!(feature = "table")
-			.then(|| pipe_table(build, &lines[index..]))
-			.flatten()
+		if cfg!(feature = "table")
+			&& build.has_table()
+			&& line.as_bytes().contains(&b'|')
+			&& let Some((consumed, table)) = pipe_table(build, &lines[index..])
 		{
 			flush_paragraph(build, &mut paragraph, &mut trees);
 			trees.extend(table);
@@ -374,13 +375,13 @@ fn flush_paragraph(build: &mut Builder<'_>, paragraph: &mut Vec<&str>, trees: &m
 	};
 	// A hard break can't end a paragraph, so its last line's spaces go.
 	let source = joined.trim_end();
-	let image = cfg!(feature = "image")
+	let image = (cfg!(feature = "image") && source.starts_with('!'))
 		.then(|| image(source))
 		.flatten()
 		.and_then(|attrs| build.leaf("image", &attrs));
 	let tree = image.unwrap_or_else(|| {
 		let inline = parse_inline(build, source);
-		build.text("paragraph", Attrs::new(), inline)
+		build.paragraph(inline)
 	});
 
 	trees.push(tree);

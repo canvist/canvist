@@ -8,6 +8,7 @@
 		"desktop/caret_blink_frame/*": 30,
 		"headless/run_command/*": 20,
 		"keystroke/scroll/*": 30,
+		"keystroke/text_input_queries/*": 20,
 		"model/toggle_bold/*": 20,
 		"scene/set_prop/*": 20,
 		"scene/to_json/*": 30

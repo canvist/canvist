@@ -4,6 +4,8 @@
 //! StarterKit understands, and treats everything else as transparent, so
 //! markup from browsers, word processors, and TipTap all paste sensibly.
 
+use std::borrow::Cow;
+
 use canvist_core::Slice;
 use canvist_model::Attrs;
 use canvist_model::BlockTree;
@@ -133,8 +135,8 @@ struct Frame {
 }
 
 /// The text block being filled.
-struct OpenText {
-	tag: Option<String>,
+struct OpenText<'a> {
+	tag: Option<Cow<'a, str>>,
 	name: &'static str,
 	attrs: Attrs,
 	inline: InlineText,
@@ -153,10 +155,10 @@ struct OpenAtom {
 }
 
 /// Builds block trees from tokens.
-struct Reader<'b, 's> {
+struct Reader<'a, 'b, 's> {
 	build: &'b mut Builder<'s>,
 	frames: Vec<Frame>,
-	text: Option<OpenText>,
+	text: Option<OpenText<'a>>,
 	/// Open inline tags and the marks each applies.
 	marks: Vec<(String, Vec<Mark>)>,
 	atom: Option<OpenAtom>,
@@ -166,7 +168,7 @@ struct Reader<'b, 's> {
 	leaves: Vec<String>,
 }
 
-impl<'b, 's> Reader<'b, 's> {
+impl<'a, 'b, 's> Reader<'a, 'b, 's> {
 	fn new(build: &'b mut Builder<'s>) -> Self {
 		let root = Frame {
 			tag: String::new(),
@@ -191,7 +193,7 @@ impl<'b, 's> Reader<'b, 's> {
 			.is_some_and(|text| text.name == "codeBlock")
 	}
 
-	fn token(&mut self, token: Token) {
+	fn token(&mut self, token: Token<'a>) {
 		match token {
 			Token::Open { name, attrs } => self.open(name, &attrs),
 			Token::Close(name) => self.close(&name),
@@ -201,7 +203,7 @@ impl<'b, 's> Reader<'b, 's> {
 
 	/// Open what tag `tag` starts, as its role says. Blocks end the open
 	/// text block first; inline roles add to it.
-	fn open(&mut self, tag: String, attrs: &[(String, String)]) {
+	fn open(&mut self, tag: Cow<'a, str>, attrs: &[(String, String)]) {
 		let parent = self.frames.last().map(|frame| frame.name);
 
 		match role(&tag, attrs, parent) {
@@ -215,18 +217,20 @@ impl<'b, 's> Reader<'b, 's> {
 					space: None,
 				});
 			}
-			Role::Container(name, block_attrs) => self.open_frame(tag, name, block_attrs),
-			Role::Leaf(name, leaf_attrs) => self.add_leaf(tag, name, &leaf_attrs),
+			Role::Container(name, block_attrs) => {
+				self.open_frame(tag.into_owned(), name, block_attrs);
+			}
+			Role::Leaf(name, leaf_attrs) => self.add_leaf(tag.into_owned(), name, &leaf_attrs),
 			Role::Break => self.line_break(),
 			Role::Atom(name, attrs) => {
 				self.atom = Some(OpenAtom {
-					tag,
+					tag: tag.into_owned(),
 					name,
 					attrs,
 					text: String::new(),
 				});
 			}
-			Role::Marks(marks) => self.open_marks(tag, marks, attrs),
+			Role::Marks(marks) => self.open_marks(tag.into_owned(), marks, attrs),
 			Role::Boundary => self.end_text(),
 			Role::Inline => {}
 		}
@@ -387,10 +391,7 @@ impl<'b, 's> Reader<'b, 's> {
 			&& frame.children.is_empty()
 			&& matches!(frame.name, "tableCell" | "tableHeader")
 		{
-			let paragraph = self
-				.build
-				.text("paragraph", Attrs::new(), InlineText::new());
-			frame.children.push(paragraph);
+			frame.children.push(self.build.paragraph(InlineText::new()));
 		}
 
 		let trees = self
@@ -400,6 +401,10 @@ impl<'b, 's> Reader<'b, 's> {
 	}
 
 	fn marks(&self) -> MarkSet {
+		if self.marks.is_empty() {
+			return MarkSet::empty();
+		}
+
 		MarkSet::from_marks(
 			self.marks
 				.iter()
@@ -408,7 +413,7 @@ impl<'b, 's> Reader<'b, 's> {
 	}
 
 	/// The open text block, opening an implicit paragraph if needed.
-	fn ensure_text(&mut self) -> &mut OpenText {
+	fn ensure_text(&mut self) -> &mut OpenText<'a> {
 		self.text.get_or_insert_with(|| {
 			OpenText {
 				tag: None,
@@ -439,12 +444,13 @@ impl<'b, 's> Reader<'b, 's> {
 			return;
 		}
 
-		let words: Vec<&str> = raw.split_ascii_whitespace().collect();
-		let leading = raw.starts_with(|character: char| character.is_ascii_whitespace());
-		let trailing = raw.ends_with(|character: char| character.is_ascii_whitespace());
+		let bytes = raw.as_bytes();
+		let leading = bytes.first().is_some_and(u8::is_ascii_whitespace);
+		let trailing = bytes.last().is_some_and(u8::is_ascii_whitespace);
+		let trimmed = raw.trim_matches(|character: char| character.is_ascii_whitespace());
 		let marks = self.marks();
 
-		if words.is_empty() {
+		if trimmed.is_empty() {
 			if let Some(text) = self.text.as_mut().filter(|_| leading) {
 				text.space.get_or_insert(marks);
 			}
@@ -459,8 +465,18 @@ impl<'b, 's> Reader<'b, 's> {
 			text.inline.append(InlineText::plain(" ", space_marks));
 		}
 
-		text.inline
-			.append(InlineText::plain(&words.join(" "), marks.clone()));
+		let piece = if needs_whitespace_collapse(trimmed) {
+			InlineText::plain(&collapse_whitespace(trimmed), marks.clone())
+		} else {
+			InlineText::plain(trimmed, marks.clone())
+		};
+
+		if text.inline.is_empty() {
+			text.inline = piece;
+		} else {
+			text.inline.append(piece);
+		}
+
 		text.space = trailing.then_some(marks);
 	}
 
@@ -535,4 +551,39 @@ impl<'b, 's> Reader<'b, 's> {
 			.map(|root| root.children)
 			.unwrap_or_default()
 	}
+}
+
+fn needs_whitespace_collapse(trimmed: &str) -> bool {
+	let mut prev_space = false;
+
+	for &byte in trimmed.as_bytes() {
+		if byte == b' ' {
+			if prev_space {
+				return true;
+			}
+
+			prev_space = true;
+		} else if byte.is_ascii_whitespace() {
+			return true;
+		} else {
+			prev_space = false;
+		}
+	}
+
+	false
+}
+
+#[cold]
+fn collapse_whitespace(trimmed: &str) -> String {
+	let mut out = String::with_capacity(trimmed.len());
+
+	for (index, word) in trimmed.split_ascii_whitespace().enumerate() {
+		if index > 0 {
+			out.push(' ');
+		}
+
+		out.push_str(word);
+	}
+
+	out
 }

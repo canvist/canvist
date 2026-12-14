@@ -68,6 +68,9 @@ pub(super) fn embed_text(schema: &Schema, embed: &Embed) -> String {
 /// and handing out placeholder ids that are unique within the slice.
 pub(super) struct Builder<'s> {
 	pub(super) schema: &'s Schema,
+	paragraph_kind: BlockTypeId,
+	paragraph_defaults: &'s Attrs,
+	has_table: bool,
 	next: u32,
 	depth: Cell<usize>,
 	exceeded: Cell<bool>,
@@ -109,12 +112,28 @@ fn children(tree: &BlockTree) -> &[BlockTree] {
 
 impl<'s> Builder<'s> {
 	pub(super) fn new(schema: &'s Schema) -> Self {
+		let paragraph_kind = schema
+			.block_type("paragraph")
+			.filter(|&kind| schema.block(kind).content == ContentKind::Inline)
+			.unwrap_or_else(|| schema.default_text_block());
+		let paragraph_defaults = &schema.block(paragraph_kind).attrs;
+		let has_table = cfg!(feature = "table") && schema.block_type("table").is_some();
+
 		Self {
 			schema,
+			paragraph_kind,
+			paragraph_defaults,
+			has_table,
 			next: 0,
 			depth: Cell::new(0),
 			exceeded: Cell::new(false),
 		}
+	}
+
+	/// Whether the `table` feature is enabled and the schema declares `table`.
+	#[inline]
+	pub(super) fn has_table(&self) -> bool {
+		cfg!(feature = "table") && self.has_table
 	}
 
 	/// Reserve a parser level before recursing or opening an HTML frame.
@@ -145,9 +164,19 @@ impl<'s> Builder<'s> {
 		BlockId::new(0, self.next)
 	}
 
+	/// Fast path for a plain paragraph with default attributes.
+	pub(super) fn paragraph(&mut self, inline: InlineText) -> BlockTree {
+		BlockTree::text(self.id(), self.paragraph_kind, inline)
+			.with_attrs(self.paragraph_defaults.clone())
+	}
+
 	/// A text block of type `name`, or a default text block when the schema
 	/// has no such type.
 	pub(super) fn text(&mut self, name: &str, attrs: Attrs, inline: InlineText) -> BlockTree {
+		if name == "paragraph" && attrs.is_empty() {
+			return self.paragraph(inline);
+		}
+
 		let (kind, attrs) = match self.schema.block_type(name) {
 			Some(kind) if self.schema.block(kind).content == ContentKind::Inline => (kind, attrs),
 			_ => (self.schema.default_text_block(), Attrs::new()),
@@ -213,7 +242,7 @@ impl<'s> Builder<'s> {
 			.collect();
 
 		if rest.is_empty() {
-			rest.push(self.text("paragraph", Attrs::new(), InlineText::new()));
+			rest.push(self.paragraph(InlineText::new()));
 		}
 
 		let mut fitted = vec![first];
@@ -254,6 +283,10 @@ impl<'s> Builder<'s> {
 
 	/// The attributes in `attrs` that `kind` declares.
 	fn declared(&self, kind: MarkTypeId, attrs: &Attrs) -> Attrs {
+		if attrs.is_empty() {
+			return Attrs::new();
+		}
+
 		let declared = &self.schema.mark(kind).attrs;
 		attrs
 			.iter()
@@ -302,27 +335,35 @@ impl<'s> Builder<'s> {
 	/// list item), retype stray text blocks, flatten other containers, and
 	/// drop containers left empty.
 	fn fit(&mut self, parent: Option<BlockTypeId>, trees: Vec<BlockTree>) -> Vec<BlockTree> {
-		let mut fitted = Vec::new();
+		let mut fitted = Vec::with_capacity(trees.len());
 
 		for tree in trees {
-			fitted.extend(self.fit_one(parent, tree));
+			self.fit_into(parent, tree, &mut fitted);
 		}
 
 		fitted
 	}
 
-	fn fit_one(&mut self, parent: Option<BlockTypeId>, tree: BlockTree) -> Vec<BlockTree> {
+	fn fit_into(&mut self, parent: Option<BlockTypeId>, tree: BlockTree, out: &mut Vec<BlockTree>) {
 		if self.schema.allows_child(parent, tree.kind) {
-			return self.fit_inside(tree).into_iter().collect();
+			if let Some(fitted) = self.fit_inside(tree) {
+				out.push(fitted);
+			}
+
+			return;
 		}
 
 		let Some(kind) = self.wrapper(parent, tree.kind) else {
-			return self.reshape(parent, tree);
+			self.reshape_into(parent, tree, out);
+
+			return;
 		};
 		let attrs = self.schema.block(kind).attrs.clone();
 		let wrapped = BlockTree::container(self.id(), kind, vec![tree]).with_attrs(attrs);
 
-		self.fit_inside(wrapped).into_iter().collect()
+		if let Some(fitted) = self.fit_inside(wrapped) {
+			out.push(fitted);
+		}
 	}
 
 	fn fit_inside(&mut self, mut tree: BlockTree) -> Option<BlockTree> {
@@ -368,11 +409,24 @@ impl<'s> Builder<'s> {
 	}
 
 	/// Turn a block `parent` rejects into something it accepts.
-	fn reshape(&mut self, parent: Option<BlockTypeId>, tree: BlockTree) -> Vec<BlockTree> {
+	fn reshape_into(
+		&mut self,
+		parent: Option<BlockTypeId>,
+		tree: BlockTree,
+		out: &mut Vec<BlockTree>,
+	) {
 		match tree.content {
-			TreeContent::Inline(text) => self.retype(parent, tree.id, text).into_iter().collect(),
-			TreeContent::Blocks(children) => self.fit(parent, children),
-			TreeContent::Leaf => Vec::new(),
+			TreeContent::Inline(text) => {
+				if let Some(retyped) = self.retype(parent, tree.id, text) {
+					out.push(retyped);
+				}
+			}
+			TreeContent::Blocks(children) => {
+				for child in children {
+					self.fit_into(parent, child, out);
+				}
+			}
+			TreeContent::Leaf => {}
 		}
 	}
 
@@ -409,6 +463,10 @@ impl<'s> Builder<'s> {
 /// does not declare, such as an alignment pasted into an editor without
 /// text alignment.
 fn with_defaults(defaults: &Attrs, attrs: &Attrs) -> Attrs {
+	if attrs.is_empty() {
+		return defaults.clone();
+	}
+
 	let mut merged = defaults.clone();
 
 	for (key, value) in attrs.iter() {

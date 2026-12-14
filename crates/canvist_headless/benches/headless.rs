@@ -62,6 +62,13 @@ fn load_json(bencher: Bencher<'_, '_>, paragraphs: u32) {
 	bencher.bench(|| engine.parse(Format::Json, black_box(&input)));
 }
 
+#[divan::bench(args = SIZES, sample_count = 20)]
+fn load_html(bencher: Bencher<'_, '_>, paragraphs: u32) {
+	let engine = Engine::starter_kit();
+	let input = doc(&engine, paragraphs).export(Format::Html);
+	bencher.bench(|| engine.parse(Format::Html, black_box(&input)));
+}
+
 #[divan::bench]
 fn create(bencher: Bencher<'_, '_>) {
 	let engine = Engine::starter_kit();

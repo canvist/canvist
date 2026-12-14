@@ -64,6 +64,7 @@ mod float_fmt;
 mod id;
 mod inline;
 mod json;
+mod json_read;
 mod mark;
 mod savepoint;
 

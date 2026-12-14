@@ -9,7 +9,6 @@ use canvist_model::BlockTree;
 use canvist_model::Document;
 use canvist_model::Schema;
 use canvist_model::TreeContent;
-use serde_json::Value as Json;
 
 use crate::HeadlessError;
 
@@ -70,11 +69,7 @@ pub(crate) fn read(
 	input: &str,
 ) -> Result<Document, HeadlessError> {
 	match format {
-		Format::Json => {
-			let json: Json =
-				serde_json::from_str(input).map_err(|error| HeadlessError::parse("json", error))?;
-			Ok(Document::from_json(schema.clone(), client, &json)?)
-		}
+		Format::Json => Ok(Document::from_json_str(schema.clone(), client, input)?),
 		Format::Html | Format::Markdown | Format::Text => {
 			from_slice(schema, client, read_slice(schema, format, input)?)
 		}

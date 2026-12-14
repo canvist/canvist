@@ -1,28 +1,37 @@
 //! HTML tokens: tags with their attributes, and decoded text.
 
+use std::borrow::Cow;
 #[cfg(test)]
 use std::cell::Cell;
 
 /// One piece of markup.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Token {
+pub(super) enum Token<'a> {
 	Open {
-		name: String,
+		name: Cow<'a, str>,
 		attrs: Vec<(String, String)>,
 	},
-	Close(String),
-	Text(String),
+	Close(Cow<'a, str>),
+	Text(Cow<'a, str>),
 }
 
 /// Splits HTML into tags and decoded text, skipping comments, doctypes,
 /// and the contents of `<script>` and `<style>`.
 pub(super) struct Tokenizer<'a> {
 	rest: &'a str,
+	input_len: usize,
+	/// Lazily allocated bitmask per input byte of `(quote, after_equals)` states
+	/// already known to reach EOF without finding an unquoted `>`.
+	eof_states: Vec<u8>,
 }
 
 impl<'a> Tokenizer<'a> {
 	pub(super) fn new(html: &'a str) -> Self {
-		Self { rest: html }
+		Self {
+			rest: html,
+			input_len: html.len(),
+			eof_states: Vec::new(),
+		}
 	}
 
 	/// Skip past `end`, or to the end of the input.
@@ -75,53 +84,119 @@ impl<'a> Tokenizer<'a> {
 		false
 	}
 
+	/// Where the tag at the start of `self.rest` ends: the first `>` outside a
+	/// quoted attribute value, as browsers read it, or the first `>` of all
+	/// when a quote never closes. Memoizes states that reach EOF so repeated
+	/// unclosed quotes remain O(n).
+	fn tag_end(&mut self) -> Option<usize> {
+		let html = self.rest;
+		let bytes = html.as_bytes();
+		let base = self.input_len - bytes.len();
+		let mut quote = None;
+		let mut after_equals = false;
+		let mut first_gt = None;
+		let mut stopped_at = bytes.len();
+
+		for (index, &byte) in bytes.iter().enumerate() {
+			#[cfg(test)]
+			examined(1);
+
+			if self
+				.eof_states
+				.get(base + index)
+				.is_some_and(|&mask| (mask & tag_state_bit(quote, after_equals)) != 0)
+			{
+				stopped_at = index;
+				break;
+			}
+
+			if byte == b'>' && first_gt.is_none() {
+				first_gt = Some(index);
+			}
+
+			if step_tag_state(&mut quote, &mut after_equals, byte) {
+				return Some(index);
+			}
+		}
+
+		self.mark_eof_states(base, &bytes[..stopped_at]);
+
+		first_gt.or_else(|| (stopped_at < bytes.len()).then(|| html.find('>')).flatten())
+	}
+
+	#[cold]
+	fn mark_eof_states(&mut self, base: usize, prefix: &[u8]) {
+		if self.eof_states.is_empty() {
+			self.eof_states = vec![0; self.input_len];
+		}
+
+		let mut quote = None;
+		let mut after_equals = false;
+
+		for (index, &byte) in prefix.iter().enumerate() {
+			if let Some(slot) = self.eof_states.get_mut(base + index) {
+				*slot |= tag_state_bit(quote, after_equals);
+			}
+
+			step_tag_state(&mut quote, &mut after_equals, byte);
+		}
+	}
+
 	/// Read the tag at the start of the input, opening or closing, and skip
 	/// the contents of `script` and `style`, which are never text. `None`
 	/// when the tag never ends.
-	fn tag(&mut self) -> Option<Token> {
+	fn tag(&mut self) -> Option<Token<'a>> {
 		let closing = self.rest.starts_with("</");
 		let body_start = if closing { 2 } else { 1 };
-		let end = tag_end(self.rest)?;
+		let end = self.tag_end()?;
 		let body = &self.rest[body_start..end];
 		self.rest = &self.rest[end + 1..];
 		let body = body.trim_end_matches('/');
 		let name_end = body
 			.find(|character: char| character.is_whitespace())
 			.unwrap_or(body.len());
-		let name = body[..name_end].to_ascii_lowercase();
+		let name = ascii_lower_cow(&body[..name_end]);
 
 		if closing {
 			return Some(Token::Close(name));
 		}
 
 		if name == "script" || name == "style" {
-			self.skip_past_tag(&format!("</{name}"));
+			let close = if name == "script" {
+				"</script"
+			} else {
+				"</style"
+			};
+			self.skip_past_tag(close);
 			self.skip_past(">");
 		}
 
-		Some(Token::Open {
-			attrs: parse_attrs(&body[name_end..]),
-			name,
-		})
+		let attrs = if name_end == body.len() {
+			Vec::new()
+		} else {
+			parse_attrs(&body[name_end..])
+		};
+
+		Some(Token::Open { attrs, name })
 	}
 
-	fn text(&mut self) -> Token {
+	fn text(&mut self) -> Token<'a> {
 		let first = self.rest.chars().next().map_or(0, char::len_utf8);
 		let end = self.rest[first..]
 			.find('<')
 			.map_or(self.rest.len(), |index| index + first);
-		let text = decode(&self.rest[..end]);
+		let text = decode_cow(&self.rest[..end]);
 		self.rest = &self.rest[end..];
 		Token::Text(text)
 	}
 }
 
-impl Iterator for Tokenizer<'_> {
-	type Item = Token;
+impl<'a> Iterator for Tokenizer<'a> {
+	type Item = Token<'a>;
 
 	/// Skip comments and declarations, then read a tag when `<` starts
 	/// one, or text up to the next `<`.
-	fn next(&mut self) -> Option<Token> {
+	fn next(&mut self) -> Option<Token<'a>> {
 		while self.skip_markup() {}
 
 		if self.rest.is_empty() {
@@ -140,26 +215,35 @@ impl Iterator for Tokenizer<'_> {
 	}
 }
 
-/// Where the tag at the start of `html` ends: the first `>` outside a
-/// quoted attribute value, as browsers read it, or the first `>` of all
-/// when a quote never closes.
-fn tag_end(html: &str) -> Option<usize> {
-	let mut quote = None;
-	let mut after_equals = false;
-
-	for (index, byte) in html.bytes().enumerate() {
-		match (quote, byte, after_equals) {
-			(Some(open), ..) => quote = (byte != open).then_some(open),
-			(None, b'"' | b'\'', true) => quote = Some(byte),
-			(None, b'>', _) => return Some(index),
-			_ => {}
-		}
-
-		after_equals =
-			quote.is_none() && (byte == b'=' || (after_equals && byte.is_ascii_whitespace()));
+fn step_tag_state(quote: &mut Option<u8>, after_equals: &mut bool, byte: u8) -> bool {
+	match (*quote, byte, *after_equals) {
+		(Some(open), ..) => *quote = (byte != open).then_some(open),
+		(None, b'"' | b'\'', true) => *quote = Some(byte),
+		(None, b'>', _) => return true,
+		_ => {}
 	}
 
-	html.find('>')
+	*after_equals =
+		quote.is_none() && (byte == b'=' || (*after_equals && byte.is_ascii_whitespace()));
+	false
+}
+
+fn tag_state_bit(quote: Option<u8>, after_equals: bool) -> u8 {
+	let quote_id = match quote {
+		None => 0u8,
+		Some(b'"') => 1,
+		Some(_) => 2,
+	};
+
+	1u8 << (quote_id * 2 + u8::from(after_equals))
+}
+
+fn ascii_lower_cow(text: &str) -> Cow<'_, str> {
+	if text.bytes().all(|byte| !byte.is_ascii_uppercase()) {
+		Cow::Borrowed(text)
+	} else {
+		Cow::Owned(text.to_ascii_lowercase())
+	}
 }
 
 /// Parse `name="value"` pairs, with single, double, or no quotes.
@@ -210,8 +294,21 @@ fn attr_value(source: &str) -> (String, &str) {
 	(decode(&body[..end]), rest)
 }
 
+/// Decode character references, borrowing `text` directly when it contains no `&`.
+pub(super) fn decode_cow(text: &str) -> Cow<'_, str> {
+	if !text.as_bytes().contains(&b'&') {
+		return Cow::Borrowed(text);
+	}
+
+	Cow::Owned(decode(text))
+}
+
 /// Decode character references.
 pub(super) fn decode(text: &str) -> String {
+	if !text.as_bytes().contains(&b'&') {
+		return text.to_owned();
+	}
+
 	let mut decoded = String::with_capacity(text.len());
 	let mut rest = text;
 
@@ -301,7 +398,7 @@ mod tests {
 
 	#[test]
 	fn tokenizes_tags_attributes_and_entities() {
-		let tokens: Vec<Token> =
+		let tokens: Vec<Token<'_>> =
 			Tokenizer::new("<!-- c --><a HREF='x&amp;y' data-x=1 hidden>&lt;3 &#x1F600;</a>")
 				.collect();
 
@@ -309,26 +406,26 @@ mod tests {
 			tokens,
 			[
 				Token::Open {
-					name: "a".to_owned(),
+					name: Cow::Borrowed("a"),
 					attrs: vec![
 						("href".to_owned(), "x&y".to_owned()),
 						("data-x".to_owned(), "1".to_owned()),
 						("hidden".to_owned(), String::new()),
 					],
 				},
-				Token::Text("<3 😀".to_owned()),
-				Token::Close("a".to_owned()),
+				Token::Text(Cow::Borrowed("<3 😀")),
+				Token::Close(Cow::Borrowed("a")),
 			]
 		);
 	}
 
 	#[test]
 	fn skips_scripts_styles_and_doctypes() {
-		let tokens: Vec<Token> =
+		let tokens: Vec<Token<'_>> =
 			Tokenizer::new("<!DOCTYPE html><style>p{}</style><script>if (a < b) {}</script>x")
 				.collect();
 
-		assert_eq!(tokens.last(), Some(&Token::Text("x".to_owned())));
+		assert_eq!(tokens.last(), Some(&Token::Text(Cow::Borrowed("x"))));
 		assert_eq!(tokens.len(), 3);
 	}
 
@@ -342,7 +439,7 @@ mod tests {
 	fn assert_work_is_proportional(html: &str) {
 		examined_work();
 
-		let _tokens: Vec<Token> = Tokenizer::new(html).collect();
+		let _tokens: Vec<Token<'_>> = Tokenizer::new(html).collect();
 		let examined = examined_work();
 
 		assert!(
@@ -394,6 +491,13 @@ mod tests {
 		assert_work_is_proportional(&html);
 	}
 
+	/// Repeated unclosed quoted attributes that never find an unquoted `>` must
+	/// not rescan the remainder of the document quadratically.
+	#[test]
+	fn work_is_proportional_for_repeated_unclosed_tag_quotes() {
+		assert_work_is_proportional(&"<a x=\">=\"".repeat(2_000));
+	}
+
 	/// Inputs whose tokens must not change: mixed-case tag and attribute
 	/// names, references at and past the length bound, an entity run in
 	/// an attribute value, comments, a doctype, and raw text whose close
@@ -405,57 +509,60 @@ mod tests {
 				"<DIV CLASS='Wide' DATA-X=big></DIV>",
 				vec![
 					Token::Open {
-						name: "div".to_owned(),
+						name: Cow::Borrowed("div"),
 						attrs: vec![
 							("class".to_owned(), "Wide".to_owned()),
 							("data-x".to_owned(), "big".to_owned()),
 						],
 					},
-					Token::Close("div".to_owned()),
+					Token::Close(Cow::Borrowed("div")),
 				],
 			),
 			(
 				"<SCRIPT></SCRIPT>after",
 				vec![
 					Token::Open {
-						name: "script".to_owned(),
+						name: Cow::Borrowed("script"),
 						attrs: vec![],
 					},
-					Token::Text("after".to_owned()),
+					Token::Text(Cow::Borrowed("after")),
 				],
 			),
 			(
 				"<style></style>",
 				vec![Token::Open {
-					name: "style".to_owned(),
+					name: Cow::Borrowed("style"),
 					attrs: vec![],
 				}],
 			),
 			(
 				"a&#x41;b &#65; &#0; &#x10FFFF; &#x000041; &#x0000411; &#x00004111; &#1114112; \
 				 &nope; &amp; tail",
-				vec![Token::Text(
-					"aAb A \0 \u{10ffff} A Б &#x00004111; &#1114112; &nope; & tail".to_owned(),
-				)],
+				vec![Token::Text(Cow::Borrowed(
+					"aAb A \0 \u{10ffff} A Б &#x00004111; &#1114112; &nope; & tail",
+				))],
 			),
 			(
 				"<a title=\"&amp; &lt; &bogus; &#65;\">t</a>",
 				vec![
 					Token::Open {
-						name: "a".to_owned(),
+						name: Cow::Borrowed("a"),
 						attrs: vec![("title".to_owned(), "& < &bogus; A".to_owned())],
 					},
-					Token::Text("t".to_owned()),
-					Token::Close("a".to_owned()),
+					Token::Text(Cow::Borrowed("t")),
+					Token::Close(Cow::Borrowed("a")),
 				],
 			),
 			(
 				"<!-- <x> &amp; -->after",
-				vec![Token::Text("after".to_owned())],
+				vec![Token::Text(Cow::Borrowed("after"))],
 			),
-			("<!DOCTYPE html>body", vec![Token::Text("body".to_owned())]),
+			(
+				"<!DOCTYPE html>body",
+				vec![Token::Text(Cow::Borrowed("body"))],
+			),
 		] {
-			assert_eq!(Tokenizer::new(input).collect::<Vec<Token>>(), expected);
+			assert_eq!(Tokenizer::new(input).collect::<Vec<Token<'_>>>(), expected);
 		}
 	}
 }
