@@ -9,14 +9,56 @@ use canvist_model::MarkSet;
 use super::markdown_write::UrlScan;
 use super::tree::Builder;
 
+/// Byte index of the first byte in `source` that can open an inline Markdown
+/// construct, escape, line break, or bare URL, or `source.len()` for plain text.
+fn next_inline_trigger(source: &str) -> usize {
+	let bytes = source.as_bytes();
+	let mut index = 0;
+
+	while index < bytes.len() {
+		match bytes[index] {
+			b'\\' | b'\n' | b'`' | b'*' | b'_' | b'~' | b'=' | b'[' | b'<' | b'$' => {
+				return index;
+			}
+			b'h' | b'H'
+				if bytes
+					.get(index + 1..index + 4)
+					.is_some_and(|next| next.eq_ignore_ascii_case(b"ttp")) =>
+			{
+				return index;
+			}
+			b'w' | b'W'
+				if bytes
+					.get(index + 1..index + 4)
+					.is_some_and(|next| next.eq_ignore_ascii_case(b"ww.")) =>
+			{
+				return index;
+			}
+			_ => index += 1,
+		}
+	}
+
+	bytes.len()
+}
+
 /// Parse inline Markdown into formatted text. Line breaks are soft (a
 /// space) unless the line ends in a backslash or two spaces.
 pub(super) fn parse_inline(build: &Builder<'_>, source: &str) -> InlineText {
+	if next_inline_trigger(source) == source.len() {
+		if !build.enter() {
+			return InlineText::new();
+		}
+
+		build.leave();
+
+		return InlineText::plain(source, MarkSet::empty());
+	}
+
 	let mut parser = InlineParser {
 		build,
 		text: InlineText::new(),
 		marks: Vec::new(),
-		buffer: String::new(),
+		buffer: String::with_capacity(source.len()),
 		scanned: 0,
 	};
 	parser.parse(source);
@@ -49,13 +91,28 @@ const DELIMITERS: [(&str, &str); 6] = [
 const TAGS: [(&str, &str); 2] = [("sub", "subscript"), ("sup", "superscript")];
 
 impl InlineParser<'_, '_> {
+	fn active_marks(&self) -> MarkSet {
+		if self.marks.is_empty() {
+			return MarkSet::empty();
+		}
+
+		MarkSet::from_marks(self.marks.clone())
+	}
+
 	fn flush(&mut self) {
 		if self.buffer.is_empty() {
 			return;
 		}
 
-		let marks = MarkSet::from_marks(self.marks.clone());
-		self.text.append(InlineText::plain(&self.buffer, marks));
+		let marks = self.active_marks();
+		let piece = InlineText::plain(&self.buffer, marks);
+
+		if self.text.is_empty() {
+			self.text = piece;
+		} else {
+			self.text.append(piece);
+		}
+
 		self.buffer.clear();
 	}
 
@@ -74,11 +131,22 @@ impl InlineParser<'_, '_> {
 		let mut urls = None;
 		let mut rest = source;
 
-		while let Some(next) = rest.chars().next() {
+		while !rest.is_empty() {
 			if self.build.exceeded() {
 				break;
 			}
 
+			let plain = next_inline_trigger(rest);
+
+			if plain > 0 {
+				self.buffer.push_str(&rest[..plain]);
+				rest = &rest[plain..];
+				continue;
+			}
+
+			let Some(next) = rest.chars().next() else {
+				break;
+			};
 			let consumed = self
 				.construct(next, rest, source, &mut scan, &mut urls)
 				.unwrap_or_else(|| {
@@ -118,7 +186,7 @@ impl InlineParser<'_, '_> {
 	}
 
 	fn hard_break(&mut self) {
-		let marks = MarkSet::from_marks(self.marks.clone());
+		let marks = self.active_marks();
 		self.flush();
 
 		match self.build.hard_break(marks) {

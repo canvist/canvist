@@ -72,7 +72,7 @@ struct Paused {
 
 /// Frames for the socket, from forwarders.
 enum Outbox {
-	Frame(Vec<u8>),
+	Frame(axum::body::Bytes),
 	/// `room`, open on `address`, closed because its document was deleted.
 	Deleted {
 		address: String,
@@ -106,12 +106,24 @@ async fn run(app: SharedApp, socket: WebSocket) {
 	let mut ping = tokio::time::interval(socket::PING_INTERVAL);
 	ping.tick().await;
 	let mut keepalive = tokio::time::interval(socket::KEEPALIVE_INTERVAL);
+	let expiry = tokio::time::sleep_until(tokio::time::Instant::now());
+	tokio::pin!(expiry);
+	let mut armed_deadline: Option<tokio::time::Instant> = None;
 
 	let end = loop {
 		let deadline = connection.deadline();
+
+		if deadline != armed_deadline {
+			armed_deadline = deadline;
+
+			if let Some(when) = deadline {
+				expiry.as_mut().reset(when);
+			}
+		}
+
 		let step = tokio::select! {
 			biased;
-			() = socket::expired(deadline) => Err(Some(expired())),
+			() = &mut expiry, if armed_deadline.is_some() => Err(Some(expired())),
 			frame = stream.next() => connection.incoming(frame).await,
 			Some(out) = inbox.recv() => connection.outgoing(out).await,
 			_ = ping.tick() => connection.ping().await,
@@ -147,14 +159,20 @@ fn expired() -> (u16, &'static str) {
 impl Connection {
 	/// Closing the whole socket also discards queued frames for expired documents.
 	fn deadline(&self) -> Option<tokio::time::Instant> {
-		self.documents
+		let open_min = self
+			.documents
 			.values()
 			.filter_map(|open| open.session.grant().expires_at)
-			.chain(
-				self.paused
-					.values()
-					.filter_map(|paused| paused.grant.expires_at),
-			)
+			.min();
+
+		if self.paused.is_empty() {
+			return open_min;
+		}
+
+		self.paused
+			.values()
+			.filter_map(|paused| paused.grant.expires_at)
+			.chain(open_min)
 			.min()
 	}
 
@@ -210,7 +228,7 @@ impl Connection {
 		.await
 	}
 
-	async fn send(&mut self, frame: Vec<u8>) -> Step {
+	async fn send(&mut self, frame: impl Into<axum::body::Bytes>) -> Step {
 		self.check_expiry()?;
 		self.liveness.sent();
 		socket::send(&mut self.sink, frame)
@@ -219,7 +237,10 @@ impl Connection {
 			.ok_or(None)
 	}
 
-	async fn send_batch(&mut self, frames: impl IntoIterator<Item = Vec<u8>>) -> Step {
+	async fn send_batch<B: Into<axum::body::Bytes>>(
+		&mut self,
+		frames: impl IntoIterator<Item = B>,
+	) -> Step {
 		self.check_expiry()?;
 		self.liveness.sent();
 		socket::send_batch(&mut self.sink, frames)
@@ -350,6 +371,10 @@ impl Connection {
 	/// Keep paused documents alive, and sync any that may now: they get the
 	/// whole document and a step 1, because their own step 1 was dropped.
 	async fn keep_paused(&mut self) -> Step {
+		if self.paused.is_empty() {
+			return Ok(());
+		}
+
 		let recheck = self.app.config.sync.pause_recheck;
 		let addresses: Vec<String> = self.paused.keys().cloned().collect();
 
@@ -557,7 +582,7 @@ async fn forward(
 	loop {
 		let out = match receiver.recv().await {
 			Ok(Fanout::Message { from, message }) if from != Some(peer) => {
-				Outbox::Frame(protocol::reframe(&address, &message))
+				Outbox::Frame(protocol::reframe_bytes(&address, &message))
 			}
 			Ok(Fanout::Message { .. }) => continue,
 			// The connection closes the document, which ends this task.

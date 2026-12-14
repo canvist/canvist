@@ -24,18 +24,28 @@ pub fn step2(update: Vec<u8>) -> Vec<u8> {
 	encode_message(&SyncMessage::SyncStep2(update))
 }
 
+/// Sync step 2 encoded directly from a borrowed snapshot slice without cloning.
+pub fn step2_bytes(update: &[u8]) -> axum::body::Bytes {
+	const MSG_SYNC_STEP2: u8 = 2;
+	direct_payload_bytes(MSG_SYNC_STEP2, update)
+}
+
 /// An incremental document update, encoded directly from a slice without cloning.
 pub fn update_bytes(update: &[u8]) -> axum::body::Bytes {
-	// `canvist-sync` v1 direct envelope: "CVSY", version 1, doc_len 0, MSG_UPDATE (3),
-	// LEB128 byte length, raw update bytes.
 	const MSG_UPDATE: u8 = 3;
-	let mut buf = Vec::with_capacity(update.len() + 16);
+	direct_payload_bytes(MSG_UPDATE, update)
+}
+
+fn direct_payload_bytes(message_type: u8, payload: &[u8]) -> axum::body::Bytes {
+	// `canvist-sync` v1 direct envelope: "CVSY", version 1, doc_len 0, msg_type,
+	// LEB128 byte length, raw payload bytes.
+	let mut buf = Vec::with_capacity(payload.len() + 16);
 	buf.extend_from_slice(&SYNC_MAGIC);
 	buf.push(FORMAT_VERSION);
 	buf.push(0);
-	buf.push(MSG_UPDATE);
-	write_var_usize(&mut buf, update.len());
-	buf.extend_from_slice(update);
+	buf.push(message_type);
+	write_var_usize(&mut buf, payload.len());
+	buf.extend_from_slice(payload);
 	axum::body::Bytes::from(buf)
 }
 
@@ -92,6 +102,11 @@ pub fn reframe(document: &str, direct_frame: &[u8]) -> Vec<u8> {
 	out
 }
 
+/// Re-wrap a direct frame under `document` as shared [`axum::body::Bytes`].
+pub fn reframe_bytes(document: &str, direct_frame: &[u8]) -> axum::body::Bytes {
+	axum::body::Bytes::from(reframe(document, direct_frame))
+}
+
 fn write_var_usize(out: &mut Vec<u8>, value: usize) {
 	let mut remaining = value as u64;
 
@@ -122,5 +137,11 @@ mod tests {
 		let reframed = reframe("team/notes", &direct);
 		let expected = envelope("team/notes", msg);
 		assert_eq!(reframed, expected);
+	}
+
+	#[test]
+	fn step2_bytes_matches_step2() {
+		let payload = vec![7u8; 300];
+		assert_eq!(step2_bytes(&payload).as_ref(), step2(payload).as_slice());
 	}
 }

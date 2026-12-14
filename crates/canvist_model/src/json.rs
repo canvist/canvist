@@ -121,6 +121,13 @@ impl Document {
 		doc.load_trees(blocks)?;
 		Ok(doc)
 	}
+
+	/// Parse ProseMirror-compatible JSON directly from a string, validating it
+	/// against `schema` without constructing intermediate `serde_json::Value`
+	/// trees on the common path.
+	pub fn from_json_str(schema: Arc<Schema>, client: u32, input: &str) -> Result<Self, JsonError> {
+		crate::json_read::from_json_str(schema, client, input)
+	}
 }
 
 fn content_of(node: &Json) -> &[Json] {
@@ -875,7 +882,10 @@ mod compact_helper_tests {
 		assert_eq!(streamed, doc.to_json().to_string());
 
 		let parsed: serde_json::Value = serde_json::from_str(&streamed).expect("valid JSON");
-		let roundtrip = Document::from_json(schema, 1, &parsed).expect("round-trip");
+		let roundtrip = Document::from_json(schema.clone(), 1, &parsed).expect("round-trip");
 		assert_eq!(roundtrip.children(None), &ids);
+
+		let streamed_doc = Document::from_json_str(schema, 1, &streamed).expect("streamed");
+		assert_eq!(streamed_doc.to_json_string(), streamed);
 	}
 }

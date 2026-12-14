@@ -86,15 +86,21 @@ fn text_block_attrs(attrs: &[(String, String)]) -> Attrs {
 		return Attrs::new();
 	}
 
-	let style = attr(attrs, "style").unwrap_or_default();
-	// CSS keywords ignore ASCII case: `TEXT-ALIGN: Center` is centred.
-	let align = css_value(style, "text-align").map(str::to_ascii_lowercase);
+	let Some(style) = attr(attrs, "style") else {
+		return Attrs::new();
+	};
+	let Some(align) = css_value(style, "text-align") else {
+		return Attrs::new();
+	};
 
-	match align.as_deref() {
-		Some(align @ ("left" | "center" | "right" | "justify")) => {
-			Attrs::new().with("textAlign", align)
-		}
-		_ => Attrs::new(),
+	// CSS keywords ignore ASCII case: `TEXT-ALIGN: Center` is centred.
+	let normalized = ["left", "center", "right", "justify"]
+		.into_iter()
+		.find(|candidate| align.eq_ignore_ascii_case(candidate));
+
+	match normalized {
+		Some(align) => Attrs::new().with("textAlign", align),
+		None => Attrs::new(),
 	}
 }
 
@@ -529,6 +535,10 @@ fn css_value<'a>(style: &'a str, property: &str) -> Option<&'a str> {
 /// font family, size, and line height. A transparent background is no
 /// background.
 fn text_style_attrs(style: &str) -> Attrs {
+	if style.is_empty() {
+		return Attrs::new();
+	}
+
 	let mut attrs = Attrs::new();
 
 	for (attr, property) in super::html_write::TEXT_STYLE_PROPERTIES {
