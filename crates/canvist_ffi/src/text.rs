@@ -330,6 +330,7 @@ impl TextIndex {
 		let Some(pos) = chunk.entries.iter().position(|entry| entry.block == block) else {
 			return false;
 		};
+
 		let removed = chunk.entries.remove(pos);
 		let span = i64::from(removed.length) + 1;
 		chunk.total_with_seps -= span as u64;

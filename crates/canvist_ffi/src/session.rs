@@ -20,6 +20,7 @@ use canvist_headless::canvist_core::Modifiers as KeyModifiers;
 use canvist_headless::canvist_core::command;
 use canvist_headless::canvist_core::commands;
 use canvist_headless::canvist_core::position;
+use canvist_headless::canvist_model::BlockId;
 use canvist_headless::canvist_model::Point;
 use canvist_headless::canvist_model::Selection;
 use canvist_layout::Affinity;
@@ -556,23 +557,7 @@ impl Session {
 		let selection = self.selection();
 
 		if !self.layout_dirty && self.laid_out_selection == Some(selection) {
-			for &offset in offsets {
-				if let Some(point) = self.point(offset)
-					&& self.layout.line_count(point.block).is_none()
-					&& let Some(rect) = self.layout.block_rect(point.block)
-					&& self
-						.layout
-						.ensure(
-							self.doc.document(),
-							&mut self.measurer,
-							rect.y,
-							rect.y + rect.height,
-						)
-						.is_err()
-				{
-					return;
-				}
-			}
+			let _ = self.ensure_offsets(offsets);
 
 			return;
 		}
@@ -580,74 +565,50 @@ impl Session {
 		let viewport_top = self.top;
 		let viewport_bottom = self.top + self.height;
 
-		if self.layout_dirty
-			&& self
-				.layout
-				.ensure(
-					self.doc.document(),
-					&mut self.measurer,
-					viewport_top,
-					viewport_bottom,
-				)
-				.is_err()
+		if self.layout_dirty && !self.ensure_band(viewport_top, viewport_bottom) {
+			return;
+		}
+
+		if !self.ensure_offsets(offsets)
+			|| !self.ensure_offsets(&[selection.anchor, selection.head])
 		{
 			return;
 		}
 
-		// Stack buffer holds the selection endpoints plus up to 2 caller offsets
-		// without heap allocation.
-		let mut blocks = [None; 4];
-		let mut count = 0usize;
+		self.layout_dirty = false;
+		self.laid_out_selection = Some(selection);
+	}
 
-		for &offset in offsets.iter().chain([&selection.anchor, &selection.head]) {
+	fn ensure_band(&mut self, top: f32, bottom: f32) -> bool {
+		self.layout
+			.ensure(self.doc.document(), &mut self.measurer, top, bottom)
+			.is_ok()
+	}
+
+	fn ensure_block(&mut self, block: BlockId) -> bool {
+		if self.layout.line_count(block).is_some() {
+			return true;
+		}
+
+		let Some(rect) = self.layout.block_rect(block) else {
+			return true;
+		};
+
+		self.ensure_band(rect.y, rect.y + rect.height)
+	}
+
+	fn ensure_offsets(&mut self, offsets: &[u32]) -> bool {
+		for &offset in offsets {
 			let Some(point) = self.point(offset) else {
 				continue;
 			};
 
-			if self.layout.line_count(point.block).is_some() {
-				continue;
-			}
-
-			if blocks[..count].contains(&Some(point.block)) {
-				continue;
-			}
-
-			if count < blocks.len() {
-				blocks[count] = Some(point.block);
-				count += 1;
-			} else if let Some(rect) = self.layout.block_rect(point.block)
-				&& self
-					.layout
-					.ensure(
-						self.doc.document(),
-						&mut self.measurer,
-						rect.y,
-						rect.y + rect.height,
-					)
-					.is_err()
-			{
-				return;
+			if !self.ensure_block(point.block) {
+				return false;
 			}
 		}
 
-		for block in blocks[..count].iter().flatten() {
-			if let Some(rect) = self.layout.block_rect(*block)
-				&& self
-					.layout
-					.ensure(
-						self.doc.document(),
-						&mut self.measurer,
-						rect.y,
-						rect.y + rect.height,
-					)
-					.is_err()
-			{
-				return;
-			}
-		}
-
-		self.layout_dirty = false;
-		self.laid_out_selection = Some(selection);
+		true
 	}
 
 	/// The caret rectangle at `offset`. At the selection's head the caret
@@ -945,7 +906,7 @@ impl Session {
 /// the removed and added rectangles as damage.
 fn sync_caret_item(
 	list: &mut DisplayList,
-	block: canvist_headless::canvist_model::BlockId,
+	block: BlockId,
 	new_caret: Option<canvist_layout::Rect>,
 	color: canvist_layout::Color,
 ) -> Vec<Bounds> {
