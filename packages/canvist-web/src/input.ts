@@ -61,6 +61,14 @@ interface Press {
 	readonly y: number;
 }
 
+/** Measured layout geometry from the latest render, reused by {@link Input.sync}. */
+export interface SyncContext {
+	readonly caret?: DOMRect | null | undefined;
+	readonly canvasBox?: DOMRect | undefined;
+	readonly elementBox?: DOMRect | undefined;
+	readonly viewportTop?: number | undefined;
+}
+
 /** What the input layer needs from the editor that owns it. */
 export interface InputHost {
 	readonly element: HTMLElement;
@@ -75,7 +83,7 @@ export interface InputHost {
 	 * Input changed the document or selection: paint now. `since` is the
 	 * input's timestamp, on the `performance.now()` clock.
 	 */
-	changed(since: number): void;
+	changed(since: number): SyncContext;
 	/** The editor gained or lost focus. */
 	focusChanged(focused: boolean): void;
 }
@@ -99,11 +107,21 @@ export class Input {
 	#compositionFrom = 0;
 	/** The pointer is pressed and selecting. */
 	#pressed = false;
+	/** Latest coalesced pointermove event waiting for the next animation frame. */
+	#pendingMove: PointerEvent | null = null;
+	#moveFrame = 0;
 	/** This editor's selection is being dragged. */
 	#dragging = false;
 	#droppedHere = false;
 	#editable = true;
 	#lastPress: Press = { count: 0, time: -Infinity, x: 0, y: 0 };
+	/** Cached EditContext block/version to skip copying unchanged paragraph text. */
+	#lastBlockClient = -1;
+	#lastBlockSeq = -1;
+	#lastDocVersion = -1;
+	/** Cached hidden textarea styles to avoid redundant style writes. */
+	#lastTextareaTransform = "";
+	#lastTextareaHeight = "";
 	/**
 	 * When the last key without a binding went down: the text it types
 	 * arrives in a later event whose timestamp is its own dispatch, so
@@ -186,6 +204,9 @@ export class Input {
 
 	/** Remove the textarea or detach the EditContext. Listeners go with the host's signal. */
 	dispose(): void {
+		cancelAnimationFrame(this.#moveFrame);
+		this.#moveFrame = 0;
+		this.#pendingMove = null;
 		this.#textarea?.remove();
 
 		if (this.#context !== undefined) {
@@ -199,7 +220,7 @@ export class Input {
 	 * and selection for an EditContext, and where the caret is. Left alone
 	 * during a composition, which the input method owns.
 	 */
-	sync(): void {
+	sync(ctx?: SyncContext): void {
 		if (this.#composing) {
 			return;
 		}
@@ -207,10 +228,23 @@ export class Input {
 		const context = this.#context;
 
 		if (context !== undefined) {
-			const [text = "", start = 0, end = 0] = this.#host.wasm
-				.editContextState();
+			const [
+				text = "",
+				start = 0,
+				end = 0,
+				client = -1,
+				seq = -1,
+				version = -1,
+			] = this.#host.wasm.editContextState(
+				this.#lastBlockClient,
+				this.#lastBlockSeq,
+				this.#lastDocVersion,
+			);
+			this.#lastBlockClient = client;
+			this.#lastBlockSeq = seq;
+			this.#lastDocVersion = version;
 
-			if (context.text !== text) {
+			if (text !== null && context.text !== text) {
 				context.updateText(0, context.text.length, text);
 			}
 
@@ -219,30 +253,38 @@ export class Input {
 			}
 		}
 
-		this.syncBounds();
+		this.syncBounds(ctx);
 	}
 
 	/** Tell the platform where the editor and caret are on screen, for IME windows. */
-	syncBounds(): void {
-		const caret = this.#caretClientRect();
+	syncBounds(ctx?: SyncContext): void {
+		const canvasBox = ctx?.canvasBox ??
+			this.#host.canvas.getBoundingClientRect();
+		const elementBox = ctx?.elementBox ??
+			this.#host.element.getBoundingClientRect();
+		const top = ctx?.viewportTop ?? this.#host.viewportTop();
+		const caret = this.#caretClientRect(ctx?.caret, canvasBox, top);
 
 		if (this.#context !== undefined) {
-			this.#context.updateControlBounds(
-				this.#host.element.getBoundingClientRect(),
-			);
-
-			if (caret !== undefined) {
-				this.#context.updateSelectionBounds(caret);
-			}
+			this.#context.updateControlBounds(elementBox);
+			if (caret !== undefined) this.#context.updateSelectionBounds(caret);
 		}
 
 		if (this.#textarea !== undefined && caret !== undefined) {
-			const element = this.#host.element.getBoundingClientRect();
-			Object.assign(this.#textarea.style, {
-				left: `${caret.x - element.left + this.#host.element.scrollLeft}px`,
-				top: `${caret.y - element.top + this.#host.element.scrollTop}px`,
-				height: `${caret.height}px`,
-			});
+			const tx = caret.x - elementBox.left + this.#host.element.scrollLeft;
+			const ty = caret.y - elementBox.top + this.#host.element.scrollTop;
+			const transform = `translate3d(${tx}px,${ty}px,0)`;
+			const height = `${caret.height}px`;
+
+			if (transform !== this.#lastTextareaTransform) {
+				this.#lastTextareaTransform = transform;
+				this.#textarea.style.transform = transform;
+			}
+
+			if (height !== this.#lastTextareaHeight) {
+				this.#lastTextareaHeight = height;
+				this.#textarea.style.height = height;
+			}
 		}
 	}
 
@@ -314,6 +356,7 @@ export class Input {
 		}, { signal });
 		context.addEventListener("compositionend", (event) => {
 			this.#composing = false;
+			this.#lastDocVersion = -1;
 			this.#edit(event, (wasm) => wasm.commitComposition(this.#preedit));
 			this.#preedit = "";
 		}, { signal });
@@ -465,13 +508,15 @@ export class Input {
 			event.rangeStart,
 			event.rangeEnd,
 		);
+		const canvas = this.#host.canvas.getBoundingClientRect();
+		const top = this.#host.viewportTop();
 		const rects: DOMRect[] = [];
 
 		for (let index = 0; index + 3 < flat.length; index += 4) {
 			rects.push(
-				this.#clientRect(
-					flat[index] ?? 0,
-					flat[index + 1] ?? 0,
+				new DOMRect(
+					canvas.left + (flat[index] ?? 0),
+					canvas.top + (flat[index + 1] ?? 0) - top,
 					flat[index + 2] ?? 0,
 					flat[index + 3] ?? 0,
 				),
@@ -536,11 +581,29 @@ export class Input {
 			return;
 		}
 
+		this.#pendingMove = event;
+
+		if (this.#moveFrame === 0) {
+			this.#moveFrame = requestAnimationFrame(() => this.#flushMove());
+		}
+	}
+
+	#flushMove(): void {
+		cancelAnimationFrame(this.#moveFrame);
+		this.#moveFrame = 0;
+		const event = this.#pendingMove;
+		this.#pendingMove = null;
+
+		if (event === null || !this.#pressed) {
+			return;
+		}
+
 		const [x, y] = this.#documentPoint(event);
 		this.#edit(event, (wasm) => wasm.pointerMove(x, y));
 	}
 
 	#pointerUp(event: PointerEvent): void {
+		this.#flushMove();
 		const canvas = this.#host.canvas;
 
 		// A press inside the selection that didn't become a drag is a click.
@@ -555,6 +618,9 @@ export class Input {
 	}
 
 	#release(): void {
+		cancelAnimationFrame(this.#moveFrame);
+		this.#moveFrame = 0;
+		this.#pendingMove = null;
 		this.#pressed = false;
 		this.#host.wasm.pointerUp();
 	}
@@ -675,11 +741,11 @@ export class Input {
 
 	#changed(event: Event): void {
 		const text = event.type === "textupdate" || event.type === "beforeinput";
-		this.#host.changed(
+		const ctx = this.#host.changed(
 			text ? this.#keyTime ?? event.timeStamp : event.timeStamp,
 		);
 		this.#keyTime = undefined;
-		this.sync();
+		this.sync(ctx);
 	}
 
 	/** A pointer event's position in document coordinates. */
@@ -692,25 +758,26 @@ export class Input {
 		];
 	}
 
-	/** A rectangle in document coordinates, in client coordinates. */
-	#clientRect(x: number, y: number, width: number, height: number): DOMRect {
-		const canvas = this.#host.canvas.getBoundingClientRect();
+	#caretClientRect(
+		caret: DOMRect | null | undefined,
+		canvas: DOMRect,
+		top: number,
+	): DOMRect | undefined {
+		if (caret !== undefined) {
+			return caret === null ? undefined : new DOMRect(
+				canvas.left + caret.x,
+				canvas.top + caret.y - top,
+				caret.width,
+				caret.height,
+			);
+		}
 
-		return new DOMRect(
-			canvas.left + x,
-			canvas.top + y - this.#host.viewportTop(),
-			width,
-			height,
-		);
-	}
-
-	#caretClientRect(): DOMRect | undefined {
 		const [x, y, width, height] = this.#host.wasm.caretRect();
 
 		return x === undefined || y === undefined || width === undefined ||
 				height === undefined
 			? undefined
-			: this.#clientRect(x, y, width, height);
+			: new DOMRect(canvas.left + x, canvas.top + y - top, width, height);
 	}
 }
 

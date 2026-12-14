@@ -14,7 +14,14 @@
  * @module
  */
 import { execFileSync } from "node:child_process";
-import { accessSync, constants, existsSync, statSync } from "node:fs";
+import {
+	accessSync,
+	constants,
+	existsSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -145,3 +152,23 @@ if (enableSimd) {
 }
 
 execFileSync(wasmOpt, flags, { stdio: "inherit" });
+
+// `wasm-bindgen` duplicates Rust doc comments into both `<name>.d.ts` and
+// `<name>.js`. Keeping them in `.d.ts` preserves IDE tooltips while stripping
+// `/** ... */` blocks from `.js` shrinks published npm glue (leaving `/* ... */`
+// pragmas such as `/* @ts-self-types */` intact).
+if (modulePath.endsWith("_bg.wasm")) {
+	const gluePath = `${modulePath.slice(0, -"_bg.wasm".length)}.js`;
+
+	if (existsSync(gluePath)) {
+		const source = readFileSync(gluePath, "utf8");
+		const stripped = source.replace(
+			/^[ \t]*\/\*\*[\s\S]*?\*\/[ \t]*\r?\n/gm,
+			"",
+		);
+
+		if (stripped.length < source.length) {
+			writeFileSync(gluePath, stripped, "utf8");
+		}
+	}
+}

@@ -92,39 +92,45 @@ impl WebEditor {
 		self.edit(|editor, env| editor.commit_composition(text, env))
 	}
 
-	/// The text an `EditContext` edits: the text block holding the
-	/// selection's head, and the selection within it in UTF-16 code units, as
-	/// `[text, start, end]`. A selection reaching into another block is
-	/// clamped to this one. Empty when the head is not in a text block.
+	/// The text an `EditContext` edits: `[text | null, start, end, client, seq, version]`.
+	/// When `(last_client, last_seq, last_version)` matches the head block and
+	/// document version, index 0 is `null` to skip copying the paragraph string
+	/// across the WebAssembly boundary. Empty when the head is not in a text block.
 	#[wasm_bindgen(
 		js_name = editContextState,
-		unchecked_return_type = "[text: string, start: number, end: number] | []"
+		unchecked_return_type = "[text: string | null, start: number, end: number, client: number, seq: number, version: number] | []"
 	)]
-	pub fn edit_context_state(&self) -> js_sys::Array {
+	pub fn edit_context_state(
+		&self,
+		last_client: u32,
+		last_seq: u32,
+		last_version: f64,
+	) -> js_sys::Array {
 		let Some((block, text)) = self.head_block() else {
 			return js_sys::Array::new();
 		};
-		let (anchor, head) = self.selection_points();
-		let clamp = |point: Point| {
-			if point.block == block {
-				utf16(&text, point.offset)
-			} else if position::compare_points(self.doc.document(), point, Point::new(block, 0))
-				== Ordering::Less
-			{
-				0
-			} else {
-				utf16(&text, text.len() as u32)
-			}
-		};
-		let (start, end) = (clamp(anchor), clamp(head));
+		let (start, end) = self.head_block_utf16_selection(block, text);
+		let version = self.doc.document().version() as f64;
+		let unchanged = block.client() == last_client
+			&& block.seq() == last_seq
+			&& version.to_bits() == last_version.to_bits();
 
-		[
-			JsValue::from(text.as_str()),
-			JsValue::from(start.min(end)),
-			JsValue::from(start.max(end)),
-		]
-		.iter()
-		.collect()
+		let out = js_sys::Array::new_with_length(6);
+		out.set(
+			0,
+			if unchanged {
+				JsValue::NULL
+			} else {
+				JsValue::from(text)
+			},
+		);
+		out.set(1, JsValue::from(start));
+		out.set(2, JsValue::from(end));
+		out.set(3, JsValue::from(block.client()));
+		out.set(4, JsValue::from(block.seq()));
+		out.set(5, JsValue::from(version));
+
+		out
 	}
 
 	/// Replace UTF-16 range `start..end` of the head's text block with
@@ -132,22 +138,25 @@ impl WebEditor {
 	/// replacement at a caret is typing, so input rules apply.
 	#[wasm_bindgen(js_name = replaceText)]
 	pub fn replace_text(&mut self, start: u32, end: u32, text: &str) -> JsResult<bool> {
-		let Some((block, content)) = self.head_block() else {
+		let Some(range) = self.head_block().map(|(block, content)| {
+			Selection::text(
+				Point::new(block, byte_offset(content, start)),
+				Point::new(block, byte_offset(content, end)),
+			)
+		}) else {
 			return Ok(false);
 		};
-		let range = Selection::text(
-			Point::new(block, byte_offset(&content, start)),
-			Point::new(block, byte_offset(&content, end)),
-		);
 		let moved =
 			range != self.doc.selection() && self.edit(|editor, env| editor.select(range, env))?;
 
 		if text.is_empty() {
 			let deleted = self.delete_selection()?.is_some();
+
 			return Ok(moved || deleted);
 		}
 
 		let typed = self.edit(|editor, env| editor.insert_text(text, env))?;
+
 		Ok(moved || typed)
 	}
 
@@ -159,7 +168,7 @@ impl WebEditor {
 		let Some((block, text)) = self.head_block() else {
 			return Vec::new();
 		};
-		let (from, to) = (byte_offset(&text, start), byte_offset(&text, end));
+		let (from, to) = (byte_offset(text, start), byte_offset(text, end));
 		let mut bounds = Vec::new();
 
 		for (offset, character) in text[from as usize..to as usize].char_indices() {
@@ -349,11 +358,31 @@ impl WebEditor {
 }
 
 impl WebEditor {
-	/// The text block holding the selection's head, with its text.
-	fn head_block(&self) -> Option<(BlockId, String)> {
+	/// The text block holding the selection's head, with its borrowed text.
+	fn head_block(&self) -> Option<(BlockId, &str)> {
 		let (_, head) = self.selection_points();
-		let text = self.doc.document().inline(head.block)?.as_str().to_owned();
+		let text = self.doc.document().inline(head.block)?.as_str();
+
 		Some((head.block, text))
+	}
+
+	/// The ordered UTF-16 selection range within `block`, clamped to `text`.
+	fn head_block_utf16_selection(&self, block: BlockId, text: &str) -> (u32, u32) {
+		let (anchor, head) = self.selection_points();
+		let clamp = |point: Point| {
+			if point.block == block {
+				utf16(text, point.offset)
+			} else if position::compare_points(self.doc.document(), point, Point::new(block, 0))
+				== Ordering::Less
+			{
+				0
+			} else {
+				utf16(text, text.len() as u32)
+			}
+		};
+		let (start, end) = (clamp(anchor), clamp(head));
+
+		(start.min(end), start.max(end))
 	}
 
 	/// The anchor and head of a text selection, or the document start.
@@ -444,13 +473,24 @@ impl WebEditor {
 
 /// The UTF-16 offset of byte `offset` in `text`.
 fn utf16(text: &str, offset: u32) -> u32 {
-	text.get(..offset as usize)
-		.map_or(0, |head| head.encode_utf16().count() as u32)
+	let Some(head) = text.get(..offset as usize) else {
+		return 0;
+	};
+
+	if head.is_ascii() {
+		return head.len() as u32;
+	}
+
+	head.encode_utf16().count() as u32
 }
 
 /// The byte offset of UTF-16 offset `units` in `text`, snapped back to a
 /// character boundary.
 fn byte_offset(text: &str, units: u32) -> u32 {
+	if text.is_ascii() {
+		return units.min(text.len() as u32);
+	}
+
 	let mut counted = 0;
 
 	for (offset, character) in text.char_indices() {

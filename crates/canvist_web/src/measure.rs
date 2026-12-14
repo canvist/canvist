@@ -8,7 +8,6 @@
 //! so a segment is as wide here as `fillText` paints it and as the browser
 //! lays it out in server-rendered HTML.
 
-use canvist_layout::FontId;
 use canvist_layout::FontMetrics;
 use canvist_layout::LineBox;
 use canvist_layout::MeasureBatch;
@@ -21,7 +20,6 @@ const HOST_MEASURER: &str = r#"
 /** The JavaScript half of text measurement; `@canvist/web` implements it with a canvas. */
 export interface HostMeasurer {
 	addFont(id: number, css: string): void;
-	paintFont(id: number): string;
 	measure(
 		metrics: Uint32Array,
 		lineFonts: Uint32Array,
@@ -39,10 +37,6 @@ extern "C" {
 	///
 	/// - `addFont(id, css)` registers a layout font by id, with its CSS `font`
 	///   shorthand. Ids only grow, and each is added once.
-	/// - `paintFont(id)` is the `font` string to draw font `id` with on a
-	///   canvas: one the browser resolves to the face its DOM uses for `css`,
-	///   which is not always `css` itself (WebKit's canvas and DOM resolve
-	///   some system font keywords differently).
 	/// - `measure(metrics, lineFonts, lineHeights, fonts, text, lengths)`
 	///   measures one batch. `metrics` lists font ids whose content-area ascent
 	///   and descent are needed; `lineFonts` and `lineHeights` list inline
@@ -56,9 +50,6 @@ extern "C" {
 
 	#[wasm_bindgen(method, js_name = addFont)]
 	fn add_font(this: &HostMeasurer, id: u32, css: &str);
-
-	#[wasm_bindgen(method, js_name = paintFont)]
-	fn paint_font(this: &HostMeasurer, id: u32) -> String;
 
 	#[wasm_bindgen(method)]
 	fn measure(
@@ -105,11 +96,6 @@ impl BrowserMeasurer {
 		}
 	}
 
-	/// The canvas `font` string for font `id`.
-	pub(crate) fn paint_font(&self, id: FontId) -> String {
-		self.host.paint_font(id.index() as u32)
-	}
-
 	/// Forget which fonts the host knows, for a new layout that numbers fonts
 	/// from zero.
 	pub(crate) fn resend_fonts(&mut self) {
@@ -154,8 +140,7 @@ impl TextMeasurer for BrowserMeasurer {
 		for segment in batch.segments {
 			self.fonts.push(segment.font.index() as u32);
 			self.text.push_str(segment.text);
-			self.lengths
-				.push(segment.text.encode_utf16().count() as u32);
+			self.lengths.push(utf16_len(segment.text));
 		}
 
 		let values = self.host.measure(
@@ -188,4 +173,12 @@ impl TextMeasurer for BrowserMeasurer {
 		self.segments += batch.segments.len() as u64;
 		self.calls += 1;
 	}
+}
+
+fn utf16_len(text: &str) -> u32 {
+	if text.is_ascii() {
+		return text.len() as u32;
+	}
+
+	text.encode_utf16().count() as u32
 }
