@@ -395,10 +395,8 @@ impl TextIndex {
 
 	/// Recount the block order, keeping lengths of unchanged blocks.
 	pub(crate) fn rebuild(&mut self, doc: &Document) {
-		let mut old: FxHashMap<BlockId, Entry> = FxHashMap::with_capacity_and_hasher(
-			self.entry_count,
-			rustc_hash::FxBuildHasher::default(),
-		);
+		let mut old: FxHashMap<BlockId, Entry> =
+			FxHashMap::with_capacity_and_hasher(self.entry_count, rustc_hash::FxBuildHasher);
 
 		for &slab in &self.order {
 			for entry in self.chunks[slab as usize].entries.drain(..) {
