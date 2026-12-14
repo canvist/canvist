@@ -28,9 +28,12 @@ collab = ["document", "canvist_headless/collab-local"]
 # Canvas scenes, for `@canvist/scene`: a separate, larger module, so the
 # document modules stay small. Scenes are CRDT peers.
 scene = ["canvist_headless/collab-local", "canvist_headless/scene"]
-# Server-side rendering, for `@canvist/ssr`: a separate module that renders
-# HTML, CSS, and SVG with parley and its own fonts.
-ssr = ["canvist_headless/ssr"]
+# HTML/CSS-only server-side rendering, for `@canvist/ssr/html`: omits
+# `parley` and the bundled font, cutting WASM size by ~3x.
+ssr-html = ["canvist_headless/ssr-html"]
+# Full server-side rendering, for `@canvist/ssr`: renders HTML, CSS, and SVG
+# with parley and its own fonts.
+ssr = ["ssr-html", "canvist_headless/ssr"]
 # Every extension, for `@canvist/headless/full`: a second module, so the
 # StarterKit module stays small. The emoji table is not compiled in;
 # `loadEmoji` supplies it.

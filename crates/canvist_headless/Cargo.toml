@@ -23,7 +23,14 @@ starter-kit = ["canvist_extensions/starter-kit"]
 full = ["extras", "canvist_extensions/full"]
 # `full` without the emoji table, which `canvist_extensions::emoji::load`
 # supplies at runtime.
-extras = ["starter-kit", "canvist_extensions/extras"]
+extras = [
+	"starter-kit",
+	"canvist_extensions/extras",
+	"canvist_layout?/ink",
+	"canvist_layout?/kinetic",
+	"canvist_layout?/tables",
+	"canvist_layout?/theme-extensions",
+]
 # Act as a Yjs peer: load from Yjs state, merge updates, and serve y-sync.
 # Includes `canvist_collab/sync` so native multi-threaded servers stay `Send + Sync`.
 collab = ["collab-local", "canvist_collab/sync"]
@@ -32,10 +39,13 @@ collab-local = ["dep:canvist_collab"]
 # Record every commit for hosts that keep a layout of a document they let
 # other code change (`Doc::record_commits`).
 journal = []
+# Render server-side semantic HTML and CSS through canvist_layout without
+# compiling parley or embedding the bundled font.
+ssr-html = ["dep:canvist_layout", "canvist_layout/json"]
 # Render server-side HTML and SVG through canvist_layout, measuring text with
 # parley and the bundled Atkinson Hyperlegible font. Themes can be read from
 # the JSON options `@canvist/web` takes.
-ssr = ["dep:canvist_layout", "canvist_layout/parley", "canvist_layout/json"]
+ssr = ["ssr-html", "canvist_layout/parley"]
 # Load, edit, and export canvas scenes (shapes, frames, images, vector
 # paths, and text frames) as SVG and PNG. With `collab`, scenes are Yjs peers.
 scene = [
@@ -56,7 +66,7 @@ canvist_canvas = { workspace = true, optional = true }
 canvist_collab = { workspace = true, optional = true }
 canvist_core = { workspace = true }
 canvist_extensions = { path = "../canvist_extensions", version = "0.3.0", default-features = false, features = ["clipboard"] }
-canvist_layout = { workspace = true, optional = true, features = ["ink", "kinetic", "tables", "theme-extensions"] }
+canvist_layout = { workspace = true, optional = true }
 canvist_model = { workspace = true }
 canvist_paint = { workspace = true, optional = true }
 canvist_scene = { workspace = true, optional = true }

@@ -356,7 +356,7 @@
 				"packages/canvist-ssr/wasm/canvist_ssr_bg.wasm"
 			],
 			"budget": {
-				"gzip": 840000
+				"gzip": 615000
 			}
 		},
 		{
@@ -368,7 +368,30 @@
 				"packages/canvist-ssr/wasm/*.js"
 			],
 			"budget": {
-				"gzip": 25000
+				"gzip": 9000
+			}
+		},
+		{
+			"name": "@canvist/ssr html wasm",
+			"group": "ssr",
+			"files": [
+				"packages/canvist-ssr/wasm-html/canvist_ssr_html_bg.wasm"
+			],
+			"budget": {
+				"raw": 470000,
+				"gzip": 195000
+			}
+		},
+		{
+			"name": "@canvist/ssr html JS",
+			"group": "ssr",
+			"files": [
+				"packages/canvist-ssr/dist/html.js",
+				"packages/canvist-core/dist/{bundled,errors,extensions.generated}.js",
+				"packages/canvist-ssr/wasm-html/*.js"
+			],
+			"budget": {
+				"gzip": 9000
 			}
 		},
 		{
@@ -378,7 +401,7 @@
 				"packages/canvist-scene/wasm/canvist_scene_bg.wasm"
 			],
 			"budget": {
-				"gzip": 2000000
+				"gzip": 1290000
 			}
 		},
 		{
@@ -390,7 +413,7 @@
 				"packages/canvist-scene/wasm/*.js"
 			],
 			"budget": {
-				"gzip": 25000
+				"gzip": 9000
 			}
 		},
 		{
@@ -420,7 +443,7 @@
 				"packages/canvist-canvas/wasm/canvist_canvas_wasm_bg.wasm"
 			],
 			"budget": {
-				"gzip": 2250000
+				"gzip": 1350000
 			}
 		},
 		{
@@ -431,7 +454,7 @@
 				"packages/canvist-canvas/wasm/*.js"
 			],
 			"budget": {
-				"gzip": 25000
+				"gzip": 22000
 			}
 		},
 		{
@@ -445,8 +468,8 @@
 				"gzip"
 			],
 			"budget": {
-				"raw": 4230000,
-				"gzip": 1730000
+				"raw": 2200000,
+				"gzip": 960000
 			}
 		},
 		{

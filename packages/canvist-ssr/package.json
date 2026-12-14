@@ -19,19 +19,29 @@
 			"types": "./dist/mod.d.ts",
 			"default": "./dist/mod.js"
 		},
-		"./wasm/canvist_ssr_bg.wasm": "./wasm/canvist_ssr_bg.wasm"
+		"./html": {
+			"types": "./dist/html.d.ts",
+			"default": "./dist/html.js"
+		},
+		"./wasm/canvist_ssr_bg.wasm": "./wasm/canvist_ssr_bg.wasm",
+		"./wasm-html/canvist_ssr_html_bg.wasm": "./wasm-html/canvist_ssr_html_bg.wasm"
 	},
 	"files": [
 		"dist",
 		"wasm/*.js",
 		"wasm/*.d.ts",
-		"wasm/*.wasm"
+		"wasm/*.wasm",
+		"wasm-html/*.js",
+		"wasm-html/*.d.ts",
+		"wasm-html/*.wasm"
 	],
 	"engines": {
 		"node": ">=22"
 	},
 	"scripts": {
-		"build:wasm": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-ssr/wasm --out-name canvist_ssr --no-pack -- --no-default-features --features ssr && rm packages/canvist-ssr/wasm/.gitignore && cd packages/canvist-ssr && node ../../tools/wasm/optimize-wasm.ts wasm/canvist_ssr_bg.wasm",
+		"build:wasm": "npm run build:wasm:full && npm run build:wasm:html",
+		"build:wasm:full": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-ssr/wasm --out-name canvist_ssr --no-pack -- --no-default-features --features ssr && rm packages/canvist-ssr/wasm/.gitignore && cd packages/canvist-ssr && node ../../tools/wasm/optimize-wasm.ts wasm/canvist_ssr_bg.wasm",
+		"build:wasm:html": "cd ../.. && RUSTFLAGS=\"--cfg canvist_omit_docs\" wasm-pack build crates/canvist_headless_wasm --target web --profile wasm-web --no-opt --out-dir ../../packages/canvist-ssr/wasm-html --out-name canvist_ssr_html --no-pack -- --no-default-features --features ssr-html && rm packages/canvist-ssr/wasm-html/.gitignore && cd packages/canvist-ssr && node ../../tools/wasm/optimize-wasm.ts wasm-html/canvist_ssr_html_bg.wasm",
 		"check:types": "tsc --noEmit",
 		"test": "node --test tests/*.test.ts",
 		"test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/*.test.ts",

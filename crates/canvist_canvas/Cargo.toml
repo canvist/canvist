@@ -21,7 +21,7 @@ editor = ["dep:canvist_core", "canvist_layout/editor"]
 
 [dependencies]
 canvist_core = { workspace = true, optional = true }
-canvist_layout = { workspace = true, features = ["ink", "kinetic", "tables", "theme-extensions"] }
+canvist_layout = { workspace = true }
 canvist_model = { workspace = true }
 canvist_scene = { workspace = true }
 i_overlay = { version = "^9.1", default-features = false }

@@ -162,3 +162,29 @@ fn remote_keystroke(bencher: Bencher<'_, '_>, paragraphs: u32) {
 			black_box(local.frame().expect("paints"));
 		});
 }
+
+#[divan::bench(args = SIZES, sample_count = SAMPLES)]
+fn enter_and_join(bencher: Bencher<'_, '_>, paragraphs: u32) {
+	let editor = editor(paragraphs);
+	bencher.bench_local(|| {
+		editor
+			.press(black_box("Enter"), canvist_ffi::Modifiers::default())
+			.expect("splits");
+		black_box(editor.frame().expect("paints"));
+		editor
+			.press(black_box("Backspace"), canvist_ffi::Modifiers::default())
+			.expect("joins");
+		black_box(editor.frame().expect("paints"));
+	});
+}
+
+#[divan::bench(args = SIZES, sample_count = SAMPLES)]
+fn caret_blink(bencher: Bencher<'_, '_>, paragraphs: u32) {
+	let editor = editor(paragraphs);
+	let mut visible = true;
+	bencher.bench_local(|| {
+		visible = !visible;
+		editor.set_caret_visible(visible);
+		black_box(editor.frame().expect("paints"));
+	});
+}

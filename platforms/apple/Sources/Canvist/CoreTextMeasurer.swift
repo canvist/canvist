@@ -52,6 +52,11 @@ public final class CoreTextMeasurer: PlatformMeasurer, @unchecked Sendable {
       NSAttributedString(
         string: text, attributes: [kCTFontAttributeName as NSAttributedString.Key: font])
     )
+
+    if Self.appendMonotonicAdvances(of: text, line: line, into: &out) {
+      return
+    }
+
     var index = 0
     var previous = CTLineGetOffsetForStringIndex(line, 0, nil)
 
@@ -62,6 +67,55 @@ public final class CoreTextMeasurer: PlatformMeasurer, @unchecked Sendable {
       out.append(Float(abs(offset - previous)))
       previous = offset
     }
+  }
+
+  /// Fast O(N) path for a single monotonic LTR run whose glyphs map 1:1 to
+  /// UTF-16 code units (no ligatures, combining marks, or surrogate pairs).
+  private static func appendMonotonicAdvances(
+    of text: String, line: CTLine, into out: inout [Float]
+  ) -> Bool {
+    let utf16Count = text.utf16.count
+
+    if utf16Count == 0 {
+      return true
+    }
+
+    let runs = CTLineGetGlyphRuns(line) as NSArray
+
+    guard runs.count == 1, let run = runs.firstObject as! CTRun? else {
+      return false
+    }
+
+    let status = CTRunGetStatus(run)
+    guard !status.contains(.rightToLeft), !status.contains(.nonMonotonic) else {
+      return false
+    }
+
+    let glyphCount = CTRunGetGlyphCount(run)
+    guard glyphCount == utf16Count else {
+      return false
+    }
+
+    var indices = [CFIndex](repeating: 0, count: glyphCount)
+    CTRunGetStringIndices(run, CFRange(location: 0, length: glyphCount), &indices)
+
+    for index in 0..<glyphCount where indices[index] != index {
+      return false
+    }
+
+    // Surrogate pairs occupy two UTF-16 code units for one Unicode scalar.
+    if text.unicodeScalars.count != utf16Count {
+      return false
+    }
+
+    var advances = [CGSize](repeating: .zero, count: glyphCount)
+    CTRunGetAdvances(run, CFRange(location: 0, length: glyphCount), &advances)
+
+    for advance in advances {
+      out.append(Float(advance.width))
+    }
+
+    return true
   }
 
   /// The font with `id`, for painting.

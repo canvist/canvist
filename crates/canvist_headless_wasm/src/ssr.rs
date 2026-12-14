@@ -54,6 +54,7 @@ impl WasmRenderer {
 
 	/// Register a TrueType or OpenType font and return the family names it
 	/// added.
+	#[cfg(feature = "ssr")]
 	#[wasm_bindgen(js_name = registerFont)]
 	pub fn register_font(&mut self, data: Vec<u8>) -> Vec<String> {
 		self.renderer.register_font(data)
@@ -69,6 +70,7 @@ impl WasmRenderer {
 	}
 
 	/// `input` read as `format`, as an SVG image `width` pixels wide.
+	#[cfg(feature = "ssr")]
 	pub fn svg(&mut self, format_name: &str, input: &str, width: f32) -> Result<String> {
 		let doc = self.parse(format_name, input)?;
 		self.renderer

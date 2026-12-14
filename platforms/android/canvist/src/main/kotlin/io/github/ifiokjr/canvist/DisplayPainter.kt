@@ -36,13 +36,67 @@ internal class DisplayPainter(
         fill.color = page.argb()
         canvas.drawRect(area, fill)
         val density = fonts.density
+        val docLeft = (area.left - originX) / density
+        val docTop = (area.top - originY) / density
+        val docRight = (area.right - originX) / density
+        val docBottom = (area.bottom - originY) / density
         val saved = canvas.save()
         canvas.translate(originX, originY)
 
-        for (item in items) draw(canvas, item, density)
+        for (item in items) {
+            if (intersects(item, docLeft, docTop, docRight, docBottom)) {
+                draw(canvas, item, density)
+            }
+        }
 
         canvas.restoreToCount(saved)
     }
+
+    private fun intersects(
+        item: DisplayItem,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+    ): Boolean =
+        when (item) {
+            is DisplayItem.Fill -> {
+                item.bounds.intersects(left, top, right, bottom, 0f)
+            }
+
+            is DisplayItem.Checkbox -> {
+                item.bounds.intersects(left, top, right, bottom, 0f)
+            }
+
+            is DisplayItem.Slot -> {
+                item.bounds.intersects(left, top, right, bottom, 0f)
+            }
+
+            is DisplayItem.Stroke -> {
+                item.bounds.intersects(left, top, right, bottom, 0f)
+            }
+
+            is DisplayItem.Text -> {
+                item.bounds.intersects(left, top, right, bottom, GLYPH_OVERHANG)
+            }
+
+            is DisplayItem.Line -> {
+                val reach = item.thickness * LINE_REACH
+                item.x <= right && item.x + item.width >= left && item.y - reach <= bottom && item.y + reach >= top
+            }
+        }
+
+    private fun Bounds.intersects(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        margin: Float,
+    ): Boolean =
+        x - margin <= right &&
+            x + width + margin >= left &&
+            y - margin <= bottom &&
+            y + height + margin >= top
 
     private fun draw(
         canvas: Canvas,
@@ -210,12 +264,9 @@ internal class DisplayPainter(
         canvas.drawRoundRect(rect, radius, radius, fill)
 
         path.reset()
-        TICK.forEachIndexed { index, (x, y) ->
-            val pointX = rect.left + rect.width() * x
-            val pointY = rect.top + rect.height() * y
-
-            if (index == 0) path.moveTo(pointX, pointY) else path.lineTo(pointX, pointY)
-        }
+        path.moveTo(rect.left + rect.width() * TICK_X[0], rect.top + rect.height() * TICK_Y[0])
+        path.lineTo(rect.left + rect.width() * TICK_X[1], rect.top + rect.height() * TICK_Y[1])
+        path.lineTo(rect.left + rect.width() * TICK_X[2], rect.top + rect.height() * TICK_Y[2])
 
         stroke.color = TICK_COLOR
         stroke.strokeWidth = border
@@ -230,13 +281,16 @@ internal class DisplayPainter(
         const val CHECKBOX_BORDER_WIDTH = 1.5f
         const val SQUIGGLE_AMPLITUDE = 1.5f
         const val SQUIGGLE_WAVELENGTH = 4f
+        const val GLYPH_OVERHANG = 8f
+        const val LINE_REACH = 2f
         const val CHECKBOX_BORDER = 0xFF8A8580.toInt()
         const val CHECKBOX_FILL = 0xFF6A00F5.toInt()
         const val SLOT_FILL = 0x1F787880
         const val TICK_COLOR = 0xFFFFFFFF.toInt()
 
         /** The check mark's corners, as fractions of the box. */
-        val TICK = listOf(0.25f to 0.5f, 0.43f to 0.72f, 0.78f to 0.28f)
+        val TICK_X = floatArrayOf(0.25f, 0.43f, 0.78f)
+        val TICK_Y = floatArrayOf(0.5f, 0.72f, 0.28f)
     }
 }
 

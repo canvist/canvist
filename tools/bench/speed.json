@@ -5,7 +5,9 @@
 	"thresholds": {
 		"canvas/build_index/*": 15,
 		"canvas/drag_step/*": 20,
+		"desktop/caret_blink_frame/*": 30,
 		"headless/run_command/*": 20,
+		"keystroke/scroll/*": 30,
 		"model/toggle_bold/*": 20,
 		"scene/set_prop/*": 20,
 		"scene/to_json/*": 30
@@ -77,6 +79,10 @@
 		{
 			"package": "canvist_desktop",
 			"bench": "desktop"
+		},
+		{
+			"package": "canvist_ffi",
+			"bench": "keystroke"
 		}
 	]
 }

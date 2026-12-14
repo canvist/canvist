@@ -21,9 +21,18 @@ use parley::fontique::SourceCache;
 use peniko::FontData;
 use rustc_hash::FxHashMap;
 
+static BUNDLED_FONT_DATA: &[u8] = include_bytes!("../fonts/AtkinsonHyperlegible-Regular.ttf");
+
 /// The font every canvas renderer and measurer ships with: Atkinson
 /// Hyperlegible (SIL Open Font License, see `fonts/`).
 pub const BUNDLED_FONT: &[u8] = include_bytes!("../fonts/AtkinsonHyperlegible-Regular.ttf");
+
+/// Returns the shared static slice of [`BUNDLED_FONT`] so cross-crate callers
+/// link a single copy of the font data.
+#[must_use]
+pub fn bundled_font() -> &'static [u8] {
+	BUNDLED_FONT_DATA
+}
 
 /// Generic families the bundled font stands in for.
 const GENERICS: [GenericFamily; 7] = [
@@ -136,7 +145,7 @@ impl Shaper {
 			cache: FxHashMap::default(),
 			cached: 0,
 		};
-		let families = shaper.register(BUNDLED_FONT.to_vec());
+		let families = shaper.register_blob(Blob::new(Arc::new(BUNDLED_FONT_DATA)));
 
 		for generic in GENERICS {
 			shaper
@@ -168,21 +177,21 @@ impl Shaper {
 			cache: FxHashMap::default(),
 			cached: 0,
 		};
-		shaper.register(BUNDLED_FONT.to_vec());
+		shaper.register_blob(Blob::new(Arc::new(BUNDLED_FONT_DATA)));
 		shaper
 	}
 
 	/// Register a TrueType or OpenType font for themes that name it.
 	pub fn register_font(&mut self, data: Vec<u8>) {
-		self.register(data);
+		self.register_blob(Blob::from(data));
 		self.cache.clear();
 		self.cached = 0;
 	}
 
-	fn register(&mut self, data: Vec<u8>) -> Vec<parley::fontique::FamilyId> {
+	fn register_blob(&mut self, blob: Blob<u8>) -> Vec<parley::fontique::FamilyId> {
 		self.fonts
 			.collection
-			.register_fonts(Blob::from(data), None)
+			.register_fonts(blob, None)
 			.into_iter()
 			.map(|(family, _)| family)
 			.collect()
