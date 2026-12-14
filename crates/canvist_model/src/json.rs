@@ -304,9 +304,9 @@ fn write_i64_ascii(value: i64, out: &mut String) {
 
 fn write_block_id_field(id: BlockId, out: &mut String) {
 	out.push_str("\"id\":\"");
-	write_u64_ascii(u64::from(id.client()), out);
+	crate::id::write_u32_base36(id.client(), out);
 	out.push('.');
-	write_u64_ascii(u64::from(id.seq()), out);
+	crate::id::write_u32_base36(id.seq(), out);
 	out.push('"');
 }
 
@@ -368,7 +368,7 @@ fn write_attrs_json(attrs: &Attrs, out: &mut String) {
 
 /// Serialize a model [`Value`] directly to JSON text without constructing a
 /// [`serde_json::Value`].
-fn write_value_json(value: &Value, out: &mut String) {
+pub fn write_value_json(value: &Value, out: &mut String) {
 	match value {
 		Value::Null => out.push_str("null"),
 		Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
@@ -548,10 +548,13 @@ fn marks_to_json(schema: &Schema, marks: &MarkSet) -> Json {
 }
 
 fn attrs_to_json(attrs: &Attrs) -> Map<String, Json> {
-	attrs
-		.iter()
-		.map(|(key, value)| (key.to_owned(), value_to_json(value)))
-		.collect()
+	let mut map = Map::new();
+
+	for (key, value) in attrs.iter() {
+		map.insert(key.to_owned(), value_to_json(value));
+	}
+
+	map
 }
 
 fn value_to_json(value: &Value) -> Json {
@@ -834,5 +837,45 @@ mod compact_helper_tests {
 		expected.sort_unstable();
 		sort_block_ids(&mut ids);
 		assert_eq!(ids, expected);
+	}
+
+	#[test]
+	fn to_json_string_matches_to_json_with_base36_block_ids() {
+		use std::sync::Arc;
+
+		use crate::BlockSpec;
+		use crate::BlockTree;
+		use crate::Document;
+		use crate::InlineText;
+		use crate::MarkSet;
+		use crate::Schema;
+
+		let schema = Arc::new(
+			Schema::builder()
+				.block(BlockSpec::text("paragraph"))
+				.build()
+				.expect("valid schema"),
+		);
+		let paragraph = schema.default_text_block();
+		let ids = [
+			BlockId::new(1, 10),
+			BlockId::new(35, 36),
+			BlockId::new(2_500_000, 9_999),
+		];
+		let mut doc = Document::empty(schema.clone(), 1);
+		let trees = ids
+			.into_iter()
+			.map(|id| BlockTree::text(id, paragraph, InlineText::plain("hello", MarkSet::empty())))
+			.collect();
+		doc.transaction()
+			.insert_blocks(None, 0, trees)
+			.expect("insert");
+
+		let streamed = doc.to_json_string();
+		assert_eq!(streamed, doc.to_json().to_string());
+
+		let parsed: serde_json::Value = serde_json::from_str(&streamed).expect("valid JSON");
+		let roundtrip = Document::from_json(schema, 1, &parsed).expect("round-trip");
+		assert_eq!(roundtrip.children(None), &ids);
 	}
 }

@@ -144,3 +144,27 @@ fn type_equals(bencher: Bencher<'_, '_>, blocks: usize) {
 fn type_among_styled_runs(bencher: Bencher<'_, '_>) {
 	type_and_delete(bencher, styled_runs(), "a");
 }
+
+/// Split a paragraph with Enter and join it back with Backspace with every
+/// extension registered. Guards against O(N) `after_update` walks such as
+/// `Details::repair` scanning unchanged blocks.
+#[divan::bench(args = [100, 10_000])]
+fn enter_and_backspace(bencher: Bencher<'_, '_>, blocks: usize) {
+	let mut editor = fixture(blocks);
+	let mut millis = 0;
+
+	bencher.bench_local(move || {
+		millis += 1;
+		let mut e = env(millis);
+		black_box(
+			editor
+				.handle_key(KeyPress::plain("Enter"), &mut e)
+				.expect("enter"),
+		);
+		black_box(
+			editor
+				.handle_key(KeyPress::plain("Backspace"), &mut e)
+				.expect("backspace"),
+		);
+	});
+}

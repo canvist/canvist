@@ -536,7 +536,7 @@ fn sorted_block_indices(items: &[DisplayItem]) -> Vec<(Option<BlockId>, u32)> {
 		.enumerate()
 		.map(|(idx, item)| (item.block(), idx as u32))
 		.collect();
-	indices.sort_unstable();
+	canvist_model::sort_compact_by(&mut indices, Ord::cmp);
 
 	indices
 }

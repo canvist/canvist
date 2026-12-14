@@ -96,6 +96,7 @@ pub use inline::RunRef;
 pub use json::JsonError;
 pub use json::write_json_str;
 pub use json::write_json_value;
+pub use json::write_value_json;
 pub use mark::Mark;
 pub use mark::MarkSet;
 pub use savepoint::Savepoint;
@@ -153,7 +154,12 @@ pub fn sort_small_by_key<T, K: Ord>(slice: &mut [T], mut key: impl FnMut(&T) -> 
 const SMALL_SORT_LIMIT: usize = 16;
 
 #[cfg(any(target_arch = "wasm32", test))]
-fn sift_down_block_id(slice: &mut [BlockId], mut root: usize, end: usize) {
+fn sift_down_by<T>(
+	slice: &mut [T],
+	mut root: usize,
+	end: usize,
+	compare: &mut impl FnMut(&T, &T) -> std::cmp::Ordering,
+) {
 	loop {
 		let left = root * 2 + 1;
 
@@ -164,11 +170,11 @@ fn sift_down_block_id(slice: &mut [BlockId], mut root: usize, end: usize) {
 		let right = left + 1;
 		let mut max = root;
 
-		if slice[left] > slice[max] {
+		if compare(&slice[left], &slice[max]).is_gt() {
 			max = left;
 		}
 
-		if right < end && slice[right] > slice[max] {
+		if right < end && compare(&slice[right], &slice[max]).is_gt() {
 			max = right;
 		}
 
@@ -182,37 +188,55 @@ fn sift_down_block_id(slice: &mut [BlockId], mut root: usize, end: usize) {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-fn sort_block_ids_compact(ids: &mut [BlockId]) {
-	let len = ids.len();
+fn sort_small_by<T>(slice: &mut [T], compare: &mut impl FnMut(&T, &T) -> std::cmp::Ordering) {
+	for i in 1..slice.len() {
+		let mut j = i;
+
+		while j > 0 && compare(&slice[j], &slice[j - 1]).is_lt() {
+			slice.swap(j - 1, j);
+			j -= 1;
+		}
+	}
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn sort_heapsort_by<T>(slice: &mut [T], mut compare: impl FnMut(&T, &T) -> std::cmp::Ordering) {
+	let len = slice.len();
 
 	if len <= SMALL_SORT_LIMIT {
-		sort_small_by_key(ids, |id| *id);
+		sort_small_by(slice, &mut compare);
 
 		return;
 	}
 
 	for start in (0..len / 2).rev() {
-		sift_down_block_id(ids, start, len);
+		sift_down_by(slice, start, len, &mut compare);
 	}
 
 	for end in (1..len).rev() {
-		ids.swap(0, end);
-		sift_down_block_id(ids, 0, end);
+		slice.swap(0, end);
+		sift_down_by(slice, 0, end, &mut compare);
+	}
+}
+
+/// Compact O(N log N) in-place sort using `compare` without instantiating
+/// `core::slice::sort::unstable` (`ipnsort`) on `wasm32`.
+pub fn sort_compact_by<T>(slice: &mut [T], compare: impl FnMut(&T, &T) -> std::cmp::Ordering) {
+	#[cfg(target_arch = "wasm32")]
+	{
+		sort_heapsort_by(slice, compare);
+	}
+
+	#[cfg(not(target_arch = "wasm32"))]
+	{
+		slice.sort_unstable_by(compare);
 	}
 }
 
 /// Compact O(N log N) in-place sort for [`BlockId`] slices without
 /// instantiating `core::slice::sort::unstable` (`ipnsort`) on `wasm32`.
 pub fn sort_block_ids(ids: &mut [BlockId]) {
-	#[cfg(target_arch = "wasm32")]
-	{
-		sort_block_ids_compact(ids);
-	}
-
-	#[cfg(not(target_arch = "wasm32"))]
-	{
-		ids.sort_unstable();
-	}
+	sort_compact_by(ids, Ord::cmp);
 }
 
 #[cfg(test)]
@@ -222,7 +246,7 @@ mod sort_tests {
 	#[test]
 	fn compact_sort_matches_std_order() {
 		let mut ids: Vec<BlockId> = (0..40).rev().map(|seq| BlockId::new(1, seq)).collect();
-		sort_block_ids_compact(&mut ids);
+		sort_heapsort_by(&mut ids, Ord::cmp);
 		assert!(ids.windows(2).all(|pair| pair[0] <= pair[1]));
 	}
 }

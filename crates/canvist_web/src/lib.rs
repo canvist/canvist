@@ -430,8 +430,10 @@ impl WebEditor {
 			"device" => PixelGrid::Device,
 			"css" => PixelGrid::Css,
 			other => {
+				let mut quoted = String::with_capacity(other.len() + 2);
+				canvist_headless::canvist_model::write_json_str(other, &mut quoted);
 				return Err(invalid_args(&format!(
-					"the pixel grid must be \"device\" or \"css\", not {other:?}"
+					"the pixel grid must be \"device\" or \"css\", not {quoted}"
 				)));
 			}
 		};
@@ -503,10 +505,10 @@ impl WebEditor {
 	pub fn query(&self, name: &str, args: &str) -> JsResult<String> {
 		let args = parse_args(args)?;
 		self.doc
-			.query(name, &args)
+			.query_value(name, &args)
 			.map(|answer| {
 				let mut out = String::new();
-				canvist_headless::canvist_model::write_json_value(&answer, &mut out);
+				canvist_headless::canvist_model::write_value_json(&answer, &mut out);
 				out
 			})
 			.map_err(headless)

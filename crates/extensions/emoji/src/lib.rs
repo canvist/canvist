@@ -164,7 +164,7 @@ fn items() -> &'static [EmojiItem] {
 			.filter_map(|line| line.split_once('\t'))
 			.flat_map(|(emoji, names)| names.split(' ').map(move |name| EmojiItem { name, emoji }))
 			.collect();
-		items.sort_unstable_by_key(|item| item.name);
+		canvist_model::sort_compact_by(&mut items, |a, b| a.name.cmp(b.name));
 		items
 	})
 }

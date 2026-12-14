@@ -198,7 +198,7 @@
 				"packages/canvist-web/wasm/canvist_web_bg.wasm"
 			],
 			"budget": {
-				"gzip": 319000
+				"gzip": 316000
 			}
 		},
 		{
@@ -250,8 +250,8 @@
 				"packages/canvist-headless/wasm/canvist_headless_wasm_bg.wasm"
 			],
 			"budget": {
-				"raw": 575000,
-				"gzip": 242000
+				"raw": 515000,
+				"gzip": 202000
 			}
 		},
 		{
@@ -273,8 +273,8 @@
 				"packages/canvist-headless/wasm-full/canvist_headless_full_bg.wasm"
 			],
 			"budget": {
-				"raw": 905000,
-				"gzip": 376000
+				"raw": 775000,
+				"gzip": 298000
 			}
 		},
 		{

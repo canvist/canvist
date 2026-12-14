@@ -44,6 +44,16 @@ impl StartSet {
 	}
 }
 
+/// Required ASCII literal bytes that must appear in any match of a pattern.
+#[derive(Clone, Copy, Debug, Default)]
+struct RequiredBytes {
+	/// Rarest required byte and the minimum number of times it must occur.
+	primary: Option<(u8, u8)>,
+	/// Optional second distinct required byte (breaks ties against trailing
+	/// trigger characters such as `>` in `->` or `)` in `(c)`).
+	secondary: Option<u8>,
+}
+
 /// A compiled regular expression.
 #[derive(Clone, Debug)]
 pub(crate) struct Regex {
@@ -53,7 +63,7 @@ pub(crate) struct Regex {
 	slots: usize,
 	anchored_start: bool,
 	start_set: StartSet,
-	required_byte: Option<u8>,
+	required: RequiredBytes,
 }
 
 /// Number of capture slot endpoints kept inline on the stack (8 capture groups
@@ -735,25 +745,93 @@ fn byte_rarity(byte: u8) -> u8 {
 	}
 }
 
-fn compute_required_byte(expr: &Expr) -> Option<u8> {
+/// Count the minimum number of times each ASCII byte must appear in any match
+/// of `expr`, recording the left-to-right first-seen position in `order`.
+fn collect_required_counts(
+	expr: &Expr,
+	order: &mut [u16; ASCII_LIMIT as usize],
+	cursor: &mut u16,
+) -> [u8; ASCII_LIMIT as usize] {
+	let mut counts = [0u8; ASCII_LIMIT as usize];
+
 	match expr {
-		Expr::Char(ch) if ch.is_ascii() => Some(*ch as u8),
-		Expr::Group { body, .. } => compute_required_byte(body),
-		Expr::Repeat { body, min, .. } if *min > 0 => compute_required_byte(body),
+		Expr::Char(ch) if ch.is_ascii() => {
+			let idx = *ch as usize;
+			counts[idx] = 1;
+
+			if order[idx] == u16::MAX {
+				order[idx] = *cursor;
+				*cursor = cursor.saturating_add(1);
+			}
+		}
+		Expr::Group { body, .. } => return collect_required_counts(body, order, cursor),
+		Expr::Repeat { body, min, .. } if *min > 0 => {
+			let inner = collect_required_counts(body, order, cursor);
+			let factor = u8::try_from(*min).unwrap_or(u8::MAX);
+
+			for (slot, &count) in counts.iter_mut().zip(&inner) {
+				*slot = count.saturating_mul(factor);
+			}
+		}
 		Expr::Concat(items) => {
-			items
-				.iter()
-				.filter_map(compute_required_byte)
-				.max_by_key(|&byte| byte_rarity(byte))
+			for item in items {
+				let part = collect_required_counts(item, order, cursor);
+
+				for (slot, &count) in counts.iter_mut().zip(&part) {
+					*slot = slot.saturating_add(count);
+				}
+			}
 		}
 		Expr::Alt(branches) => {
-			let first = compute_required_byte(branches.first()?)?;
-			branches[1..]
-				.iter()
-				.all(|branch| compute_required_byte(branch) == Some(first))
-				.then_some(first)
+			let Some((first, rest)) = branches.split_first() else {
+				return counts;
+			};
+			counts = collect_required_counts(first, order, cursor);
+
+			for branch in rest {
+				let other = collect_required_counts(branch, order, cursor);
+
+				for (slot, &count) in counts.iter_mut().zip(&other) {
+					*slot = (*slot).min(count);
+				}
+			}
 		}
-		_ => None,
+		_ => {}
+	}
+
+	counts
+}
+
+fn compute_required_bytes(expr: &Expr) -> RequiredBytes {
+	let mut order = [u16::MAX; ASCII_LIMIT as usize];
+	let mut cursor = 0u16;
+	let counts = collect_required_counts(expr, &mut order, &mut cursor);
+
+	let mut best: Option<(u8, u8, u16)> = None;
+	let mut second: Option<(u8, u8, u16)> = None;
+	let rank = |byte: u8, count: u8, pos: u16| (byte_rarity(byte), count, std::cmp::Reverse(pos));
+
+	for byte in 0..ASCII_LIMIT {
+		let count = counts[byte as usize];
+
+		if count == 0 {
+			continue;
+		}
+
+		let candidate = (byte, count, order[byte as usize]);
+		let cand_rank = rank(candidate.0, candidate.1, candidate.2);
+
+		if best.is_none_or(|b| cand_rank > rank(b.0, b.1, b.2)) {
+			second = best;
+			best = Some(candidate);
+		} else if second.is_none_or(|s| cand_rank > rank(s.0, s.1, s.2)) {
+			second = Some(candidate);
+		}
+	}
+
+	RequiredBytes {
+		primary: best.map(|(byte, count, _)| (byte, count)),
+		secondary: second.map(|(byte, ..)| byte),
 	}
 }
 
@@ -776,7 +854,7 @@ impl Regex {
 		} else {
 			StartSet::EMPTY
 		};
-		let required_byte = compute_required_byte(&expr);
+		let required = compute_required_bytes(&expr);
 		let mut program = Vec::new();
 		program.push(Inst::Save(0));
 		compile_expr(&expr, &mut program);
@@ -790,7 +868,7 @@ impl Regex {
 			slots: captures * 2,
 			anchored_start,
 			start_set,
-			required_byte,
+			required,
 		})
 	}
 
@@ -825,14 +903,41 @@ impl Regex {
 	}
 
 	/// Fast zero-allocation rejection using the compiled start-byte mask and
-	/// required literal byte before spawning `PikeVM` state.
+	/// required literal bytes before spawning `PikeVM` state.
 	fn prefilter_rejects(&self, text: &str, start_from: usize) -> bool {
 		if self.anchored_start && start_from == 0 && !self.start_set.allows_start(text) {
 			return true;
 		}
 
-		self.required_byte
-			.is_some_and(|required| !text.as_bytes()[start_from..].contains(&required))
+		let haystack = &text.as_bytes()[start_from..];
+
+		if let Some((byte, min_count)) = self.required.primary {
+			if min_count == 1 {
+				if !haystack.contains(&byte) {
+					return true;
+				}
+			} else {
+				let mut seen = 0u8;
+
+				for &candidate in haystack {
+					if candidate == byte {
+						seen += 1;
+
+						if seen >= min_count {
+							break;
+						}
+					}
+				}
+
+				if seen < min_count {
+					return true;
+				}
+			}
+		}
+
+		self.required
+			.secondary
+			.is_some_and(|byte| !haystack.contains(&byte))
 	}
 
 	/// Execute the `PikeVM` starting at byte offset `start_from` in `text`,

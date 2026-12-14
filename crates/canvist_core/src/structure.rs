@@ -329,39 +329,78 @@ pub(crate) fn delete_range(
 		return Ok(from);
 	}
 
-	let covered = covered_subtrees(tr.doc(), from.block, to.block);
+	let covered = covered_sibling_ranges(tr.doc(), from.block, to.block);
 	tr.delete_text(to.block, 0..to.offset)?;
 	let from_end = position::text_len(tr.doc(), from.block);
 	tr.delete_text(from.block, from.offset..from_end)?;
 
-	for id in covered.into_iter().rev() {
-		remove(tr, id)?;
+	for (parent, range) in covered.into_iter().rev() {
+		tr.remove_blocks(parent, range.start, range.len())?;
 	}
 
 	merge_text(tr, from.block, to.block)
 }
 
-/// The largest subtrees lying entirely between text blocks `first` and
-/// `last`, in document order.
-fn covered_subtrees(doc: &Document, first: BlockId, last: BlockId) -> Vec<BlockId> {
-	let mut covered = Vec::new();
-	let mut current = doc.next_block(first);
+/// Ancestor chain from root to `block` as `(parent, child_index, block_id)`.
+fn indexed_path(doc: &Document, block: BlockId) -> Vec<(Option<BlockId>, usize, BlockId)> {
+	let mut chain: Vec<(Option<BlockId>, usize, BlockId)> = position::ancestors_or_self(doc, block)
+		.filter_map(|id| Some((parent_of(doc, id), doc.index_in_parent(id)?, id)))
+		.collect();
+	chain.reverse();
+	chain
+}
 
-	while let Some(block) = current {
-		if block == last {
-			break;
-		}
+/// Contiguous sibling ranges `(parent, start..end)` of the largest subtrees
+/// lying entirely between `first` and `last`, in document order.
+///
+/// Every returned range belongs to a distinct parent container, so removing
+/// them in reverse order invalidates no remaining indices and emits one
+/// batched `RemoveBlocks` step per tree level instead of one per block.
+fn covered_sibling_ranges(
+	doc: &Document,
+	first: BlockId,
+	last: BlockId,
+) -> Vec<(Option<BlockId>, Range<usize>)> {
+	let first_path = indexed_path(doc, first);
+	let last_path = indexed_path(doc, last);
+	let lca = first_path
+		.iter()
+		.zip(&last_path)
+		.take_while(|(a, b)| a.2 == b.2)
+		.count();
 
-		if doc.is_ancestor(block, last) {
-			current = doc.next_block(block);
-			continue;
-		}
-
-		covered.push(block);
-		current = doc.next_block(position::last_descendant(doc, block));
+	if lca >= first_path.len() || lca >= last_path.len() {
+		return Vec::new();
 	}
 
-	covered
+	let mut ranges = Vec::new();
+
+	// Right siblings of every ancestor of `first` below the LCA, deepest first
+	// so the whole list stays in strict document order.
+	for &(parent, index, _) in first_path[lca + 1..].iter().rev() {
+		let len = doc.children(parent).len();
+
+		if index + 1 < len {
+			ranges.push((parent, index + 1..len));
+		}
+	}
+
+	// Siblings strictly between `first` and `last`'s subtrees under the LCA.
+	let (lca_parent, first_index, _) = first_path[lca];
+	let (_, last_index, _) = last_path[lca];
+
+	if first_index + 1 < last_index {
+		ranges.push((lca_parent, first_index + 1..last_index));
+	}
+
+	// Left siblings of every ancestor of `last` below the LCA, shallowest first.
+	for &(parent, index, _) in &last_path[lca + 1..] {
+		if index > 0 {
+			ranges.push((parent, 0..index));
+		}
+	}
+
+	ranges
 }
 
 #[cfg(test)]
@@ -415,5 +454,53 @@ mod tests {
 			.map(|kind| state.schema().block(kind).name.to_string())
 			.collect();
 		assert_eq!(kinds, ["blockquote", "bulletList", "blockquote"]);
+	}
+
+	#[test]
+	fn deleting_many_blocks_batches_removal_steps() {
+		use canvist_model::InlineText;
+		use canvist_model::MarkSet;
+
+		let mut state = testing::nested_state();
+		let paragraph = state.schema().default_text_block();
+		let trees: Vec<BlockTree> = (0..200)
+			.map(|seq| {
+				BlockTree::text(
+					BlockId::new(99, seq),
+					paragraph,
+					InlineText::plain(&format!("p{seq}"), MarkSet::empty()),
+				)
+			})
+			.collect();
+		state
+			.change(EditKind::Structure, |tr| {
+				tr.insert_blocks(None, 1, trees)?;
+				Ok(true)
+			})
+			.expect("insert");
+
+		let ids = texts(state.doc());
+		let first = *ids.first().expect("first");
+		let last = *ids.last().expect("last");
+		let last_len = position::text_len(state.doc(), last);
+		let update = state
+			.change(EditKind::Deleting, |tr| {
+				let caret = delete_range(tr, Point::new(first, 0), Point::new(last, last_len))?;
+				tr.set_selection(Selection::caret(caret));
+				Ok(true)
+			})
+			.expect("delete")
+			.expect("applied");
+
+		assert_eq!(state.doc().children(None).len(), 1);
+		assert_eq!(state.doc().plain_text(), "");
+		// Batched into one RemoveBlocks step rather than 201 separate steps.
+		let remove_steps = update
+			.commit
+			.steps
+			.iter()
+			.filter(|step| matches!(step, Step::RemoveBlocks { .. }))
+			.count();
+		assert_eq!(remove_steps, 1);
 	}
 }

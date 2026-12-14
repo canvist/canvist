@@ -23,10 +23,7 @@ pub fn marks_at(doc: &Document, point: Point) -> MarkSet {
 	let Some(text) = doc.inline(point.block) else {
 		return MarkSet::empty();
 	};
-	let (main, other) = match (
-		text.marks_before(point.offset),
-		text.marks_after(point.offset),
-	) {
+	let (main, other) = match text.marks_around(point.offset) {
 		(Some(before), after) => (before, after),
 		(None, Some(after)) => (after, None),
 
@@ -69,6 +66,10 @@ pub fn active_marks(state: &EditorState) -> MarkSet {
 /// or on every selected character for a range.
 #[must_use]
 pub fn is_mark_active(state: &EditorState, kind: MarkTypeId) -> bool {
+	if state.selection().as_caret().is_some() {
+		return active_marks(state).contains(kind);
+	}
+
 	let ranges = non_empty_ranges(state);
 
 	if ranges.is_empty() {
