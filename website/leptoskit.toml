@@ -14,7 +14,7 @@ probes = true
 
 [cloud]
 project = "canvist-website"
-organization = "canvist"
+organization = "ifiok"
 context = ".."
 dockerfile = "website/Dockerfile"
 
@@ -29,4 +29,4 @@ size = "xs"
 min = 1
 max = 3
 sleep = "never"
-domains = ["canvist.dev"]
+domains = ["canvist.dev", "www.canvist.dev"]

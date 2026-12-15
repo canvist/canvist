@@ -12,7 +12,7 @@ probes = true
 
 [cloud]
 project = "canvist-dictation"
-organization = "canvist"
+organization = "ifiok"
 context = "../.."
 dockerfile = "services/dictation/Dockerfile"
 

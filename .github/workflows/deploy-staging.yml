@@ -78,7 +78,7 @@ jobs:
         working-directory: services/cloud
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
         run: lk cloud deploy -e staging
 
       - name: deploy canvist-dictation (staging)
@@ -86,7 +86,7 @@ jobs:
         working-directory: services/dictation
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
         run: lk cloud deploy -e staging
 
       - name: deploy canvist-website (staging)
@@ -94,5 +94,5 @@ jobs:
         working-directory: website
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
         run: lk cloud deploy -e staging

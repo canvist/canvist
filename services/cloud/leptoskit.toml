@@ -33,7 +33,7 @@ CANVIST_ROLE = "convert"
 
 [cloud]
 project = "canvist-cloud"
-organization = "canvist"
+organization = "ifiok"
 context = "../.."
 dockerfile = "services/cloud/Dockerfile"
 

@@ -1,12 +1,12 @@
 # canvist on LeptosKit Cloud
 
-canvist's hosted services run on [LeptosKit Cloud](https://cloud.leptoskit.dev) under the `canvist` organization as three independently deployed projects composed in [`leptoskit.workspace.toml`](../../../leptoskit.workspace.toml), each with `staging` and `production` environments:
+The workspace targets [LeptosKit Cloud](https://cloud.leptoskit.dev) under the `ifiok` organization as three independently deployed projects composed in [`leptoskit.workspace.toml`](../../../leptoskit.workspace.toml), each with `staging` and `production` environments:
 
-| Workspace app | Directory            | LeptosKit Cloud project | Processes                                            | Production domain       |
-| ------------- | -------------------- | ----------------------- | ---------------------------------------------------- | ----------------------- |
-| `cloud`       | `services/cloud`     | `canvist-cloud`         | `app` (`sync`, 1 replica) + `convert` (1–4 replicas) | `cloud.canvist.dev`     |
-| `dictation`   | `services/dictation` | `canvist-dictation`     | `app` (`canvist-dictation`, 1–4 replicas)            | `dictation.canvist.dev` |
-| `website`     | `website`            | `canvist-website`       | `app` (Caddy serving static Astro output, 1–3)       | `canvist.dev`           |
+| Workspace app | Directory            | LeptosKit Cloud project | Processes                                            | Production domains               |
+| ------------- | -------------------- | ----------------------- | ---------------------------------------------------- | -------------------------------- |
+| `cloud`       | `services/cloud`     | `canvist-cloud`         | `app` (`sync`, 1 replica) + `convert` (1–4 replicas) | `cloud.canvist.dev`              |
+| `dictation`   | `services/dictation` | `canvist-dictation`     | `app` (`canvist-dictation`, 1–4 replicas)            | `dictation.canvist.dev`          |
+| `website`     | `website`            | `canvist-website`       | `app` (Caddy serving static Astro output, 1–3)       | `canvist.dev`, `www.canvist.dev` |
 
 Validate the entire workspace manifest and check for project or custom-domain collisions across apps before deploying:
 
@@ -37,19 +37,22 @@ lk workspace explain
 - Builds the Astro site and workspace Wasm packages from `website/Dockerfile` with context `..`.
 - Runs Caddy as numeric UID/GID `10001:10001` with `XDG_CONFIG_HOME=/tmp/caddy/config` and `XDG_DATA_HOME=/tmp/caddy/data` to satisfy Kubernetes PodSecurity (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`).
 - Answers `/healthz` and `/readyz` with `Cache-Control: no-store`.
-- Reverse-proxies `/v1/events`, `/v1/admin`, and `/v1/admin/*` to `CANVIST_CLOUD_URL` (e.g. `https://cloud.canvist.dev` in production or `https://staging-canvist-cloud-canvist.apps.leptoskit.dev` in staging), rewriting `Host` to `{upstream_hostport}` and forwarding `X-Forwarded-For` from trusted cluster/edge proxy ranges so admin cookies remain first-party on `canvist.dev`.
+- Reverse-proxies `/v1/events`, `/v1/admin`, and `/v1/admin/*` to `CANVIST_CLOUD_URL` (e.g. `https://cloud.canvist.dev` in production or `https://staging-canvist-cloud-ifiok.apps.leptoskit.dev` in staging), rewriting `Host` to `{upstream_hostport}` and forwarding `X-Forwarded-For` from trusted cluster/edge proxy ranges so admin cookies remain first-party on `canvist.dev`.
 
 ## First-time provisioning & secrets
 
 Secrets live only in LeptosKit Cloud (sealed per environment) or in local Monosecret providers (`services/cloud/monosecret.toml`, `services/dictation/monosecret.toml`) — never in the repository.
 
-1. **Authenticate and create projects** (once per project, from each app directory):
+1. **Check the organization and provision missing projects.** Project creation includes production. Create staging separately for each new project. Check the plan supports three projects and the production domains before proceeding.
 
    ```sh
    lk cloud login
-   (cd services/cloud     && lk cloud launch -e staging --yes && lk cloud env create production)
-   (cd services/dictation && lk cloud launch -e staging --yes && lk cloud env create production)
-   (cd website            && lk cloud launch -e staging --yes && lk cloud env create production)
+   lk cloud project list --org ifiok
+
+   # For each missing project, substitute its slug from the table above.
+   project=canvist-cloud
+   lk cloud project create "$project" --org ifiok
+   lk cloud env create staging --org ifiok --project "$project"
    ```
 
 2. **Set variables and secrets for `canvist-cloud`** (repeat with `-e production`):
@@ -58,7 +61,7 @@ Secrets live only in LeptosKit Cloud (sealed per environment) or in local Monose
    cd services/cloud
    lk cloud var set CANVIST_ROLE sync -e staging
    lk cloud var set CANVIST_ADMIN_EMAILS "owner@canvist.dev" -e staging
-   lk cloud var set CANVIST_ADMIN_URL "https://staging-canvist-website-canvist.apps.leptoskit.dev/admin" -e staging
+   lk cloud var set CANVIST_ADMIN_URL "https://staging-canvist-website-ifiok.apps.leptoskit.dev/admin" -e staging
    lk cloud var set CANVIST_MAIL_FROM "canvist <admin@canvist.dev>" -e staging
 
    openssl rand -hex 32 | lk cloud secret set CANVIST_TOKEN_SECRET -e staging
@@ -83,7 +86,7 @@ Secrets live only in LeptosKit Cloud (sealed per environment) or in local Monose
 
    ```sh
    cd website
-   lk cloud var set CANVIST_CLOUD_URL "https://staging-canvist-cloud-canvist.apps.leptoskit.dev" -e staging
+   lk cloud var set CANVIST_CLOUD_URL "https://staging-canvist-cloud-ifiok.apps.leptoskit.dev" -e staging
    lk cloud var set CANVIST_CLOUD_URL "https://cloud.canvist.dev" -e production
    ```
 
@@ -93,11 +96,18 @@ Secrets live only in LeptosKit Cloud (sealed per environment) or in local Monose
    (cd services/cloud     && lk cloud domain add cloud.canvist.dev -e production)
    (cd services/dictation && lk cloud domain add dictation.canvist.dev -e production)
    (cd website            && lk cloud domain add canvist.dev -e production)
+   (cd website            && lk cloud domain add www.canvist.dev -e production)
    ```
 
    Publish the DNS records each command prints, then run `lk cloud domain verify <hostname> -e production`.
 
 6. **Mint scoped CI tokens** and save `LEPTOSKIT_CLOUD_TOKEN` in the GitHub `staging` and `publisher` environments (`lk cloud token create`).
+
+## Hosting cutover
+
+Disconnect the previous host’s GitHub deployment sources for staging, previews, and production. Changing workflows alone leaves GitHub App deployments active. Check the repository’s deployment history after the next push to confirm only the intended staging workflow runs.
+
+Before switching DNS, verify staging with the smoke test below. Back up production data, migrate it with writes paused, and verify the restored data and service readiness on the new origins. Preserve existing signing secrets for active sessions. Switch both the apex and `www` records, along with the API and dictation domains. Check `/healthz` and `/readyz` on each public hostname after DNS propagation. Keep the previous deployment available for rollback until traffic and data have been verified.
 
 ## How changes ship
 
@@ -112,7 +122,7 @@ Check a deployment end to end with the smoke test (which creates a throwaway pro
 ```sh
 monosecret run -- \
 	deno run --allow-net --allow-env services/cloud/tests/js/smoke.ts \
-	https://staging-canvist-cloud-canvist.apps.leptoskit.dev
+	https://staging-canvist-cloud-ifiok.apps.leptoskit.dev
 ```
 
 Run the multi-room load test against staging:
@@ -120,7 +130,7 @@ Run the multi-room load test against staging:
 ```sh
 monosecret run -- \
 	deno run --allow-net --allow-env services/cloud/tests/js/load.ts \
-	https://staging-canvist-cloud-canvist.apps.leptoskit.dev 20 5 30 5
+	https://staging-canvist-cloud-ifiok.apps.leptoskit.dev 20 5 30 5
 ```
 
 Preview cost and resolved process scale locally before deploying:

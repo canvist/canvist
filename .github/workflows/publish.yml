@@ -903,7 +903,7 @@ jobs:
         working-directory: services/cloud
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
         run: lk cloud deploy -e production
 
       - name: deploy canvist-dictation (production)
@@ -911,7 +911,7 @@ jobs:
         working-directory: services/dictation
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
         run: lk cloud deploy -e production
 
       - name: deploy canvist-website (production)
@@ -919,7 +919,7 @@ jobs:
         working-directory: website
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL }}
+          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
         run: lk cloud deploy -e production
 
       - name: publish the draft
