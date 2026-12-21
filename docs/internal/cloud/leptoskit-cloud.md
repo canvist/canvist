@@ -9,7 +9,7 @@ Run deployment commands from the repository root. The [manifest](../../../leptos
 | Convert         | `/v1/convert`                                                                                          | 1–4                 |
 | Dictation       | `/v1/dictation`                                                                                        | 1–4                 |
 
-LeptosKit ingress routes each API prefix to its service on the same origin. Register new API prefixes under the corresponding `[services.*].routes` in the manifest. This also lets requests wake each sleeping staging process. The website has no upstream URL to configure. The ingress applies the same paths to all attached domains, including the legacy API hostnames.
+LeptosKit ingress routes each API prefix to its service on the same origin. Register new API prefixes under the corresponding `[services.*].routes` in the manifest. Public routes allow the platform to wake sleeping processes where the cluster supports it. The website has no upstream URL to configure. The ingress applies the same paths to all attached domains, including the legacy API hostnames.
 
 The image starts Caddy by default. LeptosKit starts the Rust processes at `/app/services/{sync,convert,dictation}`. Sync and Convert use the same binary with distinct `CANVIST_ROLE` settings in the manifest. Only Sync runs the room flush loop and Stripe usage reporter. Keep a single Sync replica because active Yjs rooms live in process memory.
 
@@ -35,9 +35,6 @@ LeptosKit makes environment secrets available to the processes in that environme
 For a **new** staging environment, run the following once. For a migration, preserve existing signing keys and admin credentials to keep sessions and clients working. Use the hostname reported by `lk cloud status -e staging` if it differs from the default.
 
 ```sh
-lk cloud var set CANVIST_ADMIN_EMAILS "owner@canvist.dev" -e staging
-lk cloud var set CANVIST_ADMIN_URL "https://staging-canvist-ifiok.apps.leptoskit.dev/admin" -e staging
-lk cloud var set CANVIST_MAIL_FROM "canvist <admin@canvist.dev>" -e staging
 lk cloud var set CANVIST_DICTATION_PROVIDER deepgram -e staging
 openssl rand -hex 32 | lk cloud secret set CANVIST_TOKEN_SECRET -e staging
 openssl rand -hex 32 | lk cloud secret set CANVIST_ADMIN_TOKEN -e staging
@@ -45,7 +42,16 @@ openssl rand -hex 32 | lk cloud secret set CANVIST_DICTATION_TOKEN_SECRET -e sta
 printf '%s' "${DEEPGRAM_API_KEY:?}" | lk cloud secret set CANVIST_DICTATION_PROVIDER_KEY -e staging
 ```
 
-Set `RESEND_API_KEY` for email sign-in and [configure Stripe](billing-operations.md) for test billing. Repeat setup with production credentials, `-e production` and the production admin URL `https://canvist.dev/admin`.
+For optional email sign-in, configure all four values together. Setting admin emails on a public domain requires a Resend key.
+
+```sh
+printf '%s' "${RESEND_API_KEY:?}" | lk cloud secret set RESEND_API_KEY -e staging
+lk cloud var set CANVIST_ADMIN_EMAILS "owner@canvist.dev" -e staging
+lk cloud var set CANVIST_ADMIN_URL "https://staging-canvist-ifiok.leptoskit.dev/admin" -e staging
+lk cloud var set CANVIST_MAIL_FROM "canvist <admin@canvist.dev>" -e staging
+```
+
+[Configure Stripe](billing-operations.md) for test billing. Repeat setup with production credentials, `-e production` and the production admin URL `https://canvist.dev/admin`.
 
 ### Deployment credentials
 
@@ -59,7 +65,7 @@ Check that the plan supports the production sizes, always-on processes and custo
 
 Disconnect the previous host’s GitHub deployment sources for staging, previews, and production. Changing workflows alone leaves GitHub App deployments active. Check the repository’s deployment history after the next push to confirm only the intended staging workflow runs.
 
-Before switching DNS, verify staging with the smoke test below. Back up production data, migrate it with writes paused, and verify the restored data and service readiness on the new origins. Preserve existing signing secrets for active sessions. Switch both the apex and `www` records, along with the API and dictation domains. Check `/healthz` and `/readyz` on each public hostname after DNS propagation. Keep the previous deployment available for rollback until traffic and data have been verified.
+Before switching DNS, verify staging with the routing checks below. Back up production data, migrate it with writes paused, and verify the restored data and service readiness on the new origins. Preserve existing signing secrets for active sessions. Switch both the apex and `www` records, along with the API and dictation domains. Check `/healthz` and `/readyz` on each public hostname after DNS propagation. Keep the previous deployment available for rollback until traffic and data have been verified.
 
 ## How changes ship
 
@@ -67,23 +73,18 @@ Before switching DNS, verify staging with the smoke test below. Back up producti
 - [Production](../../../.github/workflows/publish.yml) runs `lk cloud deploy -e production` for an `app/v*` release before publishing the GitHub draft. Roll back all processes together with `lk cloud rollback <deployment> -e production`.
 - Dry runs build and exercise the shared image. To reproduce locally, run `docker build -t canvist:dry-run .` and `python3 tools/release/test_cloud_image.py canvist:dry-run`. Each process has its own probes. The public `/readyz` checks the website only, so also test the API and WebSockets.
 
-## Smoke & load testing
+## Verify routing
 
-Check a deployment end to end with the smoke test (which creates a throwaway project, syncs real y-websocket and Hocuspocus clients, converts a document, and checks usage):
-
-```sh
-monosecret -f services/cloud/monosecret.toml run -- \
-	deno run --allow-net --allow-env services/cloud/tests/js/smoke.ts \
-	https://staging-canvist-ifiok.apps.leptoskit.dev
-```
-
-Run the multi-room load test against staging:
+Check all four processes on the staging hostname. These GET requests should reach Caddy (200), Sync (401 without credentials), Convert (405 because it requires POST) and Dictation (400 or 426 without a WebSocket upgrade). A 404 indicates a missing route.
 
 ```sh
-monosecret -f services/cloud/monosecret.toml run -- \
-	deno run --allow-net --allow-env services/cloud/tests/js/load.ts \
-	https://staging-canvist-ifiok.apps.leptoskit.dev 20 5 30 5
+origin=https://staging-canvist-ifiok.leptoskit.dev
+for path in /readyz /v1/usage /v1/convert /v1/dictation; do
+    curl -sS -o /dev/null -w "$path %{http_code}\n" "$origin$path"
+done
 ```
+
+Before switching production traffic, also verify an authenticated conversion, an edit over a Sync WebSocket and a Dictation session against the configured provider.
 
 Preview cost and resolved process scale locally before deploying:
 
@@ -92,7 +93,7 @@ lk cloud estimate -e staging
 lk cloud estimate -e production
 ```
 
-Staging uses one `xs` replica per process at most and sleeps when idle. Inspect monthly usage with `lk cloud usage` and database backups with `lk cloud db backups -e production`.
+Staging requests zero to one `xs` replicas per process. The current cluster keeps one replica running for each process because it cannot wake them on request. The shared database requires manual backups even though the manifest requests daily backups. Check the live plan with `lk cloud estimate -e staging` before relying on either feature. Inspect monthly usage with `lk cloud usage` and database backups with `lk cloud db backups -e production`.
 
 ## Follow-up roadmap: migrating `website/` to LeptosKit Web
 

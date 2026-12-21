@@ -22,6 +22,8 @@ def check_process(image, name, config):
         args.extend(["-e", f"{key}={value}"])
     if name in ("sync", "convert"):
         args.extend(["-e", f"CANVIST_TOKEN_SECRET={secrets.token_hex(32)}"])
+    if name == "sync":
+        args.extend(["-e", f"CANVIST_ADMIN_TOKEN={secrets.token_hex(32)}"])
     if name == "dictation":
         args.extend(["-e", f"CANVIST_DICTATION_TOKEN_SECRET={secrets.token_hex(32)}"])
         args.extend(["-e", "CANVIST_DICTATION_PROVIDER=vllm"])

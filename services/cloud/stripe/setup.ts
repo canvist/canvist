@@ -31,7 +31,7 @@ import type { MeterSpec, PriceSpec, ProductSpec } from "./catalog.ts";
 import { type Json, Stripe } from "./stripe.ts";
 
 const STAGING_WEBHOOK =
-	"https://staging-canvist-ifiok.apps.leptoskit.dev/v1/stripe/webhook";
+	"https://staging-canvist-ifiok.leptoskit.dev/v1/stripe/webhook";
 const ACCOUNT_NAME = "canvist";
 
 type Options = {
