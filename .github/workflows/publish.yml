@@ -46,15 +46,12 @@ on:
       - "platforms/android/gradle.properties"
       - "platforms/android/gradle/libs.versions.toml"
       - "platforms/apple/**"
-      - "leptoskit.workspace.toml"
+      - "leptoskit.toml"
+      - "Dockerfile"
+      - ".dockerignore"
       - ".leptoskitignore"
       - ".github/actions/setup-leptoskit/**"
-      - "services/cloud/Dockerfile"
-      - "services/cloud/leptoskit.toml"
-      - "services/dictation/Dockerfile"
-      - "services/dictation/leptoskit.toml"
-      - "website/Dockerfile"
-      - "website/leptoskit.toml"
+      - "website/Caddyfile"
 
 permissions:
   contents: read
@@ -810,27 +807,13 @@ jobs:
           publish_package platforms/dart_extensions canvist_extensions dart
           publish_package platforms/flutter canvist_flutter flutter
 
-  # LeptosKit Cloud deploys the hosted apps (`canvist-cloud`, `canvist-dictation`,
-  # and `canvist-website`). Staging deploys on pushes to `main` via
-  # `deploy-staging.yml`; production deploys from `app/v*` tags in the `release`
-  # job below. Dry runs build all three Docker images from the repository root
-  # to confirm the container builds stay green before release.
+  # Test the same image and process commands that LeptosKit deploys.
   deploy:
-    name: build the ${{ matrix.service }} image
+    name: build and test the canvist image
     needs: plan
     if: needs.plan.outputs.app == 'true' && needs.plan.outputs.dry_run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - service: website
-            dockerfile: website/Dockerfile
-          - service: cloud
-            dockerfile: services/cloud/Dockerfile
-          - service: dictation
-            dockerfile: services/dictation/Dockerfile
+    timeout-minutes: 60
     steps:
       - name: checkout release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -838,12 +821,12 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
 
-      - name: build the image
-        run: docker build --file "${{ matrix.dockerfile }}" --tag "canvist-${{ matrix.service }}:dry-run" .
+      - name: build and test the image
+        run: |
+          docker build --tag canvist:dry-run .
+          python3 tools/release/test_cloud_image.py canvist:dry-run
 
-  # Publish the drafted GitHub release once everything for its tag shipped,
-  # and for an `app/v*` tag, deploy all three apps to LeptosKit Cloud
-  # production first.
+  # Publish the draft after shipping the release, including the app when tagged.
   release:
     name: publish the GitHub release
     needs: [
@@ -891,32 +874,12 @@ jobs:
         if: needs.plan.outputs.app == 'true'
         uses: ./.github/actions/setup-leptoskit
 
-      - name: validate leptoskit workspace
+      - name: validate deployment manifest
         if: needs.plan.outputs.app == 'true'
-        run: lk workspace check
+        run: lk cloud estimate -e production
 
-      # Deploy backend services before the website so any new API routes are
-      # live before the site starts calling them. A failed deploy leaves the
-      # GitHub release as a draft.
-      - name: deploy canvist-cloud (production)
+      - name: deploy canvist (production)
         if: needs.plan.outputs.app == 'true'
-        working-directory: services/cloud
-        env:
-          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
-        run: lk cloud deploy -e production
-
-      - name: deploy canvist-dictation (production)
-        if: needs.plan.outputs.app == 'true'
-        working-directory: services/dictation
-        env:
-          LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
-          LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}
-        run: lk cloud deploy -e production
-
-      - name: deploy canvist-website (production)
-        if: needs.plan.outputs.app == 'true'
-        working-directory: website
         env:
           LEPTOSKIT_CLOUD_TOKEN: ${{ secrets.LEPTOSKIT_CLOUD_TOKEN }}
           LEPTOSKIT_CLOUD_URL: ${{ vars.LEPTOSKIT_CLOUD_URL || 'https://cloud.leptoskit.dev' }}

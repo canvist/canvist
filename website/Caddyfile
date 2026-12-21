@@ -1,14 +1,6 @@
 {
 	admin off
 	auto_https off
-	servers {
-		# Behind LeptosKit Cloud's ingress (or another reverse proxy), connections
-		# arrive from private cluster ranges or RFC 6598 shared space. Trusting
-		# both lets Caddy read the visitor's address from X-Forwarded-For; strict
-		# parsing walks from the right, so a visitor cannot spoof it.
-		trusted_proxies static private_ranges 100.64.0.0/10
-		trusted_proxies_strict
-	}
 }
 
 :{$PORT:8080} {
@@ -39,18 +31,11 @@
 		respond `{"ready":true,"failing":[]}` 200
 	}
 
-	# canvist Cloud answers the admin dashboard's API and the site's own
-	# analytics on this origin, so the admin session cookie stays first-party
-	# and no third-party script runs. On LeptosKit Cloud, CANVIST_CLOUD_URL
-	# points at the canvist-cloud project's origin (e.g. https://cloud.canvist.dev).
-	# Nothing here is ever cached.
-	@cloud path /v1/events /v1/admin /v1/admin/*
-	header @cloud Cache-Control "no-store"
-	reverse_proxy @cloud {$CANVIST_CLOUD_URL:http://localhost:8080} {
-		# Preserve the upstream hostname when proxying to an HTTPS LeptosKit
-		# Cloud origin, and forward the visitor address to canvist Cloud's limiter.
-		header_up Host {upstream_hostport}
-		header_up X-Forwarded-For {client_ip}
+	# LeptosKit routes the API directly to the matching service. An unknown
+	# API path must never fall through to the static site's HTML.
+	handle /v1/* {
+		header Cache-Control "no-store"
+		respond 404
 	}
 
 	# Hashed build output and Pagefind index assets never change within a deploy;

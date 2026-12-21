@@ -1,4 +1,4 @@
-# Docker reads this file for builds that use website/Dockerfile. The last
+# Docker reads this file for builds that use the root Dockerfile. The last
 # matching line wins, and a line matches everything under a directory it
 # names, so the exclusions that cut across directories come last.
 
@@ -60,3 +60,11 @@ website/playwright-report
 website/lighthouse-reports
 website/perf-reports
 website/.lighthouseci
+
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.p12
+**/*.jks
+**/*.keystore

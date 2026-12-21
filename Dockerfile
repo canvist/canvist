@@ -1,20 +1,23 @@
-# canvist website: a static Astro build served by Caddy.
-#
-# Build from the repository root, because the site reads the docs, the brand
-# assets and the canvist packages from the rest of the repo:
-#
-#   docker build -f website/Dockerfile .
-#
-# On LeptosKit Cloud, `website/leptoskit.toml` sets `context = ".."` and
-# `dockerfile = "website/Dockerfile"` so the builder packs the repository root.
+# One LeptosKit Cloud release. Caddy serves the site by default and the
+# platform starts each Rust service with its own command from the same image.
+FROM docker.io/library/rust:1.96.0-slim-trixie AS services
+WORKDIR /src
+ENV RUSTUP_TOOLCHAIN=1.96.0 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_STRIP=symbols
+COPY . .
+RUN cargo build --locked --release -p canvist_cloud -p canvist_dictation_relay --bins \
+    && mkdir -p /app/services \
+    && cp target/release/canvist-cloud /app/services/sync \
+    && ln -s sync /app/services/convert \
+    && cp target/release/canvist-dictation /app/services/dictation \
+    && rm -rf target
 
 # The landing page embeds the live editor (`@canvist/web`) and renders its
 # document at build time (`@canvist/ssr`), and the playground runs
 # `@canvist/headless` and `@canvist/collab`. All of them build on
 # `@canvist/core`, and are compiled from the crates here with the packages'
 # own build scripts, as `web.yml` and `headless-js.yml` do.
-FROM node:24.14.0-trixie-slim AS node
-FROM rust:1.96.0-slim-trixie AS packages
+FROM docker.io/library/node:24.14.0-trixie-slim AS node
+FROM docker.io/library/rust:1.96.0-slim-trixie AS packages
 # The image's toolchain is the one `rust-toolchain.toml` pins; naming it
 # stops rustup from installing the toolchain file's editor components.
 ENV RUSTUP_TOOLCHAIN=1.96.0 \
@@ -52,11 +55,11 @@ RUN cd packages/canvist-core \
 	done \
 	&& rm -rf ../canvist-*/node_modules /repo/target
 
-FROM denoland/deno:2.8.3 AS build
+FROM docker.io/denoland/deno:2.8.3 AS build
 WORKDIR /repo
 # What the site reads from the rest of the repo: the book, the brand assets,
 # crate and package readmes (for /docs), and the packages built above, over
-# their sources. The context is trimmed by Dockerfile.dockerignore.
+# their sources. The context is trimmed by .dockerignore.
 COPY docs/src docs/src
 COPY changelog.md changelog.md
 COPY assets/brand assets/brand
@@ -84,13 +87,15 @@ ARG LEPTOSKIT_PUBLIC_ORIGIN
 ARG SITE_URL
 RUN deno task build
 
-FROM caddy:2.11.6-alpine
-RUN adduser -D -u 10001 -H canvist
+FROM docker.io/library/caddy:2.11.6-alpine AS caddy
+FROM gcr.io/distroless/cc-debian13:nonroot
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
+COPY --from=services /app/services /app/services
 COPY website/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /repo/website/dist /srv
-# Numeric UID:GID and writable /tmp XDG paths satisfy Kubernetes PodSecurity
-# (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`).
 ENV XDG_CONFIG_HOME=/tmp/caddy/config \
-	XDG_DATA_HOME=/tmp/caddy/data
-USER 10001:10001
+    XDG_DATA_HOME=/tmp/caddy/data \
+    CANVIST_LOG_FORMAT=json
+USER 65532:65532
 EXPOSE 8080
+ENTRYPOINT ["/usr/bin/caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

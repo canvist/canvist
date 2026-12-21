@@ -1,9 +1,4 @@
-# Paths excluded when `lk cloud deploy` packs the repository root as a build
-# context for `services/cloud`, `services/dictation`, and `website`.
-#
-# Keeps build artifacts, platform-specific mobile/desktop directories, media,
-# and local signing/secret material out of uploaded source archives while
-# preserving every Cargo workspace member and asset the three Dockerfiles read.
+# Shared build context for the website and all three Rust services.
 
 # Build outputs, caches, and dependencies
 **/target/

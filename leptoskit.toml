@@ -1,0 +1,111 @@
+[app]
+name = "canvist"
+
+[serve]
+port = 8080
+probes = true
+
+[db]
+dialect = "postgres"
+migrations = "services/cloud/migrations"
+url_env = "DATABASE_URL"
+
+# The ingress sends these paths directly to each service, including when it
+# needs to wake a sleeping replica. The website handles the remaining paths.
+[services.sync]
+package = "canvist_cloud"
+bin = "canvist-cloud"
+port = 8081
+public = true
+routes = [
+	"/v1/admin",
+	"/v1/billing",
+	"/v1/documents",
+	"/v1/events",
+	"/v1/hocuspocus",
+	"/v1/stripe",
+	"/v1/sync",
+	"/v1/tokens",
+	"/v1/usage",
+	"/v1/webhook",
+]
+share_database = true
+pool = 16
+trust = "first-party"
+
+[services.sync.env]
+CANVIST_ROLE = "sync"
+
+[services.convert]
+package = "canvist_cloud"
+bin = "canvist-cloud"
+port = 8082
+public = true
+routes = ["/v1/convert"]
+share_database = true
+pool = 4
+trust = "first-party"
+
+[services.convert.env]
+CANVIST_ROLE = "convert"
+
+[services.dictation]
+package = "canvist_dictation_relay"
+bin = "canvist-dictation"
+port = 8083
+public = true
+routes = ["/v1/dictation"]
+trust = "first-party"
+
+[cloud]
+project = "canvist"
+organization = "ifiok"
+dockerfile = "Dockerfile"
+
+[cloud.database]
+size = "shared"
+backups = "daily"
+
+[cloud.environments.staging]
+size = "xs"
+min = 0
+max = 1
+sleep = "when-idle"
+
+[cloud.environments.staging.services.sync]
+size = "xs"
+min = 0
+max = 1
+
+[cloud.environments.staging.services.convert]
+size = "xs"
+min = 0
+max = 1
+
+[cloud.environments.staging.services.dictation]
+size = "xs"
+min = 0
+max = 1
+
+[cloud.environments.production]
+size = "xs"
+min = 1
+max = 3
+sleep = "never"
+domains = ["canvist.dev", "www.canvist.dev", "cloud.canvist.dev", "dictation.canvist.dev"]
+
+# Sync owns active Yjs rooms in memory and must stay on one replica.
+[cloud.environments.production.services.sync]
+size = "m"
+min = 1
+max = 1
+
+[cloud.environments.production.services.convert]
+size = "m"
+min = 1
+max = 4
+
+[cloud.environments.production.services.dictation]
+size = "s"
+min = 1
+max = 4

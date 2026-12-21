@@ -20,7 +20,7 @@ import {
 const REPO_ROOT = new URL("../../", import.meta.url).pathname;
 
 const USER_NOTE = "Pricing loads before you finish scrolling";
-const APP_DEVELOPER_NOTE = "Rotate the Railway deployment token";
+const APP_DEVELOPER_NOTE = "Rotate the LeptosKit Cloud deployment token";
 const SDK_DEVELOPER_NOTE = "Add Transaction::split_block to canvist_model";
 
 async function run(

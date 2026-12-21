@@ -542,8 +542,8 @@ mod tests {
 		assert!(parse_url("https://127.0.0.1/hook", false).is_err());
 		assert!(parse_url("https://10.1.2.3/hook", false).is_err());
 		assert!(parse_url("https://[::1]/hook", false).is_err());
-		assert!(parse_url("https://postgres.railway.internal/", false).is_err());
-		assert!(parse_url("https://postgres.railway.internal./", false).is_err());
+		assert!(parse_url("https://postgres.service.internal/", false).is_err());
+		assert!(parse_url("https://postgres.service.internal./", false).is_err());
 		assert!(parse_url("https://postgres.default.svc/", false).is_err());
 		assert!(parse_url("https://postgres.default.svc.cluster.local/", false).is_err());
 		assert!(parse_url("https://convert/", false).is_err());

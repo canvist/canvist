@@ -4,8 +4,8 @@
 #
 #   docker build -f services/cloud/Dockerfile -t canvist-cloud .
 #
-# LeptosKit Cloud builds this for both the `app` (`sync`) process and the
-# `convert` companion service; they differ only in `CANVIST_ROLE`.
+# Standalone self-hosting image. The repository root Dockerfile packages
+# these same Sync and Convert roles with the website and Dictation.
 
 FROM rust:1.96.0-slim-trixie AS build
 WORKDIR /src

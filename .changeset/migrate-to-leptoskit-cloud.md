@@ -6,9 +6,6 @@ website: change
 
 # Migrate hosted services and website deployment to LeptosKit Cloud
 
-Port `canvist_cloud`, `canvist_dictation_relay`, and the website to LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).
+Deploy the website, Sync, Convert and Dictation together from one image in the `canvist` project. The root `leptoskit.toml` routes each API to its own process. Each environment has one deployment and rollback, with a shared Postgres database for Sync and Convert.
 
-- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.
-- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.
-- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, configure both `canvist.dev` and `www.canvist.dev` in production, use `LEPTOSKIT_PUBLIC_ORIGIN` in `astro.config.ts` and `website/Dockerfile`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.
-- **CI, scripts, and docs**: update deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`.
+The services expose health and readiness probes, drain connections on shutdown and run as non-root users. Sync handles room persistence and Stripe reporting. The deployment workflows test the image and its service commands before release.

@@ -12,7 +12,7 @@
  * configured test-mode key. It refuses live keys and live accounts, and any
  * account whose name is not "canvist" unless `--account` names it. A new
  * webhook endpoint's signing secret goes straight into the LeptosKit Cloud
- * secret `STRIPE_WEBHOOK_SECRET` of `canvist-cloud` (`--environment`, default
+ * secret `STRIPE_WEBHOOK_SECRET` of `canvist` (`--environment`, default
  * `staging`); secrets are never printed. See
  * `docs/internal/cloud/billing-operations.md`.
  */
@@ -31,7 +31,7 @@ import type { MeterSpec, PriceSpec, ProductSpec } from "./catalog.ts";
 import { type Json, Stripe } from "./stripe.ts";
 
 const STAGING_WEBHOOK =
-	"https://staging-canvist-cloud-ifiok.apps.leptoskit.dev/v1/stripe/webhook";
+	"https://staging-canvist-ifiok.apps.leptoskit.dev/v1/stripe/webhook";
 const ACCOUNT_NAME = "canvist";
 
 type Options = {
@@ -274,6 +274,7 @@ async function ensurePrice(
 /** Store a new endpoint's signing secret in LeptosKit Cloud without printing it. */
 async function storeWebhookSecret(secret: string, environment: string) {
 	const command = new Deno.Command("lk", {
+		cwd: new URL("../../../", import.meta.url),
 		args: [
 			"cloud",
 			"secret",
@@ -293,7 +294,7 @@ async function storeWebhookSecret(secret: string, environment: string) {
 
 	console.log(
 		status.success
-			? `  stored the signing secret as STRIPE_WEBHOOK_SECRET in canvist-cloud (${environment})`
+			? `  stored the signing secret as STRIPE_WEBHOOK_SECRET in canvist (${environment})`
 			: "  could not store the signing secret in LeptosKit Cloud; roll it in the Stripe dashboard and set it with `lk cloud secret set STRIPE_WEBHOOK_SECRET`",
 	);
 }

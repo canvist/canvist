@@ -32,4 +32,4 @@ These prices are **not final**. They are published only after canvist Cloud meas
 
 ## Infrastructure
 
-Every hosted service runs on LeptosKit Cloud (`leptoskit.workspace.toml`). Each app builds from a Dockerfile in the repo: staging deploys on pushes to `main` via `deploy-staging.yml` and production deploys each app release via `publish.yml`, so nobody runs their own instance by hand. The marketing site and docs (`canvist-website`), the dictation relay (`canvist-dictation`), and Sync + Convert (`canvist-cloud`, sharing managed Postgres) run as separate LeptosKit Cloud projects with staging and production environments.
+One LeptosKit Cloud project (`ifiok/canvist`) hosts the site, Sync, Convert and Dictation from a single image. Sync and Convert share managed Postgres. The root `leptoskit.toml` defines the services and routes. Pushes to `main` deploy staging via `deploy-staging.yml` and app releases deploy production via `publish.yml`.
