@@ -2,6 +2,63 @@
 
 Deployment, infrastructure, and implementation notes for the website and canvist Cloud. The user-facing changelog lives at `/changelog` on the website.
 
+## 0.1.5 (2026-12-14)
+
+Grouped release for `app`.
+
+### 🚀 Feature
+
+#### Migrate hosted services and website deployment to LeptosKit Cloud
+
+_Packages:_ 🟠 _rust:canvist_cloud_, 🟠 _website_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #313](https://github.com/canvist/canvist/pull/313)
+
+Port `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).
+
+- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.
+- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.
+- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.
+- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`.
+
+<details>
+<summary><strong>⚡ Performance</strong></summary>
+
+#### Stream JSON parsing, eliminate parser allocations, and optimize cloud sync ticks
+
+_Packages:_ ⚪ _rust:canvist_cloud_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #326](https://github.com/canvist/canvist/pull/326)
+
+Adds a zero-AST fast-path streaming ProseMirror JSON reader on native targets with fallback to `Document::from_json`, eliminates per-paragraph and per-token heap allocations across the Markdown and HTML clipboard parsers (including an `O(N^2)` unclosed-quote rescan in the HTML tokenizer), and cuts timer-wheel churn, clean-room tick locking, and post-compaction snapshot re-encodes in `canvist_cloud`.
+
+##### What changed
+
+- **Streaming ProseMirror JSON reader (`canvist_model`, `canvist_headless`):** Added `Document::from_json_str` with a native fast-path parser that streams ProseMirror/Canvist JSON directly from `&str` into `BlockTree` and `InlineText` without intermediate `serde_json::Value` trees or `BTreeMap`s, falling back to `serde_json::from_str` + `Document::from_json` for uncommon constructs, errors, and `wasm32` size constraints (`headless/load_json/100`: `191.1 µs -> 55.3 µs`, 3.5× faster; `headless/load_json/10000`: `56.05 ms -> 6.06 ms`, 9.3× faster).
+- **Clipboard Markdown and HTML parsers (`canvist_extension_clipboard`):**
+  - Added a single-pass plain-text fast path and bulk plain-run copy in `markdown_inline::parse_inline`, guarded `pipe_table` behind cached schema table support and pipe-byte presence (preserving compile-time `cfg!(feature = "table")` dead-code elimination), cached paragraph metadata on `tree::Builder`, and replaced per-block `fit_one` `Vec` allocations with a pre-sized `fit_into` accumulator (`headless/load_markdown/100`: `121.1 µs -> 43.1 µs`, 2.8× faster; `headless/load_markdown/10000`: `12.86 ms -> 4.67 ms`, 2.8× faster).
+  - Borrowed lowercase tag names and entity-free text runs via `Cow<'a, str>` in `html_token`, eliminated `Vec<&str>` / `join(" ")` allocations on single-spaced HTML paragraphs in `html_read`, fixed `O(N^2)` unclosed-quote rescans in `html_token::Tokenizer::tag_end` via lazy DFA memoization (with a proportionality test), and short-circuited empty `style` attributes in `html_role` (`headless/load_html/100`: `114.4 µs -> 48.2 µs`, 2.4× faster; `headless/load_html/10000`: `14.49 ms -> 7.18 ms`, 2.0× faster).
+- **Cloud sync service (`canvist_cloud`):**
+  - Pinned a single reusable expiry `tokio::time::Sleep` across `hocuspocus::run` loop iterations, switched `Outbox::Frame` to `Bytes`, and short-circuited empty paused-document maps.
+  - Added a lock-free `needs_tick` flag on `Room` so `Rooms::tick` skips clean active rooms without cloning `Arc<Room>` or acquiring room mutexes, populated `cached_full_step2` directly from freshly compacted snapshots via `protocol::step2_bytes`, and offloaded large pending update merges in `take_rows_async` to `spawn_blocking`.
+- **Benchmarks & tests:** Added `headless/load_html/{100,10000}` benchmarks, streaming JSON fast-path & parity/error tests, HTML unclosed-quote linearity test, and cloud `needs_tick` / compaction cache tests.
+
+#### Faster cloud sync and dictation relay with distroless container images
+
+_Packages:_ ⚪ _rust:canvist_cloud_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #317](https://github.com/canvist/canvist/pull/317)
+
+Removes unnecessary allocations and blocking work from the cloud sync server and dictation relay, and switches both Docker images to distroless bases.
+
+##### What changed
+
+- **Cloud sync:** zero-alloc validate scanner, `Bytes` zero-copy responses, `spawn_blocking` for heavy CRDT work, `RwLock` room state, shared `reqwest` client, lazy converter, typed analytics, and `cc-debian13:nonroot` distroless image.
+- **Dictation relay:** shared `webpki-roots` TLS connector, lazy timers, reusable outbox buffer, typed provider wire decoding, and distroless image.
+- **Cleanup:** deleted obsolete Yjs load/smoke test scripts and duplicate dev dependencies.
+
+</details>
+
 ## 0.1.4 (2026-12-09)
 
 Grouped release for `app`.

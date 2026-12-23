@@ -1,5 +1,190 @@
 # Changelog
 
+## [0.3.1](https://github.com/canvist/canvist/releases/tag/v0.3.1) (2026-12-14)
+
+Grouped release for `sdk`.
+
+### 🚀 Feature
+
+#### Migrate hosted services and website deployment to LeptosKit Cloud
+
+_Packages:_ 🟠 _rust:canvist_dictation_relay_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #313](https://github.com/canvist/canvist/pull/313)
+
+Port `canvist_cloud`, `canvist_dictation_relay`, and the website off Railway Cloud onto LeptosKit Cloud (`leptoskit.workspace.toml`, per-app `leptoskit.toml` and `monosecret.toml` manifests, root `.leptoskitignore`, and GitHub Actions workflows).
+
+- **`canvist_cloud`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) for `/healthz` and `/readyz` probes and platform drain delays, add rustls Postgres TLS support (`sslrootcert=` / `PGSSLROOTCERT` alongside webpki and system roots) and `LEPTOSKIT_DB_MAX_CONNECTIONS` pool sizing, scope the room flush loop and Stripe usage reporter to the Sync role, block Kubernetes internal DNS names in webhook SSRF checks, and run the container as numeric UID/GID `10001:10001`.
+- **`canvist_dictation_relay`**: adopt `leptoskit_axum` (`Readiness`, `GracefulShutdown`, `serve_listener_with`, `shutdown_signal`) exposing both `/healthz` and `/readyz`, and run the container as numeric UID/GID `10001:10001`.
+- **`website`**: add `/healthz` and `/readyz` handlers and upstream `Host` forwarding in `Caddyfile`, switch `astro.config.ts` and `website/Dockerfile` from `RAILWAY_PUBLIC_DOMAIN` to `LEPTOSKIT_PUBLIC_ORIGIN`, and run Caddy as numeric UID/GID `10001:10001` with writable `/tmp` XDG paths.
+- **CI, scripts, and docs**: replace Railway deployment and variable management in `publish.yml`, `deploy-staging.yml`, `services/cloud/stripe/setup.ts`, and internal/user docs with `lk cloud deploy`, `lk cloud secret set`, and `lk workspace check`.
+
+### 🐛 Fixed
+
+#### Fix base-36 `BlockId` JSON and eliminate core/extension scale traps and WASM leaks
+
+_Packages:_ ⚪ _rust:canvist_core_, ⚪ _rust:canvist_extensions_, ⚪ _rust:canvist_extension_character_count_, ⚪ _rust:canvist_extension_clear_formatting_, ⚪ _rust:canvist_extension_clipboard_, ⚪ _rust:canvist_extension_details_, ⚪ _rust:canvist_extension_emoji_, ⚪ _rust:canvist_extension_find_and_replace_, ⚪ _rust:canvist_extension_hashtag_, ⚪ _rust:canvist_extension_markdown_reveal_, ⚪ _rust:canvist_headless_wasm_, ⚪ _rust:canvist_layout_, ⚪ _rust:canvist_web_, 🟢 _rust:canvist_model_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #319](https://github.com/canvist/canvist/pull/319)
+
+Fixes a `BlockId` base-10 serialization bug in `Document::to_json_string`, eliminates quadratic and full-document scale bottlenecks across `canvist_core` and extensions, and strips accidental `zmij`, `ipnsort`, `driftsort`, and Unicode debug-table leaks from WebAssembly builds.
+
+##### What changed
+
+- **Base-36 `BlockId` serialization fix:** `Document::to_json_string` now writes `BlockId` in base 36 via a stack-buffered formatter shared with `BlockId::Display`, matching `Document::to_json` and `BlockId::from_str`.
+- **Core & regex speedups:** `structure::delete_range` now batches contiguous covered sibling ranges per tree level (O(depth + removed) instead of O(N^2)), `commands::marks_at` uses single-pass `InlineText::marks_around`, `is_mark_active` avoids allocation at collapsed carets, and `mini_regex` tracks required-byte multiplicity and a secondary literal byte so input rules reject non-matching trigger characters before spawning the PikeVM.
+- **Extension scale fixes:** `Details::after_update` repairs only touched/inserted details blocks instead of scanning all blocks on every structural edit; `MarkdownReveal` checks boundaries without allocating all-runs vectors; `CharacterCount` adds ASCII fast paths and early-exit limit checks; `ClearFormatting` removes only present mark kinds and skips top-level lifts; `FindAndReplace` hoists pattern compilation, adds exact/ASCII fast paths, and binary-searches navigation steps.
+- **WASM size & binding cleanups:** `clipboard::html_write` serializes ink strokes via `canvist_model::write_value_json` (removing `serde_json`/`zmij` from `/full`), `display`/`emoji`/`hashtag` use `canvist_model::sort_compact_by` on `wasm32`, `canvist_web` removes `{other:?}` debug formatting, and `canvist_headless_wasm` streams `snapshot()`, serializes `query_value()` directly, and fast-paths empty/`null` arguments.
+
+<details>
+<summary><strong>⚡ Performance</strong></summary>
+
+#### Cut SSR/scene/canvas WASM sizes, add `@canvist/ssr/html`, and speed up FFI/mobile hosts
+
+_Packages:_ ⚪ _@canvist/ssr_, ⚪ _rust:canvist_canvas_, ⚪ _rust:canvist_canvas_wasm_, ⚪ _rust:canvist_desktop_, ⚪ _rust:canvist_ffi_, ⚪ _rust:canvist_headless_, ⚪ _rust:canvist_headless_wasm_, ⚪ _rust:canvist_layout_, ⚪ _rust:canvist_paint_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #325](https://github.com/canvist/canvist/pull/325)
+
+Adds a lightweight `@canvist/ssr/html` entrypoint that omits `parley` and the bundled TTF (~3.4x smaller WASM for HTML-only SSR), deduplicates the bundled Atkinson Hyperlegible font via a single static slice and zero-copy `Blob` registration, trims unused `canvist_layout` extension features from starter-kit canvas/SSR builds, upgrades `canvist_ffi`'s `TextIndex` to an incremental chunked Fenwick tree, adds unchanged-frame and caret-blink fast paths in `canvist_ffi`, strips iOS static libraries in `platforms/apple/build.sh`, and optimizes CoreText and Android measurement and clip culling.
+
+##### What changed
+
+- **Lightweight `@canvist/ssr/html` entrypoint (`canvist_headless`, `canvist_headless_wasm`, `@canvist/ssr`):** Added `ssr-html` feature omitting `parley` and the bundled font (`@canvist/ssr/html` WASM: 451.6 KB raw / 179.2 KB gz vs 1.48 MB raw / 597.1 KB gz full — 70% smaller, 3.3x reduction), exported `@canvist/ssr/html` (`createHtmlRenderer`, `HtmlRenderer`, `loadHtmlRenderer`) with 100% test coverage.
+- **Bundled font deduplication & unused feature trimming (`canvist_paint`, `canvist_layout`, `canvist_canvas`, `canvist_canvas_wasm`, `canvist_headless`, `canvist_desktop`):** Added `canvist_paint::bundled_font()` backed by a single `static` byte slice and `ParleyMeasurer::register_static_font` (zero-copy `Blob`, eliminating the duplicate 54 KB TTF copy in `@canvist/scene`), and gated `canvist_layout/{ink,kinetic,tables,theme-extensions}` on `canvist_headless/extras` (`@canvist/ssr wasm`: -15.6 KB gz; `@canvist/scene wasm`: -41.2 KB gz; `@canvist/canvas wasm`: -42.1 KB gz).
+- **Incremental `TextIndex` & fast frames (`canvist_ffi`):** Upgraded `TextIndex` to a chunked slab + Fenwick tree (`CHUNK_TARGET = 16`, `CHUNK_MAX = 32`) with incremental `Split`, `Join`, `InsertBlocks`, and `RemoveBlocks` handling, deduplicated collapsed-caret offset lookups in `Session::selection`, and added `PaintedState` fast paths skipping `DisplayList` rebuilds on unchanged frames (4.2 us -> 68.9 ns, 61x) and caret-blink toggles (~1.5 us). Added `enter_and_join` and `caret_blink` benchmarks and registered `canvist_ffi/keystroke` in `tools/bench/speed.json`.
+- **Apple & Android hosts (`platforms/apple`, `platforms/android`):** Added `strip -x` for iOS static libraries in `platforms/apple/build.sh`, an `O(N)` `CTRunGetAdvances` fast path in `CoreTextMeasurer.swift`, zero-allocation `isRtl` + reusable scratch buffers in `PaintMeasurer.kt`, and clip-bounds item culling in `DisplayPainter.kt` / `CanvistView.kt`.
+- **Tightened budgets (`tools/bench/size.json`):** Added `@canvist/ssr html wasm` / `@canvist/ssr html JS` tracking and tightened stale gzip/raw budgets for `@canvist/ssr`, `@canvist/scene`, `@canvist/canvas`, and `libcanvist_ffi`.
+
+#### Speed up web text measurement, batched Canvas2D painting, scroll blitting, and DOM input
+
+_Packages:_ ⚪ _@canvist/web_, ⚪ _rust:canvist_web_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #324](https://github.com/canvist/canvist/pull/324)
+
+Replaces per-item `web-sys` Canvas2D bridge calls with a compact batched command buffer, drops the `web-sys` dependency from `canvist_web`, adds a pair-kerning fast path and targeted font eviction to `CanvasMeasurer`, caches incremental `AccessibilityMirror` DOM patches, coalesces pointer drag updates and layout reads in `InputBridge`, enables exact device-pixel scroll blitting, and strips duplicated JSDoc comments from generated `wasm-bindgen` JS glue.
+
+##### What changed
+
+- **Batched Canvas2D command buffer & zero `web-sys` (`canvist_web`, `@canvist/web`):** Removed `web-sys` from `canvist_web`, encoded all paint ops into a flat 9-opcode typed stream with RGBA palette deduplication, and executed them in `CanvasPainter` with context state deduplication (`@canvist/web wasm`: 315.3 KB -> 313.3 KB gz, -4.2 KB raw / -2.0 KB gz; `@canvist/web collab wasm`: 385.8 KB -> 383.9 KB gz; `@canvist/web app bundle`: 330.3 KB -> 329.9 KB gz).
+- **Exact device-pixel scroll blitting (`canvist_web`, `paint.ts`):** Added `Region::Scroll` + `OP_SCROLL_BLIT` so scroll-only frames copy unchanged pixels in device space and repaint only the newly exposed strip plus descender overhang.
+- **Pair-kerning text measurement cache (`measure.ts`, `measure.rs`):** Added per-font ASCII single-char width tables and integer-keyed pair-kerning delta caches with full-segment verification and automatic contextual fallback, targeted `forget(families)` eviction, and ASCII UTF-16 length fast paths.
+- **Incremental accessibility mirror (`mirror.ts`, `editor.ts`):** Skipped identical HTML updates and patched only changed top-level `.cv-doc` children using shared prefix/suffix diffing, removing redundant mirror scheduling on edits.
+- **Zero-reflow input & pointer coalescing (`input.ts`, `input.rs`, `editor.ts`):** Merged version-gated `editContextState` skipping paragraph string copies when unchanged, returned the caret rect inside `frame()` to avoid an extra WASM round-trip, reused frame bounding boxes in `SyncContext`, positioned the hidden textarea with `translate3d`, and rAF-coalesced `pointermove` drags.
+- **WASM JS glue trimming (`tools/wasm/optimize-wasm.ts`):** Stripped duplicated `/** ... */` JSDoc blocks from generated `wasm/*.js` while keeping `.d.ts` docs and `/* @ts-self-types */` pragmas intact (`@canvist/web collab JS`: 12.4 KB -> 8.0 KB gz, -35.3%; `@canvist/headless JS`: 10.0 KB -> 9.3 KB gz, -6.5%).
+- **Budgets & tests (`tools/bench/size.json`, `packages/canvist-web/tests/perf.test.ts`):** Tightened gzip budgets for `@canvist/web` and `@canvist/headless` JS/WASM artifacts and added unit tests covering pair-kerning fallback, targeted font eviction, all 9 painter opcodes, scroll blitting, and incremental mirror patching.
+
+#### Shrink Dart native library 72% and decouple Flutter caret blink from layout and semantics
+
+_Packages:_ ⚪ _dart:canvist_, ⚪ _canvist_flutter_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #321](https://github.com/canvist/canvist/pull/321)
+
+- Pass size-optimized Cargo release flags (`opt-level=s`, `lto=fat`, `codegen-units=1`, `panic=abort`, `strip=symbols`, `build-override.strip=none`) from `platforms/dart/hook/build.dart` and disable unused `flutter_rust_bridge` default features in `platforms/dart/rust/Cargo.toml`, cutting `libcanvist_dart.so` from 11.45 MB (3.71 MB gzip) to 3.20 MB (1.54 MB gzip) and locking the regression budget in `tools/bench/size.json`.
+- Cache the rendered `DisplayList` inside `canvist_dart` so unchanged frames allocate no `ViewItem`s and changed frames avoid cloning `ViewDisplay`, remove per-font `RegExp` allocation and `String.runes` overhead in Dart, and cache `EditorView.fonts`.
+- Decouple Flutter's caret blink (`showCaret`) from layout and semantics invalidation so blinking only repaints instead of triggering `performLayout`, FRB `setCaretOn`, and `document.plain_text()` semantics rebuilds; reuse `Paint` objects in `DisplayPainter`, cache resolved font families in `CanvistFonts`, and avoid per-grapheme substring allocation in `ParagraphMeasurer`.
+
+#### Speed up canvas painting, R-tree culling, scene JSON, layout runs, and desktop frames
+
+_Packages:_ ⚪ _rust:canvist_canvas_, ⚪ _rust:canvist_canvas_wasm_, ⚪ _rust:canvist_desktop_, ⚪ _rust:canvist_headless_, ⚪ _rust:canvist_headless_wasm_, ⚪ _rust:canvist_layout_, ⚪ _rust:canvist_paint_, ⚪ _rust:canvist_scene_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #323](https://github.com/canvist/canvist/pull/323)
+
+Removes quadratic index updates and post-edit paint-order cliffs on large scenes, adds R-tree zoomed-in viewport culling in `canvist_paint`, replaces `BezPath::to_svg` + `new Path2D` in Canvas2D with native rect/rounded-rect primitives and state caching, streams `Scene::to_json_string` without intermediate `serde_json::Value` trees, coalesces contiguous display-list text runs and decorations, and removes full-pixmap clones and display-list rebuilds on desktop caret blinks.
+
+##### What changed
+
+- **Canvas2D painter (`canvist_canvas_wasm`):** Implemented `Painter::{fill_rect, stroke_rect, fill_rounded_rect, stroke_rounded_rect, push_layer_rect}` and shadow drawing with native `fillRect`, `strokeRect`, `rect`, and `roundRect` (with `BezPath` fallback), added a `Canvas2dState` stack across `save`/`restore`/`reset` to skip redundant JS context property writes, and formatted hex colours on the stack (`format_hex_rgba`).
+- **Scene index & hit testing (`canvist_canvas`):** Replaced the `O(N^2)` parent-only batch check in `SceneIndex::changed` with linear-time deduping (`bulk_apply_insert`: 1.09 ms at 1k, 17.7 ms at 10k), added lazy `OnceLock<FxHashMap<NodeId, u32>>` paint-order caching (`PaintOrder`) so large scenes keep `O(1)` rank lookup after edits (`marquee_after_insert/10000`: 61.5 us, matching fresh `marquee/10000` at 61.4 us), and skipped rank lookup in `hit::topmost` when at most one candidate hits.
+- **Viewport culling (`canvist_paint`):** Added zoomed-in R-tree culling (`walk_rtree`) in `paint_page` when a page has >= 256 children and the visible viewport covers less than half of the page extent, sorting only visible top-level subtrees by `SceneIndex::paint_order` (`walk_zoomed_in/10000`: 65.1 us vs 4.21 ms full walk, 65x faster).
+- **Streaming scene JSON (`canvist_scene`, `canvist_headless`, `canvist_headless_wasm`, `canvist_canvas_wasm`):** Added `Scene::to_json_string` writing directly to a pre-sized `String` in exact canonical alphabetical key order without building `serde_json::Value`/`BTreeMap` trees (`to_json_string/1000`: 485 us vs 3.71 ms `to_json`, 7.6x faster; `/10000`: 8.74 ms vs 80.4 ms, 9.2x faster), wired into `SceneDoc::to_json_string`, `WasmSceneDoc::to_json`, and `CanvasApp::scene_json`.
+- **Display-list run & decoration coalescing (`canvist_layout`):** Coalesced contiguous same-style plain LTR text pieces before `Arc::clone` (guarding justified soft lines so widened space advances stay intact) and merged contiguous identical decorations (`display_list_viewport`: 8.16 us -> 6.51 us, -20.2%; starter-kit SVG output 8,166 B -> 5,845 B, -28.4%).
+- **Desktop editor (`canvist_desktop`):** Removed the ~10 MB `Pixmap::clone` on every `render_rgba8`/`render_png` call (`render_png`: 15.43 ms -> 14.03 ms median) and reused the cached `DisplayList` on caret-blink-only ticks via `sync_caret_item` (`caret_blink_frame/10000`: 397 ns).
+- **Benchmarks & tests:** Added `canvas/marquee_after_insert`, `canvas/bulk_apply_insert`, `paint/walk_zoomed_in`, `scene/to_json_string`, and `desktop/caret_blink_frame` benchmarks plus parity tests for lazy paint order, zoomed-in R-tree culling, and byte-exact `to_json_string`.
+
+#### Faster layout, scene, canvas, paint, desktop and a 34% smaller FFI library
+
+_Packages:_ ⚪ _rust:canvist_canvas_, ⚪ _rust:canvist_canvas_wasm_, ⚪ _rust:canvist_desktop_, ⚪ _rust:canvist_dictation_, ⚪ _rust:canvist_extensions_, ⚪ _rust:canvist_ffi_, ⚪ _rust:canvist_headless_, ⚪ _rust:canvist_layout_, ⚪ _rust:canvist_paint_, ⚪ _rust:canvist_scene_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #316](https://github.com/canvist/canvist/pull/316)
+
+Eliminates hot-path allocations and quadratic scans across layout, scene, canvas, paint, desktop, and headless crates, and adds a size-optimized `ffi-release` profile for native libraries.
+
+##### What changed
+
+- **Layout:** `O(N)` `apply_override`, LTR bidi skip, `row_slots` free-list, zero-alloc `DisplayList::damage`, `line_grapheme_metrics`, and flt2dec-free float formatting (-27% display list, -40% arrow keystroke).
+- **Scene & canvas:** static empty `Arc`s, single-lookup `set_prop`, `insert_records_direct` (-62% bulk insert, -44% `from_json` chains), `Outline::Rect`, `paint_order`, in-place transform drag, and incremental text layout (-45–52% hit-testing).
+- **Paint & desktop:** rect fast paths (-68% SVG export, -56% walk, -38% raster), boxed cached `CpuPainter`, and `O(G)` accessibility tree (-74%).
+- **Native FFI & build tooling:** added `[profile.ffi-release]` (`opt-level = "s"`, `panic = "abort"`, `strip = "debuginfo"` + post-bindgen strip), reducing `libcanvist_ffi` by 33.8% gzipped (3.31 MB → 2.05 MB raw), removed duplicate bundled font registration, and updated Apple/Android/bench build scripts.
+
+#### Faster document editing, CRDT sync, and streaming Markdown/HTML/JSON exports
+
+_Packages:_ ⚪ _rust:canvist_collab_, ⚪ _rust:canvist_core_, ⚪ _rust:canvist_crdt_, ⚪ _rust:canvist_extension_clipboard_, ⚪ _rust:canvist_extension_hashtag_, ⚪ _rust:canvist_model_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #315](https://github.com/canvist/canvist/pull/315)
+
+Removes allocations and quadratic work from the core editing, CRDT, collaboration, and clipboard export paths.
+
+##### What changed
+
+- **Streaming exports:** Markdown export is about 78% faster, HTML about 49%, and JSON about 24% by streaming directly instead of building intermediate trees.
+- **Core & model:** inline `TouchedBlocks`, `blocks_between` range traversal, cached `after_updaters`, `Vec`-backed savepoints, inline capture slots in `mini_regex`, and ASCII fast paths.
+- **CRDT & collab:** `Vec`-backed `Value::Map` and `FastProps`, boxed `Value::Transform`, zero-copy snapshot decoding, raw-byte `merge_deltas` splicing, and `O(N)` reconcile skipping unchanged blocks.
+
+#### Speed up CRDT snapshots, lazy hydration, pending queue, drags, and remote splits
+
+_Packages:_ ⚪ _rust:canvist_collab_, ⚪ _rust:canvist_crdt_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #320](https://github.com/canvist/canvist/pull/320)
+
+Eliminates full-document reconciliation on targeted remote structural edits in `canvist_collab` (up to 485x faster on 10k-paragraph splits), fixes a local equal-`FracKey` collision desync in `DocWriter`, shrinks the binary decoder's error path in WebAssembly, and removes quadratic and per-stream allocation bottlenecks across `canvist_crdt`.
+
+##### What changed
+
+- **Incremental structural reconciliation (`canvist_collab`):** Added an `O(log siblings)` incremental structural fast path (`crdt_doc::incremental`) for single-node remote splits, inserts, and deletions using `MovableTree::prev_sibling` instead of rebuilding full-document `DesiredCollector` hash maps (`apply_remote_structural_split/10000`: 3.78 ms -> 7.79 us, 485x faster; `/100`: 18.2 us -> 3.20 us, 5.7x faster).
+- **Equal-`FracKey` collision fix (`canvist_collab`):** `DocWriter::ensure_gap_before` disambiguates colliding same-key sibling runs before local insert, split, or move operations so local documents stay strictly aligned with CRDT order, and `MovableTree::insert_node_recording` surfaces replayed move-log effects into `ChangeSet::nodes`.
+- **CRDT hydration, snapshot codec, pending queue, and drag coalescing (`canvist_crdt`):**
+  - `LazySnapshot::hydrate_stream` keeps `stream_ranges` immutable and tracks `unhydrated_count` instead of `O(N)` `Vec::remove(idx)` (`lazy_hydrate_1000_of_10k`: 13.27 ms -> 5.41 ms, 2.45x faster).
+  - `write_stream_directory` reuses a single scratch buffer across streams with a zero-copy fast path for single-run live text streams, and `TextStream::from_decoded` moves single-leaf runs directly without reallocating (`initial_load_10k_lazy_viewport_30`: 3.87 ms -> 3.49 ms).
+  - `CrdtDoc::apply_update` batches `drain_pending` once per frame with a reused scratch buffer (`out_of_order_pending_burst`: 2.30 ms -> 356 us, 6.45x faster).
+  - `CrdtDoc::set_prop` and `UndoHistory` skip `old_value` cloning on untracked or coalesced writes and reuse `Value::Transform` storage in place (`scene_drag_1000_frames_in_10k_nodes`: 398 us -> 254–299 us).
+  - `codec::Reader` stores `CrdtError` via a cold path and returns a zero-sized `ReadError` internally, deduplicating frame header checks and cutting `@canvist/collab` raw WASM size below baseline while avoiding stack-spilled error copies.
+- **Benchmarks & budgets:** Registered `canvist_crdt` `crdt` in `tools/bench/speed.json`, added `encode_snapshot_10k`, `lazy_hydrate_1000_of_10k`, `out_of_order_pending_burst`, and `apply_remote_structural_split` benchmarks, and tightened stale `@canvist/collab` WASM budgets in `tools/bench/size.json` (`1.23 MB / 480 KB` -> `715 KB / 282 KB` document, `1.43 MB / 600 KB` -> `980 KB / 380 KB` full).
+
+#### Faster cloud sync and dictation relay with distroless container images
+
+_Packages:_ ⚪ _rust:canvist_dictation_relay_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #317](https://github.com/canvist/canvist/pull/317)
+
+Removes unnecessary allocations and blocking work from the cloud sync server and dictation relay, and switches both Docker images to distroless bases.
+
+##### What changed
+
+- **Cloud sync:** zero-alloc validate scanner, `Bytes` zero-copy responses, `spawn_blocking` for heavy CRDT work, `RwLock` room state, shared `reqwest` client, lazy converter, typed analytics, and `cc-debian13:nonroot` distroless image.
+- **Dictation relay:** shared `webpki-roots` TLS connector, lazy timers, reusable outbox buffer, typed provider wire decoding, and distroless image.
+- **Cleanup:** deleted obsolete Yjs load/smoke test scripts and duplicate dev dependencies.
+
+#### Stream JSON parsing, eliminate parser allocations, and optimize cloud sync ticks
+
+_Packages:_ ⚪ _rust:canvist_extension_clipboard_, ⚪ _rust:canvist_headless_, ⚪ _rust:canvist_model_
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #326](https://github.com/canvist/canvist/pull/326)
+
+Adds a zero-AST fast-path streaming ProseMirror JSON reader on native targets with fallback to `Document::from_json`, eliminates per-paragraph and per-token heap allocations across the Markdown and HTML clipboard parsers (including an `O(N^2)` unclosed-quote rescan in the HTML tokenizer), and cuts timer-wheel churn, clean-room tick locking, and post-compaction snapshot re-encodes in `canvist_cloud`.
+
+##### What changed
+
+- **Streaming ProseMirror JSON reader (`canvist_model`, `canvist_headless`):** Added `Document::from_json_str` with a native fast-path parser that streams ProseMirror/Canvist JSON directly from `&str` into `BlockTree` and `InlineText` without intermediate `serde_json::Value` trees or `BTreeMap`s, falling back to `serde_json::from_str` + `Document::from_json` for uncommon constructs, errors, and `wasm32` size constraints (`headless/load_json/100`: `191.1 µs -> 55.3 µs`, 3.5× faster; `headless/load_json/10000`: `56.05 ms -> 6.06 ms`, 9.3× faster).
+- **Clipboard Markdown and HTML parsers (`canvist_extension_clipboard`):**
+  - Added a single-pass plain-text fast path and bulk plain-run copy in `markdown_inline::parse_inline`, guarded `pipe_table` behind cached schema table support and pipe-byte presence (preserving compile-time `cfg!(feature = "table")` dead-code elimination), cached paragraph metadata on `tree::Builder`, and replaced per-block `fit_one` `Vec` allocations with a pre-sized `fit_into` accumulator (`headless/load_markdown/100`: `121.1 µs -> 43.1 µs`, 2.8× faster; `headless/load_markdown/10000`: `12.86 ms -> 4.67 ms`, 2.8× faster).
+  - Borrowed lowercase tag names and entity-free text runs via `Cow<'a, str>` in `html_token`, eliminated `Vec<&str>` / `join(" ")` allocations on single-spaced HTML paragraphs in `html_read`, fixed `O(N^2)` unclosed-quote rescans in `html_token::Tokenizer::tag_end` via lazy DFA memoization (with a proportionality test), and short-circuited empty `style` attributes in `html_role` (`headless/load_html/100`: `114.4 µs -> 48.2 µs`, 2.4× faster; `headless/load_html/10000`: `14.49 ms -> 7.18 ms`, 2.0× faster).
+- **Cloud sync service (`canvist_cloud`):**
+  - Pinned a single reusable expiry `tokio::time::Sleep` across `hocuspocus::run` loop iterations, switched `Outbox::Frame` to `Bytes`, and short-circuited empty paused-document maps.
+  - Added a lock-free `needs_tick` flag on `Room` so `Rooms::tick` skips clean active rooms without cloning `Arc<Room>` or acquiring room mutexes, populated `cached_full_step2` directly from freshly compacted snapshots via `protocol::step2_bytes`, and offloaded large pending update merges in `take_rows_async` to `spawn_blocking`.
+- **Benchmarks & tests:** Added `headless/load_html/{100,10000}` benchmarks, streaming JSON fast-path & parity/error tests, HTML unclosed-quote linearity test, and cloud `needs_tick` / compaction cache tests.
+
+</details>
+
 ## [0.3.0](https://github.com/canvist/canvist/releases/tag/v0.3.0) (2026-12-09)
 
 Grouped release for `sdk`.
