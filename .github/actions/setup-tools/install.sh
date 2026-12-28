@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the host CLIs CI used to take from devenv, pinned to the versions in
 # devenv.lock's nixpkgs (4fe25e12eb9f4c744966dd3de5a05246cf098601) and
-# ifiokjr/nixpkgs (9f72df62aa05078267c9646e344ff364555e2b7f).
+# ifiokjr/nixpkgs (9674b3678e2123536d1635949adaf98bdd4e3c1f).
 #
 # Linux x86_64 only: every job that calls this action runs on ubuntu-latest.
 set -euo pipefail
@@ -34,9 +34,9 @@ fetch() {
 install_monochange() {
 	local archive="${RUNNER_TEMP}/monochange.tar.gz"
 	fetch \
-		"https://github.com/monochange/monochange/releases/download/v0.26.0/monochange-x86_64-unknown-linux-musl-v0.26.0.tar.gz" \
+		"https://github.com/monochange/monochange/releases/download/v0.27.1/monochange-x86_64-unknown-linux-musl-v0.27.1.tar.gz" \
 		"$archive" \
-		"sha256-xY/8BZ06Oy/S2uMGslJjCY3wvhNPEvPRhRHd4EgjpWw="
+		"sha256-Hfwygl4SF+2x/4uGC/H2Pp4PYAmYDav03Gydi0IuT8w="
 	tar -xzf "$archive" -C "$bin" monochange
 	chmod +x "$bin/monochange"
 	ln -sfn monochange "$bin/mc"
